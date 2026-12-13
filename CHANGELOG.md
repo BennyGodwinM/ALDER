@@ -12,6 +12,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- User guide shows page images of the technical report.
 - `alder loads` accepts `cert_basis = "far25"`; gust cases carry a warning that they come from the preliminary rigid gust estimate.
 - `alder-core` generates the contract JSON Schema (schemars). A vendored copy of the schema, version and golden examples lives in `contracts/alder-contract/`; tests keep it equal to the types, and CI compares it with the released copy in the interface-contracts repository. ALDER never fetches the schema at run time.
 - `alder vn` for 14 CFR Part 25 (`cert_basis = "far25"`, category `transport`): exact manoeuvre envelope (25.333, 25.335, 25.337) plus a preliminary rigid gust estimate clearly flagged as not a 25.341 compliance method. Example `examples/transport_far25.toml`.
