@@ -92,3 +92,28 @@ fn omitted_frame_defaults_to_the_fixed_axes() {
     assert_eq!(c.frame.axes, "x_aft_y_right_z_up");
     assert!(paths(&c, Severity::Error).is_empty(), "{:?}", validate(&c));
 }
+
+#[test]
+fn template_parses_and_has_no_errors() {
+    let c = Contract::from_toml_str(alder_core::contract::TEMPLATE).unwrap();
+    assert!(paths(&c, Severity::Error).is_empty(), "{:?}", validate(&c));
+}
+
+#[test]
+fn schema_names_the_top_level_fields_and_example_matches_required() {
+    let schema: serde_json::Value = serde_json::from_str(&Contract::json_schema_string()).unwrap();
+    let props = schema["properties"].as_object().unwrap();
+    for k in ["schema_version", "aircraft", "speeds", "mass"] {
+        assert!(props.contains_key(k), "{k}");
+    }
+    let required: Vec<&str> = schema["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let example: toml::Table = toml::from_str(EXAMPLE).unwrap();
+    for r in required {
+        assert!(example.contains_key(r), "example lacks required {r}");
+    }
+}

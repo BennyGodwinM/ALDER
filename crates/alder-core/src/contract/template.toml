@@ -1,0 +1,143 @@
+# ALDER input contract (schema 0.1). Fill in your aircraft; delete this comment block when done.
+# Units: SI (m, kg, N, Pa, s). Angles in degrees. Speeds are equivalent airspeeds in m/s.
+# Axes: x aft, y right, z up. The origin is named in [frame]. Run `alder validate <file>`.
+# The values below are a SYNTHETIC placeholder aircraft: replace every number. Anything you
+# estimate rather than measure or compute must stay listed in [[provenance]] as "estimated".
+schema_version = "0.1"
+
+# category: ga_normal | ga_utility | ga_aerobatic | commuter | transport | fighter | uav | evtol | other
+# cert_basis: far23 | cs23 | astm_f3116 | far25 | cs25 | none (cert_amendment required unless none)
+[aircraft]
+name = "Example light twin"
+category = "ga_normal"
+cert_basis = "far23"
+cert_amendment = "Amdt 23-64"
+layout = "conventional"
+mtow_kg = 2000.0
+
+[frame]
+origin = "wing_root_leading_edge"
+axes = "x_aft_y_right_z_up"
+
+# One [[surfaces]] block per lifting surface. kind: wing | htail | vtail | canard | strut | boom.
+# root_le_m is the root leading-edge position [x, y, z] in the frame.
+[[surfaces]]
+name = "wing"
+kind = "wing"
+area_m2 = 17.0
+span_m = 12.0
+taper = 0.5
+sweep_le_deg = 2.0
+dihedral_deg = 3.0
+root_le_m = [0.0, 0.0, 0.0]
+elastic_axis_frac = 0.4
+airfoil = "NACA 2412"
+thickness_ratio = 0.12
+
+[[surfaces]]
+name = "htail"
+kind = "htail"
+area_m2 = 3.6
+span_m = 4.0
+taper = 0.6
+sweep_le_deg = 5.0
+root_le_m = [5.6, 0.0, 0.6]
+
+[[surfaces]]
+name = "vtail"
+kind = "vtail"
+area_m2 = 2.0
+span_m = 1.8
+taper = 0.55
+sweep_le_deg = 15.0
+root_le_m = [5.2, 0.0, 0.5]
+
+# vs1/vc/vd required. Optional: vs0, va, vb, vf.
+[speeds]
+vs1_eas_ms = 33.0
+vs0_eas_ms = 29.0
+va_eas_ms = 63.0
+vc_eas_ms = 90.0
+vd_eas_ms = 125.0
+design_altitude_m = 3000.0
+
+# cl_alpha_per_rad is per RADIAN. Optional sectional distributions: [[aero.sectional]].
+[aero]
+cl_max_clean = 1.5
+cl_max_neg = 1.0
+cl_alpha_per_rad = 5.0
+
+# One [[mass.items]] per item: group, mass_kg, position_m; variable = true for fuel/payload.
+[[mass.items]]
+name = "wing structure"
+group = "structure"
+mass_kg = 240.0
+position_m = [1.0, 0.0, 0.0]
+
+[[mass.items]]
+name = "fuselage and tail structure"
+group = "structure"
+mass_kg = 330.0
+position_m = [2.6, 0.0, 0.2]
+
+[[mass.items]]
+name = "engine left"
+group = "propulsion"
+mass_kg = 190.0
+position_m = [-0.6, -2.2, 0.0]
+
+[[mass.items]]
+name = "engine right"
+group = "propulsion"
+mass_kg = 190.0
+position_m = [-0.6, 2.2, 0.0]
+
+[[mass.items]]
+name = "systems and equipment"
+group = "systems"
+mass_kg = 270.0
+position_m = [1.8, 0.0, 0.3]
+
+[[mass.items]]
+name = "fuel"
+group = "fuel"
+mass_kg = 220.0
+position_m = [1.0, 0.0, 0.0]
+variable = true
+
+[[mass.items]]
+name = "payload"
+group = "payload"
+mass_kg = 560.0
+position_m = [1.8, 0.0, 0.3]
+variable = true
+
+# Named loading conditions: total mass and CG. Add forward-CG and aft-CG cases.
+[[mass.conditions]]
+name = "mtow"
+mass_kg = 2000.0
+cg_m = [1.35, 0.0, 0.2]
+
+[[propulsion]]
+name = "engine left"
+kind = "piston"
+position_m = [-0.6, -2.2, 0.0]
+mass_kg = 190.0
+power_w = 190000.0
+
+[[propulsion]]
+name = "engine right"
+kind = "piston"
+position_m = [-0.6, 2.2, 0.0]
+mass_kg = 190.0
+power_w = 190000.0
+
+# Add [[structure.materials]] with allowable_source (e.g. MMPDS table) before margin checks.
+[structure]
+ultimate_factor = 1.5
+
+[[provenance]]
+covers = "all"
+tool = "hand-written synthetic example"
+tool_version = "0"
+basis = "estimated"

@@ -6,6 +6,8 @@ use alder_core::manifest::RunManifest;
 
 const USAGE: &str = "Usage:
   alder --version
+  alder new <contract.toml>   write a commented starter file
+  alder schema   print the JSON Schema of the contract
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
@@ -701,6 +703,8 @@ fn main() {
                 }
             }
         }
+        Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
+        Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
@@ -717,4 +721,21 @@ fn fmt(v: &alder_core::update::Version) -> String {
         Some(p) => format!("{base}-{p}"),
         None => base,
     }
+}
+
+/// `alder new <file>`: write the commented starter contract, never overwriting an existing file.
+fn new_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("new needs an output path")
+    };
+    if std::path::Path::new(path).exists() {
+        eprintln!("Error: '{path}' already exists. Choose a new path or delete the file first.");
+        return 1;
+    }
+    if let Err(e) = std::fs::write(path, alder_core::contract::TEMPLATE) {
+        eprintln!("Error: cannot write '{path}': {e}. Choose a writable path.");
+        return 1;
+    }
+    println!("Wrote {path}. Edit it, then run: alder validate {path}");
+    0
 }
