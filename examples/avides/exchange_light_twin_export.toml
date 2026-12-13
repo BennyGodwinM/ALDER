@@ -1,0 +1,56 @@
+# SYNTHETIC EXAMPLE of a future AVIDES export. Values are placeholders, not an AVIDES run.
+schema_version = "0.1"
+unit_system = "SI"
+gaps = ["mass.items[].position_m", "surfaces[].root_le_m", "surfaces[].elastic_axis_frac", "speeds.vb_eas_ms"]
+
+[producer]
+tool = "AVIDES"
+tool_version = "0.0.0-example"
+project_name = "Example light twin"
+
+[aircraft]
+category = "ga_normal"
+layout = "conventional"
+
+[sizing]
+mtow_kg = 2000.0
+wing_area_m2 = 17.0
+wing_loading_n_m2 = 1154.0
+propulsion_kind = "propeller"
+installed_power_w = 380000.0
+
+[masses]
+payload_kg = 560.0
+fuel_kg = 220.0
+empty_kg = 1220.0
+
+[[component_weights]]
+name = "wing"
+group = "structure"
+mass_kg = 240.0
+method = "placeholder"
+
+[[component_weights]]
+name = "fuselage and tail"
+group = "structure"
+mass_kg = 330.0
+method = "placeholder"
+
+[aero]
+cd0 = 0.027
+k1 = 0.075
+cl_max_clean = 1.5
+source = "constraint_inputs"
+
+[loads]
+n_max = 3.8
+n_min = -1.52
+gust_profile = "far"
+
+[[provenance]]
+covers = "sizing"
+basis = "computed"
+
+[[provenance]]
+covers = "component_weights"
+basis = "estimated"

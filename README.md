@@ -15,7 +15,7 @@ regulation clause behind each result, and exports to FEA formats.
 
 **Status: pre-alpha (M0, data contract).** Scope and roadmap: see `docs/` and the GitHub milestones.
 
-Docs: <https://bennygodwinm.github.io/alder/> · Roadmap: <https://bennygodwinm.github.io/alder/roadmap/>
+Docs: <https://bennygodwinm.github.io/ALDER/> · Roadmap: <https://bennygodwinm.github.io/ALDER/roadmap/>
 
 ## Use
 

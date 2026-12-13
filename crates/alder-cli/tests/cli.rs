@@ -45,3 +45,137 @@ fn bad_invocation_is_exit_two() {
         Some(2)
     );
 }
+
+const AV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/avides/");
+
+#[test]
+fn import_avides_with_supplement_reproduces_golden_contract() {
+    let out = std::env::temp_dir().join("alder-test-import.toml");
+    let a = |f: &str| format!("{AV}{f}");
+    let o = alder()
+        .args([
+            "import",
+            "avides",
+            "--project",
+            &a("light_twin_far23.project.toml"),
+            "--solution",
+            &a("light_twin_far23.solution.json"),
+            "--vn",
+            &a("light_twin_far23.vn.json"),
+            "--avides-version",
+            "0.2.4",
+            "--supplement",
+            &a("light_twin_far23.supplement.toml"),
+            "-o",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(a("light_twin_far23.contract.toml")).unwrap()
+    );
+    let v = alder()
+        .args(["validate", out.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(v.status.success(), "{}", String::from_utf8_lossy(&v.stdout));
+}
+
+#[test]
+fn import_avides_without_supplement_writes_a_draft_that_does_not_validate() {
+    let out = std::env::temp_dir().join("alder-test-draft.toml");
+    let o = alder()
+        .args([
+            "import",
+            "avides",
+            &format!("{AV}exchange_light_twin_export.toml"),
+            "-o",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    assert!(String::from_utf8_lossy(&o.stdout).contains("DRAFT"));
+    assert_eq!(
+        alder()
+            .args(["validate", out.to_str().unwrap()])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(1)
+    );
+}
+
+#[test]
+fn import_errors_are_exit_one_or_two() {
+    let o = alder()
+        .args(["import", "avides", "nope.toml", "-o", "/tmp/x.toml"])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        alder()
+            .args(["import", "avides"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        alder()
+            .args(["import", "foo", "-o", "x"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn import_stokesfoam_adds_sectional_loads_and_result_validates() {
+    let out = std::env::temp_dir().join("alder-test-sf.toml");
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/stokesfoam/wing_body_cruise.toml"
+    );
+    let o = alder()
+        .args([
+            "import",
+            "stokesfoam",
+            ex,
+            "--into",
+            &format!("{AV}light_twin_far23.contract.toml"),
+            "-o",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(std::fs::read_to_string(&out)
+        .unwrap()
+        .contains("cl_c_over_cref"));
+    assert!(alder()
+        .args(["validate", out.to_str().unwrap()])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let bad = alder()
+        .args([
+            "import",
+            "stokesfoam",
+            ex,
+            "--into",
+            "nope.toml",
+            "-o",
+            "/tmp/x.toml",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(1));
+}
