@@ -13,7 +13,9 @@ const USAGE: &str = "Usage:
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
-             --cert-amendment <text>";
+             --cert-amendment <text>
+  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json|all]
+               [--author <text>] [--date <text>] [--title <text>]";
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Error: {msg}\n{USAGE}");
@@ -319,6 +321,130 @@ fn import_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn print_issues_to_stderr(issues: &[alder_core::contract::Issue]) {
+    for i in issues {
+        eprintln!("  {}: {} -> {}", i.path, i.message, i.action);
+    }
+}
+
+fn report_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("report needs a contract file")
+    };
+    let (mut out, mut results, mut formats) = (None, None, String::from("all"));
+    let mut opts = alder_report::Options::default();
+    let mut i = 1;
+    while i < args.len() {
+        let val = |i: usize| -> &String {
+            args.get(i + 1)
+                .unwrap_or_else(|| usage_error(&format!("{} needs a value", args[i])))
+        };
+        match args[i].as_str() {
+            "--out" => out = Some(val(i).clone()),
+            "--results" => results = Some(val(i).clone()),
+            "--format" => formats = val(i).clone(),
+            "--author" => opts.author = Some(val(i).clone()),
+            "--date" => opts.date = Some(val(i).clone()),
+            "--title" => opts.title = Some(val(i).clone()),
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let Some(out) = out else {
+        usage_error("report needs --out <dir>")
+    };
+    let fmts: Vec<alder_report::Format> = if formats == "all" {
+        alder_report::Format::ALL.to_vec()
+    } else {
+        formats
+            .split(',')
+            .map(|f| {
+                alder_report::Format::parse(f)
+                    .unwrap_or_else(|| usage_error(&format!("unknown format '{f}'")))
+            })
+            .collect()
+    };
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("Error: cannot read '{path}': {e}. Check the path and permissions.");
+            return 1;
+        }
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let parsed = if path.ends_with(".json") {
+        Contract::from_json_str(&text)
+    } else {
+        Contract::from_toml_str(&text)
+    };
+    let contract = match parsed {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}. Fix the file and run 'alder report' again.");
+            return 1;
+        }
+    };
+    let loads = match results {
+        None => None,
+        Some(rp) => match std::fs::read_to_string(&rp)
+            .map_err(|e| format!("cannot read '{rp}': {e}"))
+            .and_then(|s| {
+                serde_json::from_str::<alder_report::LoadsResults>(&s)
+                    .map_err(|e| format!("'{rp}' is not a valid results file: {e}"))
+            }) {
+            Ok(r) => Some(r),
+            Err(e) => {
+                eprintln!("Error: {e}.");
+                return 1;
+            }
+        },
+    };
+    let mut manifest = RunManifest::new(&bytes, SCHEMA_VERSION);
+    let mut loads = loads.unwrap_or_default();
+    // Without V-n results of its own, the report computes the V-n envelope (alder vn).
+    if loads.vn.is_empty() && loads.cases.is_empty() {
+        match alder_core::vn::compute(&contract) {
+            Ok(r) => {
+                let est = contract.provenance.iter().any(|p| {
+                    matches!(
+                        p.basis,
+                        alder_core::contract::Basis::Estimated
+                            | alder_core::contract::Basis::Digitised
+                    )
+                });
+                manifest
+                    .results
+                    .extend(alder_report::vn_manifest_records(&r, est));
+                alder_report::merge_missing(&mut loads, alder_report::from_vn(&r));
+            }
+            Err(issues) => {
+                eprintln!("Note: V-n not included in the report:");
+                print_issues_to_stderr(&issues);
+            }
+        }
+    }
+    let report = alder_report::build(
+        &alder_report::Input {
+            contract: &contract,
+            manifest: &manifest,
+            results: Some(&loads),
+        },
+        &opts,
+    );
+    match alder_report::write_all(&report, std::path::Path::new(&out), &fmts) {
+        Ok(files) => {
+            for f in files {
+                println!("{}", f.display());
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("Error: {e}. Choose a writable output folder.");
+            1
+        }
+    }
+}
+
 /// `alder import stokesfoam <export> --into <contract> -o <out>`: adds sectional loads to a contract.
 fn import_stokesfoam(args: &[String]) -> i32 {
     use alder_core::import::stokesfoam;
@@ -403,6 +529,7 @@ fn main() {
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
         Some("import") => std::process::exit(import_cmd(&args[1..])),
+        Some("report") => std::process::exit(report_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
     }
 }
