@@ -85,3 +85,27 @@ covers = "all"
 tool = "hand-written synthetic example"
 tool_version = "0"
 basis = "estimated"
+
+[fuselage]
+length_m = 20.0
+max_width_m = 2.6
+max_height_m = 2.8
+pressurised = false
+
+[gear]
+kind = "tricycle"
+
+[[gear.legs]]
+name = "nose"
+position_m = [1.0, 0.0, -2.6]
+stroke_m = 0.40
+
+[[gear.legs]]
+name = "main left"
+position_m = [8.8, -2.6, -2.6]
+stroke_m = 0.50
+
+[[gear.legs]]
+name = "main right"
+position_m = [8.8, 2.6, -2.6]
+stroke_m = 0.50

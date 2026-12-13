@@ -169,6 +169,15 @@ side and 75 % on the other (acrobatic: 60 %, conditions A and F). It reports eac
 moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; the aileron
 conditions of 23.349(b) are not modelled.
 
+## Part 25 ground loads
+
+`alder ground` with `cert_basis = "far25"` applies 25.473-25.499 from the printed pages: the vertical ground reaction is
+`n - 1` times the weight (lift = W, 25.473(b)) with `n` from a flagged energy estimate or `--n-inertia` (the 25.723 drop test);
+level and tail-down landings carry an aft drag of 25 % of the vertical, the drift landing 75 % vertical with 40 % drag and 25 %
+side, braked roll 1.2 W with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
+f = 2.0 and mu = 0.8. The full-load mass stands in for the design landing weight (conservative). Rebound (25.487), pivoting,
+reversed braking, towing and spin-up are not modelled.
+
 ## Fuselage loads
 
 `alder fuselage <contract> [--json out.json]` needs a `[fuselage]` section (stations give the x range) and works

@@ -902,15 +902,20 @@ fn ground_cmd(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&g.issues);
+    let (part, k_text) = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+        ("25.473", "aft drag 25 % of vertical".to_string())
+    } else {
+        ("23.473(d)", format!("K = {:.3}", g.k))
+    };
     println!(
-        "Ground loads, limit: W = {:.0} N, descent {:.2} m/s (23.473(d)), n inertia {:.2} ({}), K = {:.3}",
-        g.weight_n, g.descent_velocity_ms, g.n_inertia, g.n_inertia_basis, g.k
+        "Ground loads, limit: W = {:.0} N, descent {:.2} m/s ({part}), n inertia {:.2} ({}), {k_text}",
+        g.weight_n, g.descent_velocity_ms, g.n_inertia, g.n_inertia_basis
     );
-    println!("\n  case                                  leg           vertical N   drag N (aft)   side N  clause");
+    println!("\n  case                                          leg           vertical N   drag N (aft)   side N  clause");
     for k in &g.cases {
         for l in &k.legs {
             println!(
-                "  {:<38}{:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
+                "  {:<46}{:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
                 k.label, l.leg, l.vertical_n, l.drag_n, l.side_n, k.clause
             );
         }

@@ -78,11 +78,14 @@ pub fn k_factor(w_lb: f64) -> f64 {
 }
 
 pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis == CertBasis::Far25 {
+        return crate::ground25::compute(c, n_inertia_override);
+    }
     if c.aircraft.cert_basis != CertBasis::Far23 {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
-            "ground loads are implemented for far23 only",
+            "ground loads are implemented for far23 and far25 only",
             "Use cert_basis = \"far23\".",
         )]);
     }
