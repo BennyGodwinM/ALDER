@@ -289,6 +289,14 @@
         "stroke_m": {
           "format": "double",
           "type": "number"
+        },
+        "unsprung_mass_kg": {
+          "description": "Unsprung mass of this leg (wheels, brakes, axle, lower leg), kg; 25.487 rebound loads need it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1033,5 +1041,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.3"
+  "x-schema-version": "0.4"
 }

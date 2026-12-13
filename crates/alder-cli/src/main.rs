@@ -689,10 +689,14 @@ fn flaps_cmd(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&r.issues);
-    println!(
-        "Flaps-extended conditions, 23.345: minimum VF {:.1} m/s (1.4 VS or 1.8 VSF, 23.345(b))",
-        r.vf_min_eas_ms
-    );
+    if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+        println!("Flaps-extended conditions, 25.345 (VF is the given value; the 25.335(e) minimum is not checked)");
+    } else {
+        println!(
+            "Flaps-extended conditions, 23.345: minimum VF {:.1} m/s (1.4 VS or 1.8 VSF, 23.345(b))",
+            r.vf_min_eas_ms
+        );
+    }
     for d in &r.diagrams {
         println!(
             "\n[{}] {:.0} kg, VS {:.1} m/s, VSF {:.1} m/s",

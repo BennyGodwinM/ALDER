@@ -160,7 +160,13 @@ the results. Equations without a recorded check, such as the Schrenk distributio
 `alder flaps <contract>` needs `speeds.vf_eas_ms` and `aero.cl_max_landing`. It checks that VF is at least
 1.4 VS and 1.8 VSF (23.345(b)), and gives the n = 2.0 manoeuvre points (FA where the flap stall line meets 2.0,
 FF at VF) and the 25 ft/s up and down gust points at VF (23.345(a), gust factor of 23.341(c)), for every loading condition.
-The head-on gust with slipstream (23.345(d)) is not modelled.
+The head-on gust with slipstream (23.345(d)) is not modelled: it loads the flaps and their mechanism locally and needs
+propeller slipstream data the contract does not carry (secondary structure, outside ALDER's primary-structure scope).
+
+With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed pages 430-431): n = 2.0 points, the 25 ft/s gust
+points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),
+and the 1.5 g case at maximum take-off weight. VF is taken as given: the 25.335(e) minimum is not checked, and the
+slipstream and en route conditions of 25.345(b) and (c) are not modelled.
 
 ## Rolling conditions (14 CFR 23.349)
 
@@ -192,7 +198,8 @@ yaw manoeuvre of 25.351 is not modelled.
 `n - 1` times the weight (lift = W, 25.473(b)) with `n` from a flagged energy estimate or `--n-inertia` (the 25.723 drop test);
 level and tail-down landings carry an aft drag of 25 % of the vertical, the drift landing 75 % vertical with 40 % drag and 25 %
 side, braked roll 1.2 W with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
-f = 2.0 and mu = 0.8. The full-load mass stands in for the design landing weight (conservative). Rebound (25.487), pivoting,
+f = 2.0 and mu = 0.8. The full-load mass stands in for the design landing weight (conservative). Rebound (25.487(b), printed p. 440) is 20 g on each
+leg's unsprung weight (`gear.legs[].unsprung_mass_kg`, schema 0.4); it is skipped with a warning when none is given. Pivoting,
 reversed braking, towing and spin-up are not modelled.
 
 ## Fuselage loads

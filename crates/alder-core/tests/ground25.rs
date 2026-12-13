@@ -61,3 +61,31 @@ fn energy_estimate_is_flagged() {
     assert_eq!(g.n_inertia_basis, "estimated");
     assert!(g.issues.iter().any(|i| i.path == "gear.legs.stroke_m"));
 }
+
+#[test]
+fn rebound_is_20_g_on_each_unsprung_mass() {
+    let c = c25();
+    let g = compute(&c, Some(2.5)).unwrap();
+    let k = case(&g, "rebound");
+    for l in &k.legs {
+        let m = c
+            .gear
+            .as_ref()
+            .unwrap()
+            .legs
+            .iter()
+            .find(|x| x.name == l.leg)
+            .unwrap()
+            .unsprung_mass_kg
+            .unwrap();
+        assert!((l.vertical_n + 20.0 * m * G0).abs() < 1e-9);
+    }
+    // Without unsprung masses the case is skipped with a warning.
+    let mut c2 = c25();
+    for l in &mut c2.gear.as_mut().unwrap().legs {
+        l.unsprung_mass_kg = None;
+    }
+    let g2 = compute(&c2, Some(2.5)).unwrap();
+    assert!(g2.cases.iter().all(|k| k.label != "rebound"));
+    assert!(g2.issues.iter().any(|i| i.message.contains("25.487")));
+}

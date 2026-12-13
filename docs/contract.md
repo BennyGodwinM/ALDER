@@ -1,4 +1,4 @@
-# Input contract (v0.3)
+# Input contract (v0.4)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -48,6 +48,10 @@ or unreadable, 2 bad invocation.
 
 - `speeds.max_operating_altitude_m`: chooses 1.33 or 1.67 in 25.365(d) (above 45,000 ft).
 - `[rudder]`: the designer's rudder data for the Part 25 yaw manoeuvre, 25.351.
+
+## Changes in 0.4 (additive)
+
+- `[[gear.legs]].unsprung_mass_kg`: the 25.487 rebound load (20 g on the unsprung weight).
 
 ## Start a file, get the schema
 

@@ -379,6 +379,9 @@ pub struct GearLeg {
     pub name: String,
     pub position_m: [f64; 3],
     pub stroke_m: f64,
+    /// Unsprung mass of this leg (wheels, brakes, axle, lower leg), kg; 25.487 rebound loads need it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsprung_mass_kg: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
