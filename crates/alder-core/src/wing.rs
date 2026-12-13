@@ -260,6 +260,30 @@ impl Frame<'_> {
     }
 }
 
+/// Balancing tail load (N, up) that holds pitch equilibrium about the CG at load factor `n` and
+/// speed `v_eas_ms` with no pitching acceleration (14 CFR 23.421): the same moment balance that
+/// `compute` uses for each governing V-n point. `None` when there is no wing or tail.
+pub fn balancing_tail_load(
+    c: &Contract,
+    cm_ac: f64,
+    cg_x_m: f64,
+    mass_kg: f64,
+    n: f64,
+    v_eas_ms: f64,
+) -> Option<f64> {
+    let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing)?;
+    let tail = c
+        .surfaces
+        .iter()
+        .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard))?;
+    let pf = Planform::new(wing, 0.40);
+    let xt = Planform::new(tail, 0.4).x_ac_mac();
+    let q = 0.5 * RHO0 * v_eas_ms * v_eas_ms;
+    let m0 = cm_ac * q * pf.area * pf.mac;
+    let dw = pf.x_ac_mac() - cg_x_m;
+    Some((m0 - dw * n * mass_kg * G0) / (xt - pf.x_ac_mac()))
+}
+
 /// Compute wing loads for every governing point of every V-n diagram.
 pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
     if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) {

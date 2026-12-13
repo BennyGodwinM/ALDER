@@ -1,0 +1,83 @@
+use alder_core::contract::Contract;
+use alder_core::{tail, vn, wing};
+
+fn run() -> (Contract, tail::TailLoads) {
+    let c =
+        Contract::from_toml_str(include_str!("../../../examples/light_twin_far23.toml")).unwrap();
+    let v = vn::compute(&c).unwrap();
+    let w = wing::compute(&c, &v).unwrap();
+    let t = tail::compute(&c, &v, &w).unwrap();
+    (c, t)
+}
+
+fn case<'a>(t: &'a tail::TailLoads, label: &str) -> &'a tail::TailCase {
+    t.cases
+        .iter()
+        .find(|k| k.label == label && k.surface == "htail")
+        .unwrap()
+}
+
+#[test]
+fn checked_manoeuvre_increments_are_equal_and_opposite() {
+    let (_, t) = run();
+    let up = case(&t, "full load / nose-up pitch VC");
+    let dn = case(&t, "full load / nose-down pitch VC");
+    assert!((up.increment_n + dn.increment_n).abs() < 1e-9);
+    // Nose-up requires a download increment (23.423(b)); n = 1.0 for nose-up.
+    assert!(up.increment_n < 0.0 && (up.n - 1.0).abs() < 1e-12);
+}
+
+#[test]
+fn increment_matches_hand_formula() {
+    let (c, t) = run();
+    let k = case(&t, "full load / nose-up pitch VC");
+    let v = vn::compute(&c).unwrap();
+    let nm = v.n_pos;
+    let cond = &alder_core::loading::conditions(&c)[0];
+    let (iyy, _) = tail::inertias(&c, cond);
+    let vk = k.v_eas_ms / 0.514_444_444;
+    let acc = 39.0 * nm / vk * (nm - 1.5);
+    // arm from the CG to the tail quarter-chord of the MAC (taper 0.6, span 4, sweep 5 deg, root LE x 5.6).
+    let l: f64 = 0.6;
+    let cr = 2.0 * 3.6 / (4.0 * (1.0 + l));
+    let mac = 2.0 / 3.0 * cr * (1.0 + l + l * l) / (1.0 + l);
+    let y = 4.0 / 6.0 * (1.0 + 2.0 * l) / (1.0 + l);
+    let x_t = 5.6 + y * 5.0_f64.to_radians().tan() + 0.25 * mac;
+    let arm = x_t - cond.cg_m[0];
+    assert!((k.increment_n + iyy * acc / arm).abs() < 1e-6 * k.increment_n.abs());
+}
+
+#[test]
+fn unsymmetrical_split_follows_23_427() {
+    let (c, t) = run();
+    let nm = vn::compute(&c).unwrap().n_pos;
+    let k = case(&t, "full load / up-gust VC");
+    let pct = (100.0 - 10.0 * (nm - 1.0)).min(80.0) / 100.0;
+    assert!((k.side_opposite_n - k.side_loaded_n * pct).abs() < 1e-9);
+}
+
+#[test]
+fn vertical_gust_is_symmetric_and_positive_magnitude() {
+    let (_, t) = run();
+    let r = t
+        .cases
+        .iter()
+        .find(|k| k.label == "full load / right lateral gust VC")
+        .unwrap();
+    let l = t
+        .cases
+        .iter()
+        .find(|k| k.label == "full load / left lateral gust VC")
+        .unwrap();
+    assert!(r.total_n > 0.0 && (r.total_n + l.total_n).abs() < 1e-9);
+}
+
+#[test]
+fn far25_is_refused_with_an_action() {
+    let c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let v = vn::compute(&c).unwrap();
+    let w = wing::compute(&c, &v).unwrap();
+    let e = tail::compute(&c, &v, &w).unwrap_err();
+    assert!(e[0].path == "aircraft.cert_basis" && !e[0].action.is_empty());
+}

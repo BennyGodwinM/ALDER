@@ -9,6 +9,7 @@ pub mod import;
 pub mod loading;
 pub mod manifest;
 pub mod plot;
+pub mod tail;
 pub mod units;
 pub mod update;
 pub mod vn;
