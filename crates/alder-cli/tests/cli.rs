@@ -61,6 +61,8 @@ fn vn_prints_cited_points_and_writes_svg() {
     );
     let svg = std::fs::read_to_string(dir.join("vn-1-full-load.svg")).unwrap();
     assert!(svg.starts_with("<svg"));
+}
+
 const AV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/avides/");
 
 #[test]
