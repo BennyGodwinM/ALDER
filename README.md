@@ -79,9 +79,10 @@ loads are reported **per component**, not only as a total.
 | AVIDES and ORION importers | Available |
 | V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25 (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented, unreleased (`alder vn`) |
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented, unreleased (`alder loads`) |
-| Tail loads (23.421-23.427, 23.443), landing and ground loads (23.473-23.499), engine mounts (23.361, 23.363), rolling conditions (23.349(a)), flaps (23.345) | Implemented, unreleased (`alder tail`, `ground`, `engine`, `roll`, `flaps`) |
+| Tail loads (Part 23: 23.421-23.427, 23.443; Part 25: 25.331(a), 25.427(b)), landing and ground loads (23.473-23.499, 25.473-25.499), engine mounts (23.361, 23.363), rolling conditions (23.349(a), aileron torsion 23.349(b)), flaps (23.345), asymmetric wing masses | Implemented, unreleased (`alder tail`, `ground`, `engine`, `roll`, `flaps`) |
+| Fuselage shear, bending and torsion by station with per-component breakdown, cabin pressure (23.365(d)), emergency landing (23.561(b)) | Implemented, unreleased (`alder fuselage`) |
 | FEA export: neutral nodal-load model, Nastran BDF, CalculiX; then all targets; wing box margin check | M2 |
-| Control surface loads, fuselage loads, Part 25 tail and ground loads, MIL clause-by-clause requirements (need the source pages) | Planned (M3) |
+| Control surface loads, Part 25 vertical tail and dynamic gust loads, MIL clause-by-clause requirements (need the source pages) | Planned (M3) |
 | Detailed weight and balance (AVIDES keeps the basic version) | Planned |
 | Technical report export | In review |
 
@@ -130,7 +131,9 @@ alder vn examples/light_twin_far23.toml --svg out/
 alder loads examples/light_twin_far23.toml
 alder tail examples/light_twin_far23.toml
 alder ground examples/light_twin_gear_far23.toml
-alder roll examples/light_twin_far23.toml
+alder roll examples/light_twin_far23.toml --aileron 0.6:0.95:15
+alder fuselage examples/light_twin_gear_far23.toml
+alder ground examples/transport_far25.toml   # Part 25 gear
 ```
 
 Not yet released: `alder new` (template), the load commands above and `alder report`
