@@ -73,11 +73,30 @@ fn vertical_gust_is_symmetric_and_positive_magnitude() {
 }
 
 #[test]
-fn far25_is_refused_with_an_action() {
+fn far25_gets_balancing_and_unsymmetrical_cases() {
     let c =
         Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
     let v = vn::compute(&c).unwrap();
     let w = wing::compute(&c, &v).unwrap();
+    let t = tail::compute(&c, &v, &w).unwrap();
+    let un: Vec<_> = t.cases.iter().filter(|k| k.clause == "25.427(b)").collect();
+    assert!(!un.is_empty());
+    for k in un {
+        assert!((k.side_opposite_n / k.side_loaded_n - 0.8).abs() < 1e-12);
+    }
+    assert!(t
+        .cases
+        .iter()
+        .any(|k| k.clause.starts_with("25.331") && k.total_n != 0.0));
+}
+
+#[test]
+fn cert_basis_none_is_refused_with_an_action() {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let v = vn::compute(&c).unwrap();
+    let w = wing::compute(&c, &v).unwrap();
+    c.aircraft.cert_basis = alder_core::contract::CertBasis::None;
     let e = tail::compute(&c, &v, &w).unwrap_err();
     assert!(e[0].path == "aircraft.cert_basis" && !e[0].action.is_empty());
 }
