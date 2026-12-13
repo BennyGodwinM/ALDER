@@ -5,6 +5,7 @@
 
 pub mod atmosphere;
 pub mod contract;
+pub mod import;
 pub mod loading;
 pub mod manifest;
 pub mod plot;
