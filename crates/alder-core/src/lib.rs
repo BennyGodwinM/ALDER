@@ -5,6 +5,7 @@
 
 pub mod contract;
 pub mod manifest;
+pub mod update;
 
 /// The crate version, single source of truth for the CLI and the run manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

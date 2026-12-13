@@ -1,0 +1,22 @@
+# Planned windows for each milestone (estimates, not commitments).
+# The roadmap page reads these, then overlays live progress from GitHub issues.
+# A milestone's own due date on GitHub, if set, wins over `end` here.
+[[milestone]]
+number = 1
+start = 2026-12-13
+end = 2026-12-20
+
+[[milestone]]
+number = 2
+start = 2026-12-20
+end = 2027-01-17
+
+[[milestone]]
+number = 3
+start = 2027-01-17
+end = 2027-02-14
+
+[[milestone]]
+number = 4
+start = 2027-02-14
+end = 2027-03-14
