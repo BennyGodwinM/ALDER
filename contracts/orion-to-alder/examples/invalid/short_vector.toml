@@ -1,0 +1,28 @@
+# Must be rejected: lift_dir has two components.
+schema_version = "0.1"
+[producer]
+tool = "ORION"
+tool_version = "0"
+openfoam_flavour = "esi"
+openfoam_version = "v2406"
+[case]
+name = "bad"
+solver = "simpleFoam"
+result_time = 1
+[frame]
+lift_dir = [0.0, 1.0]
+drag_dir = [1.0, 0.0, 0.0]
+pitch_axis = [0.0, 1.0, 0.0]
+centre_of_rotation_m = [0.0, 0.0, 0.0]
+[reference]
+area_m2 = 1.0
+length_m = 1.0
+speed_ms = 1.0
+density_kgm3 = 1.0
+[coefficients]
+cl = 0.1
+cd = 0.1
+cm_pitch = 0.0
+[[provenance]]
+covers = "coefficients"
+basis = "computed"
