@@ -1,0 +1,28 @@
+name: Release check
+# Tests the release scripts, and requires a CHANGELOG section whenever the version is bumped.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  release-check:
+    name: release-check
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Release scripts
+        run: scripts/test-release-scripts.sh
+      - name: Version bump needs notes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          old=$(git show "$BASE:Cargo.toml" | scripts/version.sh /dev/stdin)
+          new=$(scripts/version.sh)
+          if [[ "$old" != "$new" ]]; then
+            echo "Version bump $old -> $new"
+            scripts/release-notes.sh "$new"
+          fi

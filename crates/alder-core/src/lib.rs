@@ -3,6 +3,8 @@
 //! ALDER orchestrates existing open-source tools and AVIDES/StokesFOAM results into consistent,
 //! traceable structural loads. It is not a solver. The data contract lives in `contract` (M0).
 
+pub mod update;
+
 /// The crate version, single source of truth for the CLI and the run manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
