@@ -1,0 +1,385 @@
+//! Contract types. Unknown fields are rejected so a typo never silently drops data.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Contract {
+    /// Must equal [`super::SCHEMA_VERSION`] in major version.
+    pub schema_version: String,
+    pub aircraft: Aircraft,
+    #[serde(default)]
+    pub frame: Frame,
+    #[serde(default)]
+    pub surfaces: Vec<Surface>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuselage: Option<Fuselage>,
+    pub speeds: Speeds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aero: Option<Aero>,
+    pub mass: Mass,
+    #[serde(default)]
+    pub propulsion: Vec<Propulsor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gear: Option<Gear>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure: Option<Structure>,
+    /// One entry per producing tool or hand-edited file.
+    #[serde(default)]
+    pub provenance: Vec<Provenance>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    #[default]
+    GaNormal,
+    GaUtility,
+    GaAerobatic,
+    Commuter,
+    Transport,
+    Fighter,
+    Uav,
+    Evtol,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CertBasis {
+    Far23,
+    Cs23,
+    AstmF3116,
+    Far25,
+    Cs25,
+    /// No regulation: user-defined load factors and speeds.
+    #[default]
+    None,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Aircraft {
+    pub name: String,
+    #[serde(default)]
+    pub category: Category,
+    #[serde(default)]
+    pub cert_basis: CertBasis,
+    /// Amendment or revision of the basis, e.g. "Amdt 23-64" or "CS-23 Amdt 5". Required for any basis but `none`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert_amendment: Option<String>,
+    /// AVIDES layout kind (conventional, canard, tandem_wing, ...), kept as text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lift_system: Option<String>,
+    pub mtow_kg: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    /// Wing root leading edge (AVIDES convention for its beam model).
+    #[default]
+    WingRootLeadingEdge,
+    Nose,
+    Datum,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Frame {
+    #[serde(default)]
+    pub origin: Origin,
+    /// Fixed by the contract: "x_aft_y_right_z_up". Present so a file states it explicitly.
+    #[serde(default = "default_axes")]
+    pub axes: String,
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Frame {
+            origin: Origin::default(),
+            axes: default_axes(),
+        }
+    }
+}
+
+pub fn default_axes() -> String {
+    "x_aft_y_right_z_up".to_string()
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceKind {
+    Wing,
+    Htail,
+    Vtail,
+    Canard,
+    Strut,
+    Boom,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Surface {
+    pub name: String,
+    pub kind: SurfaceKind,
+    /// Reference (planform) area of the whole surface, both sides (m2).
+    pub area_m2: f64,
+    /// Full span, tip to tip (m). For a vertical surface, the height.
+    pub span_m: f64,
+    pub taper: f64,
+    pub sweep_le_deg: f64,
+    #[serde(default)]
+    pub dihedral_deg: f64,
+    #[serde(default)]
+    pub incidence_deg: f64,
+    /// Root leading-edge position in the contract frame (m).
+    pub root_le_m: [f64; 3],
+    /// Chordwise position of the structural (elastic) axis as a fraction of local chord.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elastic_axis_frac: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub airfoil: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thickness_ratio: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Fuselage {
+    pub length_m: f64,
+    pub max_width_m: f64,
+    pub max_height_m: f64,
+    pub pressurised: bool,
+    /// Cabin pressure differential at limit (Pa), required when `pressurised`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta_p_pa: Option<f64>,
+    /// Stations along the fuselage: x (m) with section width and height (m).
+    #[serde(default)]
+    pub stations: Vec<FuselageStation>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FuselageStation {
+    pub x_m: f64,
+    pub width_m: f64,
+    pub height_m: f64,
+}
+
+/// Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Speeds {
+    pub vs1_eas_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vs0_eas_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub va_eas_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vb_eas_ms: Option<f64>,
+    pub vc_eas_ms: f64,
+    pub vd_eas_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vf_eas_ms: Option<f64>,
+    /// Design cruise altitude (m).
+    pub design_altitude_m: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Aero {
+    pub cl_max_clean: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_max_neg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_max_takeoff: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_max_landing: Option<f64>,
+    /// Whole-aircraft lift-curve slope per radian.
+    pub cl_alpha_per_rad: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cm0: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cm_alpha_per_rad: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cd0: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub k1: Option<f64>,
+    /// Sectional distributions per surface (from StokesFOAM, AVL or VSPAERO).
+    #[serde(default)]
+    pub sectional: Vec<SectionalDistribution>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SectionalDistribution {
+    pub surface: String,
+    /// Source tool and case id, so the result traces back to a run.
+    pub source: String,
+    /// Reference CL the sectional values were computed at.
+    pub at_cl: f64,
+    /// Span stations as fraction of semi-span, 0 at root, 1 at tip; strictly increasing.
+    pub eta: Vec<f64>,
+    /// Section lift coefficient times local chord over reference chord (cl c / c_ref).
+    pub cl_c_over_cref: Vec<f64>,
+    #[serde(default)]
+    pub cm_c4: Vec<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MassGroup {
+    Structure,
+    Propulsion,
+    Systems,
+    Equipment,
+    Fuel,
+    Payload,
+    Crew,
+    Passengers,
+    Baggage,
+    Other,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MassItem {
+    pub name: String,
+    pub group: MassGroup,
+    pub mass_kg: f64,
+    pub position_m: [f64; 3],
+    /// Own inertia about its centre (kg m2): [Ixx, Iyy, Izz, Ixz]. Absent means a point mass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inertia_kgm2: Option<[f64; 4]>,
+    /// Variable items (fuel, payload) take part in loading conditions.
+    #[serde(default)]
+    pub variable: bool,
+}
+
+/// A named loading condition: a total, a CG and inertias (or the items that make it).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LoadingCondition {
+    pub name: String,
+    pub mass_kg: f64,
+    pub cg_m: [f64; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inertia_kgm2: Option<[f64; 4]>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Mass {
+    pub items: Vec<MassItem>,
+    #[serde(default)]
+    pub conditions: Vec<LoadingCondition>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PropulsorKind {
+    Piston,
+    Turboprop,
+    Turbofan,
+    Turbojet,
+    Electric,
+    Rotor,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Propulsor {
+    pub name: String,
+    pub kind: PropulsorKind,
+    pub position_m: [f64; 3],
+    pub mass_kg: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_w: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thrust_n: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prop_diameter_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rpm: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GearType {
+    Tricycle,
+    Taildragger,
+    Bicycle,
+    Skid,
+    Retractable,
+    None,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GearLeg {
+    pub name: String,
+    pub position_m: [f64; 3],
+    pub stroke_m: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Gear {
+    pub kind: GearType,
+    #[serde(default)]
+    pub legs: Vec<GearLeg>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Material {
+    pub name: String,
+    pub youngs_modulus_pa: f64,
+    pub poisson: f64,
+    pub density_kgm3: f64,
+    pub yield_pa: f64,
+    pub ultimate_pa: f64,
+    /// Where the allowables come from (e.g. "MMPDS-2023 Table 3.2.3.0(b1)"). Required: no unsourced allowables.
+    pub allowable_source: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Structure {
+    /// Ultimate factor on limit. Default 1.5.
+    #[serde(default = "default_factor")]
+    pub ultimate_factor: f64,
+    #[serde(default)]
+    pub materials: Vec<Material>,
+}
+
+fn default_factor() -> f64 {
+    1.5
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    Computed,
+    Measured,
+    /// Estimated by a method or a person; flagged in every report that uses it.
+    Estimated,
+    Digitised,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Provenance {
+    /// Section or field path this entry covers, e.g. "mass.items" or "aero.sectional".
+    pub covers: String,
+    pub tool: String,
+    pub tool_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_file_sha256: Option<String>,
+    pub basis: Basis,
+}

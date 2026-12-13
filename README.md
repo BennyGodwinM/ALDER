@@ -2,10 +2,13 @@
 
 # ALDER
 
-**Airframe Loads, Design Envelopes and Reporting.** A workflow tool that turns your aircraft
-definition (from [AVIDES](https://github.com/BennyGodwinM/AVIDES)) and aerodynamics (from
+**Airframe Loads, Design Envelopes and Reporting.** A workflow tool that turns an aircraft
+definition (hand-written, or imported from [AVIDES](https://github.com/BennyGodwinM/AVIDES)) and aerodynamics (hand-entered, from
 [StokesFOAM](https://github.com/BennyGodwinM/StokesFOAM) or other open-source tools) into
 consistent, traceable structural loads for primary airframe structure.
+
+ALDER is standalone: its native input is a plain TOML or JSON contract file you can write by hand.
+AVIDES and StokesFOAM are supported through optional importers, never required.
 
 ALDER is not a solver. It wraps existing open-source tools, records every input, tool version and
 regulation clause behind each result, and exports to FEA formats.
@@ -16,7 +19,7 @@ Docs: <https://bennygodwinm.github.io/alder/> · Roadmap: <https://bennygodwinm.
 
 ## Use
 
-    cargo run -p alder-cli -- --version
+    cargo run -p alder-cli -- validate examples/light_twin_far23.toml
 
 ## Layout
 
