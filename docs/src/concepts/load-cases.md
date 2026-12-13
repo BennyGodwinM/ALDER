@@ -154,3 +154,17 @@ Reports list each equation with its verification status. The V-n, tail, ground a
 carry a recorded check (document, pages, date) in `alder_core::verification`: the equation was
 compared with the rendered printed page of the 14 CFR 2017 edition. This checks the transcription, not
 the results. Equations without a recorded check, such as the Schrenk distribution, are reported as not verified.
+
+## Flaps-extended conditions (14 CFR 23.345)
+
+`alder flaps <contract>` needs `speeds.vf_eas_ms` and `aero.cl_max_landing`. It checks that VF is at least
+1.4 VS and 1.8 VSF (23.345(b)), and gives the n = 2.0 manoeuvre points (FA where the flap stall line meets 2.0,
+FF at VF) and the 25 ft/s up and down gust points at VF (23.345(a), gust factor of 23.341(c)), for every loading condition.
+The head-on gust with slipstream (23.345(d)) is not modelled.
+
+## Rolling conditions (14 CFR 23.349)
+
+`alder roll <contract>` takes the wing loads at condition A and applies 100 % of the semispan airload on one
+side and 75 % on the other (acrobatic: 60 %, conditions A and F). It reports each side's root loads and the rolling
+moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; the aileron
+conditions of 23.349(b) are not modelled.

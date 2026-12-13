@@ -6,11 +6,13 @@
 pub mod atmosphere;
 pub mod contract;
 pub mod engine;
+pub mod flaps;
 pub mod ground;
 pub mod import;
 pub mod loading;
 pub mod manifest;
 pub mod plot;
+pub mod rolling;
 pub mod tail;
 pub mod units;
 pub mod update;
