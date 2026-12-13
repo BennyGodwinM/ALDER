@@ -30,12 +30,29 @@ the variable groups (fuel, payload, ...) removed. The envelope is computed for e
 gust load factor rises as weight falls and the stall boundary moves with weight
 (23.321(b)(2)-(3), 23.343(a)).
 
+### V-n diagram (14 CFR Part 25)
+
+Set `cert_basis = "far25"` and `category = "transport"` (see `examples/transport_far25.toml`).
+
+| Item | Clause |
+| --- | --- |
+| Positive limit load factor `2.1 + 24000/(W+10000)`, not below 2.5, not above 3.8 (W = MTOW, lb) | 25.337(b) |
+| Negative limit -1.0 to VC, then linear to 0 at VD | 25.333(b), 25.337(b) |
+| VA at least VS1 sqrt(n); VB from VS1 sqrt(1 + Kg Uref VC a / (498 W/S)); VC at least VB + 1.32 Uref | 25.335(c), (d), (a)(2) |
+
+**The gust part is a preliminary estimate, not a compliance method.** 25.341 requires a dynamic
+analysis: discrete 1-cos gusts of tuned gradient length and continuous turbulence on the flexible
+aircraft. ALDER gives a rigid quasi-static envelope with Uref (56 ft/s at sea level, 44 ft/s at
+15,000 ft, 20.86 ft/s at 60,000 ft, half at VD) and Fg = 1. Use it to size a first envelope and to
+see which weight governs; every result carries a warning saying so. The VD margin of 25.335(b)
+(upset analysis) is not checked.
+
 ### What is not covered yet
 
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The
   envelope is the same shape, but ALDER warns when the contract names a later amendment: confirm
   your accepted means of compliance.
-- CS-23, Part 25 and CS-25 bases are refused with a message; flaps (23.345) are not included.
+- CS-23 and CS-25 bases are refused with a message; flaps (23.345) are not included.
 - CN max is taken equal to CL max; the gust slope `a` is the whole-aircraft lift-curve slope.
 
 ## Wing root shear, bending and torque

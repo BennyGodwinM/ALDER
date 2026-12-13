@@ -1,0 +1,87 @@
+# SYNTHETIC EXAMPLE. Every number is a placeholder chosen to be self-consistent, not taken from
+# AVIDES or a real aircraft. All provenance entries say "estimated".
+schema_version = "0.1"
+
+[aircraft]
+name = "Example regional transport"
+category = "transport"
+cert_basis = "far25"
+cert_amendment = "Amdt 25-141"
+layout = "conventional"
+mtow_kg = 20000.0
+
+[frame]
+origin = "wing_root_leading_edge"
+axes = "x_aft_y_right_z_up"
+
+[[surfaces]]
+name = "wing"
+kind = "wing"
+area_m2 = 55.0
+span_m = 26.0
+taper = 0.35
+sweep_le_deg = 20.0
+dihedral_deg = 3.0
+root_le_m = [0.0, 0.0, 0.0]
+elastic_axis_frac = 0.4
+airfoil = "supercritical"
+thickness_ratio = 0.12
+
+[[surfaces]]
+name = "htail"
+kind = "htail"
+area_m2 = 11.0
+span_m = 8.5
+taper = 0.4
+sweep_le_deg = 28.0
+root_le_m = [14.0, 0.0, 1.5]
+
+[speeds]
+vs1_eas_ms = 56.0
+va_eas_ms = 110.0
+vc_eas_ms = 150.0
+vd_eas_ms = 175.0
+design_altitude_m = 7000.0
+
+[aero]
+cl_max_clean = 1.4
+cl_max_neg = 0.9
+cl_alpha_per_rad = 5.2
+
+[[mass.items]]
+name = "structure"
+group = "structure"
+mass_kg = 9000.0
+position_m = [8.0, 0.0, 0.0]
+
+[[mass.items]]
+name = "engines"
+group = "propulsion"
+mass_kg = 2600.0
+position_m = [3.0, 0.0, -0.8]
+
+[[mass.items]]
+name = "systems and equipment"
+group = "systems"
+mass_kg = 3200.0
+position_m = [7.0, 0.0, 0.3]
+
+[[mass.items]]
+name = "fuel"
+group = "fuel"
+mass_kg = 3200.0
+position_m = [7.5, 0.0, 0.0]
+variable = true
+
+[[mass.items]]
+name = "payload"
+group = "payload"
+mass_kg = 2000.0
+position_m = [8.0, 0.0, 0.3]
+variable = true
+
+[[provenance]]
+covers = "all"
+tool = "hand-written synthetic example"
+tool_version = "0"
+basis = "estimated"
