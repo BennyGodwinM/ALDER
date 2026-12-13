@@ -1,0 +1,133 @@
+# Contracts and requirements
+
+Maintained in ALDER only. ALDER does not write to AVIDES, ORION or the interface-contracts
+repository: the session that manages contracts and requirements reads this file. Refreshed every
+night at midnight (America/Los_Angeles) and whenever a requirement changes.
+
+**Rules for this file**
+- Every requirement says *why* it exists. Every addition or removal is logged in the History at the
+  end with its reason. Nothing is deleted silently: removed items move to "Removed".
+- **Status**: `complete` (delivered and checked), `in progress` (work or review under way), `open`
+  (nobody has delivered it), `proposed` (written down for the other tool's owner to decide).
+- **ALDER priority** follows ALDER's own progress, not the other tool's: **P1** = needed for
+  milestone M1 (0.1.0: V-n diagram plus wing root shear, bending and torque per critical case),
+  **P2** = M2 (0.2.0 and later load cases), **P3** = later. The "source priority" is what the
+  requirement's author gave it and is kept where it differs.
+- Reasons are ALDER's. Where a number or equation comes from a source page, the source is named
+  where it is used, not here.
+
+Last refreshed: 2026-12-13 (first version). Verified against: ALDER main after PR 22; AVIDES list of
+2026-12-13; ORION list of 2026-12-13. Not verified: nothing here was run against a real AVIDES or ORION
+export, because neither exporter exists.
+
+## 1. What ALDER provides
+
+| ID | ALDER provides | Why | Priority | Status |
+|---|---|---|---|---|
+| AL-01 | Native input contract (TOML or JSON), `alder validate`, fixed SI units and axes, every error names a field and the next step | ALDER must work standalone and be robust enough for industry use; a hand-written file is the primary input | P1 | complete (M0) |
+| AL-02 | Run manifest: SHA-256 of the exact input, ALDER and schema versions | A result must trace to its exact input | P1 | complete (M0) |
+| AL-03 | JSON Schema generated from the Rust types, a vendored copy with golden examples in `contracts/alder-contract/`, tests that keep them equal | The schema and the code that reads files cannot drift; other tools can validate before sending | P1 | in progress (PR 21) |
+| AL-04 | CI check that the vendored schema equals the released copy in interface-contracts | Detects drift between ALDER and the contracts session's copy | P2 | in progress. It skips with a warning until the secret `CONTRACTS_READ_TOKEN` exists |
+| AL-05 | AVIDES importer (`alder import avides`): reads today's files or an `avides-to-alder` export, writes a draft contract and lists gaps; never invents a value | ALDER reuses sizing and mass data without making AVIDES a dependency | P1 | complete |
+| AL-06 | ORION importer for sectional loads, `alder import orion` (alias `alder import stokesfoam` kept) | Spanwise loads for wing root shear and bending; the tool was renamed | P2 | in progress (rename, see section 4) |
+| AL-07 | V-n envelope and wing root shear, bending and torque per critical case, with clause citations | First milestone | P1 | open (M1) |
+| AL-08 | Per-component load breakdown | A project requirement: loads are reported by component | P2 | open |
+| AL-09 | FEA load export to all targets | Project requirement; later milestones | P3 | open |
+
+## 2. What ALDER needs from AVIDES (exchange `avides-to-alder`)
+
+Source: AVIDES requirement list AV-01 to AV-14 (2026-12-13). AVIDES's purpose is sizing, so every item is
+a report of data it already computes; ALDER asks for no new solver features. Component positions, CG
+envelope, inertias, engine installation and gear are **not** requested: a sizing tool does not hold
+them, so they belong in ALDER's native input (these are the importer's gaps).
+
+| ID | Requirement | Why | Source priority | ALDER priority | Status |
+|---|---|---|---|---|---|
+| AV-01 | `acd export alder <project>` writes the exchange file (TOML or JSON), SI only | Today ALDER takes `solution.json`, the project TOML and V-n JSON by hand; one versioned export is traceable | P1 | P2 | proposed. ALDER already reads today's files, so M1 does not wait for it |
+| AV-02 | Export converts imperial and display units to SI, component weights lb to kg | The contract is SI only; mixed units are the commonest loads error | P1 | P1 | proposed. ALDER's importer converts lb to kg itself meanwhile |
+| AV-03 | Record `project_file_sha256` and AVIDES version | A loads result must trace to the exact sizing input | P1 | P1 | proposed |
+| AV-04 | Fail with a named next step when `[loads]` is absent or the design point is infeasible | The category cannot be guessed; ALDER never invents values. ALDER's importer needs `[loads].category` or `--category` today | P1 | P1 | proposed |
+| AV-05 | `gaps` lists only ALDER contract paths AVIDES cannot supply | Users must know what to fill in; AVIDES must not guess | P1 | P1 | proposed. ALDER's importer builds the list itself today |
+| AV-06 | Export V-n results: n_max, n_min, Vs1, VA, VB, VC, VD, gust profile and altitude (0.2 adds `vb_eas_ms`) | M1 is V-n; ALDER needs VB for gust and cross-checks its own envelope against AVIDES's | P1 | P1 | proposed |
+| AV-07 | Export wing geometry (span, AR, taper, quarter-chord sweep, dihedral, MAC), tail areas and arm, fuselage length and diameter as a new `geometry` object (0.2), flagging a defaulted fuselage size, marked `estimated` | Wing span and planform are the biggest import gaps and are needed for root loads | P1 | P1 | proposed |
+| AV-08 | Export design CG, neutral point and aft CG limit as fractions of MAC in a new `balance` object (0.2) | Coarse weight and balance stays in AVIDES; ALDER uses it only as a seed for its own detailed W&B | P2 | P2 | proposed |
+| AV-09 | Export whole-aircraft CL-alpha as `aero.cl_alpha_per_rad` (0.2) from `[loads]` if set, else the `[stability]` estimate, with the source named | Gust loads need it | P1 | P1 | proposed |
+| AV-10 | Export Tier 2 component weights with method and equation reference per line, negative credits kept and flagged | Per-component load breakdown is a project requirement; positions come from ALDER | P1 | P2 | proposed |
+| AV-11 | Export the aero source (`constraint_inputs`, `aero_buildup`, `aero_cfd`); leave out the buildup polar because it is not a stored input | Avoids passing a polar the exporter cannot reproduce | P2 | P3 | proposed |
+| AV-12 | Provenance entries (computed or estimated) per section | Industry traceability; ALDER carries them into reports | P1 | P1 | proposed |
+| AV-13 | Example project and a CLI test that checks the output against the contract schema | Keeps AVIDES and the contract in step | P2 | P3 | proposed |
+| AV-14 | CHANGELOG line, docs page and `acd export` reference entry | AVIDES's own docs and changelog gates | P2 | P3 | proposed |
+
+Open point from the AVIDES list: the two bomber categories have no ALDER equivalent. The importer maps
+them to `other` and flags it (complete on ALDER's side).
+
+## 3. What ALDER needs from ORION (exchange `orion-to-alder`)
+
+Source: ORION requirement list ORN-1 to ORN-11 (2026-12-13). ORION keeps parsing raw OpenFOAM files;
+ALDER reads only the exchange file. Nothing about `writeFields` output on OpenFOAM v2406 or 11 has been
+observed, so ORN-3's preferred source is a plan, not a fact. Dropped on purpose: any structural
+calculation in ORION (shear and bending are ALDER's purpose).
+
+| ID | Source pri | Requirement | Why | ALDER priority | Status |
+|---|---|---|---|---|---|
+| ORN-1 | P0 | ORION writes the ALDER exchange file from a solved case (per-patch pressure and viscous force and moment, coefficients, reference values, frame, provenance with source hashes), e.g. `orion export alder <case> --out <file>` | ALDER cannot read raw `forces.dat` layouts reliably; ORION already does | P2 | proposed |
+| ORN-2 | P0 | The same export carries `sectional_loads` per surface (normal force and moment per metre of span at stations eta, `axis_frac_chord`, `integrated_normal_force_n`, `integration_tolerance`); this is ORION's ADV-27 | Root shear, bending and torque from CFD need the spanwise distribution. M1 uses ALDER's own lift distribution, so this is M2 | P2 | proposed |
+| ORN-3 | P0 | Sections integrated from per-face forces (the `forces` function object with `writeFields yes`); fallback boundary `p` only, marked pressure-only and `estimated` | Agrees with `forces.dat` by construction, which makes the 0.5 percent target reachable; a p-only rebuild misses viscous drag | P2 | proposed |
+| ORN-4 | P0 | Exported integral is checked against the `forces.dat` total of the same patch and time; relative error written as `integration_tolerance`; export fails above 0.5 percent with a named next action | ADV-27.1 acceptance, and ALDER cross-checks the same number | P2 | proposed |
+| ORN-5 | P1 | User chooses per surface: patch group matching the ALDER surface name, span axis, root plane, chord and normal directions, station count, half or full model. Defaults: span = pitch axis, chord = drag direction, normal = lift direction, 20 stations, full model; half model mirrors and says so | Wrong for twisted, swept or half-model wings without them; a defaulted guess must be visible | P2 | proposed |
+| ORN-6 | P1 | Moment per span about `axis_frac_chord` of the local chord about the pitch axis, nose-up positive | ALDER does not map the moment distribution yet; a stated convention lets it do so without guessing | P2 | proposed |
+| ORN-7 | P1 | `case.converged` from ORION's numerical-trust checks; unconverged cases are exported but flagged | ALDER marks loads from an unconverged case as estimated (done on ALDER's side) | P2 | proposed |
+| ORN-8 | P1 | Reading solver output while OpenFOAM is still writing must not corrupt the export | Export is likely to run during a live solve | P3 | proposed |
+| ORN-9 | P1 | Verification on a real OpenFOAM v2406 case and an OpenFOAM 11 case, plus stub-backend tests; say which flavour was verified | `forces.dat` layouts differ; only one flavour has been tried | P2 | proposed |
+| ORN-10 | P2 | `producer.tool` is `ORION` (the old contract fixed it to `StokesFOAM`). **This is a contract requirement for the contracts session**, see CR-01 | The tool was renamed; a producer field that says otherwise is wrong in the file | P1 for the rename in ALDER | in progress (ALDER accepts both) |
+| ORN-11 | P2 | Exchange file is plain JSON, SI, written atomically (temp file then rename) | Crash-safe, matches ORION conventions | P3 | proposed |
+
+## 4. Requirements for the contracts session
+
+ALDER does not edit interface-contracts. These are what ALDER needs the contracts session to decide.
+
+| ID | Requirement | Why | ALDER priority | Status |
+|---|---|---|---|---|
+| CR-01 | Rename `stokesfoam-to-alder` to `orion-to-alder`; `producer.tool` is the constant `ORION`. ALDER accepts both `ORION` and `StokesFOAM` until the contracts session retires the old value (ORN-10 suggested one minor version of overlap) | StokesFOAM was renamed ORION. A proposal exists in interface-contracts PR 14, left as it was written | P1 | proposed |
+| CR-02 | `avides-to-alder` 0.2.0, additive: optional `geometry`, `balance`, `aero.cl_alpha_per_rad`, `loads.vb_eas_ms` | AV-06, AV-07, AV-08, AV-09 need somewhere to go | P1 | proposed |
+| CR-03 | `alder-contract` 0.1.1 released (the omitted `[frame]` default fix) | The generated schema must match the merged types | P1 | complete |
+| CR-04 | Keep the exchange contracts free of anything ALDER would have to infer: every default is stated, every gap is listed | ALDER never invents a value | P1 | complete (as of 0.1.x) |
+| CR-05 | A contract version registry ALDER can pin: ALDER pins `alder-contract` 0.1, `orion-to-alder` 0.1 | A reader accepts the same major with an equal or older minor | P2 | complete (registry exists) |
+
+## 5. ALDER-side importer gaps (not for other tools)
+
+From the importer documentation. These close inside ALDER or in the user's own supplement file.
+
+| ID | Item | Why | Priority | Status |
+|---|---|---|---|---|
+| IM-01 | Pitching-moment distribution from ORION is not mapped (needs the local chord) | Wing torque needs it; waits for ORN-6's convention | P2 | open |
+| IM-02 | An export with only coefficients is refused | The contract holds lift-curve slope and drag polar, not single-point CL and CD | P3 | complete (by design) |
+| IM-03 | Certification basis is not taken from AVIDES | AVIDES does not hold it; guessing a basis would be a certification error | P1 | complete (by design) |
+| IM-04 | AVIDES `n_max` and `n_min` are shown in a note, not copied | ALDER derives load factors from the basis | P1 | complete |
+| IM-05 | Positions, CG range, inertias, elastic axes, engines, gear, fuselage sections are gaps the user supplies | Data a sizing tool does not hold | P1 | complete (gap list printed) |
+| IM-06 | Read the `avides-to-alder` 0.2 fields (`geometry`, `balance`, `cl_alpha_per_rad`, `vb_eas_ms`) when they exist | Closes the wing span and planform gap automatically | P2 | open (waits for CR-02) |
+
+## 6. Removed
+
+Nothing removed yet.
+
+## 7. History (every addition and removal, with its reason)
+
+| Date | Change | Reason |
+|---|---|---|
+| 2026-12-13 | File created with sections 1 to 5 | The project rule is that ALDER keeps its own contracts and requirements file and the contracts session reads it |
+| 2026-12-13 | AV-01 to AV-14 added as received | The AVIDES exporter proposal needs ALDER's priorities and status; reasons kept as the author wrote them |
+| 2026-12-13 | ORN-1 to ORN-11 added as received | Same, for ORION |
+| 2026-12-13 | AV-01, AV-10, AV-11, AV-13, AV-14 set to ALDER priority P2 or P3 | ALDER already reads today's AVIDES files, so M1 (V-n and root loads) does not wait on an exporter |
+| 2026-12-13 | ORN-1 to ORN-9 set to ALDER priority P2 or P3 | M1 uses ALDER's own lift distribution; CFD sectional loads arrive with M2 |
+| 2026-12-13 | CR-01 added from ORN-10 | The tool was renamed; the contract field is the contracts session's to change |
+| 2026-12-13 | CR-03 marked complete | `alder-contract` 0.1.1 was released after the Frame default fix |
+| 2026-12-13 | `stokesfoam-to-alder` renamed `orion-to-alder` throughout; old importer name kept as an alias | The tool was renamed ORION |
+
+## 8. How this file is refreshed
+
+Every night at midnight America/Los_Angeles a scheduled task re-reads ALDER main (code, CHANGELOG,
+issues and the milestone plan), the two requirement lists, and the importer documentation, then:
+updates statuses, re-orders ALDER priorities by the current milestone, adds a History row for every
+addition or removal with the reason, and opens a small pull request against ALDER main. It never
+writes to any other repository.

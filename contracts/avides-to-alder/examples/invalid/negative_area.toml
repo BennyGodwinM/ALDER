@@ -1,0 +1,15 @@
+# Must be rejected: wing area must be positive.
+schema_version = "0.1"
+unit_system = "SI"
+[producer]
+tool = "AVIDES"
+tool_version = "0"
+project_name = "x"
+[aircraft]
+category = "fighter"
+[sizing]
+mtow_kg = 1.0
+wing_area_m2 = -3.0
+[[provenance]]
+covers = "sizing"
+basis = "computed"
