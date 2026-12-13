@@ -84,7 +84,7 @@ pub fn inertias(c: &Contract, cond: &Condition) -> (f64, f64) {
     (iyy, izz)
 }
 
-fn x_ac_horizontal(s: &Surface) -> (f64, f64) {
+pub(crate) fn x_ac_horizontal(s: &Surface) -> (f64, f64) {
     let l = s.taper;
     let cr = 2.0 * s.area_m2 / (s.span_m * (1.0 + l));
     let mac = 2.0 / 3.0 * cr * (1.0 + l + l * l) / (1.0 + l);
@@ -95,7 +95,7 @@ fn x_ac_horizontal(s: &Surface) -> (f64, f64) {
     )
 }
 
-fn x_ac_vertical(s: &Surface) -> (f64, f64) {
+pub(crate) fn x_ac_vertical(s: &Surface) -> (f64, f64) {
     let l = s.taper;
     let cr = 2.0 * s.area_m2 / (s.span_m * (1.0 + l));
     let mac = 2.0 / 3.0 * cr * (1.0 + l + l * l) / (1.0 + l);

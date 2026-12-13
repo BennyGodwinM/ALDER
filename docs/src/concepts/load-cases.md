@@ -169,6 +169,25 @@ side and 75 % on the other (acrobatic: 60 %, conditions A and F). It reports eac
 moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; the aileron
 conditions of 23.349(b) are not modelled.
 
+## Fuselage loads
+
+`alder fuselage <contract> [--json out.json]` needs a `[fuselage]` section (stations give the x range) and works
+from the wing and tail loads. It reports, per case, shear and bending by station and the contribution of each load
+(every mass item, the wing root reaction, the tail) at the station of largest bending:
+
+* **Symmetric flight**: one case per governing wing-load case. The free body is the wing root reaction (force and
+  pitching moment), the balancing tail load, and the inertia of every mass item the wing does not carry. The force and moment
+  closure is reported (about 0 % when the wing, tail and mass positions agree); the diagram is stepped because items are point masses.
+* **Pressure, 23.365(d)**: axial force (ellipse area) and hoop line load at 1.33 times the relief valve setting
+  (`fuselage.delta_p_pa`), read from the printed page. Combination with flight loads (23.365(a)) is left to the stress analysis.
+* **Emergency landing, 23.561(b)**: ultimate forces on crew and passengers (3.0 g up, 9.0 g forward, 1.5 g side) and on
+  baggage, payload and equipment (3.0, 18.0, 4.5 g), by item, plus a forward axial-force diagram. Which items sit in the
+  cabin is decided by mass group; check the list.
+* **Vertical tail (Part 23)**: lateral shear, yaw bending and torsion for each `alder tail` vertical-tail case, with the
+  airplane free body accelerated in sway, yaw and roll (point masses, no aerodynamic damping, axis at CG height).
+
+Part 25 gets the flight cases; its pressure, emergency-landing and lateral clauses are not implemented.
+
 ## User-defined envelope (military and special requirements)
 
 Set `cert_basis = "none"` and give the limits on the command line:

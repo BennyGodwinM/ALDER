@@ -7,6 +7,7 @@ pub mod atmosphere;
 pub mod contract;
 pub mod engine;
 pub mod flaps;
+pub mod fuselage;
 pub mod ground;
 pub mod import;
 pub mod loading;
