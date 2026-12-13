@@ -18,10 +18,11 @@ const USAGE: &str = "Usage:
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
              --cert-amendment <text>
-  alder fea <contract.toml|.json> --out <dir> [--format nastran|all] [--level limit|ultimate]
+  alder fea <contract.toml|.json> --out <dir> [--format nastran,calculix,abaqus,ansys|all] [--level limit|ultimate]
             [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
   alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
-               [--author <text>] [--date <text>] [--title <text>]";
+               [--author <text>] [--date <text>] [--title <text>]
+               [--fea nastran,calculix,abaqus,ansys|all] [--fea-level limit|ultimate]";
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Error: {msg}\n{USAGE}");
@@ -346,6 +347,8 @@ fn report_cmd(args: &[String]) -> i32 {
     };
     let (mut out, mut results, mut formats) = (None, None, String::from("all"));
     let mut opts = alder_report::Options::default();
+    let mut fea: Option<String> = None;
+    let mut fea_level = alder_fea::Level::Limit;
     let mut i = 1;
     while i < args.len() {
         let val = |i: usize| -> &String {
@@ -359,6 +362,11 @@ fn report_cmd(args: &[String]) -> i32 {
             "--author" => opts.author = Some(val(i).clone()),
             "--date" => opts.date = Some(val(i).clone()),
             "--title" => opts.title = Some(val(i).clone()),
+            "--fea" => fea = Some(val(i).clone()),
+            "--fea-level" => {
+                fea_level = alder_fea::Level::parse(val(i))
+                    .unwrap_or_else(|| usage_error("--fea-level is limit or ultimate"))
+            }
             other => usage_error(&format!("unknown argument '{other}'")),
         }
         i += 2;
@@ -435,6 +443,18 @@ fn report_cmd(args: &[String]) -> i32 {
                             .results
                             .extend(alder_report::wing_manifest_records(&w, est));
                         alder_report::add_wing(&mut loads, &w);
+                        if let Some(f) = &fea {
+                            match write_fea_for_report(&w, f, fea_level, &out) {
+                                Ok((exports, recs)) => {
+                                    loads.fea_exports.extend(exports);
+                                    manifest.results.extend(recs);
+                                }
+                                Err(e) => {
+                                    eprintln!("Error: {e}");
+                                    return 1;
+                                }
+                            }
+                        }
                     }
                     Err(issues) => {
                         eprintln!("Note: wing loads not included in the report:");
@@ -929,6 +949,69 @@ fn fea_cmd(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+/// Write the FEA files next to the report and describe them for the report and the manifest.
+fn write_fea_for_report(
+    w: &alder_core::wing::WingLoads,
+    formats: &str,
+    level: alder_fea::Level,
+    out: &str,
+) -> Result<
+    (
+        Vec<alder_report::FeaExport>,
+        Vec<alder_core::manifest::ResultRecord>,
+    ),
+    String,
+> {
+    let fmts: Vec<alder_fea::Format> = if formats == "all" {
+        alder_fea::Format::ALL.to_vec()
+    } else {
+        formats
+            .split(',')
+            .map(|f| {
+                alder_fea::Format::parse(f.trim()).ok_or_else(|| {
+                    format!(
+                        "unknown FEA format '{f}'. Use nastran, calculix, abaqus, ansys or all."
+                    )
+                })
+            })
+            .collect::<Result<_, _>>()?
+    };
+    let model = alder_fea::from_wing(
+        w,
+        &alder_fea::Options {
+            level,
+            ..Default::default()
+        },
+    )?;
+    let files = alder_fea::write_files(&model, &fmts, std::path::Path::new(out), false)?;
+    let mut exports = Vec::new();
+    let mut recs = Vec::new();
+    for f in files {
+        let name = f
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let verification = match f.format {
+            alder_fea::Format::CalculixInp => "statically equivalent to the wing loads (tested); the card syntax was run in CalculiX 2.21 with --check-model; this file itself was not run",
+            alder_fea::Format::NastranBdf => "statically equivalent to the wing loads (tested); not run in a Nastran-family solver",
+            _ => "statically equivalent to the wing loads (tested); not run in this solver",
+        };
+        recs.push(alder_core::manifest::ResultRecord {
+            id: format!("fea.{}", f.format.id()),
+            source: "ALDER nodal-load model on the elastic axis (alder-fea)".into(),
+            uses_estimated_inputs: false,
+            verification: verification.into(),
+        });
+        exports.push(alder_report::FeaExport {
+            format: f.format.id().into(),
+            file: name,
+            sha256: f.sha256,
+        });
+    }
+    Ok((exports, recs))
 }
 
 fn fmt(v: &alder_core::update::Version) -> String {

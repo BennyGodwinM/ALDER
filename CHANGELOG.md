@@ -12,6 +12,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- FEA export: CalculiX `.inp`, Abaqus `.inp` and ANSYS APDL writers, and `alder report --fea` writes the files next to the report with hashes in section 10 and manifest records. The CalculiX check deck was run in CalculiX 2.21 and matches the closed-form cantilever deflection within 1 %.
 - `alder fea`: nodal-load model on the wing elastic axis (new crate `alder-fea`) and a Nastran bulk-data writer (large-field `GRID*`, `FORCE*`, `MOMENT*`, one load set per critical case, limit or ultimate, optional runnable reaction-check deck). `WingLoads` now carries the elastic-axis x and z.
 - `alder loads` accepts `cert_basis = "far25"`; gust cases carry a warning that they come from the preliminary rigid gust estimate.
 - `alder vn` for 14 CFR Part 25 (`cert_basis = "far25"`, category `transport`): exact manoeuvre envelope (25.333, 25.335, 25.337) plus a preliminary rigid gust estimate clearly flagged as not a 25.341 compliance method. Example `examples/transport_far25.toml`.

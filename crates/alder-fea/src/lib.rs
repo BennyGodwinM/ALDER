@@ -15,6 +15,8 @@
 
 use alder_core::wing::WingLoads;
 
+pub mod ansys;
+pub mod inp;
 pub mod nastran;
 
 /// Which load level is written.
@@ -260,24 +262,41 @@ pub(crate) fn header_lines(m: &NodalLoadModel, tool: &str) -> Vec<String> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     NastranBdf,
+    CalculixInp,
+    AbaqusInp,
+    AnsysApdl,
 }
 
 impl Format {
-    pub const ALL: [Format; 1] = [Format::NastranBdf];
+    pub const ALL: [Format; 4] = [
+        Format::NastranBdf,
+        Format::CalculixInp,
+        Format::AbaqusInp,
+        Format::AnsysApdl,
+    ];
     /// Id used in the report (`FeaExport.format`).
     pub fn id(self) -> &'static str {
         match self {
             Format::NastranBdf => "nastran_bdf",
+            Format::CalculixInp => "calculix_inp",
+            Format::AbaqusInp => "abaqus_inp",
+            Format::AnsysApdl => "ansys",
         }
     }
     pub fn file_name(self) -> &'static str {
         match self {
             Format::NastranBdf => "alder_fea_nastran.bdf",
+            Format::CalculixInp => "alder_fea_calculix.inp",
+            Format::AbaqusInp => "alder_fea_abaqus.inp",
+            Format::AnsysApdl => "alder_fea_ansys.mac",
         }
     }
     pub fn parse(s: &str) -> Option<Format> {
         match s {
             "nastran" | "bdf" | "nastran_bdf" => Some(Format::NastranBdf),
+            "calculix" | "ccx" | "calculix_inp" => Some(Format::CalculixInp),
+            "abaqus" | "abaqus_inp" => Some(Format::AbaqusInp),
+            "ansys" | "apdl" => Some(Format::AnsysApdl),
             _ => None,
         }
     }
@@ -295,6 +314,9 @@ pub struct Written {
 pub fn render(m: &NodalLoadModel, f: Format, check_model: bool) -> String {
     match f {
         Format::NastranBdf => nastran::write(m, &nastran::NastranOptions { check_model }),
+        Format::CalculixInp => inp::write(m, inp::Dialect::CalculiX, check_model),
+        Format::AbaqusInp => inp::write(m, inp::Dialect::Abaqus, check_model),
+        Format::AnsysApdl => ansys::write(m, check_model),
     }
 }
 

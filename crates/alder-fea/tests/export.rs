@@ -94,3 +94,35 @@ fn bdf_text_round_trips_to_the_same_loads() {
         assert!((s.root_shear_n - k).abs() < 1e-5 * k.abs().max(1.0));
     }
 }
+
+#[test]
+fn every_format_carries_every_case_and_every_load() {
+    use alder_fea::{render, Format};
+    let w = wing();
+    let m = from_wing(&w, &Options::default()).unwrap();
+    let nz: usize = m
+        .sets
+        .iter()
+        .flat_map(|s| &s.loads)
+        .map(|l| {
+            [l.fz_n, l.mx_nm, l.my_nm]
+                .iter()
+                .filter(|v| **v != 0.0)
+                .count()
+        })
+        .sum();
+    let cal = render(&m, Format::CalculixInp, false);
+    assert_eq!(cal.matches("*STEP").count(), m.sets.len());
+    let abq = render(&m, Format::AbaqusInp, false);
+    assert_eq!(abq.matches("*Step,").count(), m.sets.len());
+    let ans = render(&m, Format::AnsysApdl, false);
+    assert_eq!(ans.matches("LSWRITE").count(), m.sets.len());
+    assert_eq!(ans.lines().filter(|l| l.starts_with("F,")).count(), nz);
+    let loads = |t: &str| {
+        t.lines()
+            .filter(|l| l.split(',').count() == 3 && l.starts_with("10"))
+            .count()
+    };
+    assert_eq!(loads(&cal), nz);
+    assert_eq!(loads(&abq), nz);
+}
