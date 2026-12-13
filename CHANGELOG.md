@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Fixed
+- Documentation site links use the case-sensitive Pages path `/ALDER/`.
+
 ### Added
 - User guide (mdBook) and Gantt roadmap built from GitHub milestones and issues, deployed to GitHub Pages on every merge to main and refreshed hourly. ALDER is documented as standalone, with AVIDES and StokesFOAM imports optional.
 - Project scaffold: Rust workspace (`alder-core`, `alder-cli`), CI, docs gate, brand assets.

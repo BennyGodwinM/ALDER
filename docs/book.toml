@@ -14,4 +14,4 @@ edit-url-template = "https://github.com/BennyGodwinM/ALDER/edit/main/docs/{path}
 additional-css = ["theme/alder.css"]
 default-theme = "light"
 preferred-dark-theme = "navy"
-site-url = "/alder/book/"
+site-url = "/ALDER/book/"
