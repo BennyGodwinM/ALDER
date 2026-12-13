@@ -3,6 +3,7 @@
 use crate::results::*;
 use alder_core::manifest::ResultRecord;
 use alder_core::vn::{PointKind, VnResult};
+use alder_core::wing::WingLoads;
 
 const VN_FORMULA_NOTE: &str =
     "as implemented in alder-core::vn; the page check against the printed regulation is recorded in that module's documentation, not repeated by the report";
@@ -146,4 +147,107 @@ pub fn merge_missing(base: &mut LoadsResults, auto: LoadsResults) {
         base.cases = auto.cases;
         base.methods.extend(auto.methods);
     }
+}
+
+const WING_NOTE: &str =
+    "as implemented in alder-core::wing; the report did not check it against the source page";
+
+fn case_id(condition: &str, point: &str) -> String {
+    format!("vn.{}.{}", condition.replace(' ', "-"), point)
+}
+
+/// Add the wing spanwise loads (`alder loads`) to `out`. The load cases are the governing V-n
+/// points already present (same ids), so only the distributions, the root breakdown and the method
+/// are added.
+pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
+    for c in &w.cases {
+        let id = case_id(&c.condition, &c.point);
+        out.components.push(ComponentLoads {
+            component: w.surface.clone(),
+            case_id: id.clone(),
+            stations: c
+                .stations
+                .iter()
+                .enumerate()
+                .map(|(i, s)| Station {
+                    eta: w.eta[i],
+                    y_m: w.y_m[i],
+                    shear_n: s.shear_n,
+                    bending_nm: s.bending_nm,
+                    torque_nm: s.torsion_nm,
+                })
+                .collect(),
+        });
+        for k in &c.components {
+            out.root_breakdown.push(RootBreakdown {
+                component: w.surface.clone(),
+                case_id: id.clone(),
+                contributor: k.name.clone(),
+                shear_n: k.root.shear_n,
+                bending_nm: k.root.bending_nm,
+                torque_nm: k.root.torsion_nm,
+            });
+        }
+    }
+    let mut limitations = vec![format!(
+        "Section moment coefficient about the quarter chord: {} ({}).",
+        w.cm_ac, w.cm_ac_basis
+    )];
+    for i in &w.issues {
+        limitations.push(format!("{}: {}. {}", i.path, i.message, i.action));
+    }
+    out.methods.push(Method {
+        id: "wing".into(),
+        name: format!("Wing spanwise loads, quasi-static ({})", w.surface),
+        equations: vec![
+            Equation {
+                id: "E-W1".into(),
+                name: "Schrenk spanwise lift distribution".into(),
+                expression: "l(y) = (L / S) (c(y) + c_ell(y)) / 2; c_ell(y) = (4 S / (pi b)) sqrt(1 - (2y/b)^2)".into(),
+                symbols: vec![
+                    ("l".into(), "lift per unit span (N/m)".into()),
+                    ("L".into(), "wing lift (N)".into()),
+                    ("S".into(), "wing area (m2)".into()),
+                    ("b".into(), "span (m)".into()),
+                    ("c(y)".into(), "local chord (m)".into()),
+                ],
+                source: format!("O. Schrenk, NACA TM 948 (1940), {WING_NOTE}"),
+                verified_against: None,
+            },
+            Equation {
+                id: "E-W2".into(),
+                name: "Inertia relief".into(),
+                expression: "w_i = - n g m_i for each wing-carried mass item".into(),
+                symbols: vec![("n".into(), "load factor".into()), ("m_i".into(), "mass of item i (kg)".into())],
+                source: format!("statics (definition), {WING_NOTE}"),
+                verified_against: None,
+            },
+            Equation {
+                id: "E-W3".into(),
+                name: "Shear, bending moment and torsion as resultants outboard of a station".into(),
+                expression: "V(y) = sum of outboard vertical loads; M(y) = sum of outboard moments about the elastic axis at y".into(),
+                symbols: vec![("V".into(), "shear (N)".into()), ("M".into(), "moment (N.m)".into())],
+                source: "statics (definition)".into(),
+                verified_against: Some("definition".into()),
+            },
+        ],
+        assumptions: w.assumptions.clone(),
+        limitations,
+    });
+}
+
+/// Manifest records for the wing results: one per case root load.
+pub fn wing_manifest_records(w: &WingLoads, uses_estimated_inputs: bool) -> Vec<ResultRecord> {
+    w.cases
+        .iter()
+        .map(|c| ResultRecord {
+            id: format!("{}.root", case_id(&c.condition, &c.point)),
+            source: format!(
+                "{}; Schrenk (NACA TM 948, 1940) spanwise lift; statics",
+                c.clause
+            ),
+            uses_estimated_inputs,
+            verification: "computed by alder loads; not compared with an independent tool".into(),
+        })
+        .collect()
 }

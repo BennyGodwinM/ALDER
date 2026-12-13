@@ -11,6 +11,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- `alder report` includes the wing spanwise shear, bending moment and torsion (from `alder loads`) in the component-loads and critical-case sections: envelope figures, root load by case, root load by contributor for the critical cases, one manifest record per case, and `alder_report_results.json` with every distribution.
 - `alder loads`: wing spanwise loads and root shear, bending moment and torsion (limit and ultimate) for every governing V-n point, with tail balance, Schrenk or user-supplied lift distribution, inertia relief, per-component breakdown, SVG plots and JSON. Contract schema 0.2 (additive): `spanwise` on mass items, `cm_ac` on surfaces.
 - `alder report` also writes the run manifest (`alder_report_manifest.json`) next to the report and a LaTeX source (`--format tex`, figures via the `svg` package; not compiled in CI).
 - `alder vn`: V-n diagram (manoeuvre and gust envelope) per 14 CFR Part 23 (23.333, 23.335, 23.337, 23.341) for every loading condition built from the mass items, with clause citations, governing points, SVG plots and JSON output. ISA atmosphere and unit conversions.
