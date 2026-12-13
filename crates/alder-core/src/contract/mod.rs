@@ -48,3 +48,12 @@ impl Contract {
         serde_json::to_string_pretty(self).expect("contract serialises to JSON")
     }
 }
+
+/// JSON Schema of the contract, generated from the types above. Carries the schema version as
+/// `x-schema-version`. The copy in `contracts/alder-contract/schema.json` is checked against this
+/// by a test, and against the interface-contracts repository in CI.
+pub fn schema_json() -> String {
+    let mut v = serde_json::to_value(schemars::schema_for!(Contract)).expect("schema is JSON");
+    v["x-schema-version"] = SCHEMA_VERSION.into();
+    serde_json::to_string_pretty(&v).expect("schema serialises") + "\n"
+}

@@ -57,3 +57,23 @@ jobs:
           toolchain: ${{ env.MSRV }}
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --locked
+  contract-sync:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: contract matches interface-contracts
+    runs-on: ubuntu-latest
+    env:
+      CONTRACTS_READ_TOKEN: ${{ secrets.CONTRACTS_READ_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare vendored contract with the released one
+        run: |
+          if [ -z "$CONTRACTS_READ_TOKEN" ]; then
+            echo "::warning title=contract-sync skipped::Secret CONTRACTS_READ_TOKEN is not set, so the vendored contract was not compared with interface-contracts."
+            exit 0
+          fi
+          v=$(cat contracts/alder-contract/VERSION)
+          git clone --depth 1 --branch "alder-contract-v$v" \
+            "https://x-access-token:${CONTRACTS_READ_TOKEN}@github.com/BennyGodwinM/interface-contracts" /tmp/ic
+          diff -r contracts/alder-contract/examples /tmp/ic/contracts/alder-contract/examples
+          diff contracts/alder-contract/schema.json /tmp/ic/contracts/alder-contract/schema.json
+          diff contracts/alder-contract/VERSION /tmp/ic/contracts/alder-contract/VERSION

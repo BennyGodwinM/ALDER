@@ -36,3 +36,16 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 Every error names the field path and what to do next. The optional manifest records the SHA-256 of
 the exact input bytes, the ALDER version and the schema version. Exit codes: 0 valid, 1 invalid
 or unreadable, 2 bad invocation.
+
+## Schema and compatibility
+
+The contract has a JSON Schema generated from the same Rust types ALDER reads, so the two cannot
+drift. The schema, its semantic version and golden examples are vendored in
+`contracts/alder-contract/`. The versioned source for all of Benny's tool contracts
+(ALDER, AVIDES export, StokesFOAM export) is the private `interface-contracts` repository.
+Minor versions are additive and major versions are breaking. A reader accepts the same major
+version with an equal or older minor; ALDER never fetches the schema while running.
+
+To change the contract: edit the types, run `ALDER_BLESS=1 cargo test -p alder-core --test schema`,
+bump `contracts/alder-contract/VERSION` as the compatibility rules say, and make the matching
+change in the interface-contracts repository.

@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `alder-core` generates the contract JSON Schema (schemars). A vendored copy of the schema, version and golden examples lives in `contracts/alder-contract/`; tests keep it equal to the types, and CI compares it with the released copy in the interface-contracts repository. ALDER never fetches the schema at run time.
 - User guide (mdBook) and Gantt roadmap built from GitHub milestones and issues, deployed to GitHub Pages on every merge to main and refreshed hourly. ALDER is documented as standalone, with AVIDES and StokesFOAM imports optional.
 - Project scaffold: Rust workspace (`alder-core`, `alder-cli`), CI, docs gate, brand assets.
 - Native input contract v0.1 (TOML/JSON; an omitted `[frame]` defaults to the fixed axes) with validator, `alder validate`, and run manifest (input SHA-256, versions); synthetic example `examples/light_twin_far23.toml`. ALDER is standalone; AVIDES/StokesFOAM importers are optional adapters.

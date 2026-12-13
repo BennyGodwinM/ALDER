@@ -1,0 +1,36 @@
+# Smallest useful ALDER contract: a no-regulation UAV with one wing. Synthetic placeholder values.
+schema_version = "0.1"
+
+[aircraft]
+name = "Minimal UAV"
+category = "uav"
+cert_basis = "none"
+mtow_kg = 25.0
+
+[[surfaces]]
+name = "wing"
+kind = "wing"
+area_m2 = 1.2
+span_m = 3.0
+taper = 0.6
+sweep_le_deg = 0.0
+root_le_m = [0.0, 0.0, 0.0]
+
+[speeds]
+vs1_eas_ms = 17.0
+vc_eas_ms = 30.0
+vd_eas_ms = 42.0
+design_altitude_m = 500.0
+
+[mass]
+[[mass.items]]
+name = "everything"
+group = "other"
+mass_kg = 25.0
+position_m = [0.3, 0.0, 0.0]
+
+[[provenance]]
+covers = "all"
+tool = "hand-written synthetic example"
+tool_version = "0"
+basis = "estimated"
