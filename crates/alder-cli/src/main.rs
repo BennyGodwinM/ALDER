@@ -8,6 +8,7 @@ const USAGE: &str = "Usage:
   alder --version
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
+  alder import stokesfoam <export.toml|.json> --into <contract.toml> -o <out.toml>
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
@@ -82,8 +83,10 @@ fn validate_cmd(args: &[String]) -> i32 {
 /// supplement closes every gap), lists the gaps, and never invents a value.
 fn import_cmd(args: &[String]) -> i32 {
     use alder_core::import::{self, avides};
-    if args.first().map(String::as_str) != Some("avides") {
-        usage_error("import needs a source: avides");
+    match args.first().map(String::as_str) {
+        Some("avides") => {}
+        Some("stokesfoam") => return import_stokesfoam(&args[1..]),
+        _ => usage_error("import needs a source: avides or stokesfoam"),
     }
     let mut pos: Vec<&String> = Vec::new();
     let (mut out, mut project, mut solution, mut vn) = (None, None, None, None);
@@ -182,6 +185,56 @@ fn import_cmd(args: &[String]) -> i32 {
             }
             None => println!("wrote {out}: DRAFT with {} gap(s) to fill in a supplement (--supplement). It does not validate yet.", draft.gaps.len()),
         }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            1
+        }
+    }
+}
+
+/// `alder import stokesfoam <export> --into <contract> -o <out>`: adds sectional loads to a contract.
+fn import_stokesfoam(args: &[String]) -> i32 {
+    use alder_core::import::stokesfoam;
+    let (mut file, mut into, mut out) = (None, None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--into" => into = it.next().cloned(),
+            "-o" | "--out" => out = it.next().cloned(),
+            x if x.starts_with('-') => usage_error(&format!("unknown argument '{x}'")),
+            _ => file = Some(a.clone()),
+        }
+    }
+    let (Some(file), Some(into), Some(out)) = (file, into, out) else {
+        usage_error("import stokesfoam needs <export> --into <contract.toml> -o <out.toml>")
+    };
+    let run = || -> Result<(), String> {
+        let rd = |p: &str| {
+            std::fs::read_to_string(p)
+                .map_err(|e| format!("cannot read '{p}': {e}. Check the path and permissions."))
+        };
+        let t = rd(&file)?;
+        let ex = if file.ends_with(".json") {
+            stokesfoam::Export::from_json_str(&t)
+        } else {
+            stokesfoam::Export::from_toml_str(&t)
+        }
+        .map_err(|e| e.to_string())?;
+        let base = alder_core::import::read_table(&rd(&into)?, into.ends_with(".json"))
+            .map_err(|e| format!("'{into}': {e}"))?;
+        let draft = stokesfoam::import(&ex, &base).map_err(|e| e.to_string())?;
+        let c = alder_core::import::into_contract(&draft.table)
+            .map_err(|e| format!("result is not a contract: {e}"))?;
+        std::fs::write(&out, c.to_toml_string())
+            .map_err(|e| format!("cannot write '{out}': {e}. Choose a writable path."))?;
+        for n in &draft.notes {
+            println!("note: {n}");
+        }
+        println!("wrote {out}: aero.sectional updated. Run `alder validate {out}`.");
         Ok(())
     };
     match run() {

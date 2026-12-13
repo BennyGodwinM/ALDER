@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StokesFOAM to ALDER exchange",
+  "description": "Aerodynamic results one StokesFOAM case hands to the optional ALDER importer. Forces and coefficients mirror what StokesFOAM already reads from OpenFOAM (forces.dat on OpenFOAM 11, force.dat and moment.dat on ESI v2406, forceCoeffs.dat or coefficient.dat). `sectional_loads` is PLANNED (StokesFOAM requirement ADV-27, not built): it is in the schema so ALDER can be written against it. All values SI, in the CFD case frame given by `frame`; the importer rotates into the ALDER frame (x aft, y right, z up).",
+  "x-schema-version": "0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "producer", "case", "frame", "reference", "provenance"],
+  "anyOf": [
+    { "required": ["forces"] },
+    { "required": ["coefficients"] },
+    { "required": ["sectional_loads"] }
+  ],
+  "$defs": {
+    "vec3": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+    "unit_vec3": { "type": "array", "items": { "type": "number", "minimum": -1, "maximum": 1 }, "minItems": 3, "maxItems": 3, "description": "Unit direction in the case frame; the importer re-normalises and rejects a zero vector." }
+  },
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "tool_version", "openfoam_flavour", "openfoam_version"],
+      "properties": {
+        "tool": { "const": "StokesFOAM" },
+        "tool_version": { "type": "string" },
+        "git_commit": { "type": "string" },
+        "openfoam_flavour": { "enum": ["openfoam_org", "esi"], "description": "openfoam_org = Foundation (v11); esi = OpenCFD (v2406)." },
+        "openfoam_version": { "type": "string" }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "solver", "result_time"],
+      "properties": {
+        "name": { "type": "string" },
+        "solver": { "type": "string", "description": "e.g. simpleFoam." },
+        "cell_count": { "type": "integer", "minimum": 1 },
+        "result_time": { "type": "number", "description": "Solver time or iteration of the values below. Forces and moments are paired at this time." },
+        "converged": { "type": "boolean", "description": "Whether StokesFOAM's numerical-trust checks passed. ALDER flags results from an unconverged case." },
+        "alpha_deg": { "type": "number" },
+        "mach": { "type": "number", "minimum": 0 }
+      }
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lift_dir", "drag_dir", "pitch_axis", "centre_of_rotation_m"],
+      "properties": {
+        "lift_dir": { "$ref": "#/$defs/unit_vec3" },
+        "drag_dir": { "$ref": "#/$defs/unit_vec3" },
+        "pitch_axis": { "$ref": "#/$defs/unit_vec3" },
+        "centre_of_rotation_m": { "$ref": "#/$defs/vec3", "description": "Moment reference point (OpenFOAM CofR) in the case frame." }
+      }
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["area_m2", "length_m", "speed_ms", "density_kgm3"],
+      "properties": {
+        "area_m2": { "type": "number", "exclusiveMinimum": 0, "description": "Aref of forceCoeffs." },
+        "length_m": { "type": "number", "exclusiveMinimum": 0, "description": "lRef of forceCoeffs." },
+        "speed_ms": { "type": "number", "exclusiveMinimum": 0, "description": "magUInf." },
+        "density_kgm3": { "type": "number", "exclusiveMinimum": 0, "description": "rhoInf." }
+      }
+    },
+    "forces": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One entry per named wall patch plus, optionally, the whole model. Pressure and viscous parts are kept separate as StokesFOAM does (porous parts are not exported). Newtons and newton-metres about `frame.centre_of_rotation_m`.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["patch", "force_pressure_n", "force_viscous_n", "moment_pressure_nm", "moment_viscous_nm"],
+        "properties": {
+          "patch": { "type": "string", "description": "Patch name, or \"__total__\" for the whole model." },
+          "force_pressure_n": { "$ref": "#/$defs/vec3" },
+          "force_viscous_n": { "$ref": "#/$defs/vec3" },
+          "moment_pressure_nm": { "$ref": "#/$defs/vec3" },
+          "moment_viscous_nm": { "$ref": "#/$defs/vec3" }
+        }
+      }
+    },
+    "coefficients": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cl", "cd", "cm_pitch"],
+      "description": "Last complete row of forceCoeffs.dat (OpenFOAM 11: Time Cm Cd Cl) or coefficient.dat (ESI: Cd, Cl, CmPitch), read by header name.",
+      "properties": {
+        "cl": { "type": "number" },
+        "cd": { "type": "number" },
+        "cm_pitch": { "type": "number" },
+        "cs": { "type": "number" },
+        "cm_roll": { "type": "number" },
+        "cm_yaw": { "type": "number" }
+      }
+    },
+    "sectional_loads": {
+      "type": "array",
+      "minItems": 1,
+      "description": "PLANNED (StokesFOAM ADV-27). Surface loads integrated along the span of each lifting surface, for ALDER's spanwise distribution. The force sum must match the CFD total within the stated tolerance.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["surface", "eta", "normal_force_per_span_n_m", "moment_per_span_nm_m", "axis_frac_chord", "integrated_normal_force_n", "integration_tolerance"],
+        "properties": {
+          "surface": { "type": "string", "description": "Patch group or surface name; the importer matches it to an ALDER surface name." },
+          "eta": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 2, "description": "Stations as a fraction of semi-span, 0 at root; strictly increasing (checked by the importer, not expressible in JSON Schema)." },
+          "normal_force_per_span_n_m": { "type": "array", "items": { "type": "number" }, "minItems": 2, "description": "Force normal to the local chord plane per metre of span, same length as eta." },
+          "moment_per_span_nm_m": { "type": "array", "items": { "type": "number" }, "minItems": 2, "description": "Pitching moment per metre of span about the chordwise point `axis_frac_chord`, same length as eta." },
+          "axis_frac_chord": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chordwise moment reference as a fraction of local chord." },
+          "integrated_normal_force_n": { "type": "number", "description": "Integral of the distribution over the whole surface (both sides)." },
+          "integration_tolerance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Relative error of that integral against the CFD force (0.005 is the ADV-27.1 target)." }
+        }
+      }
+    },
+    "provenance": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["covers", "basis"],
+        "properties": {
+          "covers": { "type": "string" },
+          "basis": { "enum": ["computed", "measured", "estimated", "digitised"] },
+          "source_file": { "type": "string", "description": "e.g. postProcessing/wing_forces/0/forces.dat." },
+          "source_file_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}
