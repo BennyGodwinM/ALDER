@@ -1,0 +1,18 @@
+[package]
+name = "alder-cli"
+description = "ALDER command line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "alder"
+path = "src/main.rs"
+
+[dependencies]
+alder-core = { path = "../alder-core" }
+
+[lints]
+workspace = true

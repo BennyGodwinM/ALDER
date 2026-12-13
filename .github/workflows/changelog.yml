@@ -1,0 +1,24 @@
+name: Changelog
+# Behaviour changes need a CHANGELOG line, or the label `changelog-none`.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  changelog:
+    name: changelog
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          if [[ ",$LABELS," == *",changelog-none,"* ]]; then exit 0; fi
+          files=$(git diff --name-only "$BASE"...HEAD)
+          if ! grep -qE '^(crates/|docs/)' <<<"$files"; then exit 0; fi
+          grep -qE '^CHANGELOG.md$' <<<"$files" || { echo "::error title=Changelog::Add a line under [Unreleased] or label changelog-none."; exit 1; }

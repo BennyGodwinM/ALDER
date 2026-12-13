@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/alder-core", "crates/alder-cli"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+repository = "https://github.com/BennyGodwinM/ALDER"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

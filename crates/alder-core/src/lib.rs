@@ -1,0 +1,17 @@
+//! ALDER core (Airframe Loads, Design Envelopes and Reporting).
+//!
+//! ALDER orchestrates existing open-source tools and AVIDES/StokesFOAM results into consistent,
+//! traceable structural loads. It is not a solver. The data contract lives in `contract` (M0).
+
+/// The crate version, single source of truth for the CLI and the run manifest.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn version_is_semver() {
+        let parts: Vec<&str> = super::VERSION.split('.').collect();
+        assert_eq!(parts.len(), 3);
+        assert!(parts.iter().all(|p| p.parse::<u32>().is_ok()));
+    }
+}
