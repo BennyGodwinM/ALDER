@@ -167,3 +167,16 @@ fn example_critical_cases_are_physically_sensible() {
         .unwrap();
     assert!(min_t.value < 0.0);
 }
+
+#[test]
+fn far25_wing_loads_follow_the_vn_cases_and_warn_about_gust() {
+    let c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let v = vn::compute(&c).unwrap();
+    let w = compute(&c, &v).unwrap();
+    assert!(!w.cases.is_empty());
+    assert!(w.issues.iter().any(|i| i.path == "aircraft.cert_basis"));
+    // Vertical equilibrium at the root: at positive n the root shear is upward and positive.
+    let a = w.cases.iter().find(|k| k.point == "A").unwrap();
+    assert!(a.root.shear_n > 0.0 && a.root.mx_nm > 0.0);
+}

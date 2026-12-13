@@ -22,6 +22,7 @@ $ alder report my_aircraft.toml --results results.json --out report --format pdf
 | `alder_report_tables.csv` | Every table in long form: `table_id, caption, row, column, value` |
 | `alder_report.json` | The whole report as data |
 | `alder_report.tex` | LaTeX `article` source. Figures are the `figures/*.svg` files (written alongside), included with the `svg` package, which needs Inkscape: compile with `pdflatex --shell-escape`. The source is generated and tested for balance and escaping, but was not compiled in CI |
+| `alder_report_results.json` | The load results the report used (V-n, cases, every station of every case, root breakdown, methods). Feed it back with `--results` to rebuild the same report |
 | `alder_report_manifest.json` | The run manifest (inputs SHA-256, versions, one record per result with its source) |
 
 The report has no timestamp. Identical inputs give byte-identical output in every format. The date
@@ -45,6 +46,7 @@ and author are blank placeholders unless you pass `--date` and `--author`.
 
 ## What the report will not do
 
+- **Wing loads come from `alder loads`.** For a `far23` contract the report also computes the wing root and spanwise shear, bending moment and torsion for every governing V-n point. With more than six cases the figures show the envelope; the report lists each case's root load and, for the critical cases, the root load of each aerodynamic and inertia contributor. Station tables show 21 stations (first and last included); `alder_report_results.json` has all of them. The Schrenk and inertia-relief equations are listed as *not verified* by the report.
 - **V-n comes from `alder vn`.** For a `far23` contract the report computes the V-n envelope itself (one diagram per loading condition) unless `--results` supplies its own. Its equations are listed as *not verified* by the report, because the page check lives in the V-n module's documentation, and its engine warnings (for example the Amdt 23-64 note) are carried into the limitations.
 - **It invents nothing.** Sections 6 to 9 say "Pending. Not computed" until the run has results.
   Load-method equations appear only if the load engine reported them.
@@ -57,7 +59,7 @@ and author are blank placeholders unless you pass `--date` and `--author`.
 
 ## Results file
 
-`--results` reads a JSON file with `cases`, `vn`, `components`, `fea_exports` and `methods`, all in
+`--results` reads a JSON file with `cases`, `vn`, `components`, `root_breakdown`, `fea_exports` and `methods`, all in
 SI and limit loads. `examples/light_twin_far23_results_SYNTHETIC.json` shows the shape. **Its numbers
 are an illustration made for layout, not an ALDER result**, and every clause in it says so.
 

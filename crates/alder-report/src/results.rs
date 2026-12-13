@@ -15,6 +15,9 @@ pub struct LoadsResults {
     pub vn: Vec<VnDiagram>,
     #[serde(default)]
     pub components: Vec<ComponentLoads>,
+    /// Wing root load by contributor (aerodynamic and inertia components), per case.
+    #[serde(default)]
+    pub root_breakdown: Vec<RootBreakdown>,
     #[serde(default)]
     pub fea_exports: Vec<FeaExport>,
     /// The methods the load engine used, with their governing equations, assumptions and
@@ -119,6 +122,18 @@ pub struct ComponentLoads {
     pub component: String,
     pub case_id: String,
     pub stations: Vec<Station>,
+}
+
+/// One contributor's share of the root load of one component for one case.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RootBreakdown {
+    pub component: String,
+    pub case_id: String,
+    pub contributor: String,
+    pub shear_n: f64,
+    pub bending_nm: f64,
+    pub torque_nm: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
