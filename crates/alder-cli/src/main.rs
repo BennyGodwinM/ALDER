@@ -13,6 +13,7 @@ const USAGE: &str = "Usage:
     cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder tail <contract.toml|.json> [--json <out.json>]
+  alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
   alder roll <contract.toml|.json> [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
@@ -1007,6 +1008,111 @@ fn tail_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn fuselage_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("fuselage needs a contract file")
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    // Vertical-tail cases exist for Part 23 only; other bases get the flight cases without them.
+    let t = alder_core::tail::compute(&contract, &vn, &w).ok();
+    let f = match alder_core::fuselage::compute(&contract, &w, t.as_ref()) {
+        Ok(f) => f,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&f.issues);
+    println!(
+        "Fuselage loads, limit (ultimate = limit x factor, {}); x from {:.2} to {:.2} m",
+        f.ultimate_factor, f.x_nose_m, f.x_tail_m
+    );
+    println!("\n  case                                         plane     n   max shear N  at x m  max bending N m  at x m  closure F/M %");
+    for k in &f.cases {
+        println!(
+            "  {:<44} {:<8} {:>5.2} {:>12.0} {:>7.2} {:>16.0} {:>7.2}  {:>5.1}/{:<5.1}",
+            k.label,
+            k.plane,
+            k.n,
+            k.max_shear_n,
+            k.max_shear_x_m,
+            k.max_bending_nm,
+            k.max_bending_x_m,
+            100.0 * k.closure_force,
+            100.0 * k.closure_moment
+        );
+    }
+    if let Some(p) = f
+        .pressure
+        .iter()
+        .max_by(|a, b| a.axial_n.partial_cmp(&b.axial_n).unwrap())
+    {
+        println!(
+            "\n  23.365(d) pressure (1.33 x relief): axial {:.0} N, hoop {:.0} N/m at x = {:.2} m",
+            p.axial_n, p.hoop_n_per_m, p.x_m
+        );
+    }
+    if !f.crash_items.is_empty() {
+        println!("\n  23.561 emergency landing, ultimate inertia loads");
+        for it in &f.crash_items {
+            println!(
+                "  {:<32} {:<12} up {:>8.0} N  forward {:>8.0} N  side {:>8.0} N  {}",
+                it.name, it.group, it.up_n, it.forward_n, it.side_n, it.clause
+            );
+        }
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::fuselage::to_json(&f)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn loads_cmd(args: &[String]) -> i32 {
     let (args, user_limits) = extract_limits(args);
     let args = &args[..];
@@ -1213,6 +1319,7 @@ fn main() {
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
+        Some("fuselage") => std::process::exit(fuselage_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
