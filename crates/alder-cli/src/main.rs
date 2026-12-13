@@ -516,6 +516,21 @@ fn report_cmd(args: &[String]) -> i32 {
                             .results
                             .extend(alder_report::wing_manifest_records(&w, est));
                         alder_report::add_wing(&mut loads, &w);
+                        if contract.fuselage.is_some() {
+                            let tail = alder_core::tail::compute(&contract, &r, &w).ok();
+                            match alder_core::fuselage::compute(&contract, &w, tail.as_ref()) {
+                                Ok(fl) => {
+                                    manifest
+                                        .results
+                                        .extend(alder_report::fuselage_manifest_records(&fl, est));
+                                    alder_report::add_fuselage(&mut loads, &fl);
+                                }
+                                Err(issues) => {
+                                    eprintln!("Note: fuselage loads not included in the report:");
+                                    print_issues_to_stderr(&issues);
+                                }
+                            }
+                        }
                         if let Some(f) = &fea {
                             match write_fea_for_report(&w, f, fea_level, &out) {
                                 Ok((exports, recs)) => {

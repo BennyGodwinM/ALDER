@@ -294,3 +294,150 @@ fn vn_equations_unchecked(part: &str) -> Vec<Equation> {
             },
     ]
 }
+
+fn slug(label: &str) -> String {
+    label
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+/// Id of a fuselage case in the report results.
+pub fn fuselage_case_id(label: &str) -> String {
+    format!("fuselage.{}", slug(label))
+}
+
+/// Add the fuselage loads (`alder fuselage`): shear, bending and torque by station for every case
+/// (the station axis is the fuselage x position, `eta` the fraction of the length from the nose),
+/// the contributors at the section of largest bending, and the method with its page checks.
+pub fn add_fuselage(out: &mut LoadsResults, f: &alder_core::fuselage::FuselageLoads) {
+    let len = (f.x_tail_m - f.x_nose_m).max(1e-9);
+    // The report tables need every case on the same stations: use the union of all cases' stations
+    // and interpolate linearly (the sections lie just past each load, so the diagrams are piecewise linear).
+    let mut grid: Vec<f64> = f
+        .cases
+        .iter()
+        .flat_map(|k| k.sections.iter().map(|s| s.x_m))
+        .collect();
+    grid.sort_by(|a, b| a.total_cmp(b));
+    grid.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let at = |secs: &[alder_core::fuselage::Section], x: f64| -> (f64, f64, f64) {
+        let i = secs.partition_point(|s| s.x_m <= x);
+        if i == 0 {
+            let s = secs[0];
+            return (s.shear_n, s.bending_nm, s.torsion_nm);
+        }
+        if i == secs.len() {
+            let s = secs[i - 1];
+            return (s.shear_n, s.bending_nm, s.torsion_nm);
+        }
+        let (a, b) = (secs[i - 1], secs[i]);
+        let t = (x - a.x_m) / (b.x_m - a.x_m).max(1e-12);
+        let l = |u: f64, v: f64| u + t * (v - u);
+        (
+            l(a.shear_n, b.shear_n),
+            l(a.bending_nm, b.bending_nm),
+            l(a.torsion_nm, b.torsion_nm),
+        )
+    };
+    for k in f.cases.iter().filter(|k| !k.sections.is_empty()) {
+        let id = fuselage_case_id(&k.label);
+        out.components.push(ComponentLoads {
+            component: "fuselage".into(),
+            case_id: id.clone(),
+            stations: grid
+                .iter()
+                .map(|&x| {
+                    let (v, m, t) = at(&k.sections, x);
+                    Station {
+                        eta: (x - f.x_nose_m) / len,
+                        y_m: x,
+                        shear_n: v,
+                        bending_nm: m,
+                        torque_nm: t,
+                    }
+                })
+                .collect(),
+        });
+        for c in &k.components {
+            out.root_breakdown.push(RootBreakdown {
+                component: "fuselage".into(),
+                case_id: id.clone(),
+                contributor: c.name.clone(),
+                shear_n: c.shear_n,
+                bending_nm: c.bending_nm,
+                torque_nm: c.torsion_nm,
+            });
+        }
+    }
+    let mut equations = vec![Equation {
+        id: "E-F1".into(),
+        name: "Shear and bending moment as resultants forward of a station".into(),
+        expression: "V(x) = sum of loads forward of x; M(x) = sum of their moments about x (vertical and lateral free bodies in equilibrium)".into(),
+        symbols: vec![("V".into(), "shear (N)".into()), ("M".into(), "moment (N.m)".into())],
+        source: "statics (definition)".into(),
+        verified_against: Some("definition".into()),
+    }];
+    if f.pressure_delta_p_pa.is_some() {
+        let clause = format!("14 CFR {}", f.pressure_clause);
+        equations.push(Equation {
+            id: "E-F2".into(),
+            name: "Pressure differential load".into(),
+            expression: format!(
+                "axial N = {} dp A; hoop q = {} dp r",
+                f.pressure_factor, f.pressure_factor
+            ),
+            symbols: vec![
+                ("dp".into(), "maximum relief valve setting (Pa)".into()),
+                ("A".into(), "cross-section area (m2)".into()),
+                ("r".into(), "larger half-dimension (m)".into()),
+            ],
+            verified_against: alder_core::verification::describe(&clause),
+            source: clause,
+        });
+    }
+    if !f.crash_items.is_empty() {
+        let part25 = f.crash_items.iter().any(|i| i.clause.starts_with("25."));
+        let clause = if part25 {
+            "14 CFR 25.561(b)(3)"
+        } else {
+            "14 CFR 23.561(b)"
+        };
+        equations.push(Equation {
+            id: "E-F3".into(),
+            name: "Emergency landing inertia loads".into(),
+            expression: "F = n_dir m g for each occupant or cabin item, n_dir the ultimate factor of the clause for each direction".into(),
+            symbols: vec![("m".into(), "item mass (kg)".into())],
+            verified_against: alder_core::verification::describe(clause),
+            source: clause.into(),
+        });
+    }
+    let limitations = f
+        .issues
+        .iter()
+        .map(|i| format!("{}: {}. {}", i.path, i.message, i.action))
+        .collect();
+    out.methods.push(Method {
+        id: "fuselage".into(),
+        name: "Fuselage loads, quasi-static free bodies".into(),
+        equations,
+        assumptions: f.assumptions.clone(),
+        limitations,
+    });
+}
+
+/// Manifest records for the fuselage results: one per case.
+pub fn fuselage_manifest_records(
+    f: &alder_core::fuselage::FuselageLoads,
+    uses_estimated_inputs: bool,
+) -> Vec<ResultRecord> {
+    f.cases
+        .iter()
+        .map(|k| ResultRecord {
+            id: format!("{}.peak", fuselage_case_id(&k.label)),
+            source: format!("{}; statics", k.clause),
+            uses_estimated_inputs,
+            verification: "computed by alder fuselage; free body closes within the reported force and moment closure; not compared with an independent tool".into(),
+        })
+        .collect()
+}

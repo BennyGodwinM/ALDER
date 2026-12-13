@@ -46,7 +46,7 @@ and author are blank placeholders unless you pass `--date` and `--author`.
 5. **Certification basis and design speeds**, with the validation findings.
 6. **Load cases and clause citations**.
 7. **V-n diagram**.
-8. **Component loads**: shear, bending moment and torque along each component, per case.
+8. **Component loads**: shear, bending moment and torque along each component, per case. The wing and, when the contract has a `[fuselage]` section, the fuselage (station axis: x from the nose; `eta` is the fraction of the length) are included automatically.
 9. **Critical-case tables**: the largest magnitude per component and quantity, limit and ultimate.
 10. **FEA export references**: file, format and SHA-256 of each finite-element load file written.
 11. **Traceability and verification**: inputs hash, versions, tools, one record per result.
