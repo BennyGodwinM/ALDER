@@ -1,0 +1,137 @@
+//! Load results the report consumes. These are the *report-side* records: the M1 load engine
+//! fills them (or `alder report --results results.json` reads them). A report built without them
+//! states plainly that the results are not computed. All values are SI, **limit** loads, in the
+//! contract frame (x aft, y right, z up) unless the contract says otherwise.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LoadsResults {
+    #[serde(default)]
+    pub cases: Vec<LoadCase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vn: Option<VnDiagram>,
+    #[serde(default)]
+    pub components: Vec<ComponentLoads>,
+    #[serde(default)]
+    pub fea_exports: Vec<FeaExport>,
+    /// The methods the load engine used, with their governing equations, assumptions and
+    /// limitations. The report states only what is listed here, never more.
+    #[serde(default)]
+    pub methods: Vec<Method>,
+}
+
+/// One governing equation. `verified_against` names the source page it was checked against
+/// (document, amendment or edition, page, and who checked); `None` means it was not checked
+/// and the report says so.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Equation {
+    pub id: String,
+    pub name: String,
+    /// Plain-text form, e.g. `n_gust = 1 + K_g U_de V a / (498 W/S)`.
+    pub expression: String,
+    /// (symbol, meaning and unit)
+    #[serde(default)]
+    pub symbols: Vec<(String, String)>,
+    /// Regulation paragraph with amendment, or textbook edition and page.
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_against: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Method {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub equations: Vec<Equation>,
+    #[serde(default)]
+    pub assumptions: Vec<String>,
+    #[serde(default)]
+    pub limitations: Vec<String>,
+}
+
+/// One load case, e.g. "positive manoeuvre at VA".
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LoadCase {
+    /// Stable id, matches `ComponentLoads::case_id` and the manifest result id.
+    pub id: String,
+    pub name: String,
+    /// Regulation paragraph with amendment, or the formula source.
+    pub clause: String,
+    pub eas_ms: f64,
+    pub load_factor_n: f64,
+    pub mass_kg: f64,
+    #[serde(default)]
+    pub condition: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VnCurve {
+    pub name: String,
+    pub clause: String,
+    /// (EAS m/s, load factor n)
+    pub points: Vec<(f64, f64)>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VnCorner {
+    pub label: String,
+    pub eas_ms: f64,
+    pub n: f64,
+    pub clause: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VnDiagram {
+    pub curves: Vec<VnCurve>,
+    #[serde(default)]
+    pub corners: Vec<VnCorner>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Station {
+    /// Semi-span fraction, 0 at the root.
+    pub eta: f64,
+    pub y_m: f64,
+    pub shear_n: f64,
+    pub bending_nm: f64,
+    pub torque_nm: f64,
+}
+
+/// Shear, bending moment and torque along one component for one load case.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentLoads {
+    /// Contract surface name, or another primary-structure component name.
+    pub component: String,
+    pub case_id: String,
+    pub stations: Vec<Station>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FeaExport {
+    /// "nastran_bdf", "calculix_inp", "abaqus_inp" or "ansys".
+    pub format: String,
+    pub file: String,
+    pub sha256: String,
+}
+
+impl LoadsResults {
+    pub fn is_empty(&self) -> bool {
+        self.cases.is_empty()
+            && self.vn.is_none()
+            && self.components.is_empty()
+            && self.fea_exports.is_empty()
+            && self.methods.is_empty()
+    }
+}

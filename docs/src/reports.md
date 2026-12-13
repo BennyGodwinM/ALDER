@@ -1,0 +1,62 @@
+# Technical report export
+
+*Status: available (framework). Load sections fill in as the M1 load results land.*
+
+`alder report` writes a full technical report for one run, laid out like a NASA technical report
+and in the same style AVIDES uses for its design-review packages (cover, report documentation page,
+contents, numbered sections, appendices).
+
+```console
+$ alder report examples/light_twin_far23.toml --out report
+$ alder report my_aircraft.toml --results results.json --out report --format pdf,html --author "A. Name" --date "2026-12-13"
+```
+
+`--format` takes `md`, `html`, `pdf`, `xlsx`, `csv`, `json` or `all` (the default). Files written:
+
+| File | Contents |
+|---|---|
+| `alder_report.pdf` | The full report, A4, vector charts, contents with page numbers |
+| `alder_report.html` | The same, one self-contained page with inline SVG charts |
+| `alder_report.md` and `figures/*.svg` | Markdown with linked figures |
+| `alder_report.xlsx` | A Cover sheet, one sheet per table, and a Figures sheet with the chart data |
+| `alder_report_tables.csv` | Every table in long form: `table_id, caption, row, column, value` |
+| `alder_report.json` | The whole report as data |
+
+The report has no timestamp. Identical inputs give byte-identical output in every format. The date
+and author are blank placeholders unless you pass `--date` and `--author`.
+
+## Sections
+
+1. **Introduction**: background, purpose, scope, how the report is organised.
+2. **Governing equations and methods**: each equation with its source and verification status.
+3. **Assumptions and limitations**: the report's own, plus those each load method reported, plus
+   those that follow from this aircraft's inputs.
+4. **Aircraft description and input data**: aircraft, surfaces, mass, propulsion, gear, materials.
+5. **Certification basis and design speeds**, with the validation findings.
+6. **Load cases and clause citations**.
+7. **V-n diagram**.
+8. **Component loads**: shear, bending moment and torque along each component, per case.
+9. **Critical-case tables**: the largest magnitude per component and quantity, limit and ultimate.
+10. **FEA export references**: file, format and SHA-256 of each finite-element load file written.
+11. **Traceability and verification**: inputs hash, versions, tools, one record per result.
+12. **Open items**, then Appendix A (complete input listing), B (sources), C (nomenclature).
+
+## What the report will not do
+
+- **It invents nothing.** Sections 6 to 9 say "Pending. Not computed" until the run has results.
+  Load-method equations appear only if the load engine reported them.
+- **Equations carry their verification status.** An equation is listed as *verified against* a named
+  source page, or as *NOT verified against the source page*. An unverified equation is also listed
+  under Open items. Not verified means no check is recorded, not that the equation is wrong.
+- **Estimated and digitised inputs are labelled** wherever they appear.
+- **It does not compute loads.** The load engine does; the report presents its results and derives
+  only the critical-case table (the largest magnitude at the supplied stations).
+
+## Results file
+
+`--results` reads a JSON file with `cases`, `vn`, `components`, `fea_exports` and `methods`, all in
+SI and limit loads. `examples/light_twin_far23_results_SYNTHETIC.json` shows the shape. **Its numbers
+are an illustration made for layout, not an ALDER result**, and every clause in it says so.
+
+Each method lists its equations (`expression`, `source`, and `verified_against` only if the check
+was made), its assumptions and its limitations. The report prints them as given.

@@ -1,0 +1,65 @@
+use std::process::Command;
+
+fn alder() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_alder"))
+}
+
+#[test]
+fn report_writes_all_formats() {
+    let dir = std::env::temp_dir().join(format!("alder-cli-report-{}", std::process::id()));
+    let ex = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
+    let out = alder()
+        .args([
+            "report",
+            &format!("{ex}light_twin_far23.toml"),
+            "--results",
+            &format!("{ex}light_twin_far23_results_SYNTHETIC.json"),
+            "--out",
+            dir.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for f in [
+        "alder_report.pdf",
+        "alder_report.html",
+        "alder_report.md",
+        "alder_report.xlsx",
+        "alder_report_tables.csv",
+        "alder_report.json",
+    ] {
+        assert!(dir.join(f).exists(), "{f}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn report_rejects_bad_invocations_with_exit_2() {
+    assert_eq!(alder().args(["report"]).status().unwrap().code(), Some(2));
+    assert_eq!(
+        alder().args(["report", "x.toml"]).status().unwrap().code(),
+        Some(2)
+    );
+    assert_eq!(
+        alder()
+            .args(["report", "x.toml", "--out", "o", "--format", "doc"])
+            .status()
+            .unwrap()
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn report_missing_contract_exits_1_with_guidance() {
+    let out = alder()
+        .args(["report", "/nonexistent/x.toml", "--out", "/tmp/x"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Check the path"));
+}
