@@ -11,13 +11,15 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
-- `alder new <file>` writes a commented starter contract; `alder schema` prints the contract's JSON Schema, generated from the Rust types.
+- `alder loads`: wing spanwise loads and root shear, bending moment and torsion (limit and ultimate) for every governing V-n point, with tail balance, Schrenk or user-supplied lift distribution, inertia relief, per-component breakdown, SVG plots and JSON. Contract schema 0.2 (additive): `spanwise` on mass items, `cm_ac` on surfaces.
 - `alder vn`: V-n diagram (manoeuvre and gust envelope) per 14 CFR Part 23 (23.333, 23.335, 23.337, 23.341) for every loading condition built from the mass items, with clause citations, governing points, SVG plots and JSON output. ISA atmosphere and unit conversions.
 - Comprehensive README with badges and a project status and schedule section that a workflow regenerates hourly from the GitHub milestones, issues and `docs/roadmap.toml` (`scripts/readme_status.py`).
 - Optional StokesFOAM importer: `alder import stokesfoam <export> --into <contract> -o <out>` adds sectional loads from a `stokesfoam-to-alder` export to `aero.sectional`, with self-consistency notes and `estimated` provenance for unconverged cases.
 - Optional AVIDES importer: `alder import avides` reads AVIDES `solution.json` plus the project (and V-n JSON), or an `avides-to-alder` export, and writes a draft contract; missing fields are listed as gaps and closed with a `--supplement` file. Worked example and golden tests for `light_twin_far23` in `examples/avides/`.
+- Technical report export: `alder report` writes a NASA-style technical report (introduction, governing equations with verification status, assumptions and limitations, inputs, certification basis, load cases, V-n, component shear/bending/torque, critical cases, FEA export references, traceability, open items) as PDF, HTML, Markdown, XLSX, CSV and JSON. New `alder-report` crate. `alder report` includes the V-n envelope (computed by `alder vn`) automatically; sections still without results say they are not computed, and an optional results file overrides.
 - User guide (mdBook) and Gantt roadmap built from GitHub milestones and issues, deployed to GitHub Pages on every merge to main and refreshed hourly. ALDER is documented as standalone, with AVIDES and StokesFOAM imports optional.
 - Project scaffold: Rust workspace (`alder-core`, `alder-cli`), CI, docs gate, brand assets.
 - Native input contract v0.1 (TOML/JSON; an omitted `[frame]` defaults to the fixed axes) with validator, `alder validate`, and run manifest (input SHA-256, versions); synthetic example `examples/light_twin_far23.toml`. ALDER is standalone; AVIDES/StokesFOAM importers are optional adapters.
 - Release workflow: bumping the version on `main` tags `vX.Y.Z` and publishes a GitHub release with Windows, macOS (Apple silicon and Intel) and Linux assets, checksums, and the CHANGELOG section as notes.
 - Update check groundwork: `alder-core::update` (version comparison, release parsing, asset selection, WASM-safe) and `alder --check-update`.
+- `alder new <file>` writes a commented starter contract; `alder schema` prints the contract's JSON Schema, generated from the Rust types.

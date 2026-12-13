@@ -79,7 +79,7 @@ fn sha256_known_answer() {
 
 #[test]
 fn manifest_hashes_the_input_bytes() {
-    let m = RunManifest::new(EXAMPLE.as_bytes(), "0.1");
+    let m = RunManifest::new(EXAMPLE.as_bytes(), "0.2");
     assert_eq!(m.inputs_sha256, sha256_hex(EXAMPLE.as_bytes()));
     assert!(m.to_json_string().contains("alder_version"));
 }

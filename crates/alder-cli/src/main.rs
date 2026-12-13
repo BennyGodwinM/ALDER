@@ -10,12 +10,15 @@ const USAGE: &str = "Usage:
   alder schema   print the JSON Schema of the contract
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
+  alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import stokesfoam <export.toml|.json> --into <contract.toml> -o <out.toml>
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
-             --cert-amendment <text>";
+             --cert-amendment <text>
+  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json|all]
+               [--author <text>] [--date <text>] [--title <text>]";
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Error: {msg}\n{USAGE}");
@@ -321,6 +324,130 @@ fn import_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn print_issues_to_stderr(issues: &[alder_core::contract::Issue]) {
+    for i in issues {
+        eprintln!("  {}: {} -> {}", i.path, i.message, i.action);
+    }
+}
+
+fn report_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("report needs a contract file")
+    };
+    let (mut out, mut results, mut formats) = (None, None, String::from("all"));
+    let mut opts = alder_report::Options::default();
+    let mut i = 1;
+    while i < args.len() {
+        let val = |i: usize| -> &String {
+            args.get(i + 1)
+                .unwrap_or_else(|| usage_error(&format!("{} needs a value", args[i])))
+        };
+        match args[i].as_str() {
+            "--out" => out = Some(val(i).clone()),
+            "--results" => results = Some(val(i).clone()),
+            "--format" => formats = val(i).clone(),
+            "--author" => opts.author = Some(val(i).clone()),
+            "--date" => opts.date = Some(val(i).clone()),
+            "--title" => opts.title = Some(val(i).clone()),
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let Some(out) = out else {
+        usage_error("report needs --out <dir>")
+    };
+    let fmts: Vec<alder_report::Format> = if formats == "all" {
+        alder_report::Format::ALL.to_vec()
+    } else {
+        formats
+            .split(',')
+            .map(|f| {
+                alder_report::Format::parse(f)
+                    .unwrap_or_else(|| usage_error(&format!("unknown format '{f}'")))
+            })
+            .collect()
+    };
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("Error: cannot read '{path}': {e}. Check the path and permissions.");
+            return 1;
+        }
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let parsed = if path.ends_with(".json") {
+        Contract::from_json_str(&text)
+    } else {
+        Contract::from_toml_str(&text)
+    };
+    let contract = match parsed {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}. Fix the file and run 'alder report' again.");
+            return 1;
+        }
+    };
+    let loads = match results {
+        None => None,
+        Some(rp) => match std::fs::read_to_string(&rp)
+            .map_err(|e| format!("cannot read '{rp}': {e}"))
+            .and_then(|s| {
+                serde_json::from_str::<alder_report::LoadsResults>(&s)
+                    .map_err(|e| format!("'{rp}' is not a valid results file: {e}"))
+            }) {
+            Ok(r) => Some(r),
+            Err(e) => {
+                eprintln!("Error: {e}.");
+                return 1;
+            }
+        },
+    };
+    let mut manifest = RunManifest::new(&bytes, SCHEMA_VERSION);
+    let mut loads = loads.unwrap_or_default();
+    // Without V-n results of its own, the report computes the V-n envelope (alder vn).
+    if loads.vn.is_empty() && loads.cases.is_empty() {
+        match alder_core::vn::compute(&contract) {
+            Ok(r) => {
+                let est = contract.provenance.iter().any(|p| {
+                    matches!(
+                        p.basis,
+                        alder_core::contract::Basis::Estimated
+                            | alder_core::contract::Basis::Digitised
+                    )
+                });
+                manifest
+                    .results
+                    .extend(alder_report::vn_manifest_records(&r, est));
+                alder_report::merge_missing(&mut loads, alder_report::from_vn(&r));
+            }
+            Err(issues) => {
+                eprintln!("Note: V-n not included in the report:");
+                print_issues_to_stderr(&issues);
+            }
+        }
+    }
+    let report = alder_report::build(
+        &alder_report::Input {
+            contract: &contract,
+            manifest: &manifest,
+            results: Some(&loads),
+        },
+        &opts,
+    );
+    match alder_report::write_all(&report, std::path::Path::new(&out), &fmts) {
+        Ok(files) => {
+            for f in files {
+                println!("{}", f.display());
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("Error: {e}. Choose a writable output folder.");
+            1
+        }
+    }
+}
+
 /// `alder import stokesfoam <export> --into <contract> -o <out>`: adds sectional loads to a contract.
 fn import_stokesfoam(args: &[String]) -> i32 {
     use alder_core::import::stokesfoam;
@@ -371,6 +498,167 @@ fn import_stokesfoam(args: &[String]) -> i32 {
     }
 }
 
+fn loads_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("loads needs a contract file")
+    };
+    let mut svg_dir = None;
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--svg" => {
+                svg_dir = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--svg needs a directory"))
+                        .clone(),
+                )
+            }
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&vn.issues) + print_issues(&w.issues);
+    println!(
+        "Wing root loads, {} ({} critical cases, limit loads; ultimate = {} x limit, 23.303)",
+        w.surface,
+        w.cases.len(),
+        w.ultimate_factor
+    );
+    println!("section cm_ac {:.3} ({})", w.cm_ac, w.cm_ac_basis);
+    println!(
+        "\n  case                              V m/s      n   shear kN  bending kNm  torsion kNm"
+    );
+    for c in &w.cases {
+        println!(
+            "  {:<32} {:>6.1} {:>6.2} {:>9.2} {:>12.2} {:>12.2}",
+            c.label,
+            c.v_eas_ms,
+            c.n,
+            c.root.shear_n / 1e3,
+            c.root.bending_nm / 1e3,
+            c.root.torsion_nm / 1e3
+        );
+    }
+    println!("\nCritical root loads (limit):");
+    for e in &w.extremes {
+        println!("  {:<30} {:>12.1}  {}", e.quantity, e.value, e.case);
+    }
+    if let Some(top) = w
+        .cases
+        .iter()
+        .max_by(|a, b| a.root.bending_nm.partial_cmp(&b.root.bending_nm).unwrap())
+    {
+        println!(
+            "\nComponent breakdown at the root for the critical bending case [{}]:",
+            top.label
+        );
+        for k in &top.components {
+            println!(
+                "  {:<34} shear {:>9.1} N  bending {:>10.1} N m  torsion {:>9.1} N m",
+                k.name, k.root.shear_n, k.root.bending_nm, k.root.torsion_nm
+            );
+        }
+    }
+    if let Some(dir) = svg_dir {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            eprintln!("Error: cannot create '{dir}': {e}. Choose a writable directory.");
+            return 1;
+        }
+        let top_b = w
+            .cases
+            .iter()
+            .max_by(|a, b| a.root.bending_nm.partial_cmp(&b.root.bending_nm).unwrap())
+            .unwrap();
+        let sub = format!(
+            "{}: envelope of {} critical limit cases; line = {}",
+            contract.aircraft.name,
+            w.cases.len(),
+            top_b.label
+        );
+        type Pick = fn(&alder_core::wing::Resultant) -> f64;
+        let plots: [(&str, &str, Pick, f64); 3] = [
+            (
+                "wing-shear",
+                "Wing shear force (kN, limit)",
+                |r| r.shear_n,
+                1e3,
+            ),
+            (
+                "wing-bending",
+                "Wing bending moment (kN m, limit)",
+                |r| r.bending_nm,
+                1e3,
+            ),
+            (
+                "wing-torsion",
+                "Wing torsion about the elastic axis (kN m, limit)",
+                |r| r.torsion_nm,
+                1e3,
+            ),
+        ];
+        for (name, label, f, k) in plots {
+            let lo: Vec<f64> = w.envelope_min.iter().map(|r| f(r) / k).collect();
+            let hi: Vec<f64> = w.envelope_max.iter().map(|r| f(r) / k).collect();
+            let line: Vec<f64> = top_b.stations.iter().map(|r| f(r) / k).collect();
+            let svg = alder_core::plot::span_loads_svg(
+                label,
+                &sub,
+                label,
+                &w.y_m,
+                &lo,
+                &hi,
+                &[(top_b.label.as_str(), line)],
+            );
+            let file = format!("{dir}/{name}.svg");
+            if let Err(e) = std::fs::write(&file, svg) {
+                eprintln!("Error: cannot write '{file}': {e}.");
+                return 1;
+            }
+            println!("wrote {file}");
+        }
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::wing::to_json(&w)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    i32::from(errors > 0)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -401,27 +689,14 @@ fn main() {
                 }
             }
         }
-        None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
-        Some("new") => {
-            let Some(path) = args.get(1) else {
-                usage_error("new needs an output path")
-            };
-            if std::path::Path::new(path).exists() {
-                eprintln!(
-                    "Error: '{path}' already exists. Choose a new path or delete the file first."
-                );
-                std::process::exit(1);
-            }
-            if let Err(e) = std::fs::write(path, alder_core::contract::TEMPLATE) {
-                eprintln!("Error: cannot write '{path}': {e}. Choose a writable path.");
-                std::process::exit(1);
-            }
-            println!("Wrote {path}. Edit it, then run: alder validate {path}");
-        }
+        Some("new") => std::process::exit(new_cmd(&args[1..])),
+        None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
+        Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
         Some("import") => std::process::exit(import_cmd(&args[1..])),
+        Some("report") => std::process::exit(report_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
     }
 }
@@ -432,4 +707,21 @@ fn fmt(v: &alder_core::update::Version) -> String {
         Some(p) => format!("{base}-{p}"),
         None => base,
     }
+}
+
+/// `alder new <file>`: write the commented starter contract, never overwriting an existing file.
+fn new_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("new needs an output path")
+    };
+    if std::path::Path::new(path).exists() {
+        eprintln!("Error: '{path}' already exists. Choose a new path or delete the file first.");
+        return 1;
+    }
+    if let Err(e) = std::fs::write(path, alder_core::contract::TEMPLATE) {
+        eprintln!("Error: cannot write '{path}': {e}. Choose a writable path.");
+        return 1;
+    }
+    println!("Wrote {path}. Edit it, then run: alder validate {path}");
+    0
 }

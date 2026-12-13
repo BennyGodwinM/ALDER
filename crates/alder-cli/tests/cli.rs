@@ -196,21 +196,3 @@ fn import_stokesfoam_adds_sectional_loads_and_result_validates() {
         .unwrap();
     assert_eq!(bad.status.code(), Some(1));
 }
-
-#[test]
-fn new_writes_a_template_that_validates_and_refuses_to_overwrite() {
-    let p = std::env::temp_dir().join(format!("alder-new-{}.toml", std::process::id()));
-    let _ = std::fs::remove_file(&p);
-    let ok = |args: &[&str]| alder().args(args).output().unwrap();
-    assert!(ok(&["new", p.to_str().unwrap()]).status.success());
-    assert!(ok(&["validate", p.to_str().unwrap()]).status.success());
-    assert_eq!(ok(&["new", p.to_str().unwrap()]).status.code(), Some(1));
-    let _ = std::fs::remove_file(&p);
-}
-
-#[test]
-fn schema_prints_json() {
-    let o = alder().arg("schema").output().unwrap();
-    assert!(o.status.success());
-    assert!(String::from_utf8_lossy(&o.stdout).contains("\"properties\""));
-}

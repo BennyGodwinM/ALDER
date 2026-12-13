@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/alder-core", "crates/alder-cli"]
+members = ["crates/alder-core", "crates/alder-cli", "crates/alder-report"]
 
 [workspace.package]
 version = "0.0.1"

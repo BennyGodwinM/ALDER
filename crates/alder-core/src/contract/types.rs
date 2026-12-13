@@ -1,4 +1,5 @@
 //! Contract types. Unknown fields are rejected so a typo never silently drops data.
+//! Every type derives `JsonSchema` so `alder schema` stays in step with the code.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -145,6 +146,11 @@ pub struct Surface {
     pub airfoil: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thickness_ratio: Option<f64>,
+    /// Section pitching-moment coefficient about the quarter chord (negative = nose down). When
+    /// absent ALDER estimates it from a NACA 4-digit `airfoil` name by thin-airfoil theory and
+    /// flags the result as estimated; absent and not a 4-digit name means zero, with a warning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cm_ac: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -258,6 +264,21 @@ pub struct MassItem {
     /// Variable items (fuel, payload) take part in loading conditions.
     #[serde(default)]
     pub variable: bool,
+    /// The item is spread along a lifting surface (wing structure, wing fuel) instead of acting at
+    /// a point. `position_m` stays its overall centre of gravity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spanwise: Option<Spanwise>,
+}
+
+/// A mass spread along one surface in proportion to local chord, over a span fraction range.
+/// `mass_kg` is the total for both sides; each semi-span carries half.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Spanwise {
+    pub surface: String,
+    /// Span fractions, 0 at the root and 1 at the tip; `eta_start < eta_end`.
+    pub eta_start: f64,
+    pub eta_end: f64,
 }
 
 /// A named loading condition: a total, a CG and inertias (or the items that make it).
