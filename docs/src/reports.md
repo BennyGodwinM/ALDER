@@ -1,6 +1,6 @@
 # Technical report export
 
-*Status: available (framework). Load sections fill in as the M1 load results land.*
+*Status: available. V-n is included automatically; component loads fill in as they land.*
 
 `alder report` writes a full technical report for one run, laid out like a NASA technical report
 and in the same style AVIDES uses for its design-review packages (cover, report documentation page,
@@ -43,6 +43,7 @@ and author are blank placeholders unless you pass `--date` and `--author`.
 
 ## What the report will not do
 
+- **V-n comes from `alder vn`.** For a `far23` contract the report computes the V-n envelope itself (one diagram per loading condition) unless `--results` supplies its own. Its equations are listed as *not verified* by the report, because the page check lives in the V-n module's documentation, and its engine warnings (for example the Amdt 23-64 note) are carried into the limitations.
 - **It invents nothing.** Sections 6 to 9 say "Pending. Not computed" until the run has results.
   Load-method equations appear only if the load engine reported them.
 - **Equations carry their verification status.** An equation is listed as *verified against* a named
