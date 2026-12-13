@@ -26,3 +26,4 @@ under **Unreleased**.
 - Release workflow: bumping the version on `main` tags `vX.Y.Z` and publishes a GitHub release with Windows, macOS (Apple silicon and Intel) and Linux assets, checksums, and the CHANGELOG section as notes.
 - Update check groundwork: `alder-core::update` (version comparison, release parsing, asset selection, WASM-safe) and `alder --check-update`.
 - `alder new <file>` writes a commented starter contract; `alder schema` prints the contract's JSON Schema, generated from the Rust types.
+- `alder tail` (14 CFR Part 23): horizontal tail balancing (23.421), checked manoeuvre (23.423(b)), gust (23.425) and unsymmetrical (23.427) loads, and vertical tail gust (23.443), per loading condition, with clauses from the printed pages. Lift slopes, downwash and inertias are estimated and flagged; 23.423(a), 23.441 and 23.445 are not modelled.

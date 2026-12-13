@@ -365,8 +365,8 @@ mod tests {
 
     #[test]
     fn helmbold_matches_known_values() {
-        // AR 4: 2 pi 4 / (2 + sqrt(20)) = 3.8957 per rad.
-        assert!((helmbold_slope(4.0) - 3.8957).abs() < 1e-3);
+        // AR 4: 2 pi 4 / (2 + sqrt(20)) = 3.8832 per rad.
+        assert!((helmbold_slope(4.0) - 3.8832).abs() < 1e-3);
         // Large AR approaches 2 pi.
         assert!(helmbold_slope(1e6) > 6.2);
     }
