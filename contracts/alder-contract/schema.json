@@ -1,0 +1,959 @@
+{
+  "$defs": {
+    "Aero": {
+      "additionalProperties": false,
+      "properties": {
+        "cd0": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cl_alpha_per_rad": {
+          "description": "Whole-aircraft lift-curve slope per radian.",
+          "format": "double",
+          "type": "number"
+        },
+        "cl_max_clean": {
+          "format": "double",
+          "type": "number"
+        },
+        "cl_max_landing": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cl_max_neg": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cl_max_takeoff": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cm0": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cm_alpha_per_rad": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "k1": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sectional": {
+          "default": [],
+          "description": "Sectional distributions per surface (from StokesFOAM, AVL or VSPAERO).",
+          "items": {
+            "$ref": "#/$defs/SectionalDistribution"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cl_max_clean",
+        "cl_alpha_per_rad"
+      ],
+      "type": "object"
+    },
+    "Aircraft": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/Category",
+          "default": "ga_normal"
+        },
+        "cert_amendment": {
+          "description": "Amendment or revision of the basis, e.g. \"Amdt 23-64\" or \"CS-23 Amdt 5\". Required for any basis but `none`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cert_basis": {
+          "$ref": "#/$defs/CertBasis",
+          "default": "none"
+        },
+        "layout": {
+          "description": "AVIDES layout kind (conventional, canard, tandem_wing, ...), kept as text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lift_system": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mtow_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "mtow_kg"
+      ],
+      "type": "object"
+    },
+    "Basis": {
+      "oneOf": [
+        {
+          "enum": [
+            "computed",
+            "measured",
+            "digitised"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "estimated",
+          "description": "Estimated by a method or a person; flagged in every report that uses it.",
+          "type": "string"
+        }
+      ]
+    },
+    "Category": {
+      "enum": [
+        "ga_normal",
+        "ga_utility",
+        "ga_aerobatic",
+        "commuter",
+        "transport",
+        "fighter",
+        "uav",
+        "evtol",
+        "other"
+      ],
+      "type": "string"
+    },
+    "CertBasis": {
+      "oneOf": [
+        {
+          "enum": [
+            "far23",
+            "cs23",
+            "astm_f3116",
+            "far25",
+            "cs25"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No regulation: user-defined load factors and speeds.",
+          "type": "string"
+        }
+      ]
+    },
+    "Frame": {
+      "additionalProperties": false,
+      "properties": {
+        "axes": {
+          "default": "x_aft_y_right_z_up",
+          "description": "Fixed by the contract: \"x_aft_y_right_z_up\". Present so a file states it explicitly.",
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": "wing_root_leading_edge"
+        }
+      },
+      "type": "object"
+    },
+    "Fuselage": {
+      "additionalProperties": false,
+      "properties": {
+        "delta_p_pa": {
+          "description": "Cabin pressure differential at limit (Pa), required when `pressurised`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "length_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "max_height_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "max_width_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "pressurised": {
+          "type": "boolean"
+        },
+        "stations": {
+          "default": [],
+          "description": "Stations along the fuselage: x (m) with section width and height (m).",
+          "items": {
+            "$ref": "#/$defs/FuselageStation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "length_m",
+        "max_width_m",
+        "max_height_m",
+        "pressurised"
+      ],
+      "type": "object"
+    },
+    "FuselageStation": {
+      "additionalProperties": false,
+      "properties": {
+        "height_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "width_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "x_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_m",
+        "width_m",
+        "height_m"
+      ],
+      "type": "object"
+    },
+    "Gear": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/GearType"
+        },
+        "legs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GearLeg"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "GearLeg": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "position_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "stroke_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "position_m",
+        "stroke_m"
+      ],
+      "type": "object"
+    },
+    "GearType": {
+      "enum": [
+        "tricycle",
+        "taildragger",
+        "bicycle",
+        "skid",
+        "retractable",
+        "none"
+      ],
+      "type": "string"
+    },
+    "LoadingCondition": {
+      "additionalProperties": false,
+      "description": "A named loading condition: a total, a CG and inertias (or the items that make it).",
+      "properties": {
+        "cg_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "inertia_kgm2": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "mass_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "mass_kg",
+        "cg_m"
+      ],
+      "type": "object"
+    },
+    "Mass": {
+      "additionalProperties": false,
+      "properties": {
+        "conditions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LoadingCondition"
+          },
+          "type": "array"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/MassItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "MassGroup": {
+      "enum": [
+        "structure",
+        "propulsion",
+        "systems",
+        "equipment",
+        "fuel",
+        "payload",
+        "crew",
+        "passengers",
+        "baggage",
+        "other"
+      ],
+      "type": "string"
+    },
+    "MassItem": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "$ref": "#/$defs/MassGroup"
+        },
+        "inertia_kgm2": {
+          "description": "Own inertia about its centre (kg m2): [Ixx, Iyy, Izz, Ixz]. Absent means a point mass.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "mass_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "spanwise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Spanwise"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The item is spread along a lifting surface (wing structure, wing fuel) instead of acting at\na point. `position_m` stays its overall centre of gravity."
+        },
+        "variable": {
+          "default": false,
+          "description": "Variable items (fuel, payload) take part in loading conditions.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "group",
+        "mass_kg",
+        "position_m"
+      ],
+      "type": "object"
+    },
+    "Material": {
+      "additionalProperties": false,
+      "properties": {
+        "allowable_source": {
+          "description": "Where the allowables come from (e.g. \"MMPDS-2023 Table 3.2.3.0(b1)\"). Required: no unsourced allowables.",
+          "type": "string"
+        },
+        "density_kgm3": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "poisson": {
+          "format": "double",
+          "type": "number"
+        },
+        "ultimate_pa": {
+          "format": "double",
+          "type": "number"
+        },
+        "yield_pa": {
+          "format": "double",
+          "type": "number"
+        },
+        "youngs_modulus_pa": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "youngs_modulus_pa",
+        "poisson",
+        "density_kgm3",
+        "yield_pa",
+        "ultimate_pa",
+        "allowable_source"
+      ],
+      "type": "object"
+    },
+    "Origin": {
+      "oneOf": [
+        {
+          "enum": [
+            "nose",
+            "datum"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "wing_root_leading_edge",
+          "description": "Wing root leading edge (AVIDES convention for its beam model).",
+          "type": "string"
+        }
+      ]
+    },
+    "Propulsor": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PropulsorKind"
+        },
+        "mass_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "power_w": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prop_diameter_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rpm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "thrust_n": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "position_m",
+        "mass_kg"
+      ],
+      "type": "object"
+    },
+    "PropulsorKind": {
+      "enum": [
+        "piston",
+        "turboprop",
+        "turbofan",
+        "turbojet",
+        "electric",
+        "rotor"
+      ],
+      "type": "string"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/Basis"
+        },
+        "covers": {
+          "description": "Section or field path this entry covers, e.g. \"mass.items\" or \"aero.sectional\".",
+          "type": "string"
+        },
+        "git_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_file_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool": {
+          "type": "string"
+        },
+        "tool_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "covers",
+        "tool",
+        "tool_version",
+        "basis"
+      ],
+      "type": "object"
+    },
+    "SectionalDistribution": {
+      "additionalProperties": false,
+      "properties": {
+        "at_cl": {
+          "description": "Reference CL the sectional values were computed at.",
+          "format": "double",
+          "type": "number"
+        },
+        "cl_c_over_cref": {
+          "description": "Section lift coefficient times local chord over reference chord (cl c / c_ref).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cm_c4": {
+          "default": [],
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "eta": {
+          "description": "Span stations as fraction of semi-span, 0 at root, 1 at tip; strictly increasing.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "source": {
+          "description": "Source tool and case id, so the result traces back to a run.",
+          "type": "string"
+        },
+        "surface": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "source",
+        "at_cl",
+        "eta",
+        "cl_c_over_cref"
+      ],
+      "type": "object"
+    },
+    "Spanwise": {
+      "additionalProperties": false,
+      "description": "A mass spread along one surface in proportion to local chord, over a span fraction range.\n`mass_kg` is the total for both sides; each semi-span carries half.",
+      "properties": {
+        "eta_end": {
+          "format": "double",
+          "type": "number"
+        },
+        "eta_start": {
+          "description": "Span fractions, 0 at the root and 1 at the tip; `eta_start < eta_end`.",
+          "format": "double",
+          "type": "number"
+        },
+        "surface": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "eta_start",
+        "eta_end"
+      ],
+      "type": "object"
+    },
+    "Speeds": {
+      "additionalProperties": false,
+      "description": "Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.",
+      "properties": {
+        "design_altitude_m": {
+          "description": "Design cruise altitude (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "va_eas_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vb_eas_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vc_eas_ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "vd_eas_ms": {
+          "format": "double",
+          "type": "number"
+        },
+        "vf_eas_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vs0_eas_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vs1_eas_ms": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "vs1_eas_ms",
+        "vc_eas_ms",
+        "vd_eas_ms",
+        "design_altitude_m"
+      ],
+      "type": "object"
+    },
+    "Structure": {
+      "additionalProperties": false,
+      "properties": {
+        "materials": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Material"
+          },
+          "type": "array"
+        },
+        "ultimate_factor": {
+          "default": 1.5,
+          "description": "Ultimate factor on limit. Default 1.5.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "Surface": {
+      "additionalProperties": false,
+      "properties": {
+        "airfoil": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "area_m2": {
+          "description": "Reference (planform) area of the whole surface, both sides (m2).",
+          "format": "double",
+          "type": "number"
+        },
+        "cm_ac": {
+          "description": "Section pitching-moment coefficient about the quarter chord (negative = nose down). When\nabsent ALDER estimates it from a NACA 4-digit `airfoil` name by thin-airfoil theory and\nflags the result as estimated; absent and not a 4-digit name means zero, with a warning.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dihedral_deg": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "elastic_axis_frac": {
+          "description": "Chordwise position of the structural (elastic) axis as a fraction of local chord.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "incidence_deg": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/SurfaceKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "root_le_m": {
+          "description": "Root leading-edge position in the contract frame (m).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "span_m": {
+          "description": "Full span, tip to tip (m). For a vertical surface, the height.",
+          "format": "double",
+          "type": "number"
+        },
+        "sweep_le_deg": {
+          "format": "double",
+          "type": "number"
+        },
+        "taper": {
+          "format": "double",
+          "type": "number"
+        },
+        "thickness_ratio": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "area_m2",
+        "span_m",
+        "taper",
+        "sweep_le_deg",
+        "root_le_m"
+      ],
+      "type": "object"
+    },
+    "SurfaceKind": {
+      "enum": [
+        "wing",
+        "htail",
+        "vtail",
+        "canard",
+        "strut",
+        "boom"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "aero": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Aero"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "aircraft": {
+      "$ref": "#/$defs/Aircraft"
+    },
+    "frame": {
+      "$ref": "#/$defs/Frame",
+      "default": {
+        "axes": "x_aft_y_right_z_up",
+        "origin": "wing_root_leading_edge"
+      }
+    },
+    "fuselage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Fuselage"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "gear": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Gear"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "mass": {
+      "$ref": "#/$defs/Mass"
+    },
+    "propulsion": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Propulsor"
+      },
+      "type": "array"
+    },
+    "provenance": {
+      "default": [],
+      "description": "One entry per producing tool or hand-edited file.",
+      "items": {
+        "$ref": "#/$defs/Provenance"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "description": "Must equal [`super::SCHEMA_VERSION`] in major version.",
+      "type": "string"
+    },
+    "speeds": {
+      "$ref": "#/$defs/Speeds"
+    },
+    "structure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Structure"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "surfaces": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Surface"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "aircraft",
+    "speeds",
+    "mass"
+  ],
+  "title": "Contract",
+  "type": "object",
+  "x-schema-version": "0.2"
+}

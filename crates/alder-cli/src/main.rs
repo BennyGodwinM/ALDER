@@ -12,6 +12,7 @@ const USAGE: &str = "Usage:
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder tail <contract.toml|.json> [--json <out.json>]
+  alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import stokesfoam <export.toml|.json> --into <contract.toml> -o <out.toml>
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
@@ -561,6 +562,78 @@ fn import_stokesfoam(args: &[String]) -> i32 {
     }
 }
 
+fn ground_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("ground needs a contract file")
+    };
+    let mut json_out = None;
+    let mut n_inertia = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            "--n-inertia" => {
+                n_inertia = Some(
+                    args.get(i + 1)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .unwrap_or_else(|| usage_error("--n-inertia needs a number")),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let g = match alder_core::ground::compute(&contract, n_inertia) {
+        Ok(g) => g,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&g.issues);
+    println!(
+        "Ground loads, limit: W = {:.0} N, descent {:.2} m/s (23.473(d)), n inertia {:.2} ({}), K = {:.3}",
+        g.weight_n, g.descent_velocity_ms, g.n_inertia, g.n_inertia_basis, g.k
+    );
+    println!("\n  case                                  leg           vertical N   drag N (aft)   side N  clause");
+    for k in &g.cases {
+        for l in &k.legs {
+            println!(
+                "  {:<38}{:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
+                k.label, l.leg, l.vertical_n, l.drag_n, l.side_n, k.clause
+            );
+        }
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::ground::to_json(&g)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn tail_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("tail needs a contract file")
@@ -835,6 +908,7 @@ fn main() {
         Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
+        Some("ground") => std::process::exit(ground_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),

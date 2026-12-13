@@ -1,0 +1,13 @@
+# Must be rejected: `mtow` is a typo for `mtow_kg` (unknown fields are errors).
+schema_version = "0.1"
+[aircraft]
+name = "Typo"
+mtow_kg = 25.0
+mtow = 25.0
+[speeds]
+vs1_eas_ms = 17.0
+vc_eas_ms = 30.0
+vd_eas_ms = 42.0
+design_altitude_m = 500.0
+[mass]
+items = []

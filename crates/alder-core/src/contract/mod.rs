@@ -38,9 +38,14 @@ impl std::error::Error for ReadError {}
 pub const TEMPLATE: &str = include_str!("template.toml");
 
 impl Contract {
-    /// JSON Schema (draft 2020-12) of the contract, generated from the Rust types so they cannot drift.
+    /// JSON Schema (draft 2020-12) of the contract, generated from the Rust types so they cannot
+    /// drift, with the schema version attached as `x-schema-version`. No trailing newline.
+    /// `alder schema` prints it; the copy in `contracts/alder-contract/schema.json` (that output plus
+    /// one newline) is checked against it by a test and against interface-contracts in CI.
     pub fn json_schema_string() -> String {
-        serde_json::to_string_pretty(&schemars::schema_for!(Contract)).expect("schema serialises")
+        let mut v = serde_json::to_value(schemars::schema_for!(Contract)).expect("schema is JSON");
+        v["x-schema-version"] = SCHEMA_VERSION.into();
+        serde_json::to_string_pretty(&v).expect("schema serialises")
     }
     pub fn from_toml_str(s: &str) -> Result<Contract, ReadError> {
         toml::from_str(s).map_err(|e| ReadError::Toml(e.to_string()))

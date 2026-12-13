@@ -1,0 +1,13 @@
+# Must be rejected: "helicopter" is not a category.
+schema_version = "0.1"
+[aircraft]
+name = "Bad category"
+category = "helicopter"
+mtow_kg = 25.0
+[speeds]
+vs1_eas_ms = 17.0
+vc_eas_ms = 30.0
+vd_eas_ms = 42.0
+design_altitude_m = 500.0
+[mass]
+items = []
