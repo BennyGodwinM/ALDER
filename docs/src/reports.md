@@ -28,6 +28,14 @@ $ alder report my_aircraft.toml --results results.json --out report --format pdf
 The report has no timestamp. Identical inputs give byte-identical output in every format. The date
 and author are blank placeholders unless you pass `--date` and `--author`.
 
+![Cover and report documentation page of the example report](images/report-cover.png)
+
+*Cover and report documentation page (example aircraft, estimated inputs).*
+
+![A V-n page of the example report](images/report-vn.png)
+
+*A V-n page: figure, points and clauses.*
+
 ## Sections
 
 1. **Introduction**: background, purpose, scope, how the report is organised.
