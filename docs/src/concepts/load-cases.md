@@ -212,7 +212,18 @@ from the wing and tail loads. It reports, per case, shear and bending by station
 * **Vertical tail (Part 23)**: lateral shear, yaw bending and torsion for each `alder tail` vertical-tail case, with the
   airplane free body accelerated in sway, yaw and roll (point masses, no aerodynamic damping, axis at CG height).
 
-Part 25 gets the flight cases and the lateral cases from the preliminary vertical-tail gust; its pressure and emergency-landing clauses are not implemented.
+Part 25 gets the flight cases and the lateral cases from the preliminary vertical-tail gust, and these two clauses
+(read from printed pages 433 and 448 of the 2017 edition):
+
+* **Pressure, 25.365(d)**: the same axial force and hoop load at 1.33 times the relief valve setting, or 1.67 above
+  45,000 ft. The contract has no maximum operating altitude, so ALDER uses the design cruise altitude and says so.
+  The sudden-release opening Ho = P As (25.365(e)(2), P = As/6240 + 0.024, at most 20 ft2) is reported; the
+  decompression case itself is not modelled.
+* **Emergency landing, 25.561(b)(3) and (c)(2)**: ultimate inertia forces on occupants and cabin items by item: 3.0 g up,
+  9.0 g forward, 6.0 g down, 1.5 g rearward, 3.0 g sideways (4.0 g on seats, applied to occupant items). The 1.33
+  factor for frequently removed items and the dynamic conditions of 25.562 are not modelled.
+
+The 25.351 yaw manoeuvre is not modelled: it needs rudder deflection and pilot-force data the contract does not carry.
 
 ## User-defined envelope (military and special requirements)
 

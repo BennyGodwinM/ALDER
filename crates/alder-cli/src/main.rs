@@ -1133,16 +1133,19 @@ fn fuselage_cmd(args: &[String]) -> i32 {
         .max_by(|a, b| a.axial_n.partial_cmp(&b.axial_n).unwrap())
     {
         println!(
-            "\n  23.365(d) pressure (1.33 x relief): axial {:.0} N, hoop {:.0} N/m at x = {:.2} m",
-            p.axial_n, p.hoop_n_per_m, p.x_m
+            "\n  {} pressure ({} x relief): axial {:.0} N, hoop {:.0} N/m at x = {:.2} m",
+            f.pressure_clause, f.pressure_factor, p.axial_n, p.hoop_n_per_m, p.x_m
         );
+        if let Some(ho) = f.decompression_opening_m2 {
+            println!("  25.365(e)(2) sudden-release opening Ho = {ho:.2} m2");
+        }
     }
     if !f.crash_items.is_empty() {
-        println!("\n  23.561 emergency landing, ultimate inertia loads");
+        println!("\n  emergency landing (23.561 / 25.561), ultimate inertia loads");
         for it in &f.crash_items {
             println!(
-                "  {:<32} {:<12} up {:>8.0} N  forward {:>8.0} N  side {:>8.0} N  {}",
-                it.name, it.group, it.up_n, it.forward_n, it.side_n, it.clause
+                "  {:<32} {:<12} up {:>8.0} N  forward {:>8.0} N  side {:>8.0} N  down {:>8.0} N  rear {:>8.0} N  {}",
+                it.name, it.group, it.up_n, it.forward_n, it.side_n, it.down_n, it.rear_n, it.clause
             );
         }
     }
