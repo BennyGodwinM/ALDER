@@ -290,12 +290,12 @@ pub fn balancing_tail_load(
 
 /// Compute wing loads for every governing point of every V-n diagram.
 pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
-    if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) {
+    if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) && vn.part != "user" {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
-            "wing loads need V-n cases, implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "wing loads need V-n cases: far23, far25 or user-defined limits",
+            "Use cert_basis = \"far23\" or \"far25\", or give --n-pos and --n-neg with cert_basis = \"none\".",
         )]);
     }
     let wing = c

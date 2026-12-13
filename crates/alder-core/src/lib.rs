@@ -19,6 +19,7 @@ pub mod update;
 pub mod verification;
 pub mod vn;
 pub mod vn25;
+pub mod vn_user;
 pub mod wing;
 
 /// The crate version, single source of truth for the CLI and the run manifest.
