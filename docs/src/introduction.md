@@ -8,7 +8,7 @@ ALDER turns an aircraft definition and aerodynamics into consistent, traceable s
 ALDER is **standalone**: you can enter the aircraft, mass and aerodynamic inputs directly and get
 results with no other tool installed. If you also use
 [AVIDES](https://github.com/BennyGodwinM/AVIDES) (sizing, configuration, mass) or
-[StokesFOAM](https://github.com/BennyGodwinM/StokesFOAM) (aerodynamics), ALDER can import from them,
+ORION (formerly StokesFOAM) (aerodynamics), ALDER can import from them,
 but it never requires them.
 
 It is a workflow tool, not a solver. It wraps existing tools, and for every result it records the

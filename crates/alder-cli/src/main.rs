@@ -13,7 +13,8 @@ const USAGE: &str = "Usage:
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder tail <contract.toml|.json> [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
-  alder import stokesfoam <export.toml|.json> --into <contract.toml> -o <out.toml>
+  alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
+                 (alder import stokesfoam is a deprecated alias: ORION was called StokesFOAM)
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
@@ -221,8 +222,12 @@ fn import_cmd(args: &[String]) -> i32 {
     use alder_core::import::{self, avides};
     match args.first().map(String::as_str) {
         Some("avides") => {}
-        Some("stokesfoam") => return import_stokesfoam(&args[1..]),
-        _ => usage_error("import needs a source: avides or stokesfoam"),
+        Some("orion") => return import_orion(&args[1..], "orion"),
+        Some("stokesfoam") => {
+            eprintln!("Note: `alder import stokesfoam` is a deprecated alias of `alder import orion` (StokesFOAM was renamed ORION).");
+            return import_orion(&args[1..], "stokesfoam");
+        }
+        _ => usage_error("import needs a source: avides or orion"),
     }
     let mut pos: Vec<&String> = Vec::new();
     let (mut out, mut project, mut solution, mut vn) = (None, None, None, None);
@@ -489,9 +494,10 @@ fn report_cmd(args: &[String]) -> i32 {
     }
 }
 
-/// `alder import stokesfoam <export> --into <contract> -o <out>`: adds sectional loads to a contract.
-fn import_stokesfoam(args: &[String]) -> i32 {
-    use alder_core::import::stokesfoam;
+/// `alder import orion <export> --into <contract> -o <out>`: adds sectional loads to a contract.
+/// `name` is the subcommand word the user typed, for messages.
+fn import_orion(args: &[String], name: &str) -> i32 {
+    use alder_core::import::orion;
     let (mut file, mut into, mut out) = (None, None, None);
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -503,7 +509,9 @@ fn import_stokesfoam(args: &[String]) -> i32 {
         }
     }
     let (Some(file), Some(into), Some(out)) = (file, into, out) else {
-        usage_error("import stokesfoam needs <export> --into <contract.toml> -o <out.toml>")
+        usage_error(&format!(
+            "import {name} needs <export> --into <contract.toml> -o <out.toml>"
+        ))
     };
     let run = || -> Result<(), String> {
         let rd = |p: &str| {
@@ -512,14 +520,14 @@ fn import_stokesfoam(args: &[String]) -> i32 {
         };
         let t = rd(&file)?;
         let ex = if file.ends_with(".json") {
-            stokesfoam::Export::from_json_str(&t)
+            orion::Export::from_json_str(&t)
         } else {
-            stokesfoam::Export::from_toml_str(&t)
+            orion::Export::from_toml_str(&t)
         }
         .map_err(|e| e.to_string())?;
         let base = alder_core::import::read_table(&rd(&into)?, into.ends_with(".json"))
             .map_err(|e| format!("'{into}': {e}"))?;
-        let draft = stokesfoam::import(&ex, &base).map_err(|e| e.to_string())?;
+        let draft = orion::import(&ex, &base).map_err(|e| e.to_string())?;
         let c = alder_core::import::into_contract(&draft.table)
             .map_err(|e| format!("result is not a contract: {e}"))?;
         std::fs::write(&out, c.to_toml_string())

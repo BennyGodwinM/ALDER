@@ -1,4 +1,4 @@
-//! StokesFOAM importer. Maps a `stokesfoam-to-alder` exchange (v0.1, vendored in `schemas/`) into
+//! ORION importer (ORION was called StokesFOAM; exports from before the rename still import). Maps a `orion-to-alder` exchange (v0.1, `contracts/orion-to-alder/`) into
 //! `aero.sectional` of an existing contract. The contract must already hold the surface the loads
 //! belong to (the CFD export carries no geometry), so this importer adds to a contract rather than
 //! creating one.
@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 pub const EXCHANGE_VERSION: &str = "0.1";
+
+/// Old name of the producer tool (ORION was called StokesFOAM). Still accepted in `producer.tool`.
+pub const LEGACY_TOOL: &str = "StokesFOAM";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -126,11 +129,10 @@ pub struct Prov {
 impl Export {
     pub fn from_json_str(s: &str) -> Result<Export, ImportError> {
         serde_json::from_str(s)
-            .map_err(|e| ImportError::Read(format!("not a valid StokesFOAM export: {e}")))
+            .map_err(|e| ImportError::Read(format!("not a valid ORION export: {e}")))
     }
     pub fn from_toml_str(s: &str) -> Result<Export, ImportError> {
-        toml::from_str(s)
-            .map_err(|e| ImportError::Read(format!("not a valid StokesFOAM export: {e}")))
+        toml::from_str(s).map_err(|e| ImportError::Read(format!("not a valid ORION export: {e}")))
     }
 }
 
@@ -152,9 +154,10 @@ pub fn import(ex: &Export, base: &Table) -> Result<Draft, ImportError> {
             ex.schema_version
         )));
     }
-    if ex.producer.tool != "StokesFOAM" {
+    // "StokesFOAM" is ORION's old name; exports written before the rename stay readable.
+    if ex.producer.tool != "ORION" && ex.producer.tool != LEGACY_TOOL {
         return Err(bad(format!(
-            "producer.tool is \"{}\", expected \"StokesFOAM\"",
+            "producer.tool is \"{}\", expected \"ORION\" (or \"{LEGACY_TOOL}\", its old name)",
             ex.producer.tool
         )));
     }
@@ -186,12 +189,12 @@ pub fn import(ex: &Export, base: &Table) -> Result<Draft, ImportError> {
     }
     let mut notes = Vec::new();
     if ex.case.converged == Some(false) {
-        notes.push("StokesFOAM reports this case as NOT converged: the imported loads are marked `estimated` in provenance. Do not use them for a design load.".into());
+        notes.push("ORION reports this case as NOT converged: the imported loads are marked `estimated` in provenance. Do not use them for a design load.".into());
     } else if ex.case.converged.is_none() {
-        notes.push("The export does not say whether the case converged; check the StokesFOAM trust checks before relying on it.".into());
+        notes.push("The export does not say whether the case converged; check the ORION trust checks before relying on it.".into());
     }
     if ex.sectional_loads.is_empty() {
-        return Err(bad("the export has no sectional_loads (StokesFOAM requirement ADV-27 is not built yet), so there is nothing to put in aero.sectional. Coefficients alone are not mapped: the contract holds lift-curve slope and drag polar, not single-point CL/CD."));
+        return Err(bad("the export has no sectional_loads (ORION requirement ADV-27 is not built yet), so there is nothing to put in aero.sectional. Coefficients alone are not mapped: the contract holds lift-curve slope and drag polar, not single-point CL/CD."));
     }
     let aero = base
         .get("aero")
@@ -281,7 +284,7 @@ pub fn import(ex: &Export, base: &Table) -> Result<Draft, ImportError> {
         d.insert(
             "source".into(),
             Value::String(format!(
-                "StokesFOAM {} case '{}' t={}",
+                "ORION {} case '{}' t={}",
                 ex.producer.tool_version, ex.case.name, ex.case.result_time
             )),
         );
@@ -325,7 +328,7 @@ pub fn import(ex: &Export, base: &Table) -> Result<Draft, ImportError> {
     e.insert(
         "tool".into(),
         Value::String(format!(
-            "StokesFOAM ({} {})",
+            "ORION ({} {})",
             ex.producer.openfoam_flavour, ex.producer.openfoam_version
         )),
     );
