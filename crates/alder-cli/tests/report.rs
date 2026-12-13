@@ -86,3 +86,29 @@ fn report_without_results_file_includes_the_computed_vn() {
     assert!(dir.join("figures/F7-1.svg").exists());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn report_includes_fuselage_loads_when_the_contract_has_a_fuselage() {
+    let dir = std::env::temp_dir().join(format!("alder-cli-report-fus-{}", std::process::id()));
+    let ex = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
+    let out = alder()
+        .args([
+            "report",
+            &format!("{ex}light_twin_gear_far23.toml"),
+            "--format",
+            "md",
+            "--out",
+            dir.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let md = std::fs::read_to_string(dir.join("alder_report.md")).unwrap();
+    assert!(md.contains("#### fuselage"));
+    assert!(md.contains("Emergency landing inertia loads"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
