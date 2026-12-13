@@ -1,0 +1,218 @@
+use alder_core::contract::{Contract, SCHEMA_VERSION};
+use alder_core::manifest::RunManifest;
+use alder_report::*;
+
+const CONTRACT: &str = include_str!("../../../examples/light_twin_far23.toml");
+const RESULTS: &str = include_str!("../../../examples/light_twin_far23_results_SYNTHETIC.json");
+
+fn report(with_results: bool) -> Report {
+    let c = Contract::from_toml_str(CONTRACT).unwrap();
+    let m = RunManifest::new(CONTRACT.as_bytes(), SCHEMA_VERSION);
+    let r: LoadsResults = serde_json::from_str(RESULTS).unwrap();
+    build(
+        &Input {
+            contract: &c,
+            manifest: &m,
+            results: with_results.then_some(&r),
+        },
+        &Options::default(),
+    )
+}
+
+fn pending(r: &Report) -> usize {
+    r.blocks
+        .iter()
+        .filter(|b| matches!(b, Block::Pending { .. }))
+        .count()
+}
+
+#[test]
+fn twelve_numbered_sections_and_three_appendices() {
+    let r = report(false);
+    let c = r.contents();
+    assert_eq!(c.len(), 15);
+    assert!(c[0].starts_with("1 Introduction"));
+    assert!(c[1].starts_with("2 Governing equations"));
+    assert!(c[2].starts_with("3 Assumptions and limitations"));
+    assert!(c[11].starts_with("12 Open items"));
+    assert!(c[12].starts_with("Appendix A"));
+}
+
+#[test]
+fn without_results_load_sections_say_not_computed_and_invent_nothing() {
+    let r = report(false);
+    // load cases, V-n, components, critical cases, load-method equations
+    assert_eq!(pending(&r), 5);
+    assert_eq!(r.figures().count(), 0);
+    assert!(r.cover.abstract_text.contains("not been computed"));
+    // the always-present equations are only the report's own
+    let (_, _, _, rows) = r.tables().find(|t| t.0 == "T2-1").unwrap();
+    assert!(rows.iter().all(|row| row[4].contains("definition")));
+}
+
+#[test]
+fn with_results_sections_fill_and_critical_case_is_the_maximum() {
+    let r = report(true);
+    assert_eq!(pending(&r), 0);
+    assert_eq!(r.figures().count(), 4); // V-n + wing shear/bending/torque
+    let res: LoadsResults = serde_json::from_str(RESULTS).unwrap();
+    let max_shear = res
+        .components
+        .iter()
+        .flat_map(|c| c.stations.iter().map(|s| s.shear_n))
+        .fold(0.0f64, |a, v| if v.abs() > a.abs() { v } else { a });
+    let (_, _, _, rows) = r.tables().find(|t| t.0 == "T9-1").unwrap();
+    let shear = rows.iter().find(|row| row[1] == "Shear").unwrap();
+    assert_eq!(shear[3], format!("{:.2}", max_shear / 1000.0));
+    // ultimate = limit x 1.5 (the contract's ultimate factor)
+    let lim: f64 = shear[3].parse().unwrap();
+    let ult: f64 = shear[4].parse().unwrap();
+    assert!((ult - 1.5 * lim).abs() < 0.011);
+    assert!(
+        shear[7].contains("SYNTHETIC"),
+        "clause of the case is cited"
+    );
+}
+
+#[test]
+fn unverified_equation_is_flagged_not_hidden() {
+    let r = report(true);
+    let (_, _, _, rows) = r.tables().find(|t| t.0 == "T2-2").unwrap();
+    let e3 = rows.iter().find(|row| row[0] == "E-S3").unwrap();
+    assert!(e3[5].starts_with("NOT verified"));
+    let e1 = rows.iter().find(|row| row[0] == "E-S1").unwrap();
+    assert!(e1[5].starts_with("verified against"));
+    let md = markdown(&r);
+    assert!(md.contains("Equations not verified against their source page: E-S3"));
+}
+
+#[test]
+fn method_assumptions_and_limitations_are_carried_into_the_report() {
+    let md = markdown(&report(true));
+    assert!(md.contains("M-stat.A1."));
+    assert!(md.contains("M-stat.L2."));
+    assert!(md.contains("L3. No fatigue"));
+}
+
+#[test]
+fn output_is_deterministic_in_every_format() {
+    let (a, b) = (report(true), report(true));
+    assert_eq!(markdown(&a), markdown(&b));
+    assert_eq!(html(&a), html(&b));
+    assert_eq!(json(&a), json(&b));
+    assert_eq!(tables_csv(&a), tables_csv(&b));
+    assert_eq!(pdf(&a), pdf(&b));
+    assert_eq!(xlsx(&a).unwrap(), xlsx(&b).unwrap());
+}
+
+#[test]
+fn formats_are_well_formed() {
+    let r = report(true);
+    let p = pdf(&r);
+    assert!(p.starts_with(b"%PDF-1.4"));
+    assert!(p.ends_with(b"%%EOF\n"));
+    assert!(xlsx(&r).unwrap().starts_with(b"PK"));
+    let back: Report = serde_json::from_str(&json(&r)).unwrap();
+    // serde_json's default float parser can differ from the printed value in the last digit, so
+    // compare the text content exactly and the chart data to 1e-9.
+    assert_eq!(back.cover, r.cover);
+    assert_eq!(back.blocks.len(), r.blocks.len());
+    assert_eq!(
+        back.tables()
+            .map(|t| (t.0, t.3.to_vec()))
+            .collect::<Vec<_>>(),
+        r.tables().map(|t| (t.0, t.3.to_vec())).collect::<Vec<_>>()
+    );
+    for (a, b) in back.figures().zip(r.figures()) {
+        for (sa, sb) in a.2.series.iter().zip(&b.2.series) {
+            for (pa, pb) in sa.points.iter().zip(&sb.points) {
+                assert!((pa.0 - pb.0).abs() < 1e-9 && (pa.1 - pb.1).abs() < 1e-9);
+            }
+        }
+    }
+    let h = html(&r);
+    assert!(h.contains("<svg") && !h.contains("<script"));
+    let csv = tables_csv(&r);
+    assert!(csv.starts_with("table_id,caption,row,column,value\n"));
+    assert!(csv.lines().count() > 50);
+}
+
+#[test]
+fn pdf_contents_carry_page_numbers() {
+    // page numbers are laid out in a second pass; the text is in the content stream
+    let p = String::from_utf8_lossy(&pdf(&report(true))).to_string();
+    assert!(p.contains("(CONTENTS)") || p.contains("CONTENTS"));
+    assert!(p.contains("page 1 of"));
+}
+
+#[test]
+fn write_all_writes_every_file_and_figure_links_resolve() {
+    let dir = std::env::temp_dir().join(format!("alder-report-test-{}", std::process::id()));
+    let r = report(true);
+    let files = write_all(&r, &dir, &Format::ALL).unwrap();
+    for f in &files {
+        assert!(f.metadata().unwrap().len() > 0, "{}", f.display());
+    }
+    let md = std::fs::read_to_string(dir.join("alder_report.md")).unwrap();
+    for (id, _, _) in r.figures() {
+        assert!(md.contains(&format!("figures/{id}.svg")));
+        assert!(dir.join(format!("figures/{id}.svg")).exists());
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn long_hash_does_not_overflow_and_report_number_uses_input_hash() {
+    let r = report(false);
+    let c = Contract::from_toml_str(CONTRACT).unwrap();
+    let m = RunManifest::new(CONTRACT.as_bytes(), SCHEMA_VERSION);
+    let _ = c;
+    assert_eq!(
+        r.cover.report_no,
+        format!("ALDER-TR-{}", &m.inputs_sha256[..8])
+    );
+    assert!(!pdf(&r).is_empty());
+}
+
+#[test]
+fn vn_results_from_alder_core_fill_the_vn_sections() {
+    let c = Contract::from_toml_str(CONTRACT).unwrap();
+    let vn = alder_core::vn::compute(&c).expect("example computes");
+    let mut m = RunManifest::new(CONTRACT.as_bytes(), SCHEMA_VERSION);
+    m.results.extend(vn_manifest_records(&vn, true));
+    let mut loads = LoadsResults::default();
+    merge_missing(&mut loads, from_vn(&vn));
+    let r = build(
+        &Input {
+            contract: &c,
+            manifest: &m,
+            results: Some(&loads),
+        },
+        &Options::default(),
+    );
+    assert_eq!(r.figures().count(), vn.diagrams.len());
+    assert!(!loads.cases.is_empty());
+    // every governing point is a case with a clause and has a manifest record
+    for k in &loads.cases {
+        assert!(k.clause.contains("23.3"), "{}", k.clause);
+        assert!(m.results.iter().any(|x| x.id == k.id), "{}", k.id);
+    }
+    // V-n sections are filled; component loads are still honestly pending
+    let md = markdown(&r);
+    assert!(md.contains("23.337"));
+    assert!(md.contains("E-VN3"));
+    assert!(md.contains("NOT verified against the source page"));
+    assert!(pending(&r) >= 2); // components and critical cases
+                               // the engine's own warning (Amdt 23-64) is carried into the limitations
+    assert!(md.contains("Amdt 23-64"));
+}
+
+#[test]
+fn a_results_file_wins_over_computed_vn() {
+    let c = Contract::from_toml_str(CONTRACT).unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let mut loads: LoadsResults = serde_json::from_str(RESULTS).unwrap();
+    let before = loads.vn.clone();
+    merge_missing(&mut loads, from_vn(&vn));
+    assert_eq!(loads.vn, before);
+}

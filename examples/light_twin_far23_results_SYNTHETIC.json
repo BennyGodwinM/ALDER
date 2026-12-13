@@ -1,0 +1,360 @@
+{
+ "cases": [
+  {
+   "id": "vn.man.pos.va",
+   "name": "Positive manoeuvre at VA",
+   "clause": "SYNTHETIC (no clause)",
+   "eas_ms": 63.0,
+   "load_factor_n": 3.64,
+   "mass_kg": 2000.0,
+   "condition": "mtow"
+  },
+  {
+   "id": "vn.man.neg.vd",
+   "name": "Negative manoeuvre at VD",
+   "clause": "SYNTHETIC (no clause)",
+   "eas_ms": 125.0,
+   "load_factor_n": -1.46,
+   "mass_kg": 2000.0,
+   "condition": "mtow"
+  }
+ ],
+ "vn": [
+  {
+   "condition": "",
+   "curves": [
+    {
+     "name": "Positive manoeuvre",
+     "clause": "SYNTHETIC",
+     "points": [
+      [
+       0,
+       0.0
+      ],
+      [
+       10,
+       0.092
+      ],
+      [
+       20,
+       0.367
+      ],
+      [
+       30,
+       0.826
+      ],
+      [
+       40,
+       1.469
+      ],
+      [
+       50,
+       2.296
+      ],
+      [
+       60,
+       3.306
+      ],
+      [
+       63,
+       3.645
+      ],
+      [
+       125.0,
+       3.64
+      ],
+      [
+       125.0,
+       0.0
+      ]
+     ]
+    },
+    {
+     "name": "Negative manoeuvre",
+     "clause": "SYNTHETIC",
+     "points": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       20.0,
+       -0.242
+      ],
+      [
+       40.0,
+       -0.97
+      ],
+      [
+       63.0,
+       -1.46
+      ],
+      [
+       125.0,
+       -1.46
+      ],
+      [
+       125.0,
+       0.0
+      ]
+     ]
+    }
+   ],
+   "corners": [
+    {
+     "label": "A",
+     "eas_ms": 63.0,
+     "n": 3.64,
+     "clause": "SYNTHETIC"
+    },
+    {
+     "label": "D+",
+     "eas_ms": 125.0,
+     "n": 3.64,
+     "clause": "SYNTHETIC"
+    },
+    {
+     "label": "D-",
+     "eas_ms": 125.0,
+     "n": -1.46,
+     "clause": "SYNTHETIC"
+    }
+   ]
+  }
+ ],
+ "components": [
+  {
+   "component": "wing",
+   "case_id": "vn.man.pos.va",
+   "stations": [
+    {
+     "eta": 0.0,
+     "y_m": 0.0,
+     "shear_n": 35696.2,
+     "bending_nm": 91106.1,
+     "torque_nm": -2855.7
+    },
+    {
+     "eta": 0.1,
+     "y_m": 0.6,
+     "shear_n": 31158.8,
+     "bending_nm": 71049.6,
+     "torque_nm": -2492.7
+    },
+    {
+     "eta": 0.2,
+     "y_m": 1.2,
+     "shear_n": 26667.2,
+     "bending_nm": 53701.8,
+     "torque_nm": -2133.4
+    },
+    {
+     "eta": 0.3,
+     "y_m": 1.8,
+     "shear_n": 22268.6,
+     "bending_nm": 39021.0,
+     "torque_nm": -1781.5
+    },
+    {
+     "eta": 0.4,
+     "y_m": 2.4,
+     "shear_n": 18013.4,
+     "bending_nm": 26936.4,
+     "torque_nm": -1441.1
+    },
+    {
+     "eta": 0.5,
+     "y_m": 3.0,
+     "shear_n": 13957.3,
+     "bending_nm": 17345.2,
+     "torque_nm": -1116.6
+    },
+    {
+     "eta": 0.6,
+     "y_m": 3.6,
+     "shear_n": 10164.7,
+     "bending_nm": 10108.6,
+     "torque_nm": -813.2
+    },
+    {
+     "eta": 0.7,
+     "y_m": 4.2,
+     "shear_n": 6715.2,
+     "bending_nm": 5044.6,
+     "torque_nm": -537.2
+    },
+    {
+     "eta": 0.8,
+     "y_m": 4.8,
+     "shear_n": 3715.5,
+     "bending_nm": 1915.4,
+     "torque_nm": -297.2
+    },
+    {
+     "eta": 0.9,
+     "y_m": 5.4,
+     "shear_n": 1334.5,
+     "bending_nm": 400.4,
+     "torque_nm": -106.8
+    },
+    {
+     "eta": 1.0,
+     "y_m": 6.0,
+     "shear_n": 0.0,
+     "bending_nm": 0,
+     "torque_nm": -0.0
+    }
+   ]
+  },
+  {
+   "component": "wing",
+   "case_id": "vn.man.neg.vd",
+   "stations": [
+    {
+     "eta": 0.0,
+     "y_m": 0.0,
+     "shear_n": -14317.7,
+     "bending_nm": -36542.6,
+     "torque_nm": 1145.4
+    },
+    {
+     "eta": 0.1,
+     "y_m": 0.6,
+     "shear_n": -12497.8,
+     "bending_nm": -28497.9,
+     "torque_nm": 999.8
+    },
+    {
+     "eta": 0.2,
+     "y_m": 1.2,
+     "shear_n": -10696.2,
+     "bending_nm": -21539.7,
+     "torque_nm": 855.7
+    },
+    {
+     "eta": 0.3,
+     "y_m": 1.8,
+     "shear_n": -8931.9,
+     "bending_nm": -15651.3,
+     "torque_nm": 714.6
+    },
+    {
+     "eta": 0.4,
+     "y_m": 2.4,
+     "shear_n": -7225.2,
+     "bending_nm": -10804.2,
+     "torque_nm": 578.0
+    },
+    {
+     "eta": 0.5,
+     "y_m": 3.0,
+     "shear_n": -5598.3,
+     "bending_nm": -6957.1,
+     "torque_nm": 447.9
+    },
+    {
+     "eta": 0.6,
+     "y_m": 3.6,
+     "shear_n": -4077.1,
+     "bending_nm": -4054.5,
+     "torque_nm": 326.2
+    },
+    {
+     "eta": 0.7,
+     "y_m": 4.2,
+     "shear_n": -2693.5,
+     "bending_nm": -2023.4,
+     "torque_nm": 215.5
+    },
+    {
+     "eta": 0.8,
+     "y_m": 4.8,
+     "shear_n": -1490.3,
+     "bending_nm": -768.3,
+     "torque_nm": 119.2
+    },
+    {
+     "eta": 0.9,
+     "y_m": 5.4,
+     "shear_n": -535.3,
+     "bending_nm": -160.6,
+     "torque_nm": 42.8
+    },
+    {
+     "eta": 1.0,
+     "y_m": 6.0,
+     "shear_n": -0.0,
+     "bending_nm": 0,
+     "torque_nm": 0.0
+    }
+   ]
+  }
+ ],
+ "fea_exports": [],
+ "methods": [
+  {
+   "id": "stat",
+   "name": "Quasi-static spanwise integration (illustrative)",
+   "equations": [
+    {
+     "id": "E-S1",
+     "name": "Shear from distributed load",
+     "expression": "V(y) = integral from y to tip of w(s) ds",
+     "symbols": [
+      [
+       "V",
+       "shear (N)"
+      ],
+      [
+       "w",
+       "running load (N/m)"
+      ]
+     ],
+     "source": "statics (definition)",
+     "verified_against": "definition"
+    },
+    {
+     "id": "E-S2",
+     "name": "Bending moment from shear",
+     "expression": "M(y) = integral from y to tip of V(s) ds",
+     "symbols": [
+      [
+       "M",
+       "bending moment (N.m)"
+      ]
+     ],
+     "source": "statics (definition)",
+     "verified_against": "definition"
+    },
+    {
+     "id": "E-S3",
+     "name": "Manoeuvre lift-curve limit (illustrative)",
+     "expression": "n = (V / VS1)^2",
+     "symbols": [
+      [
+       "n",
+       "load factor"
+      ],
+      [
+       "V",
+       "EAS (m/s)"
+      ],
+      [
+       "VS1",
+       "stall speed (m/s)"
+      ]
+     ],
+     "source": "SYNTHETIC illustration, not a regulation equation"
+    }
+   ],
+   "assumptions": [
+    "Elliptic spanwise load shape (illustrative)",
+    "No inertia relief from wing mass"
+   ],
+   "limitations": [
+    "Not a computed ALDER result",
+    "Torque is a fixed fraction of shear, for layout only"
+   ]
+  }
+ ]
+}
