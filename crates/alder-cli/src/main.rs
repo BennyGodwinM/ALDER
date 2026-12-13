@@ -7,6 +7,7 @@ use alder_core::manifest::RunManifest;
 const USAGE: &str = "Usage:
   alder --version
   alder validate <contract.toml|.json> [--manifest <out.json>]
+  alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import stokesfoam <export.toml|.json> --into <contract.toml> -o <out.toml>
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
@@ -77,6 +78,128 @@ fn validate_cmd(args: &[String]) -> i32 {
     } else {
         1
     }
+}
+
+fn load_contract(path: &str) -> Result<Contract, String> {
+    let bytes = std::fs::read(path)
+        .map_err(|e| format!("cannot read '{path}': {e}. Check the path and permissions."))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let parsed = if path.ends_with(".json") {
+        Contract::from_json_str(&text)
+    } else {
+        Contract::from_toml_str(&text)
+    };
+    parsed.map_err(|e| format!("{e}. Fix the file and run 'alder validate' again."))
+}
+
+fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
+    let mut errors = 0;
+    for i in issues {
+        let tag = if i.severity == Severity::Error {
+            errors += 1;
+            "error"
+        } else {
+            "warning"
+        };
+        println!("{tag}: {}: {} -> {}", i.path, i.message, i.action);
+    }
+    errors
+}
+
+fn vn_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("vn needs a contract file")
+    };
+    let mut svg_dir = None;
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--svg" => {
+                svg_dir = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--svg needs a directory"))
+                        .clone(),
+                )
+            }
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let result = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&result.issues);
+    println!(
+        "V-n per {} ({}): n+ = {:.3} (23.337(a)), n- = {:.3} (23.337(b)), n at VD negative side = {:.1} (23.333(b)(3))",
+        result.clause_set, contract.aircraft.name, result.n_pos, result.n_neg, result.n_at_vd_neg
+    );
+    println!(
+        "Minimum VC {:.1} m/s (23.335(a)), minimum VD {:.1} m/s (23.335(b))",
+        result.vc_min_eas_ms, result.vd_min_eas_ms
+    );
+    for d in &result.diagrams {
+        println!(
+            "\n[{}] {:.0} kg, Vs1 {:.1} m/s",
+            d.condition, d.mass_kg, d.vs1_eas_ms
+        );
+        println!("  label  V_EAS m/s       n  governs  clause");
+        for p in &d.points {
+            println!(
+                "  {:<5} {:>8.1} {:>7.3}  {:<7}  {}",
+                p.label,
+                p.v_eas_ms,
+                p.n,
+                if p.governs { "yes" } else { "no" },
+                p.clause
+            );
+        }
+    }
+    if let Some(dir) = svg_dir {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            eprintln!("Error: cannot create '{dir}': {e}. Choose a writable directory.");
+            return 1;
+        }
+        for (k, d) in result.diagrams.iter().enumerate() {
+            let file = format!("{dir}/vn-{}-{}.svg", k + 1, d.condition.replace(' ', "-"));
+            let svg =
+                alder_core::plot::vn_svg(d, &format!("V-n diagram: {}", contract.aircraft.name));
+            if let Err(e) = std::fs::write(&file, svg) {
+                eprintln!("Error: cannot write '{file}': {e}.");
+                return 1;
+            }
+            println!("wrote {file}");
+        }
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::vn::to_json(&result)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    i32::from(errors > 0)
 }
 
 /// `alder import avides ...`: optional adapter. Writes a draft contract (or a complete one when the
@@ -277,6 +400,7 @@ fn main() {
             }
         }
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
+        Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
         Some("import") => std::process::exit(import_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
