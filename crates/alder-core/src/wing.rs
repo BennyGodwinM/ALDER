@@ -262,12 +262,12 @@ impl Frame<'_> {
 
 /// Compute wing loads for every governing point of every V-n diagram.
 pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
-            "wing loads need V-n cases, implemented for far23 only",
-            "Use cert_basis = \"far23\".",
+            "wing loads need V-n cases, implemented for far23 and far25 only",
+            "Use cert_basis = \"far23\" or \"far25\".",
         )]);
     }
     let wing = c
@@ -283,6 +283,14 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             )]
         })?;
     let mut issues = Vec::new();
+    if c.aircraft.cert_basis == CertBasis::Far25 {
+        issues.push(issue(
+            Severity::Warning,
+            "aircraft.cert_basis",
+            "gust cases (B, C, D points) come from a preliminary rigid estimate, not 25.341",
+            "Treat gust-case wing loads as preliminary until the dynamic gust analysis is done.",
+        ));
+    }
     if wing.elastic_axis_frac.is_none() {
         issues.push(issue(
             Severity::Warning,
@@ -570,7 +578,7 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         },
         "Spanwise mass is distributed in proportion to local chord over its span range; its chordwise position is the item's x relative to the local chord.".to_string(),
         "Items at the centreline without a spanwise entry are carried by the fuselage and give no wing relief.".to_string(),
-        "Loads are limit loads; ultimate is limit times the ultimate factor (23.303).".to_string(),
+        "Loads are limit loads; ultimate is limit times the ultimate factor (x.303 of the certification part).".to_string(),
     ];
     Ok(WingLoads {
         surface: wing.name.clone(),

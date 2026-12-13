@@ -11,6 +11,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- `alder loads` accepts `cert_basis = "far25"`; gust cases carry a warning that they come from the preliminary rigid gust estimate.
 - `alder vn` for 14 CFR Part 25 (`cert_basis = "far25"`, category `transport`): exact manoeuvre envelope (25.333, 25.335, 25.337) plus a preliminary rigid gust estimate clearly flagged as not a 25.341 compliance method. Example `examples/transport_far25.toml`.
 - `alder loads`: wing spanwise loads and root shear, bending moment and torsion (limit and ultimate) for every governing V-n point, with tail balance, Schrenk or user-supplied lift distribution, inertia relief, per-component breakdown, SVG plots and JSON. Contract schema 0.2 (additive): `spanwise` on mass items, `cm_ac` on surfaces.
 - `alder report` also writes the run manifest (`alder_report_manifest.json`) next to the report and a LaTeX source (`--format tex`, figures via the `svg` package; not compiled in CI).

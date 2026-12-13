@@ -89,3 +89,9 @@ over-predicts by roughly 10%).
 Not modelled yet: pitch acceleration, flaps, drag and thrust offsets, twist and aeroelastic
 effects, asymmetric (single-engine or one-sided) mass, and landing, ground and control-surface
 cases. These are on the roadmap.
+
+### Wing loads for Part 25
+
+`alder loads` also runs on `cert_basis = "far25"` contracts. The cases are the governing points of
+the Part 25 V-n diagram. Gust-point (B, C, D) loads inherit the preliminary rigid gust estimate
+and carry a warning; they are not a 25.341 result.

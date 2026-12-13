@@ -565,10 +565,11 @@ fn loads_cmd(args: &[String]) -> i32 {
     };
     let errors = print_issues(&vn.issues) + print_issues(&w.issues);
     println!(
-        "Wing root loads, {} ({} critical cases, limit loads; ultimate = {} x limit, 23.303)",
+        "Wing root loads, {} ({} critical cases, limit loads; ultimate = {} x limit, {}.303)",
         w.surface,
         w.cases.len(),
-        w.ultimate_factor
+        w.ultimate_factor,
+        vn.part
     );
     println!("section cm_ac {:.3} ({})", w.cm_ac, w.cm_ac_basis);
     println!(
