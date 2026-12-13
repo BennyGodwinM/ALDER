@@ -12,6 +12,8 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- FEA export: CalculiX `.inp`, Abaqus `.inp` and ANSYS APDL writers, and `alder report --fea` writes the files next to the report with hashes in section 10 and manifest records. The CalculiX check deck was run in CalculiX 2.21 and matches the closed-form cantilever deflection within 1 %.
+- `alder fea`: nodal-load model on the wing elastic axis (new crate `alder-fea`) and a Nastran bulk-data writer (large-field `GRID*`, `FORCE*`, `MOMENT*`, one load set per critical case, limit or ultimate, optional runnable reaction-check deck). `WingLoads` now carries the elastic-axis x and z.
 - User guide shows page images of the technical report.
 - `alder loads` accepts `cert_basis = "far25"`; gust cases carry a warning that they come from the preliminary rigid gust estimate.
 - `alder-core` generates the contract JSON Schema (schemars). A vendored copy of the schema, version and golden examples lives in `contracts/alder-contract/`; tests keep it equal to the types, and CI compares it with the released copy in the interface-contracts repository. ALDER never fetches the schema at run time.

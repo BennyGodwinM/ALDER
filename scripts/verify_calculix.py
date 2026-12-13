@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Run the ALDER CalculiX check deck through ccx and compare tip deflections with the closed-form
+cantilever solution for the same nodal loads (Euler-Bernoulli, constant EI).
+
+usage: verify_calculix.py <alder_fea_calculix.inp made with --check-model> [--ccx ccx]
+Needs CalculiX (`ccx`) on the PATH. Not part of CI. Exits 1 on a mismatch above 5 %.
+For a swept stick the beam axis is not y, so use a case with negligible sweep or accept the
+reported difference.
+"""
+import re, subprocess, sys, shutil, tempfile, os
+
+E, I = 7.0e10, 0.1**4 / 12.0  # as written by `--check-model`
+
+def main(path):
+    text = open(path).read()
+    nodes = {}
+    sec = None
+    for line in text.splitlines():
+        if line.startswith("*NODE") and "PRINT" not in line: sec = "n"; continue
+        if line.startswith("*"): sec = None
+        if sec == "n":
+            i, x, y, z = [float(v) for v in line.split(",")]
+            nodes[int(i)] = (x, y, z)
+    ids = sorted(nodes, key=lambda i: nodes[i][1])
+    root, tip = ids[0], ids[-1]
+    L = nodes[tip][1] - nodes[root][1]
+    steps = re.split(r"\n\*STEP\n", text)[1:]
+    # add node displacement output
+    work = tempfile.mkdtemp()
+    deck = text.replace("*NODE PRINT, NSET=ALDERROOT\nRF\n", "*NODE PRINT, NSET=ALDERTIP\nU\n")
+    deck = deck.replace("*NSET, NSET=ALDERROOT\n", f"*NSET, NSET=ALDERTIP\n{tip}\n*NSET, NSET=ALDERROOT\n")
+    open(os.path.join(work, "job.inp"), "w").write(deck)
+    subprocess.run(["ccx", "job"], cwd=work, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    dat = open(os.path.join(work, "job.dat")).read()
+    uz = [float(m.group(1)) for m in re.finditer(rf"^\s*{tip}\s+\S+\s+\S+\s+(\S+)\s*$", dat, re.M)]
+    bad = 0
+    for s, got in zip(steps, uz):
+        want = 0.0
+        for g, dof, v in re.findall(r"^(\d+), (\d), (\S+)$", s, re.M):
+            a = nodes[int(g)][1] - nodes[root][1]
+            v = float(v)
+            if dof == "3": want += v * a * a * (3 * L - a) / (6 * E * I)
+            elif dof == "4": want += v * a * (2 * L - a) / (2 * E * I)
+        err = abs(got - want) / max(abs(want), 1e-30)
+        print(f"step: ccx tip uz {got:.6e}  closed form {want:.6e}  diff {100*err:.2f} %")
+        bad += err > 0.05
+    shutil.rmtree(work)
+    sys.exit(1 if bad else 0)
+
+main(sys.argv[1])
