@@ -201,7 +201,9 @@ fn vn_results_from_alder_core_fill_the_vn_sections() {
     let md = markdown(&r);
     assert!(md.contains("23.337"));
     assert!(md.contains("E-VN3"));
-    assert!(md.contains("NOT verified against the source page"));
+    // the V-n clauses carry the recorded page check (document, pages, date)
+    assert!(md.contains("verified against 14 CFR Part 23, 1 Jan 2017 edition"));
+    assert!(md.contains("checked against the rendered printed page on 2026-12-13"));
     assert!(pending(&r) >= 2); // components and critical cases
                                // the engine's own warning (Amdt 23-64) is carried into the limitations
     assert!(md.contains("Amdt 23-64"));

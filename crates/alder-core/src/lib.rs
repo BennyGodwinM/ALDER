@@ -5,6 +5,7 @@
 
 pub mod atmosphere;
 pub mod contract;
+pub mod engine;
 pub mod ground;
 pub mod import;
 pub mod loading;
@@ -13,6 +14,7 @@ pub mod plot;
 pub mod tail;
 pub mod units;
 pub mod update;
+pub mod verification;
 pub mod vn;
 pub mod vn25;
 pub mod wing;
