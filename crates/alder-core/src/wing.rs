@@ -60,8 +60,10 @@ pub struct WingCase {
     /// Balancing tail load (N, up), 0 when the contract has no tail or canard.
     pub tail_load_n: f64,
     pub wing_lift_n: f64,
-    /// Limit loads at the wing root station.
+    /// Limit loads at the wing root station (right wing).
     pub root: Resultant,
+    /// Limit loads at the left wing root: equal to `root` unless point masses differ between the sides.
+    pub root_left: Resultant,
     /// Root contribution of each aerodynamic and inertia component (sums to `root`).
     pub components: Vec<Component>,
     /// Limit loads at every station, from root to tip.
@@ -432,6 +434,8 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
 
     // Inertia components, per unit of (n g): force is -m g n.
     let mut inertia: Vec<(usize, String, Cum)> = Vec::new();
+    // Off-centre point masses on the left wing (mirrored onto the same stations), for the left root.
+    let mut inertia_left: Vec<(usize, String, Cum)> = Vec::new();
     let mut asym = (0.0, 0.0);
     for (i, it) in c.mass.items.iter().enumerate() {
         if let Some(sw) = &it.spanwise {
@@ -480,6 +484,11 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
                 ));
             } else {
                 asym.1 += it.mass_kg;
+                inertia_left.push((
+                    i,
+                    it.name.clone(),
+                    Cum::from_point(&y, -it.mass_kg * G0, it.position_m[0], -it.position_m[1]),
+                ));
             }
         }
     }
@@ -487,8 +496,8 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         issues.push(issue(
             Severity::Warning,
             "mass.items",
-            "point masses on the right and left wing differ; the right wing is reported",
-            "Loads are for a symmetric aircraft; add the mirror items or check the asymmetric case separately.",
+            "point masses on the right and left wing differ; `root` is the right wing and `root_left` the left, with the net rolling moment at the root reported",
+            "Aerodynamic loads are symmetric, so the mass difference shows up as an unbalanced rolling moment that the fuselage reacts by inertia; check the asymmetric case against the requirement.",
         ));
     }
 
@@ -522,6 +531,24 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             for (_, cum) in &comps {
                 total.add(cum);
             }
+            let mut total_left = Cum::zero();
+            for (name, cum) in &comps {
+                if !name.starts_with("inertia:") {
+                    total_left.add(cum);
+                }
+            }
+            for (i, _, cum) in &inertia_left {
+                if cond.item_indices.contains(i) {
+                    total_left.add(&cum.scaled(p.n));
+                }
+            }
+            // Spanwise items are shared by both wings; their inertia is already in the right-wing sum.
+            for (i, _, cum) in &inertia {
+                if cond.item_indices.contains(i) && c.mass.items[*i].spanwise.is_some() {
+                    total_left.add(&cum.scaled(p.n));
+                }
+            }
+            let root_left = fr.resultant(&total_left, 0);
             let stations: Vec<Resultant> = (0..=N).map(|k| fr.resultant(&total, k)).collect();
             let components = comps
                 .iter()
@@ -541,6 +568,7 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
                 tail_load_n: l_t,
                 wing_lift_n: l_w,
                 root: stations[0].clone(),
+                root_left,
                 components,
                 stations,
             });
@@ -649,6 +677,8 @@ pub fn to_json(w: &WingLoads) -> String {
                 "v_eas_ms": c.v_eas_ms, "n": c.n, "mass_kg": c.mass_kg,
                 "tail_load_n": c.tail_load_n, "wing_lift_n": c.wing_lift_n,
                 "root_limit": r(&c.root),
+                "root_left_limit": r(&c.root_left),
+                "net_root_roll_moment_nm": c.root.mx_nm - c.root_left.mx_nm,
                 "root_ultimate": r(&Resultant {
                     shear_n: w.ultimate(c.root.shear_n), mx_nm: w.ultimate(c.root.mx_nm),
                     my_nm: w.ultimate(c.root.my_nm), bending_nm: w.ultimate(c.root.bending_nm),

@@ -11,8 +11,14 @@
 //! the two roots is the rolling moment and shear that the fuselage and centre section must react
 //! (the "unbalanced moments reacted in a rational or conservative manner" of 23.347(a)).
 //!
-//! Not modelled: the aileron-deflection conditions and the moment coefficient increment of
-//! 23.349(b), and the rolling accelerations of the acrobatic category beyond the 60 % rule.
+//! 23.349(b) (same page): the effect of aileron displacement on wing torsion may be accounted for by adding
+//! `dCm = -0.01 delta` (delta = down aileron deflection in degrees) to the basic airfoil moment coefficient over
+//! the aileron portion of the span, in the critical condition of 23.333(d), with a load factor of at least
+//! two thirds of the positive manoeuvring factor. ALDER adds the increment to the down-going side at the
+//! points A and C+ of the full-load V-n diagram when the aileron span range and `delta` are given; the aileron
+//! deflection and speeds of 23.455 are inputs (23.455 was not read for this module).
+//!
+//! Not modelled: the rolling accelerations of the acrobatic category beyond the 60 % rule.
 
 use crate::contract::{Category, CertBasis, Contract, Issue, Severity};
 use crate::wing::{Resultant, WingLoads};
@@ -118,10 +124,98 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue
         issues: vec![Issue {
             severity: Severity::Warning,
             path: "rolling".into(),
-            message: "aileron deflection conditions and the moment increment of 23.349(b) are not modelled".into(),
-            action: "Add them before relying on aileron and wing torsion loads.".into(),
+            message: "the aileron torsion increment of 23.349(b) is only added when --aileron is given".into(),
+            action: "Give the aileron span and the 23.455 deflection with --aileron eta0:eta1:deg.".into(),
         }],
     })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AileronCase {
+    pub label: String,
+    pub clause: String,
+    pub n: f64,
+    pub v_eas_ms: f64,
+    pub delta_cm: f64,
+    /// Torsion increment at the wing root about the elastic axis, N m (nose-down negative).
+    pub torsion_increment_nm: f64,
+    /// Root torsion of the symmetric case plus the increment, N m.
+    pub root_torsion_nm: f64,
+}
+
+/// 23.349(b) torsion increment of the down-going aileron's wing. `eta0..eta1` is the aileron span as
+/// fractions of the semi-span and `delta_deg` the down deflection.
+pub fn aileron_increment(
+    c: &Contract,
+    wing: &WingLoads,
+    eta0: f64,
+    eta1: f64,
+    delta_deg: f64,
+) -> Result<Vec<AileronCase>, Vec<Issue>> {
+    use crate::atmosphere::RHO0;
+    let bad = |m: &str| {
+        vec![Issue {
+            severity: Severity::Error,
+            path: "aileron".into(),
+            message: m.into(),
+            action: "Give --aileron <eta_start>:<eta_end>:<delta_deg> with 0 <= eta_start < eta_end <= 1 and delta > 0.".into(),
+        }]
+    };
+    if !(0.0..1.0).contains(&eta0) || !(eta0 < eta1 && eta1 <= 1.0) || delta_deg <= 0.0 {
+        return Err(bad("invalid aileron range or deflection"));
+    }
+    let Some(ws) = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == crate::contract::SurfaceKind::Wing)
+    else {
+        return Err(bad("no wing"));
+    };
+    let semi = 0.5 * ws.span_m;
+    let cr = 2.0 * ws.area_m2 / (ws.span_m * (1.0 + ws.taper));
+    let chord = |y: f64| cr * (1.0 - (1.0 - ws.taper) * y / semi);
+    // Integral of c^2 dy over the aileron span (trapezoid rule on 400 intervals).
+    let m = 400;
+    let (y0, y1) = (eta0 * semi, eta1 * semi);
+    let int: f64 = (0..m)
+        .map(|k| {
+            let (a, b) = (
+                y0 + (y1 - y0) * k as f64 / m as f64,
+                y0 + (y1 - y0) * (k + 1) as f64 / m as f64,
+            );
+            0.5 * (chord(a).powi(2) + chord(b).powi(2)) * (b - a)
+        })
+        .sum();
+    let n_last = wing.y_m.len() - 1;
+    let slope = (wing.x_ea_m[n_last] - wing.x_ea_m[0]) / (wing.y_m[n_last] - wing.y_m[0]);
+    let ty = 1.0 / (1.0 + slope * slope).sqrt();
+    let dcm = -0.01 * delta_deg;
+    let mut out = Vec::new();
+    for k in &wing.cases {
+        if !(k.point == "A" || k.point == "C+") {
+            continue;
+        }
+        let q = 0.5 * RHO0 * k.v_eas_ms * k.v_eas_ms;
+        let dt = dcm * q * int * ty;
+        out.push(AileronCase {
+            label: k.label.clone(),
+            clause: "23.349(b)".into(),
+            n: k.n,
+            v_eas_ms: k.v_eas_ms,
+            delta_cm: dcm,
+            torsion_increment_nm: dt,
+            root_torsion_nm: k.root.torsion_nm + dt,
+        });
+    }
+    if out.is_empty() {
+        return Err(bad("no point A or C+ case found"));
+    }
+    Ok(out)
+}
+
+pub fn aileron_json(a: &[AileronCase]) -> serde_json::Value {
+    use serde_json::json;
+    json!(a.iter().map(|k| json!({"label": k.label, "clause": k.clause, "n": k.n, "v_eas_ms": k.v_eas_ms, "delta_cm": k.delta_cm, "torsion_increment_nm": k.torsion_increment_nm, "root_torsion_nm": k.root_torsion_nm})).collect::<Vec<_>>())
 }
 
 pub fn to_json(r: &RollingLoads) -> String {
@@ -143,4 +237,43 @@ pub fn to_json(r: &RollingLoads) -> String {
         })).collect::<Vec<_>>(),
     });
     serde_json::to_string_pretty(&v).expect("json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn increment_matches_hand_calculation_for_a_rectangular_wing() {
+        // dT = -0.01 delta q c^2 (y1 - y0): c = 1.5 m, eta 0.5..1.0 of a 10 m semi-span, delta 10 deg, V 60 m/s.
+        let c = Contract::from_toml_str(include_str!("../../../examples/light_twin_far23.toml"))
+            .unwrap();
+        let mut c = c;
+        for s in c.surfaces.iter_mut() {
+            if s.kind == crate::contract::SurfaceKind::Wing {
+                s.taper = 1.0;
+                s.sweep_le_deg = 0.0;
+                s.span_m = 20.0;
+                s.area_m2 = 30.0;
+            }
+        }
+        let vn = crate::vn::compute(&c).unwrap();
+        let w = crate::wing::compute(&c, &vn).unwrap();
+        let r = aileron_increment(&c, &w, 0.5, 1.0, 10.0).unwrap();
+        let k = &r[0];
+        let q = 0.5 * crate::atmosphere::RHO0 * k.v_eas_ms * k.v_eas_ms;
+        assert!(
+            (k.torsion_increment_nm + 0.1 * q * 1.5 * 1.5 * 5.0).abs()
+                < 1e-6 * k.torsion_increment_nm.abs()
+        );
+        assert!(
+            k.root_torsion_nm
+                < w.cases
+                    .iter()
+                    .find(|x| x.label == k.label)
+                    .unwrap()
+                    .root
+                    .torsion_nm
+        );
+    }
 }

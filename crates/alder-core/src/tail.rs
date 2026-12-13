@@ -107,12 +107,15 @@ pub(crate) fn x_ac_vertical(s: &Surface) -> (f64, f64) {
 }
 
 pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis == CertBasis::Far25 {
+        return crate::tail25::compute(c, wing);
+    }
     if c.aircraft.cert_basis != CertBasis::Far23 {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
-            "tail loads are implemented for far23 only",
-            "Use cert_basis = \"far23\"; Part 25 tail loads are on the roadmap.",
+            "tail loads are implemented for far23 and far25 only",
+            "Use cert_basis = \"far23\" or \"far25\".",
         )]);
     }
     let mut issues = vec![issue(

@@ -166,8 +166,25 @@ The head-on gust with slipstream (23.345(d)) is not modelled.
 
 `alder roll <contract>` takes the wing loads at condition A and applies 100 % of the semispan airload on one
 side and 75 % on the other (acrobatic: 60 %, conditions A and F). It reports each side's root loads and the rolling
-moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; the aileron
-conditions of 23.349(b) are not modelled.
+moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; With `--aileron <eta0>:<eta1>:<deg>`
+the 23.349(b) torsion increment (`dCm = -0.01 delta`, delta the down deflection in degrees, over the aileron span) is added
+at points A and C+; the deflection is an input because 23.455 gives it by speed and control layout.
+
+## Asymmetric masses
+
+Off-centre point masses (an engine, a tip tank) relieve only the wing that carries them. `alder loads` reports the right wing as
+`root` and the left wing as `root_left`; with symmetric items they are equal. The aerodynamic loads stay symmetric, so a
+difference appears as a net rolling moment at the root (`net_root_roll_moment_nm` in the JSON), which the fuselage reacts by
+inertia. Spanwise `spanwise` items are shared equally by both wings.
+
+## Part 25 ground loads
+
+`alder ground` with `cert_basis = "far25"` applies 25.473-25.499 from the printed pages: the vertical ground reaction is
+`n - 1` times the weight (lift = W, 25.473(b)) with `n` from a flagged energy estimate or `--n-inertia` (the 25.723 drop test);
+level and tail-down landings carry an aft drag of 25 % of the vertical, the drift landing 75 % vertical with 40 % drag and 25 %
+side, braked roll 1.2 W with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
+f = 2.0 and mu = 0.8. The full-load mass stands in for the design landing weight (conservative). Rebound (25.487), pivoting,
+reversed braking, towing and spin-up are not modelled.
 
 ## Fuselage loads
 

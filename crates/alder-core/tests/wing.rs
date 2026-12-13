@@ -180,3 +180,47 @@ fn far25_wing_loads_follow_the_vn_cases_and_warn_about_gust() {
     let a = w.cases.iter().find(|k| k.point == "A").unwrap();
     assert!(a.root.shear_n > 0.0 && a.root.mx_nm > 0.0);
 }
+
+#[test]
+fn symmetric_masses_give_equal_left_and_right_roots() {
+    let c = Contract::from_toml_str(EXAMPLE).unwrap();
+    let v = vn::compute(&c).unwrap();
+    let w = compute(&c, &v).unwrap();
+    for k in &w.cases {
+        assert!(
+            (k.root.shear_n - k.root_left.shear_n).abs() < 1e-6 * k.root.shear_n.abs().max(1.0)
+        );
+        assert!((k.root.mx_nm - k.root_left.mx_nm).abs() < 1e-6 * k.root.mx_nm.abs().max(1.0));
+    }
+}
+
+#[test]
+fn a_one_sided_mass_relieves_only_its_own_wing_by_n_m_g() {
+    use alder_core::contract::{MassGroup, MassItem};
+    let mut c = clean();
+    let base = {
+        let v = vn::compute(&c).unwrap();
+        compute(&c, &v).unwrap()
+    };
+    c.mass.items.push(MassItem {
+        name: "right tip tank".into(),
+        group: MassGroup::Equipment,
+        mass_kg: 100.0,
+        position_m: [0.35, 2.0, 0.0],
+        inertia_kgm2: None,
+        variable: false,
+        spanwise: None,
+    });
+    let v = vn::compute(&c).unwrap();
+    let w = compute(&c, &v).unwrap();
+    let (b, a) = (&base.cases[0], &w.cases[0]);
+    // Total mass grows, so lift grows with it; compare the two sides of the same case instead.
+    // The left wing carries the lift only; the right wing also carries the tank inertia, n m g down.
+    let diff = a.root_left.shear_n - a.root.shear_n;
+    assert!(
+        (diff - a.n * 100.0 * 9.80665).abs() < 1e-6 * diff.abs(),
+        "{diff}"
+    );
+    assert!(a.root.mx_nm < a.root_left.mx_nm);
+    let _ = b;
+}

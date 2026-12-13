@@ -1,0 +1,344 @@
+//! Ground and landing loads, 14 CFR Part 25 (1 Jan 2017 edition, govinfo PDF).
+//!
+//! Read from the rendered printed pages 438-441 (PDF pp. 55-58), not from OCR text:
+//! * 25.473(a)-(b): limit descent velocity 10 fps at the design landing weight (6 fps at the design
+//!   take-off weight); airplane lift, not exceeding the weight, may be assumed. ALDER takes lift = W.
+//! * 25.479(d): level landing; (1) aft-acting drag of not less than 25 % of the maximum vertical
+//!   ground reaction; (2) lateral drift: 75 % of that vertical with 40 % drag and 25 % side of it.
+//! * 25.481 tail-down; 25.483 one-gear (the ground reactions of the level landing on that side);
+//!   25.485(b) side load: 0.8 of the vertical inward on one side, 0.6 outward on the other, with one-half of the maximum
+//!   vertical reactions of the level landing, drag zero.
+//! * 25.493(a)-(b): braked roll, vertical factor 1.2 (landing weight) and drag 0.8 of the vertical on braked wheels;
+//!   25.493(d)-(e): nose-gear dynamic braking `V_N = W/(A+B) [B + f mu A E/(A+B+mu E)]`, f = 2.0, mu = 0.8.
+//! * 25.495 turning (1.0 vertical, 0.5 lateral at the CG, side reaction 0.5 of the vertical on each wheel);
+//!   25.497(a) tail wheel (side equal to the static load); 25.499(a) nose wheel side 0.8 of the vertical.
+//!
+//! The limit inertia load factor is not given by a formula (it comes from the 25.723 drop test).
+//! ALDER uses the same flagged energy estimate as the Part 23 module (efficiency 0.7, stroke) with
+//! lift = W, or `--n-inertia` with the tested value (the load factor at the CG, so the ground
+//! reaction factor is `n - 1`). The design landing weight is not in the contract, so the full-load
+//! mass is used for it and for the 1.2 braked-roll factor (conservative).
+//!
+//! Not modelled: 25.487 rebound (needs unsprung weights), 25.489-25.491, 25.503 pivoting, 25.507
+//! reversed braking, 25.509 towing, 25.511 unsymmetrical loads, spin-up and springback (25.473(c)), figures of Appendix A.
+//! Tail-down drag is assumed to be the 25 % of 25.479(d)(1) because Figure 3 of Appendix A was not read.
+//!
+//! Gear leg positions are taken as the ground contact points; the CG height above them is `E`.
+
+use crate::contract::{CertBasis, Contract, GearType, Issue, Severity, SurfaceKind};
+use crate::ground::{GroundCase, GroundLoads, LegLoad, ASSUMED_EFFICIENCY};
+use crate::loading::conditions;
+use crate::units::*;
+
+fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<String>) -> Issue {
+    Issue {
+        severity: sev,
+        path: path.into(),
+        message: msg.into(),
+        action: act.into(),
+    }
+}
+
+/// Nose gear vertical reaction in sudden braking, 25.493(e) (N). `a`, `b`, `e` in metres.
+pub fn nose_dynamic_braking(w_n: f64, a: f64, b: f64, e: f64, mu: f64, f: f64) -> f64 {
+    w_n / (a + b) * (b + f * mu * a * e / (a + b + mu * e))
+}
+
+pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis != CertBasis::Far25 {
+        return Err(vec![issue(
+            Severity::Error,
+            "aircraft.cert_basis",
+            "Part 25 ground loads need cert_basis = \"far25\"",
+            "Use cert_basis = \"far25\".",
+        )]);
+    }
+    let Some(gear) = &c.gear else {
+        return Err(vec![issue(
+            Severity::Error,
+            "gear",
+            "missing",
+            "Add [gear] with kind and one [[gear.legs]] entry per leg (name, position_m, stroke_m).",
+        )]);
+    };
+    let cond = conditions(c).into_iter().next().ok_or_else(|| {
+        vec![issue(
+            Severity::Error,
+            "mass",
+            "no mass items",
+            "Add [[mass.items]].",
+        )]
+    })?;
+    let _ = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == SurfaceKind::Wing)
+        .ok_or_else(|| {
+            vec![issue(
+                Severity::Error,
+                "surfaces",
+                "no wing",
+                "Add the wing to [[surfaces]].",
+            )]
+        })?;
+    let cgx = cond.cg_m[0];
+    let (nose_like, mains): (Vec<_>, Vec<_>) = match gear.kind {
+        GearType::Tricycle => gear.legs.iter().partition(|l| l.position_m[0] < cgx),
+        GearType::Taildragger => gear.legs.iter().partition(|l| l.position_m[0] > cgx),
+        _ => (Vec::new(), gear.legs.iter().collect()),
+    };
+    if mains.is_empty()
+        || (matches!(gear.kind, GearType::Tricycle | GearType::Taildragger) && nose_like.len() != 1)
+    {
+        return Err(vec![issue(
+            Severity::Error,
+            "gear.legs",
+            "expected the main legs and exactly one nose (forward of the CG) or tail (aft of the CG) leg",
+            "Give each leg a position.",
+        )]);
+    }
+    let mut issues = Vec::new();
+    let w = cond.mass_kg * G0;
+    let nm = mains.len() as f64;
+    let stroke = mains.iter().map(|l| l.stroke_m).sum::<f64>() / nm;
+    let v = ft_to_m(10.0);
+    let lift = 1.0;
+    let (n, basis) = match n_inertia_override {
+        Some(n) => (n, "given (drop test)"),
+        None => {
+            let n_gr = v * v / (2.0 * G0 * ASSUMED_EFFICIENCY * stroke);
+            issues.push(issue(
+                Severity::Warning,
+                "gear.legs.stroke_m",
+                format!(
+                    "limit inertia load factor estimated by energy balance (10 fps, lift = W, efficiency {ASSUMED_EFFICIENCY}, stroke {stroke:.3} m)"
+                ),
+                "Use the limit load factor from the 25.723 drop test with --n-inertia.",
+            ));
+            (n_gr + lift, "estimated")
+        }
+    };
+    let n_gr = (n - lift).max(0.0);
+    if n_gr < 1.0 {
+        issues.push(issue(
+            Severity::Warning,
+            "gear",
+            format!("ground reaction factor {n_gr:.2} is below 1.0; static equilibrium needs at least 1.0"),
+            "Check the stroke or the drop-test load factor.",
+        ));
+    }
+    let xm = mains.iter().map(|l| l.position_m[0]).sum::<f64>() / nm;
+    let (vr_share, vf_share) = match nose_like.first() {
+        Some(f) => {
+            let d = (f.position_m[0] - xm).abs();
+            ((f.position_m[0] - cgx).abs() / d, (xm - cgx).abs() / d)
+        }
+        None => (1.0, 0.0),
+    };
+    let leg = |name: &str, v: f64, d: f64, s: f64| LegLoad {
+        leg: name.into(),
+        vertical_n: v,
+        drag_n: d,
+        side_n: s,
+    };
+    let vmax = n_gr * w;
+    let mut cases: Vec<GroundCase> = Vec::new();
+    let mains_with = |vert_total: f64, drag_total: f64, side_each: f64| -> Vec<LegLoad> {
+        mains
+            .iter()
+            .map(|l| leg(&l.name, vert_total / nm, drag_total / nm, side_each))
+            .collect()
+    };
+    let lvl_drag = 0.25 * vmax;
+    match gear.kind {
+        GearType::Tricycle => {
+            cases.push(GroundCase {
+                label: "level landing, nose wheel just clear".into(),
+                clause: "25.479(c)(1), (d)(1)".into(),
+                legs: mains_with(vmax, lvl_drag, 0.0),
+            });
+            let mut legs = mains_with(vmax * vr_share, lvl_drag * vr_share, 0.0);
+            legs.push(leg(
+                &nose_like[0].name,
+                vmax * vf_share,
+                lvl_drag * vf_share,
+                0.0,
+            ));
+            cases.push(GroundCase {
+                label: "level landing, nose and main wheels together".into(),
+                clause: "25.479(c)(2), (d)(1)".into(),
+                legs,
+            });
+            cases.push(GroundCase {
+                label: "tail-down landing".into(),
+                clause: "25.481(c), (d)(1)".into(),
+                legs: mains_with(vmax, lvl_drag, 0.0),
+            });
+        }
+        GearType::Taildragger => {
+            cases.push(GroundCase {
+                label: "level landing".into(),
+                clause: "25.479(b), (d)(1)".into(),
+                legs: mains_with(vmax, lvl_drag, 0.0),
+            });
+            let mut legs = mains_with(vmax * vr_share, lvl_drag * vr_share, 0.0);
+            legs.push(leg(&nose_like[0].name, vmax * vf_share, 0.0, 0.0));
+            cases.push(GroundCase {
+                label: "tail-down landing".into(),
+                clause: "25.481(b), (d)(1)".into(),
+                legs,
+            });
+        }
+        _ => cases.push(GroundCase {
+            label: "level landing".into(),
+            clause: "25.479(d)(1)".into(),
+            legs: mains_with(vmax, lvl_drag, 0.0),
+        }),
+    }
+    // 25.479(d)(2) lateral drift: vertical 75 %, drag 40 % and side 25 % of that vertical.
+    let vd = 0.75 * vmax;
+    cases.push(GroundCase {
+        label: "lateral drift landing".into(),
+        clause: "25.479(d)(2)(i)".into(),
+        legs: mains_with(vd, 0.40 * vd, 0.25 * vd / nm),
+    });
+    if mains.len() >= 2 {
+        let one = mains_with(vmax, lvl_drag, 0.0)[0].clone();
+        cases.push(GroundCase {
+            label: "one-gear landing".into(),
+            clause: "25.483".into(),
+            legs: vec![one],
+        });
+        let half = 0.5 * vmax / nm;
+        let legs: Vec<LegLoad> = mains
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let right = l.position_m[1] > 0.0;
+                // First main: 0.8 inward; the other: 0.6 outward. Inward = toward the centreline.
+                let mag = if i == 0 { 0.8 * half } else { 0.6 * half };
+                let toward_centre = if right { -1.0 } else { 1.0 };
+                let dir = if i == 0 {
+                    toward_centre
+                } else {
+                    -toward_centre
+                };
+                leg(&l.name, half, 0.0, dir * mag)
+            })
+            .collect();
+        cases.push(GroundCase {
+            label: "side load".into(),
+            clause: "25.485(b)".into(),
+            legs,
+        });
+    } else {
+        issues.push(issue(
+            Severity::Warning,
+            "gear.legs",
+            "fewer than two main legs; one-gear and side-load conditions skipped",
+            "Add both main legs.",
+        ));
+    }
+    // 25.493 braked roll, 1.2 at the landing weight (full load used), drag 0.8 on braked (main) wheels.
+    let vb = 1.2 * w;
+    cases.push(GroundCase {
+        label: "braked roll, main wheels only".into(),
+        clause: "25.493(b)(2)".into(),
+        legs: mains_with(vb, 0.8 * vb, 0.0),
+    });
+    if gear.kind == GearType::Tricycle {
+        let mut legs = mains_with(vb * vr_share, 0.8 * vb * vr_share, 0.0);
+        legs.push(leg(&nose_like[0].name, vb * vf_share, 0.0, 0.0));
+        cases.push(GroundCase {
+            label: "braked roll, all wheels".into(),
+            clause: "25.493(b)(1)".into(),
+            legs,
+        });
+        // 25.493(d)-(e) dynamic braking on the nose gear.
+        let cgz = cond.cg_m[2];
+        let gz = mains.iter().map(|l| l.position_m[2]).sum::<f64>() / nm;
+        let e = cgz - gz;
+        let a = (cgx - nose_like[0].position_m[0]).abs();
+        let b = (xm - cgx).abs();
+        if e > 0.0 {
+            let vn = nose_dynamic_braking(w, a, b, e, 0.8, 2.0);
+            cases.push(GroundCase {
+                label: "nose gear dynamic braking".into(),
+                clause: "25.493(d), (e)".into(),
+                legs: vec![leg(&nose_like[0].name, vn, 0.0, 0.0)],
+            });
+        } else {
+            issues.push(issue(
+                Severity::Warning,
+                "gear.legs",
+                "the CG is not above the gear ground contact points; the 25.493(e) nose gear braking load was skipped",
+                "Give gear leg positions at the ground contact points (z below the CG).",
+            ));
+        }
+        // 25.495 turning: static shares, 0.5 lateral at the CG, side reaction 0.5 of each wheel's vertical.
+        let mut tl = mains_with(w * vr_share, 0.0, 0.0);
+        for l in tl.iter_mut() {
+            l.side_n = 0.5 * l.vertical_n;
+        }
+        let nv = w * vf_share;
+        tl.push(leg(&nose_like[0].name, nv, 0.0, 0.5 * nv));
+        cases.push(GroundCase {
+            label: "turning".into(),
+            clause: "25.495".into(),
+            legs: tl,
+        });
+        // 25.499(a) nose wheel yaw: 1.0 vertical at the CG, side 0.8 of the nose vertical reaction.
+        cases.push(GroundCase {
+            label: "nose wheel yaw".into(),
+            clause: "25.499(a)".into(),
+            legs: vec![leg(&nose_like[0].name, nv, 0.0, 0.8 * nv)],
+        });
+    }
+    if gear.kind == GearType::Taildragger {
+        let tv = w * vf_share;
+        cases.push(GroundCase {
+            label: "tail wheel yawing".into(),
+            clause: "25.497(a)".into(),
+            legs: vec![leg(&nose_like[0].name, tv, 0.0, tv)],
+        });
+    }
+    issues.push(issue(
+        Severity::Warning,
+        "gear",
+        "25.487 rebound, 25.503 pivoting, 25.507, 25.509, 25.511 and spin-up/springback are not modelled; the tail-down drag is assumed 25 %",
+        "Add them before relying on the gear and fuselage attachment loads.",
+    ));
+    let assumptions = vec![
+        "Design landing weight is the full-load condition mass (conservative against 25.473 and the 1.2 of 25.493(b)); the 6 fps take-off weight case is not separate.".to_string(),
+        "Airplane lift of 1.0 W acts at the CG during landing (25.473(b)), so the ground reaction factor is n - 1.".to_string(),
+        format!("Limit inertia load factor from an energy estimate (efficiency {ASSUMED_EFFICIENCY}) unless --n-inertia gives the drop-test value."),
+        "Wheel shares come from the wheelbase moment balance; drag acts at the ground contact point; leg positions are the ground contact points.".to_string(),
+        "25.485(b): one-half of the level-landing vertical reaction on each main gear (interpretation of 'one-half of the maximum vertical ground reactions').".to_string(),
+        "Loads are limit loads.".to_string(),
+    ];
+    Ok(GroundLoads {
+        weight_n: w,
+        descent_velocity_ms: v,
+        n_inertia: n,
+        n_inertia_basis: basis,
+        lift_fraction: lift,
+        k: 0.25,
+        cases,
+        assumptions,
+        issues,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nose_braking_matches_a_hand_calculation() {
+        // W = 100 kN, A = 8, B = 1, E = 3: 100/9 * (1 + 2*0.8*8*3/(9+2.4)) = 11.111 * (1 + 38.4/11.4)
+        let v = nose_dynamic_braking(100_000.0, 8.0, 1.0, 3.0, 0.8, 2.0);
+        let want = 100_000.0 / 9.0 * (1.0 + 38.4 / 11.4);
+        assert!((v - want).abs() < 1e-6, "{v}");
+        assert!((v - 48_538.0).abs() < 1.0);
+    }
+}
