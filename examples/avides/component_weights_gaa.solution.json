@@ -1,0 +1,259 @@
+{
+ "name": "Light single-engine GA aircraft with Raymer component weight buildup",
+ "axis_label": "P/W (W/N)",
+ "objective_label": "takeoff weight",
+ "constraint_names": [
+  "Takeoff 1500 ft (PLACEHOLDER)",
+  "Cruise 135 kt at 8000 ft (PLACEHOLDER)",
+  "Initial climb 800 ft/min (PLACEHOLDER)",
+  "Service ceiling 15 kft (PLACEHOLDER)"
+ ],
+ "wing_loading_limit": 686.4935755118421,
+ "wing_loading_driver": "Stall 55 kt (PLACEHOLDER)",
+ "wing_loading_limits": [
+  [
+   "Landing 1500 ft (PLACEHOLDER)",
+   2622.97986513361
+  ],
+  [
+   "Stall 55 kt (PLACEHOLDER)",
+   686.4935755118421
+  ]
+ ],
+ "design": {
+  "ws": 686.4935755118421,
+  "loading": 11.981927110702323,
+  "objective": 1619.8370649057595,
+  "sized": {
+   "w0": 1619.8370649057595,
+   "payload": 400.0,
+   "fuel": 197.42735274370412,
+   "wing": 277.67499745146347,
+   "engine": 258.78359523886394,
+   "fixed": 485.9511194717278,
+   "lift_system": 0.0,
+   "empty": 1022.4097121620551,
+   "mission": {
+    "segments": [
+     {
+      "name": "Start, taxi, takeoff",
+      "fraction": 0.99,
+      "l_over_d": null
+     },
+     {
+      "name": "Climb",
+      "fraction": 0.992,
+      "l_over_d": null
+     },
+     {
+      "name": "Cruise",
+      "fraction": 0.927270554094983,
+      "l_over_d": 9.677794145987173
+     },
+     {
+      "name": "Reserve loiter",
+      "fraction": 0.9903045213857022,
+      "l_over_d": 11.547005383792515
+     },
+     {
+      "name": "Descent, landing, shutdown",
+      "fraction": 0.986,
+      "l_over_d": null
+     }
+    ],
+    "end_fraction": 0.8891990957154524,
+    "fuel_fraction": 0.12188099471300236
+   }
+  },
+  "wing_area": 23.139583120955287,
+  "installed": 190335.01081869038,
+  "active": [
+   "Cruise 135 kt at 8000 ft (PLACEHOLDER)"
+  ],
+  "per_constraint": [
+   [
+    "Takeoff 1500 ft (PLACEHOLDER)",
+    5.840426839133597
+   ],
+   [
+    "Cruise 135 kt at 8000 ft (PLACEHOLDER)",
+    11.981927110702323
+   ],
+   [
+    "Initial climb 800 ft/min (PLACEHOLDER)",
+    10.173516096104619
+   ],
+   [
+    "Service ceiling 15 kft (PLACEHOLDER)",
+    9.022487026983773
+   ]
+  ]
+ },
+ "notes": [
+  "Takeoff power uses the cruise propeller efficiency at 0.7 V_TO. Static and low-speed efficiency is lower, so the takeoff power loading is optimistic."
+ ],
+ "component_weights": {
+  "method": "Raymer general aviation (Eqs. 15.46-15.59)",
+  "components": [
+   {
+    "name": "Wing",
+    "group": "structure",
+    "lb": 486.9054935659896,
+    "source": "Raymer Eq. 15.46"
+   },
+   {
+    "name": "Horizontal tail",
+    "group": "structure",
+    "lb": 20.987157178547026,
+    "source": "Raymer Eq. 15.47"
+   },
+   {
+    "name": "Vertical tail",
+    "group": "structure",
+    "lb": 14.159951230558107,
+    "source": "Raymer Eq. 15.48"
+   },
+   {
+    "name": "Fuselage",
+    "group": "structure",
+    "lb": 268.1589433173506,
+    "source": "Raymer Eq. 15.49"
+   },
+   {
+    "name": "Main landing gear",
+    "group": "structure",
+    "lb": 209.86448894599792,
+    "source": "Raymer Eq. 15.50"
+   },
+   {
+    "name": "Nose landing gear",
+    "group": "structure",
+    "lb": -1.2559411366403026,
+    "source": "Raymer Eq. 15.51 (nonretractable credit applied here)"
+   },
+   {
+    "name": "Installed engines",
+    "group": "propulsion",
+    "lb": 449.2567633517632,
+    "source": "Raymer Eq. 15.52"
+   },
+   {
+    "name": "Fuel system",
+    "group": "propulsion",
+    "lb": 42.55584566875259,
+    "source": "Raymer Eq. 15.53"
+   },
+   {
+    "name": "Flight controls",
+    "group": "systems",
+    "lb": 55.87058220519918,
+    "source": "Raymer Eq. 15.54"
+   },
+   {
+    "name": "Hydraulics",
+    "group": "systems",
+    "lb": 3.8355184677239302,
+    "source": "Raymer Eq. 15.55"
+   },
+   {
+    "name": "Avionics",
+    "group": "equipment",
+    "lb": 126.27105699201596,
+    "source": "Raymer Eq. 15.57"
+   },
+   {
+    "name": "Electrical",
+    "group": "systems",
+    "lb": 171.92163022704216,
+    "source": "Raymer Eq. 15.56"
+   },
+   {
+    "name": "Air conditioning and anti-ice",
+    "group": "equipment",
+    "lb": 95.00556057028865,
+    "source": "Raymer Eq. 15.58"
+   },
+   {
+    "name": "Furnishings",
+    "group": "equipment",
+    "lb": 142.839733233421,
+    "source": "Raymer Eq. 15.59"
+   }
+  ]
+ },
+ "stability": {
+  "wing_area": 23.139583120955287,
+  "span": 13.17371904236479,
+  "mac": 1.7828406221602546,
+  "tail_arm": 5.928173569064155,
+  "htail_area": 4.871303412609724,
+  "vtail_area": 2.0568518329738033,
+  "htail_volume": 0.7,
+  "vtail_volume": 0.04,
+  "cl_alpha_wing": 4.703361149148334,
+  "cl_alpha_tail": 3.7743094933560113,
+  "downwash_gradient": 0.39923369388444513,
+  "cl_alpha_total": 5.132971994545741,
+  "neutral_point_mac": 0.47266596818079337,
+  "cg_mac": 0.37,
+  "static_margin": 0.10266596818079338,
+  "cm_alpha": -0.5269815394649365,
+  "aft_cg_limit_mac": 0.4226659681807934,
+  "cn_beta": 0.04669841857476683,
+  "cl_beta": -0.028606820805295727,
+  "checks": [
+   {
+    "name": "Horizontal tail volume coefficient",
+    "value": 0.7,
+    "lo": 0.48999999999999994,
+    "hi": 0.9099999999999999,
+    "status": "ok",
+    "note": "Raymer Table 6.4 typical value for the class, +/- 30 %"
+   },
+   {
+    "name": "Vertical tail volume coefficient",
+    "value": 0.04,
+    "lo": 0.027999999999999997,
+    "hi": 0.052000000000000005,
+    "status": "ok",
+    "note": "Raymer Table 6.4 typical value for the class, +/- 30 %"
+   },
+   {
+    "name": "Static margin at this CG",
+    "value": 0.10266596818079338,
+    "lo": 0.05,
+    "hi": 0.25,
+    "status": "ok",
+    "note": "Raymer Ch. 16: transports 5 to 10 %, GA up to about 19 %, relaxed-stability fighters 0 to -15 % with a flight control system"
+   },
+   {
+    "name": "Cn_beta (per rad)",
+    "value": 0.04669841857476683,
+    "lo": 0.06,
+    "hi": 0.3,
+    "status": "warn",
+    "note": "Must be > 0 (MIL-HDBK-1797, FAR 23/25). Nicolai Ch. 21/23: 0.08 to 0.17 for transports, up to 0.28 for fighters"
+   },
+   {
+    "name": "Cl_beta (per rad)",
+    "value": -0.028606820805295727,
+    "lo": -0.2,
+    "hi": -0.03,
+    "status": "warn",
+    "note": "Nicolai Ch. 23 example aircraft: -0.075 to -0.13. Dihedral term only, so compare with AVL"
+   },
+   {
+    "name": "Cm_alpha (per rad)",
+    "value": -0.5269815394649365,
+    "lo": -1.6,
+    "hi": -0.16,
+    "status": "ok",
+    "note": "Nicolai Ch. 23 example aircraft: -0.16 to -1.5 per rad"
+   }
+  ],
+  "notes": [
+   "Power-off, rigid, subsonic estimate. Propeller and inlet normal forces, flaps, ground effect and fuselage shape corrections are not included; apply a static margin allowance (Raymer: about 1 to 3 % for jets, 2 % per MAC of propeller ahead of the CG).",
+   "Dihedral-only Cl_beta and a Munk fuselage term are estimates; run the AVL tool for a vortex-lattice check of the same geometry."
+  ]
+ }
+}

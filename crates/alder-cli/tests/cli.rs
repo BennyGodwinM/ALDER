@@ -46,31 +46,104 @@ fn bad_invocation_is_exit_two() {
     );
 }
 
+const AV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/avides/");
+
 #[test]
-fn new_writes_a_template_that_validates_and_refuses_to_overwrite() {
-    let p = std::env::temp_dir().join(format!("alder-new-{}.toml", std::process::id()));
-    let _ = std::fs::remove_file(&p);
-    assert!(alder()
-        .args(["new", p.to_str().unwrap()])
+fn import_avides_with_supplement_reproduces_golden_contract() {
+    let out = std::env::temp_dir().join("alder-test-import.toml");
+    let a = |f: &str| format!("{AV}{f}");
+    let o = alder()
+        .args([
+            "import",
+            "avides",
+            "--project",
+            &a("light_twin_far23.project.toml"),
+            "--solution",
+            &a("light_twin_far23.solution.json"),
+            "--vn",
+            &a("light_twin_far23.vn.json"),
+            "--avides-version",
+            "0.2.4",
+            "--supplement",
+            &a("light_twin_far23.supplement.toml"),
+            "-o",
+            out.to_str().unwrap(),
+        ])
         .output()
-        .unwrap()
-        .status
-        .success());
-    assert!(alder()
-        .args(["validate", p.to_str().unwrap()])
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(a("light_twin_far23.contract.toml")).unwrap()
+    );
+    let v = alder()
+        .args(["validate", out.to_str().unwrap()])
         .output()
-        .unwrap()
-        .status
-        .success());
+        .unwrap();
+    assert!(v.status.success(), "{}", String::from_utf8_lossy(&v.stdout));
+}
+
+#[test]
+fn import_avides_without_supplement_writes_a_draft_that_does_not_validate() {
+    let out = std::env::temp_dir().join("alder-test-draft.toml");
+    let o = alder()
+        .args([
+            "import",
+            "avides",
+            &format!("{AV}exchange_light_twin_export.toml"),
+            "-o",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    assert!(String::from_utf8_lossy(&o.stdout).contains("DRAFT"));
     assert_eq!(
         alder()
-            .args(["new", p.to_str().unwrap()])
+            .args(["validate", out.to_str().unwrap()])
             .output()
             .unwrap()
             .status
             .code(),
         Some(1)
     );
+}
+
+#[test]
+fn import_errors_are_exit_one_or_two() {
+    let o = alder()
+        .args(["import", "avides", "nope.toml", "-o", "/tmp/x.toml"])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        alder()
+            .args(["import", "avides"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        alder()
+            .args(["import", "foo", "-o", "x"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn new_writes_a_template_that_validates_and_refuses_to_overwrite() {
+    let p = std::env::temp_dir().join(format!("alder-new-{}.toml", std::process::id()));
+    let _ = std::fs::remove_file(&p);
+    let ok = |args: &[&str]| alder().args(args).output().unwrap();
+    assert!(ok(&["new", p.to_str().unwrap()]).status.success());
+    assert!(ok(&["validate", p.to_str().unwrap()]).status.success());
+    assert_eq!(ok(&["new", p.to_str().unwrap()]).status.code(), Some(1));
     let _ = std::fs::remove_file(&p);
 }
 
