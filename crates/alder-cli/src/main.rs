@@ -5,7 +5,7 @@ use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use alder_core::manifest::RunManifest;
 
 const USAGE: &str =
-    "Usage:\n  alder --version\n  alder validate <contract.toml|.json> [--manifest <out.json>]";
+    "Usage:\n  alder --version\n  alder new <contract.toml>   write a commented starter file\n  alder schema   print the JSON Schema of the contract\n  alder validate <contract.toml|.json> [--manifest <out.json>]";
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Error: {msg}\n{USAGE}");
@@ -103,6 +103,23 @@ fn main() {
             }
         }
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
+        Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
+        Some("new") => {
+            let Some(path) = args.get(1) else {
+                usage_error("new needs an output path")
+            };
+            if std::path::Path::new(path).exists() {
+                eprintln!(
+                    "Error: '{path}' already exists. Choose a new path or delete the file first."
+                );
+                std::process::exit(1);
+            }
+            if let Err(e) = std::fs::write(path, alder_core::contract::TEMPLATE) {
+                eprintln!("Error: cannot write '{path}': {e}. Choose a writable path.");
+                std::process::exit(1);
+            }
+            println!("Wrote {path}. Edit it, then run: alder validate {path}");
+        }
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
     }

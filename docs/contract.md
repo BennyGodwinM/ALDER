@@ -36,3 +36,12 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 Every error names the field path and what to do next. The optional manifest records the SHA-256 of
 the exact input bytes, the ALDER version and the schema version. Exit codes: 0 valid, 1 invalid
 or unreadable, 2 bad invocation.
+
+## Start a file, get the schema
+
+    alder new my_aircraft.toml      # commented starter file (synthetic placeholder aircraft)
+    alder schema > alder-contract.schema.json
+
+`alder new` refuses to overwrite an existing file. `alder schema` prints the JSON Schema generated from
+the same Rust types the validator uses, so editors can complete and check the file and the schema
+cannot drift from the code.

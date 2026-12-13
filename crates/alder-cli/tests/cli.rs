@@ -45,3 +45,38 @@ fn bad_invocation_is_exit_two() {
         Some(2)
     );
 }
+
+#[test]
+fn new_writes_a_template_that_validates_and_refuses_to_overwrite() {
+    let p = std::env::temp_dir().join(format!("alder-new-{}.toml", std::process::id()));
+    let _ = std::fs::remove_file(&p);
+    assert!(alder()
+        .args(["new", p.to_str().unwrap()])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(alder()
+        .args(["validate", p.to_str().unwrap()])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert_eq!(
+        alder()
+            .args(["new", p.to_str().unwrap()])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(1)
+    );
+    let _ = std::fs::remove_file(&p);
+}
+
+#[test]
+fn schema_prints_json() {
+    let o = alder().arg("schema").output().unwrap();
+    assert!(o.status.success());
+    assert!(String::from_utf8_lossy(&o.stdout).contains("\"properties\""));
+}

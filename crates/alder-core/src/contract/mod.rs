@@ -34,7 +34,14 @@ impl std::fmt::Display for ReadError {
 
 impl std::error::Error for ReadError {}
 
+/// Commented starter file written by `alder new`.
+pub const TEMPLATE: &str = include_str!("template.toml");
+
 impl Contract {
+    /// JSON Schema (draft 2020-12) of the contract, generated from the Rust types so they cannot drift.
+    pub fn json_schema_string() -> String {
+        serde_json::to_string_pretty(&schemars::schema_for!(Contract)).expect("schema serialises")
+    }
     pub fn from_toml_str(s: &str) -> Result<Contract, ReadError> {
         toml::from_str(s).map_err(|e| ReadError::Toml(e.to_string()))
     }
