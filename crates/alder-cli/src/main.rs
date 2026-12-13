@@ -18,6 +18,8 @@ const USAGE: &str = "Usage:
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
              --cert-amendment <text>
+  alder fea <contract.toml|.json> --out <dir> [--format nastran|all] [--level limit|ultimate]
+            [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
   alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]";
 
@@ -819,7 +821,113 @@ fn main() {
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
         Some("import") => std::process::exit(import_cmd(&args[1..])),
         Some("report") => std::process::exit(report_cmd(&args[1..])),
+        Some("fea") => std::process::exit(fea_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
+    }
+}
+
+/// `alder fea`: nodal loads for finite-element solvers, one load set per critical case.
+fn fea_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("fea needs a contract file")
+    };
+    let mut out = None;
+    let mut formats = "all".to_string();
+    let mut opts = alder_fea::Options::default();
+    let mut check = false;
+    let mut i = 1;
+    while i < args.len() {
+        let val = |i: usize| -> &String {
+            args.get(i + 1)
+                .unwrap_or_else(|| usage_error(&format!("{} needs a value", args[i])))
+        };
+        match args[i].as_str() {
+            "--out" => out = Some(val(i).clone()),
+            "--format" => formats = val(i).clone(),
+            "--level" => {
+                opts.level = alder_fea::Level::parse(val(i))
+                    .unwrap_or_else(|| usage_error("--level is limit or ultimate"))
+            }
+            "--segments" => {
+                opts.segments = val(i)
+                    .parse()
+                    .unwrap_or_else(|_| usage_error("--segments needs a whole number"))
+            }
+            "--first-node-id" => {
+                opts.first_node_id = val(i)
+                    .parse()
+                    .unwrap_or_else(|_| usage_error("--first-node-id needs a whole number"))
+            }
+            "--first-set-id" => {
+                opts.first_set_id = val(i)
+                    .parse()
+                    .unwrap_or_else(|_| usage_error("--first-set-id needs a whole number"))
+            }
+            "--check-model" => {
+                check = true;
+                i += 1;
+                continue;
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let Some(out) = out else {
+        usage_error("fea needs --out <dir>")
+    };
+    let fmts: Vec<alder_fea::Format> = if formats == "all" {
+        alder_fea::Format::ALL.to_vec()
+    } else {
+        formats
+            .split(',')
+            .map(|f| {
+                alder_fea::Format::parse(f.trim())
+                    .unwrap_or_else(|| usage_error(&format!("unknown FEA format '{f}'")))
+            })
+            .collect()
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let model = match alder_fea::from_wing(&w, &opts) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    match alder_fea::write_files(&model, &fmts, std::path::Path::new(&out), check) {
+        Ok(files) => {
+            for f in files {
+                println!("{}\t{}\t{}", f.format.id(), f.path.display(), f.sha256);
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            1
+        }
     }
 }
 

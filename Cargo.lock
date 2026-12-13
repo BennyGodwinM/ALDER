@@ -13,6 +13,7 @@ name = "alder-cli"
 version = "0.0.1"
 dependencies = [
  "alder-core",
+ "alder-fea",
  "alder-report",
  "serde_json",
 ]
@@ -26,6 +27,13 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+]
+
+[[package]]
+name = "alder-fea"
+version = "0.0.1"
+dependencies = [
+ "alder-core",
 ]
 
 [[package]]

@@ -82,6 +82,10 @@ pub struct WingLoads {
     /// Span position of each station (m from the centreline) and fraction of semi-span.
     pub y_m: Vec<f64>,
     pub eta: Vec<f64>,
+    /// Chordwise (x) and vertical (z) position of the elastic axis at each station, m, in the
+    /// contract frame. The stick of nodes that the finite-element export builds lies on it.
+    pub x_ea_m: Vec<f64>,
+    pub z_ea_m: f64,
     pub cases: Vec<WingCase>,
     /// Extreme root loads over all cases, limit.
     pub extremes: Vec<Extreme>,
@@ -609,6 +613,8 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         ultimate_factor: ult,
         y_m: y,
         eta,
+        x_ea_m: x_ea.clone(),
+        z_ea_m: pf.root[2],
         cases,
         extremes,
         envelope_max: env_max,

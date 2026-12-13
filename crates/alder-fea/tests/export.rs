@@ -1,0 +1,96 @@
+use alder_core::contract::Contract;
+use alder_fea::{from_wing, nastran, Level, Options};
+
+fn wing() -> alder_core::wing::WingLoads {
+    let text = include_str!("../../../examples/light_twin_far23.toml");
+    let c = Contract::from_toml_str(text).unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    alder_core::wing::compute(&c, &vn).unwrap()
+}
+
+#[test]
+fn nodal_loads_reproduce_root_and_every_station_resultant() {
+    let w = wing();
+    for level in [Level::Limit, Level::Ultimate] {
+        let m = from_wing(
+            &w,
+            &Options {
+                level,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(m.sets.len(), w.cases.len());
+        for (s, c) in m.sets.iter().zip(&w.cases) {
+            let (f, mx, my) = s.sum_about_root(&m.nodes);
+            let tol = |v: f64| 1e-6 * v.abs().max(1.0);
+            assert!(
+                (f - c.root.shear_n * m.factor).abs() < tol(f),
+                "shear {}",
+                c.label
+            );
+            assert!(
+                (mx - c.root.mx_nm * m.factor).abs() < tol(mx),
+                "mx {}",
+                c.label
+            );
+            assert!(
+                (my - c.root.my_nm * m.factor).abs() < tol(my),
+                "my {}",
+                c.label
+            );
+        }
+    }
+}
+
+/// Resultant at each interior node, from the nodal loads outboard of it, equals the engine's.
+#[test]
+fn interior_node_resultants_match() {
+    let w = wing();
+    let m = from_wing(&w, &Options::default()).unwrap();
+    let s = &m.sets[0];
+    let c = &w.cases[0];
+    for k in 1..m.nodes.len() - 1 {
+        let (mut f, mut mx, mut my) = (0.0, 0.0, 0.0);
+        for l in s.loads.iter().filter(|l| l.node > k) {
+            let n = &m.nodes[l.node];
+            f += l.fz_n;
+            mx += l.fz_n * (n.y - m.nodes[k].y) + l.mx_nm;
+            my += -l.fz_n * (n.x - m.nodes[k].x) + l.my_nm;
+        }
+        // find the station of node k
+        let i = w
+            .y_m
+            .iter()
+            .position(|y| (*y - m.nodes[k].y).abs() < 1e-12)
+            .unwrap();
+        let r = &c.stations[i];
+        let tol = |v: f64| 1e-6 * v.abs().max(1.0);
+        assert!((f - r.shear_n).abs() < tol(f));
+        assert!((mx - r.mx_nm).abs() < tol(mx));
+        assert!((my - r.my_nm).abs() < tol(my));
+    }
+}
+
+/// Parse the written large-field cards back and re-sum them.
+#[test]
+fn bdf_text_round_trips_to_the_same_loads() {
+    let w = wing();
+    let m = from_wing(&w, &Options::default()).unwrap();
+    let text = nastran::write(&m, &nastran::NastranOptions::default());
+    let mut sum = vec![0.0f64; m.sets.len()];
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, l) in lines.iter().enumerate() {
+        if l.starts_with("FORCE*") {
+            assert!(l.len() <= 72 && lines[i + 1].starts_with("*       "));
+            let sid: u32 = l[8..24].trim().parse().unwrap();
+            let f: f64 = l[56..72].trim().parse().unwrap();
+            let n3: f64 = lines[i + 1][40..56].trim().parse().unwrap();
+            assert_eq!(n3, 1.0);
+            sum[(sid - 1) as usize] += f;
+        }
+    }
+    for (s, k) in m.sets.iter().zip(sum) {
+        assert!((s.root_shear_n - k).abs() < 1e-5 * k.abs().max(1.0));
+    }
+}
