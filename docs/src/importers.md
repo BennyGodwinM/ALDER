@@ -1,4 +1,4 @@
-# Importing from AVIDES and StokesFOAM
+# Importing from AVIDES and ORION
 
 Both importers are optional. ALDER runs fully without them: you can write the
 [contract file](concepts/data-contract.md) by hand. An importer only produces a contract file;
@@ -60,17 +60,17 @@ resulting `light_twin_far23.contract.toml`, which is tested against the importer
 - **Units**: AVIDES projects may be imperial; the files it writes (`solution.json`, V-n JSON) are SI
   already.
 
-## StokesFOAM (available for sectional loads)
+## ORION (available for sectional loads)
 
-StokesFOAM results are added to a contract you already have, because the CFD export carries no
+ORION results are added to a contract you already have, because the CFD export carries no
 geometry. The loads go into `aero.sectional`:
 
-    alder import stokesfoam export.toml --into contract.toml -o contract_with_cfd.toml
+    alder import orion export.toml --into contract.toml -o contract_with_cfd.toml
     alder validate contract_with_cfd.toml
 
-The input is the `stokesfoam-to-alder` exchange file. Important limits:
+The input is the `orion-to-alder` exchange file. Important limits:
 
-- StokesFOAM does not write this file yet. Its sectional loads export is planned (requirement ADV-27),
+- ORION (called StokesFOAM until December 2026) does not write this file yet. Its sectional loads export is planned (requirement ADV-27),
   so for now the file is produced by hand or by a script. An export with only coefficients is refused
   with the reason: the contract holds the lift-curve slope and drag polar, not single-point CL and CD.
 - The importer converts normal force per metre of span `n'` to `cl*c/c_ref = n' / (q c_ref)` with
@@ -83,4 +83,11 @@ The input is the `stokesfoam-to-alder` exchange file. Important limits:
   surface in the contract. Importing again replaces the distribution of the same surface.
 
 Reading raw OpenFOAM files (`forces.dat`, `force.dat`, `forceCoeffs.dat`) directly is not done here:
-StokesFOAM already reads them, so the exporter belongs there (see the interface-contracts repository).
+ORION already reads them, so the exporter belongs there (see the interface-contracts repository).
+
+### The old name
+
+ORION was called StokesFOAM. `alder import stokesfoam` still works as a deprecated alias: it does the
+same thing and prints a one-line notice on standard error. Exports written before the rename carry
+`producer.tool = "StokesFOAM"` and still import; new exports say `"ORION"`. Any other name is refused
+with a message that names both accepted ones. Scripts should move to `alder import orion`.

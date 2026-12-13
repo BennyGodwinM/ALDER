@@ -58,7 +58,7 @@ Two sibling tools can feed it through **optional importers**:
 | Tool | What it provides | Importer |
 |---|---|---|
 | [AVIDES](https://github.com/BennyGodwinM/AVIDES) (Aircraft Constraint Design) | sizing, configuration, masses and CG | `alder import avides` (available) |
-| ORION (aerodynamics; formerly StokesFOAM) | forces, coefficients, sectional loads | `alder import stokesfoam` (available; command name kept until renamed in the CLI) |
+| ORION (aerodynamics; formerly StokesFOAM) | forces, coefficients, sectional loads | `alder import orion` (available; `alder import stokesfoam` is a deprecated alias) |
 
 An importer never invents a value. What the source cannot supply is reported as a gap, which you
 close with a supplement file. After import, ALDER treats the result like a contract you wrote.

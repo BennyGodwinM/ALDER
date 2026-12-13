@@ -1,0 +1,64 @@
+# SYNTHETIC EXAMPLE. Placeholder numbers, not an ORION run.
+schema_version = "0.1"
+
+[producer]
+tool = "ORION"
+tool_version = "0.0.0-example"
+openfoam_flavour = "esi"
+openfoam_version = "v2406"
+
+[case]
+name = "wing-body cruise"
+solver = "simpleFoam"
+result_time = 2000
+converged = true
+alpha_deg = 2.0
+
+[frame]
+lift_dir = [0.0, 0.0, 1.0]
+drag_dir = [1.0, 0.0, 0.0]
+pitch_axis = [0.0, 1.0, 0.0]
+centre_of_rotation_m = [1.35, 0.0, 0.2]
+
+[reference]
+area_m2 = 17.0
+length_m = 1.5
+speed_ms = 90.0
+density_kgm3 = 0.9
+
+[[forces]]
+patch = "wing"
+force_pressure_n = [210.0, 0.0, 15200.0]
+force_viscous_n = [95.0, 0.0, 0.0]
+moment_pressure_nm = [0.0, -1800.0, 0.0]
+moment_viscous_nm = [0.0, -12.0, 0.0]
+
+[[forces]]
+patch = "__total__"
+force_pressure_n = [340.0, 0.0, 15900.0]
+force_viscous_n = [160.0, 0.0, 0.0]
+moment_pressure_nm = [0.0, -2100.0, 0.0]
+moment_viscous_nm = [0.0, -20.0, 0.0]
+
+[coefficients]
+cl = 0.32
+cd = 0.0121
+cm_pitch = -0.041
+
+[[sectional_loads]]
+surface = "wing"
+eta = [0.0, 0.5, 1.0]
+normal_force_per_span_n_m = [1500.0, 1200.0, 300.0]
+moment_per_span_nm_m = [-180.0, -140.0, -30.0]
+axis_frac_chord = 0.25
+integrated_normal_force_n = 15200.0
+integration_tolerance = 0.005
+
+[[provenance]]
+covers = "forces"
+basis = "computed"
+source_file = "postProcessing/wing_forces/0/force.dat"
+
+[[provenance]]
+covers = "sectional_loads"
+basis = "estimated"
