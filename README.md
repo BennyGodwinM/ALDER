@@ -65,7 +65,7 @@ close with a supplement file. After import, ALDER treats the result like a contr
 
 The data contract is also published separately in
 [interface-contracts](https://github.com/BennyGodwinM/interface-contracts), with versioned
-schemas and compatibility rules shared by ALDER, AVIDES and StokesFOAM.
+schemas and compatibility rules shared by ALDER, AVIDES and ORION.
 
 ## Features and load cases
 
