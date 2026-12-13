@@ -14,29 +14,22 @@ const VN_FORMULA_NOTE: &str =
 pub fn from_vn(r: &VnResult) -> LoadsResults {
     let mut out = LoadsResults::default();
     for d in &r.diagrams {
+        let part = r.part;
         let mut curves = vec![VnCurve {
             name: "combined envelope".into(),
-            clause: "14 CFR 23.333(b), 23.337, 23.341".into(),
+            clause: format!("14 CFR Part {part}, V-n envelope"),
             points: d.envelope.clone(),
         }];
-        for (name, pts, clause) in [
-            (
-                "manoeuvre upper",
-                &d.maneuver_upper,
-                "14 CFR 23.333(b), 23.337(a)",
-            ),
-            (
-                "manoeuvre lower",
-                &d.maneuver_lower,
-                "14 CFR 23.333(b), 23.337(b)",
-            ),
-            ("gust upper", &d.gust_upper, "14 CFR 23.333(c), 23.341"),
-            ("gust lower", &d.gust_lower, "14 CFR 23.333(c), 23.341"),
+        for (name, pts, what) in [
+            ("manoeuvre upper", &d.maneuver_upper, "manoeuvre envelope"),
+            ("manoeuvre lower", &d.maneuver_lower, "manoeuvre envelope"),
+            ("gust upper", &d.gust_upper, "gust lines"),
+            ("gust lower", &d.gust_lower, "gust lines"),
         ] {
             if !pts.is_empty() {
                 curves.push(VnCurve {
                     name: name.into(),
-                    clause: clause.into(),
+                    clause: format!("14 CFR Part {part}, {what}"),
                     points: pts.clone(),
                 });
             }
@@ -85,39 +78,7 @@ pub fn from_vn(r: &VnResult) -> LoadsResults {
     out.methods.push(Method {
         id: "vn".into(),
         name: "V-n manoeuvre and gust envelope (alder vn)".into(),
-        equations: vec![
-            Equation {
-                id: "E-VN1".into(),
-                name: "Positive limit manoeuvring load factor, normal and commuter".into(),
-                expression: "n1 = min(2.1 + 24000 / (W + 10000), 3.8)".into(),
-                symbols: vec![("W".into(), "design maximum take-off weight (lbf)".into()), ("n1".into(), "positive limit load factor".into())],
-                source: format!("14 CFR 23.337(a), {VN_FORMULA_NOTE}"),
-                verified_against: None,
-            },
-            Equation {
-                id: "E-VN2".into(),
-                name: "Negative limit manoeuvring load factor".into(),
-                expression: "n- = -0.4 n1 (aerobatic: -0.5 n1)".into(),
-                symbols: vec![("n-".into(), "negative limit load factor".into())],
-                source: format!("14 CFR 23.337(b), {VN_FORMULA_NOTE}"),
-                verified_against: None,
-            },
-            Equation {
-                id: "E-VN3".into(),
-                name: "Gust load factor".into(),
-                expression: "n = 1 + Kg Ude V a / (498 W/S); Kg = 0.88 mu / (5.3 + mu); mu = 2 (W/S) / (rho c a g)".into(),
-                symbols: vec![
-                    ("W/S".into(), "wing loading (lbf/ft2)".into()),
-                    ("V".into(), "equivalent airspeed (kt)".into()),
-                    ("Ude".into(), "derived gust velocity (ft/s)".into()),
-                    ("a".into(), "lift-curve slope (per rad)".into()),
-                    ("c".into(), "mean geometric chord (ft)".into()),
-                    ("rho".into(), "air density (slug/ft3)".into()),
-                ],
-                source: format!("14 CFR 23.341, {VN_FORMULA_NOTE}"),
-                verified_against: None,
-            },
-        ],
+        equations: vn_equations(r.part),
         assumptions: r.assumptions.clone(),
         limitations,
     });
@@ -250,4 +211,69 @@ pub fn wing_manifest_records(w: &WingLoads, uses_estimated_inputs: bool) -> Vec<
             verification: "computed by alder loads; not compared with an independent tool".into(),
         })
         .collect()
+}
+
+fn vn_equations(part: &str) -> Vec<Equation> {
+    let sym = |a: &str, b: &str| (a.to_string(), b.to_string());
+    if part == "25" {
+        return vec![
+            Equation {
+                id: "E-VN1".into(),
+                name: "Limit manoeuvring load factor".into(),
+                expression: "n1 = clamp(2.1 + 24000 / (W + 10000), 2.5, 3.8)".into(),
+                symbols: vec![sym("W", "maximum take-off weight (lbf)"), sym("n1", "positive limit load factor")],
+                source: format!("14 CFR 25.337(b), {VN_FORMULA_NOTE}"),
+                verified_against: None,
+            },
+            Equation {
+                id: "E-VN3".into(),
+                name: "Preliminary rigid gust load factor (not a 25.341 means of compliance)".into(),
+                expression: "n = 1 + Kg Uds V a / (498 W/S), Uds = Uref (Fg = 1); Kg = 0.88 mu / (5.3 + mu); mu = 2 (W/S) / (rho c a g)".into(),
+                symbols: vec![
+                    sym("W/S", "wing loading (lbf/ft2)"),
+                    sym("V", "equivalent airspeed (kt)"),
+                    sym("Uref", "reference gust velocity, 25.341(a)(5) (ft/s)"),
+                    sym("a", "lift-curve slope (per rad)"),
+                ],
+                source: format!("Part 23 form with the Part 25 reference gust velocity; not 25.341 compliance, {VN_FORMULA_NOTE}"),
+                verified_against: None,
+            },
+        ];
+    }
+    if part != "23" {
+        return Vec::new();
+    }
+    vec![
+            Equation {
+                id: "E-VN1".into(),
+                name: "Positive limit manoeuvring load factor, normal and commuter".into(),
+                expression: "n1 = min(2.1 + 24000 / (W + 10000), 3.8)".into(),
+                symbols: vec![("W".into(), "design maximum take-off weight (lbf)".into()), ("n1".into(), "positive limit load factor".into())],
+                source: format!("14 CFR 23.337(a), {VN_FORMULA_NOTE}"),
+                verified_against: None,
+            },
+            Equation {
+                id: "E-VN2".into(),
+                name: "Negative limit manoeuvring load factor".into(),
+                expression: "n- = -0.4 n1 (aerobatic: -0.5 n1)".into(),
+                symbols: vec![("n-".into(), "negative limit load factor".into())],
+                source: format!("14 CFR 23.337(b), {VN_FORMULA_NOTE}"),
+                verified_against: None,
+            },
+            Equation {
+                id: "E-VN3".into(),
+                name: "Gust load factor".into(),
+                expression: "n = 1 + Kg Ude V a / (498 W/S); Kg = 0.88 mu / (5.3 + mu); mu = 2 (W/S) / (rho c a g)".into(),
+                symbols: vec![
+                    ("W/S".into(), "wing loading (lbf/ft2)".into()),
+                    ("V".into(), "equivalent airspeed (kt)".into()),
+                    ("Ude".into(), "derived gust velocity (ft/s)".into()),
+                    ("a".into(), "lift-curve slope (per rad)".into()),
+                    ("c".into(), "mean geometric chord (ft)".into()),
+                    ("rho".into(), "air density (slug/ft3)".into()),
+                ],
+                source: format!("14 CFR 23.341, {VN_FORMULA_NOTE}"),
+                verified_against: None,
+            },
+    ]
 }
