@@ -7,6 +7,7 @@
 //! mapping an AVIDES category to an ALDER category) is recorded in provenance as `estimated`.
 
 pub mod avides;
+pub mod stokesfoam;
 
 use crate::contract::{Contract, ReadError};
 use toml::{Table, Value};
