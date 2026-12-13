@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- User guide (mdBook) and Gantt roadmap built from GitHub milestones and issues, deployed to GitHub Pages on every merge to main and refreshed hourly. ALDER is documented as standalone, with AVIDES and StokesFOAM imports optional.
 - Project scaffold: Rust workspace (`alder-core`, `alder-cli`), CI, docs gate, brand assets.
 - Release workflow: bumping the version on `main` tags `vX.Y.Z` and publishes a GitHub release with Windows, macOS (Apple silicon and Intel) and Linux assets, checksums, and the CHANGELOG section as notes.
 - Update check groundwork: `alder-core::update` (version comparison, release parsing, asset selection, WASM-safe) and `alder --check-update`.

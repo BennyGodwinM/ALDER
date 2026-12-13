@@ -1,0 +1,17 @@
+[book]
+title = "ALDER user guide"
+description = "Airframe Loads, Design Envelopes and Reporting"
+authors = ["Benny Godwin"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "../site/book"
+
+[output.html]
+git-repository-url = "https://github.com/BennyGodwinM/ALDER"
+edit-url-template = "https://github.com/BennyGodwinM/ALDER/edit/main/docs/{path}"
+additional-css = ["theme/alder.css"]
+default-theme = "light"
+preferred-dark-theme = "navy"
+site-url = "/alder/book/"

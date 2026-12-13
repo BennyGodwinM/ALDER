@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Build the Gantt roadmap page from GitHub milestones and issues.
+
+Usage: roadmap.py OUTPUT.html [--repo OWNER/NAME]
+Needs the `gh` CLI (or GH_TOKEN) for live data. Planned windows live in docs/roadmap.toml.
+"""
+import datetime as dt, html, json, subprocess, sys, tomllib, pathlib
+
+root = pathlib.Path(__file__).resolve().parent.parent
+out = pathlib.Path(sys.argv[1])
+repo = sys.argv[sys.argv.index("--repo") + 1] if "--repo" in sys.argv else "BennyGodwinM/ALDER"
+
+def gh(path):
+    r = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/{path}"], capture_output=True, text=True, check=True)
+    # --paginate concatenates JSON arrays: "[..][..]"
+    dec, s, items = json.JSONDecoder(), r.stdout.strip(), []
+    while s:
+        v, i = dec.raw_decode(s); items += v; s = s[i:].lstrip()
+    return items
+
+def day(s):
+    return dt.date.fromisoformat(s[:10]) if s else None
+
+plan = {m["number"]: m for m in tomllib.loads((root / "docs/roadmap.toml").read_text())["milestone"]}
+miles = gh("milestones?state=all&per_page=100")
+issues = [i for i in gh("issues?state=all&per_page=100") if "pull_request" not in i]
+today = dt.datetime.now(dt.timezone.utc).date()
+
+rows = []  # (kind, label, start, end, done_fraction, state, url)
+for m in sorted(miles, key=lambda m: m["number"]):
+    p = plan.get(m["number"])
+    if not p: continue
+    start, end = p["start"], day(m["due_on"]) or p["end"]
+    mi = [i for i in issues if i.get("milestone") and i["milestone"]["number"] == m["number"]]
+    closed = sum(i["state"] == "closed" for i in mi)
+    rows.append(("m", m["title"], start, end, closed / len(mi) if mi else 0, f"{closed}/{len(mi)} issues closed", m["html_url"]))
+    for i in sorted(mi, key=lambda i: i["number"]):
+        if i["state"] == "closed":
+            s = max(start, day(i["created_at"])); e = max(s, day(i["closed_at"]))
+        else:
+            s, e = start, end
+        rows.append(("i", f"#{i['number']} {i['title']}", s, e, 1.0 if i["state"] == "closed" else 0.0, i["state"], i["html_url"]))
+
+lo = min(r[2] for r in rows); hi = max(r[3] for r in rows)
+lo = lo - dt.timedelta(days=lo.weekday())  # start on Monday
+span = (hi - lo).days + 7
+LW, DW, RH, TOP = 430, 9, 26, 54
+W, H = LW + span * DW + 20, TOP + len(rows) * RH + 16
+X = lambda d: LW + (d - lo).days * DW
+e = html.escape
+svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" role="img" aria-label="ALDER roadmap Gantt chart">']
+d = lo
+while d <= lo + dt.timedelta(days=span):
+    if d.day <= 7:
+        svg.append(f'<line class="grid month" x1="{X(d)}" x2="{X(d)}" y1="8" y2="{H-8}"/><text class="axis" x="{X(d)+4}" y="22">{d.strftime("%b %Y")}</text>')
+    else:
+        svg.append(f'<line class="grid" x1="{X(d)}" x2="{X(d)}" y1="30" y2="{H-8}"/>')
+    svg.append(f'<text class="axis small" x="{X(d)+2}" y="44">{d.day}</text>')
+    d += dt.timedelta(days=7)
+for n, (kind, label, s, en, frac, st, url) in enumerate(rows):
+    y = TOP + n * RH
+    if kind == "m": svg.append(f'<rect class="band" x="0" y="{y}" width="{W}" height="{RH}"/>')
+    x0, x1 = X(s), max(X(en) + DW, X(s) + 6)
+    cls = "ms" if kind == "m" else ("done" if st == "closed" else "open")
+    tip = f"{label} ({s} to {en}; {st})"
+    svg.append(f'<a href="{e(url)}"><title>{e(tip)}</title>'
+               f'<text class="lbl {"mlbl" if kind=="m" else ""}" x="{8 if kind=="m" else 22}" y="{y+17}">{e(label if len(label)<62 else label[:60]+"…")}</text>'
+               f'<rect class="bar {cls}" x="{x0}" y="{y+(5 if kind=="m" else 7)}" width="{x1-x0}" height="{RH-(10 if kind=="m" else 14)}" rx="3"/>')
+    if kind == "m" and frac:
+        svg.append(f'<rect class="bar prog" x="{x0}" y="{y+5}" width="{(x1-x0)*frac:.1f}" height="{RH-10}" rx="3"/>')
+    svg.append('</a>')
+tx = X(today)
+svg.append(f'<line class="today" x1="{tx}" x2="{tx}" y1="30" y2="{H-8}"/><text class="todaylbl" x="{tx+3}" y="{H-1}">today</text></svg>')
+
+total = [r for r in rows if r[0] == "i"]; done = [r for r in total if r[5] == "closed"]
+page = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ALDER roadmap</title><link rel="icon" href="../favicon.svg"><meta http-equiv="refresh" content="3600">
+<style>
+:root{{--bg:#fff;--fg:#1b1b1b;--mut:#6b7280;--grid:#e5e7eb;--band:#f3f4f6;--blue:#338ced;--green:#28a046;--open:#c9d6e8;--card:#f8fafc}}
+@media(prefers-color-scheme:dark){{:root{{--bg:#0a0a0a;--fg:#e8e8e8;--mut:#9ca3af;--grid:#262626;--band:#161616;--open:#2b3b52;--card:#111}}}}
+body{{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}}
+header,main{{max-width:1200px;margin:auto;padding:0 20px}} header{{display:flex;align-items:center;gap:16px;padding-top:20px}}
+header img{{height:34px}} nav{{margin-left:auto}} nav a{{margin-left:16px}} a{{color:var(--blue)}}
+h1{{font-size:26px;margin:20px 0 4px}} .sub{{color:var(--mut);margin:0 0 16px}}
+.stats{{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}} .stat{{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:8px 14px}}
+.stat b{{font-size:20px;display:block}} .scroll{{overflow-x:auto;border:1px solid var(--grid);border-radius:8px}}
+svg{{display:block;font:12px system-ui,sans-serif}} .grid{{stroke:var(--grid)}} .grid.month{{stroke:var(--mut)}}
+.axis{{fill:var(--mut)}} .axis.small{{font-size:10px}} .band{{fill:var(--band)}} .lbl{{fill:var(--fg)}} .mlbl{{font-weight:700}}
+.bar.ms{{fill:var(--open)}} .bar.prog{{fill:var(--blue)}} .bar.done{{fill:var(--green)}} .bar.open{{fill:var(--open)}}
+.today{{stroke:#e76624;stroke-width:2;stroke-dasharray:4 3}} .todaylbl{{fill:#e76624;font-size:11px}}
+.legend{{display:flex;gap:18px;color:var(--mut);font-size:13px;margin:12px 0}} .legend i{{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}}
+footer{{color:var(--mut);font-size:13px;padding:8px 0 40px}}
+</style></head><body>
+<header><a href="../"><img src="../brand/alder-wordmark-light.svg" alt="ALDER"></a><nav><a href="../">User guide</a><a href="https://github.com/{repo}">GitHub</a></nav></header>
+<main><h1>Roadmap</h1>
+<p class="sub">Milestones and issues for ALDER, rebuilt from GitHub every hour. Planned windows are estimates in <a href="https://github.com/{repo}/blob/main/docs/roadmap.toml">docs/roadmap.toml</a>.</p>
+<div class="stats"><div class="stat"><b>{len(done)}/{len(total)}</b>issues closed</div><div class="stat"><b>{sum(r[0]=="m" for r in rows)}</b>milestones</div><div class="stat"><b>{today.isoformat()}</b>data as of (UTC)</div></div>
+<div class="scroll">{"".join(svg)}</div>
+<div class="legend"><span><i style="background:var(--open)"></i>planned window</span><span><i style="background:var(--blue)"></i>milestone progress</span><span><i style="background:var(--green)"></i>closed issue</span><span><i style="background:#e76624"></i>today</span></div>
+<footer>Generated {dt.datetime.now(dt.timezone.utc):%Y-%m-%d %H:%M} UTC by scripts/roadmap.py. Click a bar for its GitHub page.</footer></main></body></html>'''
+out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text(page)
+print(f"wrote {out}: {len(rows)} rows")
