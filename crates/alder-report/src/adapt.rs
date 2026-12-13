@@ -213,7 +213,24 @@ pub fn wing_manifest_records(w: &WingLoads, uses_estimated_inputs: bool) -> Vec<
         .collect()
 }
 
+/// Fill in the recorded page check (`alder_core::verification`) for each equation whose source
+/// names a regulation section that was checked against the printed page.
+fn with_page_checks(eqs: Vec<Equation>) -> Vec<Equation> {
+    eqs.into_iter()
+        .map(|mut e| {
+            if e.verified_against.is_none() {
+                e.verified_against = alder_core::verification::describe(&e.source);
+            }
+            e
+        })
+        .collect()
+}
+
 fn vn_equations(part: &str) -> Vec<Equation> {
+    with_page_checks(vn_equations_unchecked(part))
+}
+
+fn vn_equations_unchecked(part: &str) -> Vec<Equation> {
     let sym = |a: &str, b: &str| (a.to_string(), b.to_string());
     if part == "25" {
         return vec![

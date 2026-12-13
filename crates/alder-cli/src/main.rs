@@ -12,6 +12,7 @@ const USAGE: &str = "Usage:
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder tail <contract.toml|.json> [--json <out.json>]
+  alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import stokesfoam <export.toml|.json> --into <contract.toml> -o <out.toml>
@@ -562,6 +563,80 @@ fn import_stokesfoam(args: &[String]) -> i32 {
     }
 }
 
+fn engine_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("engine needs a contract file")
+    };
+    let mut json_out = None;
+    let mut cylinders = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            "--cylinders" => {
+                cylinders = Some(
+                    args.get(i + 1)
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .unwrap_or_else(|| usage_error("--cylinders needs a whole number")),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let e = match alder_core::engine::compute(&contract, &vn, cylinders) {
+        Ok(e) => e,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&e.issues);
+    println!("Engine mount loads, limit (condition A n = {:.3})", e.n_a);
+    println!("\n  engine           case                                          torque N m  vertical N    side N  clause");
+    for k in &e.cases {
+        println!(
+            "  {:<16} {:<45}{:>10.0}{:>12.0}{:>10.0}  {}",
+            k.engine, k.label, k.torque_nm, k.vertical_n, k.side_n, k.clause
+        );
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = std::fs::write(&out, alder_core::engine::to_json(&e)) {
+            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn ground_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("ground needs a contract file")
@@ -908,6 +983,7 @@ fn main() {
         Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
+        Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
