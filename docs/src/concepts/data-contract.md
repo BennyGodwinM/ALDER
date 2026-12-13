@@ -14,7 +14,7 @@ A sample, `light_twin_far23`, ships with ALDER as a worked example.
 
 ## Importing from other tools (optional)
 
-See [Importing from AVIDES and StokesFOAM](../importers.md). Imports only produce a contract file;
+See [Importing from AVIDES and ORION](../importers.md). Imports only produce a contract file;
 after that, ALDER treats it exactly like one you wrote by hand.
 
 Basic weight and balance stays in AVIDES; detailed mass breakdown lives in ALDER.
