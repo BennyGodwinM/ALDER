@@ -1,0 +1,156 @@
+# Draft contract written by `alder import avides`. Review every value; fill the gaps listed by
+# the importer in a supplement file and import again, then run `alder validate`.
+schema_version = "0.1"
+propulsion = []
+
+[aircraft]
+name = "Light utility aircraft class preset (generic placeholders)"
+category = "ga_normal"
+cert_basis = "none"
+layout = "conventional"
+lift_system = "none"
+mtow_kg = 1671.2028009473045
+
+[frame]
+origin = "wing_root_leading_edge"
+axes = "x_aft_y_right_z_up"
+
+[[surfaces]]
+name = "wing"
+kind = "wing"
+area_m2 = 23.87334934007284
+span_m = 13.65
+taper = 0.6
+sweep_le_deg = 0.0
+dihedral_deg = 2.0
+incidence_deg = 0.0
+root_le_m = [
+    0.0,
+    0.0,
+    0.0,
+]
+elastic_axis_frac = 0.4
+airfoil = "NACA 2412"
+thickness_ratio = 0.12
+
+[[surfaces]]
+name = "htail"
+kind = "htail"
+area_m2 = 5.55
+span_m = 4.7
+taper = 0.6
+sweep_le_deg = 5.0
+dihedral_deg = 0.0
+incidence_deg = 0.0
+root_le_m = [
+    6.1,
+    0.0,
+    0.6,
+]
+
+[[surfaces]]
+name = "vtail"
+kind = "vtail"
+area_m2 = 3.71
+span_m = 2.1
+taper = 0.55
+sweep_le_deg = 15.0
+dihedral_deg = 0.0
+incidence_deg = 0.0
+root_le_m = [
+    5.8,
+    0.0,
+    0.5,
+]
+
+[speeds]
+vs1_eas_ms = 28.294444653757367
+va_eas_ms = 55.1560266281505
+vc_eas_ms = 69.45
+vd_eas_ms = 97.23
+design_altitude_m = 2438.4
+
+[aero]
+cl_max_clean = 1.4
+cl_max_takeoff = 1.7
+cl_max_landing = 2.0
+cl_alpha_per_rad = 5.29
+cd0 = 0.025
+k1 = 0.075
+sectional = []
+
+[mass]
+conditions = []
+
+[[mass.items]]
+name = "empty mass (lumped)"
+group = "other"
+mass_kg = 1067.5149412006913
+position_m = [
+    0.75,
+    0.0,
+    0.15,
+]
+variable = false
+
+[[mass.items]]
+name = "fuel"
+group = "fuel"
+mass_kg = 203.68785974661316
+position_m = [
+    0.7,
+    0.0,
+    0.0,
+]
+variable = true
+
+[[mass.items]]
+name = "payload"
+group = "payload"
+mass_kg = 400.0
+position_m = [
+    0.9,
+    0.0,
+    0.2,
+]
+variable = true
+
+[[provenance]]
+covers = "aircraft.mtow_kg and surfaces[wing].area_m2"
+tool = "AVIDES"
+tool_version = "0.2.4"
+source_file_sha256 = "d10e716993ce4a312cadb5b3d2fc4bcfcf61a0c26f634fde269d77c7dc6fba15"
+basis = "computed"
+
+[[provenance]]
+covers = "aero"
+tool = "AVIDES"
+tool_version = "0.2.4"
+source_file_sha256 = "d10e716993ce4a312cadb5b3d2fc4bcfcf61a0c26f634fde269d77c7dc6fba15"
+basis = "estimated"
+
+[[provenance]]
+covers = "speeds"
+tool = "AVIDES"
+tool_version = "0.2.4"
+source_file_sha256 = "d10e716993ce4a312cadb5b3d2fc4bcfcf61a0c26f634fde269d77c7dc6fba15"
+basis = "computed"
+
+[[provenance]]
+covers = "aircraft.category and aircraft.cert_basis"
+tool = "alder import avides"
+tool_version = "0.0.1"
+basis = "estimated"
+
+[[provenance]]
+covers = "surfaces, speeds.design_altitude_m, aero.cl_alpha_per_rad, mass.items positions"
+tool = "hand-entered, partly copied from the AVIDES stability report"
+tool_version = "0"
+basis = "estimated"
+
+[[provenance]]
+covers = "supplement light_twin_far23.supplement.toml"
+tool = "user supplement"
+tool_version = "n/a"
+source_file_sha256 = "55b04f92fd5918c30ea6ad4075ca7369585b7b40009435f09aa627633bce462e"
+basis = "estimated"
