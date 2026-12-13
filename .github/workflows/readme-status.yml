@@ -1,0 +1,44 @@
+name: README status
+# Regenerates the status section of README.md from milestones and issues (scripts/readme_status.py).
+# Hourly, on merge to main, and on demand. If the commit to main is blocked by branch protection,
+# the change goes to the branch bot/readme-status as a pull request instead.
+on:
+  push:
+    branches: [main]
+    paths-ignore: [README.md]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+concurrency:
+  group: readme-status
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regenerate status section
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/readme_status.py --repo "$GITHUB_REPOSITORY"
+      - name: Commit if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet README.md && { echo "README status is current"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "README: refresh project status [skip ci]"
+          if git push origin HEAD:main; then exit 0; fi
+          echo "Direct push to main refused; opening a pull request instead"
+          git push --force origin HEAD:refs/heads/bot/readme-status
+          n=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=${GITHUB_REPOSITORY%/*}:bot/readme-status&state=open" --jq '.[0].number // empty')
+          if [ -z "$n" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="README: refresh project status" \
+              -f head=bot/readme-status -f base=main \
+              -f body="Automatic refresh of the status section. Needs the labels changelog-none and docs-none."
+          fi
