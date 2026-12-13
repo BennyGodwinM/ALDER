@@ -1,0 +1,4 @@
+:root { --links: #338ced; }
+.light, .rust { --links: #1f6fc4; --sidebar-active: #1f6fc4; }
+.navy, .coal, .ayu { --sidebar-active: #338ced; }
+.menu-title { font-weight: 700; letter-spacing: .04em; }
