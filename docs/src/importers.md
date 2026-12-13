@@ -60,7 +60,27 @@ resulting `light_twin_far23.contract.toml`, which is tested against the importer
 - **Units**: AVIDES projects may be imperial; the files it writes (`solution.json`, V-n JSON) are SI
   already.
 
-## StokesFOAM
+## StokesFOAM (available for sectional loads)
 
-Planned, after M1 (issue #16). It will import forces and coefficients, and sectional loads once
-StokesFOAM can export them.
+StokesFOAM results are added to a contract you already have, because the CFD export carries no
+geometry. The loads go into `aero.sectional`:
+
+    alder import stokesfoam export.toml --into contract.toml -o contract_with_cfd.toml
+    alder validate contract_with_cfd.toml
+
+The input is the `stokesfoam-to-alder` exchange file. Important limits:
+
+- StokesFOAM does not write this file yet. Its sectional loads export is planned (requirement ADV-27),
+  so for now the file is produced by hand or by a script. An export with only coefficients is refused
+  with the reason: the contract holds the lift-curve slope and drag polar, not single-point CL and CD.
+- The importer converts normal force per metre of span `n'` to `cl*c/c_ref = n' / (q c_ref)` with
+  `q = rho V^2 / 2` from the export, and stores the case CL as `at_cl`.
+- The pitching-moment distribution is not mapped yet (it needs the local chord); a note says so.
+- It cross-checks the export against itself and the contract: the integral of the distribution over the
+  contract span against the stated integral, and the CL from the coefficient file against the CL from
+  the total force. A difference over 2 % is printed as a note, not hidden.
+- A case that did not converge is recorded as `estimated` in provenance. The surface name must match a
+  surface in the contract. Importing again replaces the distribution of the same surface.
+
+Reading raw OpenFOAM files (`forces.dat`, `force.dat`, `forceCoeffs.dat`) directly is not done here:
+StokesFOAM already reads them, so the exporter belongs there (see the interface-contracts repository).

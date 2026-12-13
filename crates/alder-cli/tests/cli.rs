@@ -152,3 +152,47 @@ fn import_errors_are_exit_one_or_two() {
         Some(2)
     );
 }
+
+#[test]
+fn import_stokesfoam_adds_sectional_loads_and_result_validates() {
+    let out = std::env::temp_dir().join("alder-test-sf.toml");
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/stokesfoam/wing_body_cruise.toml"
+    );
+    let o = alder()
+        .args([
+            "import",
+            "stokesfoam",
+            ex,
+            "--into",
+            &format!("{AV}light_twin_far23.contract.toml"),
+            "-o",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(std::fs::read_to_string(&out)
+        .unwrap()
+        .contains("cl_c_over_cref"));
+    assert!(alder()
+        .args(["validate", out.to_str().unwrap()])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let bad = alder()
+        .args([
+            "import",
+            "stokesfoam",
+            ex,
+            "--into",
+            "nope.toml",
+            "-o",
+            "/tmp/x.toml",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(1));
+}

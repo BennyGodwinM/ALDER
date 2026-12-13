@@ -1,0 +1,29 @@
+# SYNTHETIC EXAMPLE: only the coefficient file is exported (what StokesFOAM can emit today).
+schema_version = "0.1"
+[producer]
+tool = "StokesFOAM"
+tool_version = "0.0.0-example"
+openfoam_flavour = "openfoam_org"
+openfoam_version = "11"
+[case]
+name = "polar point"
+solver = "simpleFoam"
+result_time = 1500
+[frame]
+lift_dir = [0.0, 0.0, 1.0]
+drag_dir = [1.0, 0.0, 0.0]
+pitch_axis = [0.0, 1.0, 0.0]
+centre_of_rotation_m = [0.0, 0.0, 0.0]
+[reference]
+area_m2 = 1.0
+length_m = 0.5
+speed_ms = 30.0
+density_kgm3 = 1.225
+[coefficients]
+cl = 0.5
+cd = 0.02
+cm_pitch = -0.05
+[[provenance]]
+covers = "coefficients"
+basis = "computed"
+source_file = "postProcessing/forceCoeffs1/0/forceCoeffs.dat"
