@@ -157,6 +157,15 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                 );
             }
         }
+        if let Some(cm) = s.cm_ac {
+            if !(cm.is_finite() && cm.abs() <= 0.5) {
+                v.err(
+                    format!("{p}.cm_ac"),
+                    format!("{cm} is not a plausible section pitching-moment coefficient"),
+                    "Give cm about the quarter chord, typically -0.1 to 0.1.",
+                );
+            }
+        }
     }
     if !c.surfaces.iter().any(|s| s.kind == SurfaceKind::Wing) {
         v.err(
@@ -287,6 +296,25 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     }
     for (i, m) in c.mass.items.iter().enumerate() {
         let p = format!("mass.items[{i}]");
+        if let Some(sw) = &m.spanwise {
+            if !c.surfaces.iter().any(|s| s.name == sw.surface) {
+                v.err(
+                    format!("{p}.spanwise.surface"),
+                    format!("no surface named '{}'", sw.surface),
+                    "Use the name of an entry in [[surfaces]].",
+                );
+            }
+            if !(0.0 <= sw.eta_start && sw.eta_start < sw.eta_end && sw.eta_end <= 1.0) {
+                v.err(
+                    format!("{p}.spanwise"),
+                    format!(
+                        "needs 0 <= eta_start < eta_end <= 1, got {} and {}",
+                        sw.eta_start, sw.eta_end
+                    ),
+                    "Give span fractions with 0 at the root and 1 at the tip.",
+                );
+            }
+        }
         if !(m.mass_kg.is_finite() && m.mass_kg >= 0.0) {
             v.err(
                 format!("{p}.mass_kg"),
