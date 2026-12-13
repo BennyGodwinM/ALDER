@@ -1,6 +1,6 @@
 # SYNTHETIC EXAMPLE. Every number is a placeholder chosen to be self-consistent, not taken from
 # AVIDES or a real aircraft. All provenance entries say "estimated". Replace with an AVIDES export.
-schema_version = "0.1"
+schema_version = "0.2"
 
 [aircraft]
 name = "Example light twin"
@@ -26,6 +26,7 @@ root_le_m = [0.0, 0.0, 0.0]
 elastic_axis_frac = 0.4
 airfoil = "NACA 2412"
 thickness_ratio = 0.12
+# cm_ac not given: ALDER estimates it from "NACA 2412" and flags the result as estimated.
 
 [[surfaces]]
 name = "htail"
@@ -63,6 +64,7 @@ name = "wing structure"
 group = "structure"
 mass_kg = 240.0
 position_m = [0.8, 0.0, 0.0]
+spanwise = { surface = "wing", eta_start = 0.0, eta_end = 1.0 }
 
 [[mass.items]]
 name = "fuselage and tail structure"
@@ -93,6 +95,7 @@ name = "fuel"
 group = "fuel"
 mass_kg = 220.0
 position_m = [0.7, 0.0, 0.0]
+spanwise = { surface = "wing", eta_start = 0.15, eta_end = 0.65 }
 variable = true
 
 [[mass.items]]

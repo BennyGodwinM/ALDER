@@ -13,6 +13,7 @@ pub mod units;
 pub mod update;
 pub mod vn;
 pub mod vn25;
+pub mod wing;
 
 /// The crate version, single source of truth for the CLI and the run manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

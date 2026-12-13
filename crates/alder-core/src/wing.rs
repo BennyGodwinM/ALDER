@@ -1,0 +1,633 @@
+//! Wing spanwise loads and root shear, bending moment and torque for each critical V-n case.
+//!
+//! Method (all of it standard and reported with the result):
+//! * Quasi-static symmetric flight at the load factor and speed of each governing V-n point
+//!   (14 CFR 23.321, 23.331(a)). Pitch acceleration is not modelled.
+//! * Horizontal-tail (or canard) balancing load from moment equilibrium about the CG, taking the
+//!   tail lift at the quarter chord of its mean aerodynamic chord and the wing section moment
+//!   about the quarter chord (23.331(a): "appropriate balancing horizontal tail load").
+//! * Wing lift distribution: Schrenk's approximation (mean of the chord-proportional and the
+//!   elliptic distribution, O. Schrenk, NACA TM 948, 1940), or a user-supplied sectional
+//!   distribution (`aero.sectional`, for example from AVL or StokesFOAM) scaled to the lift.
+//!   No twist, no flap, no aeroelastic effect.
+//! * Dihedral is ignored: loads are resolved along the vertical body axis.
+//! * Inertia relief from every mass item that the wing carries, at n g. Items at the centreline
+//!   without a `spanwise` entry are carried by the fuselage and do not relieve the wing.
+//!
+//! Axes: x aft, y right, z up. Loads are the resultant of everything outboard of a station,
+//! about the elastic axis at that station. Shear is positive up; bending moment `Mx` is positive
+//! when the outboard loading is upward (tip up); `My` is positive nose-up. For a swept elastic
+//! axis `bending` and `torsion` resolve the moment along and across it.
+
+use crate::atmosphere::RHO0;
+use crate::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
+use crate::loading::{conditions, Condition};
+use crate::units::G0;
+use crate::vn::VnResult;
+use std::f64::consts::PI;
+
+const N: usize = 200;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resultant {
+    /// Shear, N, positive up.
+    pub shear_n: f64,
+    /// Moment about the x axis, N m, positive tip-up loading.
+    pub mx_nm: f64,
+    /// Moment about the y axis, N m, positive nose-up.
+    pub my_nm: f64,
+    /// Bending about the axis across the elastic axis in the horizontal plane, N m.
+    pub bending_nm: f64,
+    /// Torsion about the elastic axis, N m, positive nose-up.
+    pub torsion_nm: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Component {
+    pub name: String,
+    pub root: Resultant,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WingCase {
+    pub label: String,
+    pub condition: String,
+    pub point: String,
+    pub clause: String,
+    pub v_eas_ms: f64,
+    pub n: f64,
+    pub mass_kg: f64,
+    /// Balancing tail load (N, up), 0 when the contract has no tail or canard.
+    pub tail_load_n: f64,
+    pub wing_lift_n: f64,
+    /// Limit loads at the wing root station.
+    pub root: Resultant,
+    /// Root contribution of each aerodynamic and inertia component (sums to `root`).
+    pub components: Vec<Component>,
+    /// Limit loads at every station, from root to tip.
+    pub stations: Vec<Resultant>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Extreme {
+    pub quantity: String,
+    pub value: f64,
+    pub case: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WingLoads {
+    pub surface: String,
+    pub ultimate_factor: f64,
+    /// Span position of each station (m from the centreline) and fraction of semi-span.
+    pub y_m: Vec<f64>,
+    pub eta: Vec<f64>,
+    pub cases: Vec<WingCase>,
+    /// Extreme root loads over all cases, limit.
+    pub extremes: Vec<Extreme>,
+    /// Per-station maximum and minimum over all cases: shear, Mx, My, bending, torsion.
+    pub envelope_max: Vec<Resultant>,
+    pub envelope_min: Vec<Resultant>,
+    pub cm_ac: f64,
+    pub cm_ac_basis: &'static str,
+    pub assumptions: Vec<String>,
+    pub issues: Vec<Issue>,
+}
+
+fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<String>) -> Issue {
+    Issue {
+        severity: sev,
+        path: path.to_string(),
+        message: msg.into(),
+        action: act.into(),
+    }
+}
+
+/// Thin-airfoil estimate of the quarter-chord pitching moment of a NACA 4-digit section,
+/// `cm = (pi/4)(A2 - A1)` with the Fourier coefficients of the camber-line slope.
+pub fn naca4_cm_ac(name: &str) -> Option<f64> {
+    let digits: String = name
+        .to_uppercase()
+        .replace("NACA", "")
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect();
+    if digits.len() != 4 || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let m = digits[0..1].parse::<f64>().ok()? / 100.0;
+    let p = digits[1..2].parse::<f64>().ok()? / 10.0;
+    if m == 0.0 || p == 0.0 {
+        return Some(0.0);
+    }
+    let n = 4000;
+    let (mut a1, mut a2) = (0.0, 0.0);
+    for i in 0..n {
+        let th = (i as f64 + 0.5) * PI / n as f64;
+        let x = (1.0 - th.cos()) / 2.0;
+        let slope = if x < p {
+            2.0 * m / (p * p) * (p - x)
+        } else {
+            2.0 * m / ((1.0 - p) * (1.0 - p)) * (p - x)
+        };
+        a1 += slope * th.cos();
+        a2 += slope * (2.0 * th).cos();
+    }
+    let k = 2.0 / PI * PI / n as f64;
+    Some(PI / 4.0 * (a2 * k - a1 * k))
+}
+
+/// Planform of one semi-span (trapezoidal, with sweep and dihedral).
+struct Planform {
+    s: f64,
+    cr: f64,
+    lambda: f64,
+    tan_le: f64,
+    root: [f64; 3],
+    ea: f64,
+    mac: f64,
+    y_mac: f64,
+    area: f64,
+}
+
+impl Planform {
+    fn new(s: &crate::contract::Surface, ea_default: f64) -> Planform {
+        let lambda = s.taper;
+        let cr = 2.0 * s.area_m2 / (s.span_m * (1.0 + lambda));
+        Planform {
+            s: s.span_m / 2.0,
+            cr,
+            lambda,
+            tan_le: s.sweep_le_deg.to_radians().tan(),
+            root: s.root_le_m,
+            ea: s.elastic_axis_frac.unwrap_or(ea_default),
+            mac: 2.0 / 3.0 * cr * (1.0 + lambda + lambda * lambda) / (1.0 + lambda),
+            y_mac: s.span_m / 6.0 * (1.0 + 2.0 * lambda) / (1.0 + lambda),
+            area: s.area_m2,
+        }
+    }
+    fn chord(&self, y: f64) -> f64 {
+        self.cr * (1.0 - (1.0 - self.lambda) * y / self.s)
+    }
+    fn x_le(&self, y: f64) -> f64 {
+        self.root[0] + y * self.tan_le
+    }
+    fn x_ac_mac(&self) -> f64 {
+        self.x_le(self.y_mac) + 0.25 * self.mac
+    }
+}
+
+/// Cumulative integrals from the tip inward at each node: of f, f*y, f*x, and of a moment density.
+#[derive(Clone)]
+struct Cum {
+    f: Vec<f64>,
+    fy: Vec<f64>,
+    fx: Vec<f64>,
+    m: Vec<f64>,
+}
+
+impl Cum {
+    fn zero() -> Cum {
+        Cum {
+            f: vec![0.0; N + 1],
+            fy: vec![0.0; N + 1],
+            fx: vec![0.0; N + 1],
+            m: vec![0.0; N + 1],
+        }
+    }
+    /// Distributed force density `f` (N/m, up) acting at chordwise positions `x`, and an optional
+    /// distributed moment density `m` (N m/m, nose-up), sampled at the nodes `y`.
+    fn from_density(y: &[f64], f: &[f64], x: &[f64], m: &[f64]) -> Cum {
+        let mut c = Cum::zero();
+        for k in (0..N).rev() {
+            let dy = y[k + 1] - y[k];
+            let tr = |a: f64, b: f64| 0.5 * (a + b) * dy;
+            c.f[k] = c.f[k + 1] + tr(f[k], f[k + 1]);
+            c.fy[k] = c.fy[k + 1] + tr(f[k] * y[k], f[k + 1] * y[k + 1]);
+            c.fx[k] = c.fx[k + 1] + tr(f[k] * x[k], f[k + 1] * x[k + 1]);
+            c.m[k] = c.m[k + 1] + tr(m[k], m[k + 1]);
+        }
+        c
+    }
+    /// A point force `f` (N, up) at (x, y): contributes to every station inboard of y.
+    fn from_point(y: &[f64], f: f64, xp: f64, yp: f64) -> Cum {
+        let mut c = Cum::zero();
+        for (k, _) in y.iter().enumerate().filter(|(_, &yk)| yk < yp) {
+            c.f[k] = f;
+            c.fy[k] = f * yp;
+            c.fx[k] = f * xp;
+        }
+        c
+    }
+    fn scaled(&self, k: f64) -> Cum {
+        let s = |v: &Vec<f64>| v.iter().map(|a| a * k).collect();
+        Cum {
+            f: s(&self.f),
+            fy: s(&self.fy),
+            fx: s(&self.fx),
+            m: s(&self.m),
+        }
+    }
+    fn add(&mut self, o: &Cum) {
+        for k in 0..=N {
+            self.f[k] += o.f[k];
+            self.fy[k] += o.fy[k];
+            self.fx[k] += o.fx[k];
+            self.m[k] += o.m[k];
+        }
+    }
+}
+
+struct Frame<'a> {
+    y: &'a [f64],
+    x_ea: Vec<f64>,
+    tx: f64,
+    ty: f64,
+}
+
+impl Frame<'_> {
+    fn resultant(&self, c: &Cum, k: usize) -> Resultant {
+        let v = c.f[k];
+        let mx = c.fy[k] - self.y[k] * v;
+        let my = -(c.fx[k] - self.x_ea[k] * v) + c.m[k];
+        Resultant {
+            shear_n: v,
+            mx_nm: mx,
+            my_nm: my,
+            bending_nm: mx * self.ty - my * self.tx,
+            torsion_nm: mx * self.tx + my * self.ty,
+        }
+    }
+}
+
+/// Compute wing loads for every governing point of every V-n diagram.
+pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis != CertBasis::Far23 {
+        return Err(vec![issue(
+            Severity::Error,
+            "aircraft.cert_basis",
+            "wing loads need V-n cases, implemented for far23 only",
+            "Use cert_basis = \"far23\".",
+        )]);
+    }
+    let wing = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == SurfaceKind::Wing)
+        .ok_or_else(|| {
+            vec![issue(
+                Severity::Error,
+                "surfaces",
+                "no wing",
+                "Add the wing to [[surfaces]].",
+            )]
+        })?;
+    let mut issues = Vec::new();
+    if wing.elastic_axis_frac.is_none() {
+        issues.push(issue(
+            Severity::Warning,
+            "surfaces.wing.elastic_axis_frac",
+            "missing; 0.40 chord assumed (estimated)",
+            "Give the elastic axis position from the wing box layout.",
+        ));
+    }
+    let (cm_ac, cm_basis) = match (wing.cm_ac, wing.airfoil.as_deref().and_then(naca4_cm_ac)) {
+        (Some(v), _) => (v, "given"),
+        (None, Some(v)) => {
+            issues.push(issue(
+                Severity::Warning,
+                "surfaces.wing.cm_ac",
+                format!("estimated {v:.3} from the NACA 4-digit name by thin-airfoil theory"),
+                "Give cm_ac from wind-tunnel or XFOIL data; thin-airfoil theory over-predicts by about 10%.",
+            ));
+            (v, "estimated")
+        }
+        (None, None) => {
+            issues.push(issue(
+                Severity::Warning,
+                "surfaces.wing.cm_ac",
+                "missing and the airfoil is not a NACA 4-digit name; zero assumed",
+                "Give cm_ac; torque is unconservative without the section moment if it is nose-down.",
+            ));
+            (0.0, "assumed zero")
+        }
+    };
+    let pf = Planform::new(wing, 0.40);
+    let tail = c
+        .surfaces
+        .iter()
+        .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard));
+    let x_ac_tail = tail.map(|t| Planform::new(t, 0.4).x_ac_mac());
+    if tail.is_none() {
+        issues.push(issue(
+            Severity::Warning,
+            "surfaces",
+            "no horizontal tail or canard; the wing is assumed to carry the whole load and the trim moment is ignored",
+            "Add the balancing surface to include the tail load of 23.331(a).",
+        ));
+    }
+
+    // Nodes: eta = sin(theta) clusters stations near the tip, where the elliptic loading is steep.
+    let theta: Vec<f64> = (0..=N).map(|k| PI / 2.0 * k as f64 / N as f64).collect();
+    let eta: Vec<f64> = theta.iter().map(|t| t.sin()).collect();
+    let y: Vec<f64> = eta.iter().map(|e| e * pf.s).collect();
+    let chord: Vec<f64> = y.iter().map(|&yy| pf.chord(yy)).collect();
+    let x_le: Vec<f64> = y.iter().map(|&yy| pf.x_le(yy)).collect();
+    let x_ea: Vec<f64> = (0..=N).map(|k| x_le[k] + pf.ea * chord[k]).collect();
+    let x_qc: Vec<f64> = (0..=N).map(|k| x_le[k] + 0.25 * chord[k]).collect();
+    let slope = (x_ea[N] - x_ea[0]) / (y[N] - y[0]);
+    let norm = (1.0 + slope * slope).sqrt();
+    let fr = Frame {
+        y: &y,
+        x_ea: x_ea.clone(),
+        tx: slope / norm,
+        ty: 1.0 / norm,
+    };
+
+    // Unit lift density (per newton of semi-span lift).
+    let user = c
+        .aero
+        .as_ref()
+        .and_then(|a| a.sectional.iter().find(|d| d.surface == wing.name));
+    let mut unit_density: Vec<f64> = if let Some(d) = user {
+        issues.push(issue(
+            Severity::Warning,
+            "aero.sectional",
+            format!(
+                "using the supplied distribution from '{}' instead of Schrenk",
+                d.source
+            ),
+            "Check it was computed for the wing alone or with the right interference.",
+        ));
+        (0..=N)
+            .map(|k| {
+                let e = eta[k];
+                let mut v = d.cl_c_over_cref[d.cl_c_over_cref.len() - 1];
+                for w in 0..d.eta.len().saturating_sub(1) {
+                    if e <= d.eta[w + 1] {
+                        let t = (e - d.eta[w]) / (d.eta[w + 1] - d.eta[w]);
+                        v = d.cl_c_over_cref[w]
+                            + t * (d.cl_c_over_cref[w + 1] - d.cl_c_over_cref[w]);
+                        break;
+                    }
+                }
+                v
+            })
+            .collect()
+    } else {
+        (0..=N)
+            .map(|k| {
+                let trap = chord[k] / (pf.area / 2.0);
+                let ell = 4.0 / (PI * pf.s) * (1.0 - eta[k] * eta[k]).max(0.0).sqrt();
+                0.5 * (trap + ell)
+            })
+            .collect()
+    };
+    let area_under: f64 = (0..N)
+        .map(|k| 0.5 * (unit_density[k] + unit_density[k + 1]) * (y[k + 1] - y[k]))
+        .sum();
+    for v in unit_density.iter_mut() {
+        *v /= area_under;
+    }
+    let zeros = vec![0.0; N + 1];
+    let lift_unit = Cum::from_density(&y, &unit_density, &x_qc, &zeros);
+    let cm_density_unit: Vec<f64> = chord.iter().map(|ch| ch * ch).collect();
+    let pitch_unit = Cum::from_density(&y, &zeros, &x_qc, &cm_density_unit);
+
+    // Inertia components, per unit of (n g): force is -m g n.
+    let mut inertia: Vec<(usize, String, Cum)> = Vec::new();
+    let mut asym = (0.0, 0.0);
+    for (i, it) in c.mass.items.iter().enumerate() {
+        if let Some(sw) = &it.spanwise {
+            if sw.surface != wing.name {
+                continue;
+            }
+            let (y0, y1) = (sw.eta_start * pf.s, sw.eta_end * pf.s);
+            let yc = 0.5 * (y0 + y1);
+            let frac = (it.position_m[0] - pf.x_le(yc)) / pf.chord(yc);
+            let dens: Vec<f64> = (0..=N)
+                .map(|k| {
+                    if y[k] >= y0 && y[k] <= y1 {
+                        chord[k]
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            let tot: f64 = (0..N)
+                .map(|k| 0.5 * (dens[k] + dens[k + 1]) * (y[k + 1] - y[k]))
+                .sum();
+            let tot = if tot > 0.0 {
+                tot
+            } else {
+                issues.push(issue(
+                    Severity::Error,
+                    &format!("mass.items[{i}].spanwise"),
+                    "range holds no stations",
+                    "Widen the span fraction range.",
+                ));
+                continue;
+            };
+            let f: Vec<f64> = dens
+                .iter()
+                .map(|d| -0.5 * it.mass_kg * G0 * d / tot)
+                .collect();
+            let xs: Vec<f64> = (0..=N).map(|k| x_le[k] + frac * chord[k]).collect();
+            inertia.push((i, it.name.clone(), Cum::from_density(&y, &f, &xs, &zeros)));
+        } else if it.position_m[1].abs() > 1e-9 && it.position_m[1].abs() <= pf.s {
+            if it.position_m[1] > 0.0 {
+                asym.0 += it.mass_kg;
+                inertia.push((
+                    i,
+                    it.name.clone(),
+                    Cum::from_point(&y, -it.mass_kg * G0, it.position_m[0], it.position_m[1]),
+                ));
+            } else {
+                asym.1 += it.mass_kg;
+            }
+        }
+    }
+    if (asym.0 - asym.1).abs() > 0.01 * asym.0.max(asym.1).max(1.0) {
+        issues.push(issue(
+            Severity::Warning,
+            "mass.items",
+            "point masses on the right and left wing differ; the right wing is reported",
+            "Loads are for a symmetric aircraft; add the mirror items or check the asymmetric case separately.",
+        ));
+    }
+
+    let conds: Vec<Condition> = conditions(c);
+    let ult = c.structure.as_ref().map_or(1.5, |s| s.ultimate_factor);
+    let mut cases = Vec::new();
+    for (d, cond) in vn.diagrams.iter().zip(conds.iter()) {
+        for p in d.points.iter().filter(|p| p.governs) {
+            let q = 0.5 * RHO0 * p.v_eas_ms * p.v_eas_ms;
+            let weight = p.n * cond.mass_kg * G0;
+            let m0 = cm_ac * q * pf.area * pf.mac;
+            let l_t = match x_ac_tail {
+                Some(xt) => {
+                    let dw = pf.x_ac_mac() - cond.cg_m[0];
+                    (m0 - dw * weight) / (xt - pf.x_ac_mac())
+                }
+                None => 0.0,
+            };
+            let l_w = weight - l_t;
+            let mut total = Cum::zero();
+            let mut comps: Vec<(String, Cum)> = Vec::new();
+            let lift = lift_unit.scaled(l_w / 2.0);
+            let pitch = pitch_unit.scaled(cm_ac * q);
+            comps.push(("wing aerodynamic lift".into(), lift));
+            comps.push(("wing section pitching moment".into(), pitch));
+            for (i, name, cum) in &inertia {
+                if cond.item_indices.contains(i) {
+                    comps.push((format!("inertia: {name}"), cum.scaled(p.n)));
+                }
+            }
+            for (_, cum) in &comps {
+                total.add(cum);
+            }
+            let stations: Vec<Resultant> = (0..=N).map(|k| fr.resultant(&total, k)).collect();
+            let components = comps
+                .iter()
+                .map(|(name, cum)| Component {
+                    name: name.clone(),
+                    root: fr.resultant(cum, 0),
+                })
+                .collect();
+            cases.push(WingCase {
+                label: format!("{} / {}", cond.name, p.label),
+                condition: cond.name.clone(),
+                point: p.label.clone(),
+                clause: p.clause.clone(),
+                v_eas_ms: p.v_eas_ms,
+                n: p.n,
+                mass_kg: cond.mass_kg,
+                tail_load_n: l_t,
+                wing_lift_n: l_w,
+                root: stations[0].clone(),
+                components,
+                stations,
+            });
+        }
+    }
+
+    let mut extremes = Vec::new();
+    let q = |name: &str, f: &dyn Fn(&Resultant) -> f64, hi: bool| {
+        let best = cases
+            .iter()
+            .max_by(|a, b| {
+                let (x, y) = (f(&a.root), f(&b.root));
+                if hi {
+                    x.partial_cmp(&y)
+                } else {
+                    y.partial_cmp(&x)
+                }
+                .unwrap()
+            })
+            .expect("at least one case");
+        Extreme {
+            quantity: name.to_string(),
+            value: f(&best.root),
+            case: best.label.clone(),
+        }
+    };
+    extremes.push(q("max shear (N)", &|r| r.shear_n, true));
+    extremes.push(q("min shear (N)", &|r| r.shear_n, false));
+    extremes.push(q("max bending moment (N m)", &|r| r.bending_nm, true));
+    extremes.push(q("min bending moment (N m)", &|r| r.bending_nm, false));
+    extremes.push(q("max torsion, nose-up (N m)", &|r| r.torsion_nm, true));
+    extremes.push(q("min torsion, nose-down (N m)", &|r| r.torsion_nm, false));
+
+    let pick = |hi: bool| -> Vec<Resultant> {
+        (0..=N)
+            .map(|k| {
+                let f = |g: &dyn Fn(&Resultant) -> f64| {
+                    let it = cases.iter().map(|cs| g(&cs.stations[k]));
+                    if hi {
+                        it.fold(f64::MIN, f64::max)
+                    } else {
+                        it.fold(f64::MAX, f64::min)
+                    }
+                };
+                Resultant {
+                    shear_n: f(&|r| r.shear_n),
+                    mx_nm: f(&|r| r.mx_nm),
+                    my_nm: f(&|r| r.my_nm),
+                    bending_nm: f(&|r| r.bending_nm),
+                    torsion_nm: f(&|r| r.torsion_nm),
+                }
+            })
+            .collect()
+    };
+    let (env_max, env_min) = (pick(true), pick(false));
+    let assumptions = vec![
+        "Quasi-static symmetric flight; pitch acceleration and its inertia relief are not modelled.".to_string(),
+        "Tail load from moment balance about the CG with the wing at its quarter-chord and the tail lift at its MAC quarter chord; drag, thrust and fuselage moments are neglected.".to_string(),
+        if user.is_some() {
+            "Wing lift distribution supplied by the user (aero.sectional), scaled to the wing lift.".to_string()
+        } else {
+            "Wing lift distribution by Schrenk's approximation (NACA TM 948); no twist, flap or aeroelastic effects.".to_string()
+        },
+        "Spanwise mass is distributed in proportion to local chord over its span range; its chordwise position is the item's x relative to the local chord.".to_string(),
+        "Items at the centreline without a spanwise entry are carried by the fuselage and give no wing relief.".to_string(),
+        "Loads are limit loads; ultimate is limit times the ultimate factor (23.303).".to_string(),
+    ];
+    Ok(WingLoads {
+        surface: wing.name.clone(),
+        ultimate_factor: ult,
+        y_m: y,
+        eta,
+        cases,
+        extremes,
+        envelope_max: env_max,
+        envelope_min: env_min,
+        cm_ac,
+        cm_ac_basis: cm_basis,
+        assumptions,
+        issues,
+    })
+}
+
+impl WingLoads {
+    /// Ultimate value of a limit quantity.
+    pub fn ultimate(&self, limit: f64) -> f64 {
+        limit * self.ultimate_factor
+    }
+}
+
+/// JSON form of a result, for tools and reports.
+pub fn to_json(w: &WingLoads) -> String {
+    use serde_json::{json, Value};
+    let r = |x: &Resultant| {
+        json!({"shear_n": x.shear_n, "mx_nm": x.mx_nm, "my_nm": x.my_nm,
+               "bending_nm": x.bending_nm, "torsion_nm": x.torsion_nm})
+    };
+    let cases: Vec<Value> = w
+        .cases
+        .iter()
+        .map(|c| {
+            json!({
+                "label": c.label, "condition": c.condition, "point": c.point, "clause": c.clause,
+                "v_eas_ms": c.v_eas_ms, "n": c.n, "mass_kg": c.mass_kg,
+                "tail_load_n": c.tail_load_n, "wing_lift_n": c.wing_lift_n,
+                "root_limit": r(&c.root),
+                "root_ultimate": r(&Resultant {
+                    shear_n: w.ultimate(c.root.shear_n), mx_nm: w.ultimate(c.root.mx_nm),
+                    my_nm: w.ultimate(c.root.my_nm), bending_nm: w.ultimate(c.root.bending_nm),
+                    torsion_nm: w.ultimate(c.root.torsion_nm)}),
+                "components": c.components.iter().map(|k| json!({"name": k.name, "root_limit": r(&k.root)})).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let v = json!({
+        "surface": w.surface, "ultimate_factor": w.ultimate_factor,
+        "cm_ac": w.cm_ac, "cm_ac_basis": w.cm_ac_basis,
+        "extremes": w.extremes.iter().map(|e| json!({"quantity": e.quantity, "limit_value": e.value, "case": e.case})).collect::<Vec<_>>(),
+        "assumptions": w.assumptions,
+        "issues": w.issues.iter().map(|i| json!({
+            "severity": if i.severity == Severity::Error {"error"} else {"warning"},
+            "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),
+        "cases": cases,
+    });
+    serde_json::to_string_pretty(&v).expect("json")
+}
