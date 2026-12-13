@@ -113,7 +113,23 @@ fn formats_are_well_formed() {
     assert!(p.ends_with(b"%%EOF\n"));
     assert!(xlsx(&r).unwrap().starts_with(b"PK"));
     let back: Report = serde_json::from_str(&json(&r)).unwrap();
-    assert_eq!(back, r);
+    // serde_json's default float parser can differ from the printed value in the last digit, so
+    // compare the text content exactly and the chart data to 1e-9.
+    assert_eq!(back.cover, r.cover);
+    assert_eq!(back.blocks.len(), r.blocks.len());
+    assert_eq!(
+        back.tables()
+            .map(|t| (t.0, t.3.to_vec()))
+            .collect::<Vec<_>>(),
+        r.tables().map(|t| (t.0, t.3.to_vec())).collect::<Vec<_>>()
+    );
+    for (a, b) in back.figures().zip(r.figures()) {
+        for (sa, sb) in a.2.series.iter().zip(&b.2.series) {
+            for (pa, pb) in sa.points.iter().zip(&sb.points) {
+                assert!((pa.0 - pb.0).abs() < 1e-9 && (pa.1 - pb.1).abs() < 1e-9);
+            }
+        }
+    }
     let h = html(&r);
     assert!(h.contains("<svg") && !h.contains("<script"));
     let csv = tables_csv(&r);

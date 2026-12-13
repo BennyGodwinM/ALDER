@@ -11,6 +11,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- Optional AVIDES importer: `alder import avides` reads AVIDES `solution.json` plus the project (and V-n JSON), or an `avides-to-alder` export, and writes a draft contract; missing fields are listed as gaps and closed with a `--supplement` file. Worked example and golden tests for `light_twin_far23` in `examples/avides/`.
 - Technical report export: `alder report` writes a NASA-style technical report (introduction, governing equations with verification status, assumptions and limitations, inputs, certification basis, load cases, V-n, component shear/bending/torque, critical cases, FEA export references, traceability, open items) as PDF, HTML, Markdown, XLSX, CSV and JSON. New `alder-report` crate. Load sections read an optional results file and otherwise say they are not computed.
 - User guide (mdBook) and Gantt roadmap built from GitHub milestones and issues, deployed to GitHub Pages on every merge to main and refreshed hourly. ALDER is documented as standalone, with AVIDES and StokesFOAM imports optional.
 - Project scaffold: Rust workspace (`alder-core`, `alder-cli`), CI, docs gate, brand assets.

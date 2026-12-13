@@ -4,7 +4,16 @@
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use alder_core::manifest::RunManifest;
 
-const USAGE: &str = "Usage:\n  alder --version\n  alder validate <contract.toml|.json> [--manifest <out.json>]\n  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json|all]\n               [--author <text>] [--date <text>] [--title <text>]";
+const USAGE: &str = "Usage:
+  alder --version
+  alder validate <contract.toml|.json> [--manifest <out.json>]
+  alder import avides <export.toml|.json> -o <contract.toml> [options]
+  alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
+    options: --vn <vn.json>  --category <avides category>  --avides-version <v>
+             --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
+             --cert-amendment <text>
+  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json|all]
+               [--author <text>] [--date <text>] [--title <text>]";
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Error: {msg}\n{USAGE}");
@@ -68,6 +77,121 @@ fn validate_cmd(args: &[String]) -> i32 {
         0
     } else {
         1
+    }
+}
+
+/// `alder import avides ...`: optional adapter. Writes a draft contract (or a complete one when the
+/// supplement closes every gap), lists the gaps, and never invents a value.
+fn import_cmd(args: &[String]) -> i32 {
+    use alder_core::import::{self, avides};
+    if args.first().map(String::as_str) != Some("avides") {
+        usage_error("import needs a source: avides");
+    }
+    let mut pos: Vec<&String> = Vec::new();
+    let (mut out, mut project, mut solution, mut vn) = (None, None, None, None);
+    let (mut category, mut ver, mut supp) = (None, None, None);
+    let mut opts = avides::Options::default();
+    let mut it = args[1..].iter();
+    while let Some(a) = it.next() {
+        let mut val = |name: &str| -> String {
+            it.next()
+                .cloned()
+                .unwrap_or_else(|| usage_error(&format!("{name} needs a value")))
+        };
+        match a.as_str() {
+            "-o" | "--out" => out = Some(val("-o")),
+            "--project" => project = Some(val("--project")),
+            "--solution" => solution = Some(val("--solution")),
+            "--vn" => vn = Some(val("--vn")),
+            "--category" => category = Some(val("--category")),
+            "--avides-version" => ver = Some(val("--avides-version")),
+            "--supplement" => supp = Some(val("--supplement")),
+            "--cert-basis" => opts.cert_basis = Some(val("--cert-basis")),
+            "--cert-amendment" => opts.cert_amendment = Some(val("--cert-amendment")),
+            x if x.starts_with('-') => usage_error(&format!("unknown argument '{x}'")),
+            _ => pos.push(a),
+        }
+    }
+    let Some(out) = out else {
+        usage_error("import needs -o <contract.toml>")
+    };
+    let read = |p: &str| -> Result<(Vec<u8>, String), String> {
+        let b = std::fs::read(p)
+            .map_err(|e| format!("cannot read '{p}': {e}. Check the path and permissions."))?;
+        let t = String::from_utf8_lossy(&b).into_owned();
+        Ok((b, t))
+    };
+    let run = || -> Result<(), String> {
+        let export = match (&project, &solution, pos.first()) {
+            (Some(p), Some(s), None) => {
+                let (pb, pt) = read(p)?;
+                let (_, st) = read(s)?;
+                let vnt = match &vn {
+                    Some(v) => Some(read(v)?.1),
+                    None => None,
+                };
+                avides::from_native(
+                    &pt,
+                    &alder_core::manifest::sha256_hex(&pb),
+                    &st,
+                    vnt.as_deref(),
+                    category.as_deref(),
+                    ver.as_deref(),
+                )
+                .map_err(|e| e.to_string())?
+            }
+            (None, None, Some(f)) => {
+                let (_, t) = read(f)?;
+                let r = if f.ends_with(".json") {
+                    avides::Export::from_json_str(&t)
+                } else {
+                    avides::Export::from_toml_str(&t)
+                };
+                r.map_err(|e| e.to_string())?
+            }
+            _ => return Err("give either an export file, or both --project and --solution".into()),
+        };
+        let mut draft = avides::import(&export, &opts).map_err(|e| e.to_string())?;
+        if let Some(sp) = &supp {
+            let (sb, st) = read(sp)?;
+            let label = std::path::Path::new(sp)
+                .file_name()
+                .map_or(sp.clone(), |f| f.to_string_lossy().into_owned());
+            import::apply_supplement(&mut draft, &st, sp.ends_with(".json"), &label, &sb)
+                .map_err(|e| format!("supplement '{sp}': {e}"))?;
+        }
+        let header = "# Draft contract written by `alder import avides`. Review every value; fill the gaps listed by\n# the importer in a supplement file and import again, then run `alder validate`.\n";
+        let (text, complete) = match import::into_contract(&draft.table) {
+            Ok(c) if draft.gaps.is_empty() => (c.to_toml_string(), Some(c)),
+            _ => (draft.to_toml_string(), None),
+        };
+        std::fs::write(&out, format!("{header}{text}"))
+            .map_err(|e| format!("cannot write '{out}': {e}. Choose a writable path."))?;
+        for n in &draft.notes {
+            println!("note: {n}");
+        }
+        for g in &draft.gaps {
+            println!("gap: {} ({})", g.path, g.hint);
+        }
+        match complete {
+            Some(c) => {
+                let issues = alder_core::contract::validate(&c);
+                let errs = issues.iter().filter(|i| i.severity == Severity::Error).count();
+                for i in issues.iter().filter(|i| i.severity == Severity::Error) {
+                    println!("error: {}: {} -> {}", i.path, i.message, i.action);
+                }
+                println!("wrote {out}: complete, {errs} validation error(s). Run `alder validate {out}`.");
+            }
+            None => println!("wrote {out}: DRAFT with {} gap(s) to fill in a supplement (--supplement). It does not validate yet.", draft.gaps.len()),
+        }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            1
+        }
     }
 }
 
@@ -198,6 +322,7 @@ fn main() {
         }
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
+        Some("import") => std::process::exit(import_cmd(&args[1..])),
         Some("report") => std::process::exit(report_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
     }
