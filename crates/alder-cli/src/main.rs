@@ -15,7 +15,7 @@ const USAGE: &str = "Usage:
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
              --cert-amendment <text>
-  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json|all]
+  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]";
 
 fn usage_error(msg: &str) -> ! {
@@ -440,7 +440,14 @@ fn report_cmd(args: &[String]) -> i32 {
         &opts,
     );
     match alder_report::write_all(&report, std::path::Path::new(&out), &fmts) {
-        Ok(files) => {
+        Ok(mut files) => {
+            // the run manifest travels with the report, so the numbers stay traceable
+            let mpath = std::path::Path::new(&out).join("alder_report_manifest.json");
+            if let Err(e) = std::fs::write(&mpath, manifest.to_json_string()) {
+                eprintln!("Error: cannot write '{}': {e}.", mpath.display());
+                return 1;
+            }
+            files.push(mpath);
             for f in files {
                 println!("{}", f.display());
             }

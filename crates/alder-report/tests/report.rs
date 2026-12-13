@@ -216,3 +216,37 @@ fn a_results_file_wins_over_computed_vn() {
     merge_missing(&mut loads, from_vn(&vn));
     assert_eq!(loads.vn, before);
 }
+
+#[test]
+fn latex_is_balanced_escaped_and_deterministic() {
+    let r = report(true);
+    let t = latex(&r);
+    assert_eq!(t, latex(&r));
+    assert!(t.starts_with("\\documentclass"));
+    assert!(t.trim_end().ends_with("\\end{document}"));
+    for env in [
+        "longtable",
+        "itemize",
+        "figure",
+        "verbatim",
+        "tabular",
+        "document",
+    ] {
+        let b = t.matches(&format!("\\begin{{{env}}}")).count();
+        let e = t.matches(&format!("\\end{{{env}}}")).count();
+        assert_eq!(b, e, "{env}");
+        assert!(
+            b > 0 || env == "figure" && r.figures().count() == 0,
+            "{env}"
+        );
+    }
+    // ids with underscores or hashes must be escaped outside verbatim
+    assert!(t.contains("vn.man.pos.va"));
+    assert!(escape_check());
+}
+
+fn escape_check() -> bool {
+    // 50% & #1_a {x} ~ ^ \ < >
+    let e = alder_report::latex_escape("50% & #1_a {x} ~ ^ \\ < >");
+    !e.contains("& #") && e.contains("\\%") && e.contains("\\_") && e.contains("\\textbackslash{}")
+}

@@ -13,6 +13,7 @@ under **Unreleased**.
 ### Added
 - `alder vn` for 14 CFR Part 25 (`cert_basis = "far25"`, category `transport`): exact manoeuvre envelope (25.333, 25.335, 25.337) plus a preliminary rigid gust estimate clearly flagged as not a 25.341 compliance method. Example `examples/transport_far25.toml`.
 - `alder loads`: wing spanwise loads and root shear, bending moment and torsion (limit and ultimate) for every governing V-n point, with tail balance, Schrenk or user-supplied lift distribution, inertia relief, per-component breakdown, SVG plots and JSON. Contract schema 0.2 (additive): `spanwise` on mass items, `cm_ac` on surfaces.
+- `alder report` also writes the run manifest (`alder_report_manifest.json`) next to the report and a LaTeX source (`--format tex`, figures via the `svg` package; not compiled in CI).
 - `alder vn`: V-n diagram (manoeuvre and gust envelope) per 14 CFR Part 23 (23.333, 23.335, 23.337, 23.341) for every loading condition built from the mass items, with clause citations, governing points, SVG plots and JSON output. ISA atmosphere and unit conversions.
 - Comprehensive README with badges and a project status and schedule section that a workflow regenerates hourly from the GitHub milestones, issues and `docs/roadmap.toml` (`scripts/readme_status.py`).
 - Optional StokesFOAM importer: `alder import stokesfoam <export> --into <contract> -o <out>` adds sectional loads from a `stokesfoam-to-alder` export to `aero.sectional`, with self-consistency notes and `estimated` provenance for unconverged cases.
