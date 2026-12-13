@@ -250,3 +250,94 @@ fn escape_check() -> bool {
     let e = alder_report::latex_escape("50% & #1_a {x} ~ ^ \\ < >");
     !e.contains("& #") && e.contains("\\%") && e.contains("\\_") && e.contains("\\textbackslash{}")
 }
+
+fn full(c: &Contract) -> (LoadsResults, RunManifest) {
+    let vn = alder_core::vn::compute(c).unwrap();
+    let w = alder_core::wing::compute(c, &vn).expect("wing loads compute for the example");
+    let mut m = RunManifest::new(CONTRACT.as_bytes(), SCHEMA_VERSION);
+    m.results.extend(vn_manifest_records(&vn, true));
+    m.results.extend(wing_manifest_records(&w, true));
+    let mut loads = LoadsResults::default();
+    merge_missing(&mut loads, from_vn(&vn));
+    add_wing(&mut loads, &w);
+    (loads, m)
+}
+
+#[test]
+fn wing_loads_fill_sections_8_and_9_with_matching_case_ids() {
+    let c = Contract::from_toml_str(CONTRACT).unwrap();
+    let (loads, m) = full(&c);
+    assert!(!loads.components.is_empty());
+    for k in &loads.components {
+        assert!(
+            loads.cases.iter().any(|c| c.id == k.case_id),
+            "component case {} has a load case",
+            k.case_id
+        );
+        assert!(m
+            .results
+            .iter()
+            .any(|r| r.id == format!("{}.root", k.case_id)));
+    }
+    let r = build(
+        &Input {
+            contract: &c,
+            manifest: &m,
+            results: Some(&loads),
+        },
+        &Options::default(),
+    );
+    assert_eq!(pending(&r), 0);
+    // 25 cases: figures show the envelope; critical table has wing shear, bending and torque
+    let (_, _, _, rows) = r.tables().find(|t| t.0 == "T9-1").unwrap();
+    assert_eq!(rows.len(), 3);
+    // each critical value equals the extreme root load of the engine (same number, kN)
+    let w = alder_core::wing::compute(&c, &alder_core::vn::compute(&c).unwrap()).unwrap();
+    let max_shear = w
+        .cases
+        .iter()
+        .flat_map(|k| k.stations.iter().map(|s| s.shear_n))
+        .fold(0.0f64, |a, v| if v.abs() > a.abs() { v } else { a });
+    let shear = rows.iter().find(|row| row[1] == "Shear").unwrap();
+    assert_eq!(shear[3], format!("{:.2}", max_shear / 1000.0));
+    // the breakdown table exists and its contributors sum to the root load
+    let (_, _, _, parts) = r.tables().find(|t| t.0 == "T8-1-parts").unwrap();
+    assert!(!parts.is_empty());
+    for case in loads.components.iter().map(|k| &k.case_id) {
+        let sum: f64 = loads
+            .root_breakdown
+            .iter()
+            .filter(|b| &b.case_id == case)
+            .map(|b| b.shear_n)
+            .sum();
+        let root = loads
+            .components
+            .iter()
+            .find(|k| &k.case_id == case)
+            .unwrap()
+            .stations[0]
+            .shear_n;
+        assert!(
+            (sum - root).abs() < 1e-6 * root.abs().max(1.0),
+            "{case}: {sum} vs {root}"
+        );
+    }
+}
+
+#[test]
+fn decimated_station_tables_keep_first_and_last() {
+    let c = Contract::from_toml_str(CONTRACT).unwrap();
+    let (loads, m) = full(&c);
+    let r = build(
+        &Input {
+            contract: &c,
+            manifest: &m,
+            results: Some(&loads),
+        },
+        &Options::default(),
+    );
+    let (_, _, _, rows) = r.tables().find(|t| t.0 == "T8-1-env").unwrap();
+    assert_eq!(rows.len(), 21);
+    assert_eq!(rows[0][0], "0.000");
+    assert_eq!(rows[20][0], "1.000");
+}

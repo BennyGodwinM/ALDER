@@ -426,6 +426,18 @@ fn report_cmd(args: &[String]) -> i32 {
                     .results
                     .extend(alder_report::vn_manifest_records(&r, est));
                 alder_report::merge_missing(&mut loads, alder_report::from_vn(&r));
+                match alder_core::wing::compute(&contract, &r) {
+                    Ok(w) => {
+                        manifest
+                            .results
+                            .extend(alder_report::wing_manifest_records(&w, est));
+                        alder_report::add_wing(&mut loads, &w);
+                    }
+                    Err(issues) => {
+                        eprintln!("Note: wing loads not included in the report:");
+                        print_issues_to_stderr(&issues);
+                    }
+                }
             }
             Err(issues) => {
                 eprintln!("Note: V-n not included in the report:");
@@ -450,6 +462,20 @@ fn report_cmd(args: &[String]) -> i32 {
                 return 1;
             }
             files.push(mpath);
+            let rpath = std::path::Path::new(&out).join("alder_report_results.json");
+            match serde_json::to_string_pretty(&loads) {
+                Ok(s) => {
+                    if let Err(e) = std::fs::write(&rpath, s) {
+                        eprintln!("Error: cannot write '{}': {e}.", rpath.display());
+                        return 1;
+                    }
+                    files.push(rpath);
+                }
+                Err(e) => {
+                    eprintln!("Error: cannot serialise results: {e}.");
+                    return 1;
+                }
+            }
             for f in files {
                 println!("{}", f.display());
             }

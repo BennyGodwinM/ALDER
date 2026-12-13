@@ -133,6 +133,49 @@ fn kn(x: f64) -> String {
 
 type Getter = fn(&Station) -> f64;
 
+/// More cases than this and the figures show the envelope instead of one curve per case.
+const MAX_CASE_CURVES: usize = 6;
+/// Station tables show at most this many rows.
+const MAX_STATION_ROWS: usize = 21;
+
+/// Indices of the stations to tabulate: all if few, else evenly spaced including first and last.
+fn decimate(n: usize) -> Vec<usize> {
+    if n <= MAX_STATION_ROWS {
+        return (0..n).collect();
+    }
+    (0..MAX_STATION_ROWS)
+        .map(|k| (k * (n - 1) + (MAX_STATION_ROWS - 1) / 2) / (MAX_STATION_ROWS - 1))
+        .collect()
+}
+
+/// Maximum and minimum over cases at each station (stations are assumed common to all cases).
+fn envelope_series(comps: &[&ComponentLoads], get: Getter) -> Vec<Series> {
+    let n = comps.iter().map(|k| k.stations.len()).min().unwrap_or(0);
+    let pick = |hi: bool| -> Vec<(f64, f64)> {
+        (0..n)
+            .map(|i| {
+                let vals = comps.iter().map(|k| get(&k.stations[i]));
+                let v = if hi {
+                    vals.fold(f64::NEG_INFINITY, f64::max)
+                } else {
+                    vals.fold(f64::INFINITY, f64::min)
+                };
+                (comps[0].stations[i].eta, v)
+            })
+            .collect()
+    };
+    vec![
+        Series {
+            name: "envelope maximum".into(),
+            points: pick(true),
+        },
+        Series {
+            name: "envelope minimum".into(),
+            points: pick(false),
+        },
+    ]
+}
+
 const QUANTITIES: [(&str, &str, Getter); 3] = [
     ("Shear", "kN", |s| s.shear_n / 1000.0),
     ("Bending moment", "kN.m", |s| s.bending_nm / 1000.0),
@@ -880,38 +923,137 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                 .iter()
                 .filter(|k| k.component == *name)
                 .collect();
+            let many = comps.len() > MAX_CASE_CURVES;
             for (qi, (q, unit, get)) in QUANTITIES.into_iter().enumerate() {
-                b.0.push(Block::Figure {
-                    id: format!("F8-{}", ci * 3 + qi + 1),
-                    caption: format!("{name}: {q} (limit) along the span, one curve per case"),
-                    chart: Chart {
-                        x_label: "semi-span fraction eta".into(),
-                        y_label: format!("{q} ({unit})"),
-                        series: comps
+                let (series, how) = if many {
+                    (envelope_series(&comps, get), "envelope over all cases")
+                } else {
+                    (
+                        comps
                             .iter()
                             .map(|k| Series {
                                 name: k.case_id.clone(),
                                 points: k.stations.iter().map(|st| (st.eta, get(st))).collect(),
                             })
                             .collect(),
+                        "one curve per case",
+                    )
+                };
+                b.0.push(Block::Figure {
+                    id: format!("F8-{}", ci * 3 + qi + 1),
+                    caption: format!("{name}: {q} (limit) along the span, {how}"),
+                    chart: Chart {
+                        x_label: "semi-span fraction eta".into(),
+                        y_label: format!("{q} ({unit})"),
+                        series,
                         markers: Vec::new(),
                     },
                 });
             }
-            for k in &comps {
+            let head5 = ["eta", "y m", "Shear kN", "Bending kN.m", "Torque kN.m"];
+            let row5 = |st: &Station| {
+                vec![
+                    num(st.eta, 3),
+                    num(st.y_m, 3),
+                    kn(st.shear_n),
+                    kn(st.bending_nm),
+                    kn(st.torque_nm),
+                ]
+            };
+            if many {
+                b.p(format!(
+                    "There are {} cases, so the figures show the envelope. The table below gives the root load of every case; the complete distributions of every case are in alder_report_results.json.",
+                    comps.len()
+                ));
                 b.table(
-                    &format!("T8-{}-{}", ci + 1, k.case_id),
-                    &format!("{name}, case {}: limit loads by station", k.case_id),
-                    &["eta", "y m", "Shear kN", "Bending kN.m", "Torque kN.m"],
-                    k.stations
+                    &format!("T8-{}-root", ci + 1),
+                    &format!("{name}: root load by case (limit)"),
+                    &[
+                        "Case",
+                        "Case name",
+                        "Clause",
+                        "Shear kN",
+                        "Bending kN.m",
+                        "Torque kN.m",
+                    ],
+                    comps
                         .iter()
-                        .map(|st| {
-                            vec![
-                                num(st.eta, 3),
-                                num(st.y_m, 3),
+                        .filter_map(|k| {
+                            let st = k.stations.first()?;
+                            let case = res.cases.iter().find(|c| c.id == k.case_id);
+                            Some(vec![
+                                k.case_id.clone(),
+                                case.map(|c| c.name.clone()).unwrap_or_default(),
+                                case.map(|c| c.clause.clone()).unwrap_or_default(),
                                 kn(st.shear_n),
                                 kn(st.bending_nm),
                                 kn(st.torque_nm),
+                            ])
+                        })
+                        .collect(),
+                );
+                let rows = decimate(comps[0].stations.len())
+                    .into_iter()
+                    .map(|i| {
+                        let st = &comps[0].stations[i];
+                        let mut row = vec![num(st.eta, 3), num(st.y_m, 3)];
+                        for (_, _, get) in QUANTITIES {
+                            let env = envelope_series(&comps, get);
+                            row.push(format!(
+                                "{} / {}",
+                                num(env[0].points[i].1, 2),
+                                num(env[1].points[i].1, 2)
+                            ));
+                        }
+                        row
+                    })
+                    .collect();
+                b.table(
+                    &format!("T8-{}-env", ci + 1),
+                    &format!("{name}: envelope along the span, maximum / minimum (limit)"),
+                    &["eta", "y m", "Shear kN", "Bending kN.m", "Torque kN.m"],
+                    rows,
+                );
+            } else {
+                for k in &comps {
+                    b.table(
+                        &format!("T8-{}-{}", ci + 1, k.case_id),
+                        &format!("{name}, case {}: limit loads by station", k.case_id),
+                        &head5,
+                        decimate(k.stations.len())
+                            .into_iter()
+                            .map(|i| row5(&k.stations[i]))
+                            .collect(),
+                    );
+                }
+            }
+            // With many cases the table lists the critical ones; the results file has them all.
+            let crit: Vec<String> = peaks(res)
+                .into_iter()
+                .filter(|p| p.component == *name)
+                .map(|p| p.case_id)
+                .collect();
+            let bd: Vec<&RootBreakdown> = res
+                .root_breakdown
+                .iter()
+                .filter(|x| x.component == *name && (!many || crit.contains(&x.case_id)))
+                .collect();
+            if !bd.is_empty() {
+                b.table(
+                    &format!("T8-{}-parts", ci + 1),
+                    &format!(
+                        "{name}: root load by contributor, {} (limit; the contributors sum to the root load)",
+                        if many { "critical cases" } else { "per case" }
+                    ),
+                    &["Case", "Contributor", "Shear kN", "Bending kN.m", "Torque kN.m"],
+                    bd.iter()
+                        .map(|x| {
+                            vec![
+                                x.case_id.clone(),
+                                x.contributor.clone(),
+                                kn(x.shear_n),
+                                kn(x.bending_nm),
+                                kn(x.torque_nm),
                             ]
                         })
                         .collect(),
