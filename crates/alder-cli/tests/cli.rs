@@ -45,3 +45,20 @@ fn bad_invocation_is_exit_two() {
         Some(2)
     );
 }
+
+#[test]
+fn vn_prints_cited_points_and_writes_svg() {
+    let dir = std::env::temp_dir().join("alder-test-vn");
+    let o = alder()
+        .args(["vn", EXAMPLE, "--svg", dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(
+        out.contains("23.337(a)") && out.contains("23.341(c)"),
+        "{out}"
+    );
+    let svg = std::fs::read_to_string(dir.join("vn-1-full-load.svg")).unwrap();
+    assert!(svg.starts_with("<svg"));
+}
