@@ -40,3 +40,4 @@ under **Unreleased**.
 - `alder roll` (14 CFR 23.349(a)): unsymmetrical wing loads for condition A (100% airload on one side, 75% on the other; acrobatic 100%/60% in A and F), with each side's root loads and the net rolling moment and shear the fuselage must react.
 - `alder flaps` (14 CFR 23.345): flaps-extended conditions per loading condition: VF minimum (1.4 VS, 1.8 VSF), n = 2.0 manoeuvre points and 25 ft/s gust points at VF.
 - User-defined envelope (`cert_basis = "none"`): `alder vn` and `alder loads` take `--n-pos`, `--n-neg`, `--n-vd-neg`, `--ude-vc` and `--ude-vd` for requirements whose limits come from the airplane specification (for example military specifications), label every point `user-defined`, and cite no regulation. No contract change.
+- README feature table and quickstart list the load commands (`vn`, `loads`, `tail`, `ground`, `engine`, `roll`, `flaps`).

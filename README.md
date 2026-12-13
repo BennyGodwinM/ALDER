@@ -77,10 +77,11 @@ loads are reported **per component**, not only as a total.
 |---|---|
 | Input contract v0.1, validator, JSON/TOML, run manifest | Available (M0) |
 | AVIDES and ORION importers | Available |
-| V-n envelope (manoeuvre and gust) per CS/FAR 23 and 25, with clause citations | M1, next |
-| Wing root shear, bending moment and torque per critical case | M1, next |
+| V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25 (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented, unreleased (`alder vn`) |
+| Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented, unreleased (`alder loads`) |
+| Tail loads (23.421-23.427, 23.443), landing and ground loads (23.473-23.499), engine mounts (23.361, 23.363), rolling conditions (23.349(a)), flaps (23.345) | Implemented, unreleased (`alder tail`, `ground`, `engine`, `roll`, `flaps`) |
 | FEA export: neutral nodal-load model, Nastran BDF, CalculiX; then all targets; wing box margin check | M2 |
-| Empennage and control surfaces (stage 2 load cases) | M3 |
+| Control surface loads, fuselage loads, Part 25 tail and ground loads, MIL clause-by-clause requirements (need the source pages) | Planned (M3) |
 | Detailed weight and balance (AVIDES keeps the basic version) | Planned |
 | Technical report export | In review |
 
@@ -123,9 +124,16 @@ alder validate contract.toml
 
 # 3. Add ORION sectional loads to an existing contract
 alder import stokesfoam <export.toml|.json> --into contract.toml -o contract_with_aero.toml
+
+# 4. Loads (Part 23 examples; transport_far25.toml for Part 25)
+alder vn examples/light_twin_far23.toml --svg out/
+alder loads examples/light_twin_far23.toml
+alder tail examples/light_twin_far23.toml
+alder ground examples/light_twin_gear_far23.toml
+alder roll examples/light_twin_far23.toml
 ```
 
-Not yet released: `alder new` (template), `alder vn` (V-n diagram) and `alder report`
+Not yet released: `alder new` (template), the load commands above and `alder report`
 (technical report). They are tracked in the status table above.
 
 Exit codes: 0 success, 1 operational failure or invalid contract, 2 invalid invocation. Output meant
