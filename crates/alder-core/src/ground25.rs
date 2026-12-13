@@ -10,6 +10,7 @@
 //!   vertical reactions of the level landing, drag zero.
 //! * 25.493(a)-(b): braked roll, vertical factor 1.2 (landing weight) and drag 0.8 of the vertical on braked wheels;
 //!   25.493(d)-(e): nose-gear dynamic braking `V_N = W/(A+B) [B + f mu A E/(A+B+mu E)]`, f = 2.0, mu = 0.8.
+//! * 25.487(b) rebound: load factor 20.0 on each leg's unsprung weight (printed p. 440), acting on the airframe through the leg opposite to the motion.
 //! * 25.495 turning (1.0 vertical, 0.5 lateral at the CG, side reaction 0.5 of the vertical on each wheel);
 //!   25.497(a) tail wheel (side equal to the static load); 25.499(a) nose wheel side 0.8 of the vertical.
 //!
@@ -19,7 +20,7 @@
 //! reaction factor is `n - 1`). The design landing weight is not in the contract, so the full-load
 //! mass is used for it and for the 1.2 braked-roll factor (conservative).
 //!
-//! Not modelled: 25.487 rebound (needs unsprung weights), 25.489-25.491, 25.503 pivoting, 25.507
+//! Not modelled: 25.489-25.491, 25.503 pivoting, 25.507
 //! reversed braking, 25.509 towing, 25.511 unsymmetrical loads, spin-up and springback (25.473(c)), figures of Appendix A.
 //! Tail-down drag is assumed to be the 25 % of 25.479(d)(1) because Figure 3 of Appendix A was not read.
 //!
@@ -302,10 +303,32 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             legs: vec![leg(&nose_like[0].name, tv, 0.0, tv)],
         });
     }
+    // 25.487(b): a load factor of 20.0 on the unsprung weights, in the direction of their motion as they
+    // reach their limits in extending; the force on the airframe is the opposite (downward, negative here).
+    let mut rebound = Vec::new();
+    for l in &gear.legs {
+        if let Some(m) = l.unsprung_mass_kg {
+            rebound.push(leg(&l.name, -20.0 * m * G0, 0.0, 0.0));
+        }
+    }
+    if rebound.is_empty() {
+        issues.push(issue(
+            Severity::Warning,
+            "gear.legs",
+            "25.487 rebound skipped: no unsprung_mass_kg on any leg",
+            "Give each leg's unsprung mass (wheels, brakes, axle, lower leg) to compute the 20 g rebound load.",
+        ));
+    } else {
+        cases.push(GroundCase {
+            label: "rebound".into(),
+            clause: "25.487(b)".into(),
+            legs: rebound,
+        });
+    }
     issues.push(issue(
         Severity::Warning,
         "gear",
-        "25.487 rebound, 25.503 pivoting, 25.507, 25.509, 25.511 and spin-up/springback are not modelled; the tail-down drag is assumed 25 %",
+        "25.503 pivoting, 25.507, 25.509, 25.511 and spin-up/springback are not modelled; the tail-down drag is assumed 25 %",
         "Add them before relying on the gear and fuselage attachment loads.",
     ));
     let assumptions = vec![

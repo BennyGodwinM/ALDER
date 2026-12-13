@@ -1,4 +1,4 @@
-//! Flaps-extended flight conditions, 14 CFR 23.345(a)-(c).
+//! Flaps-extended flight conditions, 14 CFR 23.345(a)-(c) and 25.345(a), (d) (25.345 read from printed pp. 430-431: n = 2.0, 25 ft/s gust (a rational dynamic analysis is required, so ALDER gives a preliminary quasi-static estimate), 1.5 g at maximum take-off weight (d)).
 //!
 //! Read from the printed pages of the 1 Jan 2017 edition (govinfo PDF pp. 44-45, printed 220-221):
 //! with the high-lift devices extended at VF the airplane is designed for symmetric manoeuvres to a
@@ -52,12 +52,13 @@ fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<Strin
 }
 
 pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+    if c.aircraft.cert_basis != CertBasis::Far23 && !part25 {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
-            "flap conditions are implemented for far23 only",
-            "Use cert_basis = \"far23\".",
+            "flap conditions are implemented for far23 and far25 only",
+            "Use cert_basis = \"far23\" or \"far25\".",
         )]);
     }
     let mut errs = Vec::new();
@@ -115,7 +116,7 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
         let need = (1.4 * vs).max(1.8 * vsf);
         vf_min = vf_min.max(need);
         // The design weight governs VF (23.345(b)): check on the heaviest condition only.
-        if diagrams.is_empty() && vf + 1e-9 < need {
+        if !part25 && diagrams.is_empty() && vf + 1e-9 < need {
             issues.push(issue(
                 Severity::Error,
                 "speeds.vf_eas_ms",
@@ -139,44 +140,65 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
             25.0,
         );
         let v_a = vsf * 2.0_f64.sqrt();
+        let (c1, c2) = if part25 {
+            (
+                "25.345(a)(1)",
+                "25.345(a)(2) (preliminary quasi-static gust)",
+            )
+        } else {
+            ("23.345(a)(1)", "23.345(a)(2), 23.341(c)")
+        };
+        let mut pts = vec![
+            FlapPoint {
+                label: "FA".into(),
+                v_eas_ms: v_a,
+                n: 2.0,
+                clause: c1.into(),
+            },
+            FlapPoint {
+                label: "FF".into(),
+                v_eas_ms: vf,
+                n: 2.0,
+                clause: c1.into(),
+            },
+            FlapPoint {
+                label: "FG+".into(),
+                v_eas_ms: vf,
+                n,
+                clause: c2.into(),
+            },
+            FlapPoint {
+                label: "FG-".into(),
+                v_eas_ms: vf,
+                n: 2.0 - n,
+                clause: c2.into(),
+            },
+        ];
+        if part25 && diagrams.is_empty() {
+            pts.push(FlapPoint {
+                label: "F1.5".into(),
+                v_eas_ms: vf,
+                n: 1.5,
+                clause: "25.345(d) (1.5 g at maximum take-off weight, flaps in the landing configuration)".into(),
+            });
+        }
         diagrams.push(FlapDiagram {
             condition: cond.name.clone(),
             mass_kg: cond.mass_kg,
             vs_eas_ms: vs,
             vsf_eas_ms: vsf,
-            points: vec![
-                FlapPoint {
-                    label: "FA".into(),
-                    v_eas_ms: v_a,
-                    n: 2.0,
-                    clause: "23.345(a)(1)".into(),
-                },
-                FlapPoint {
-                    label: "FF".into(),
-                    v_eas_ms: vf,
-                    n: 2.0,
-                    clause: "23.345(a)(1)".into(),
-                },
-                FlapPoint {
-                    label: "FG+".into(),
-                    v_eas_ms: vf,
-                    n,
-                    clause: "23.345(a)(2), 23.341(c)".into(),
-                },
-                FlapPoint {
-                    label: "FG-".into(),
-                    v_eas_ms: vf,
-                    n: 2.0 - n,
-                    clause: "23.345(a)(2), 23.341(c)".into(),
-                },
-            ],
+            points: pts,
         });
     }
     issues.push(issue(
         Severity::Warning,
         "flaps",
-        "the head-on gust and slipstream conditions of 23.345(d) are not modelled",
-        "Check the flaps, their mechanism and their supports separately.",
+        if part25 {
+            "the slipstream and head-on gust conditions of 25.345(b), the en route flap conditions of 25.345(c), the VF minimum of 25.335(e) and the dynamic gust of 25.345(a)(2) are not modelled"
+        } else {
+            "the head-on gust and slipstream conditions of 23.345(d) are not modelled"
+        },
+        "Check the flaps, their mechanism and their supports separately; local flap and mechanism loads need propeller slipstream data.",
     ));
     Ok(FlapResult {
         vf_min_eas_ms: vf_min,

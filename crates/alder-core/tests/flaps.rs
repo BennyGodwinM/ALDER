@@ -45,3 +45,20 @@ fn missing_inputs_are_refused_with_an_action() {
         .iter()
         .any(|i| i.path == "speeds.vf_eas_ms" && !i.action.is_empty()));
 }
+
+#[test]
+fn part_25_flaps_give_2g_gust_points_and_the_1_5g_case() {
+    let c = alder_core::contract::Contract::from_toml_str(include_str!(
+        "../../../examples/transport_far25.toml"
+    ))
+    .unwrap();
+    let r = alder_core::flaps::compute(&c).unwrap();
+    let d = &r.diagrams[0];
+    let ff = d.points.iter().find(|p| p.label == "FF").unwrap();
+    assert!((ff.n - 2.0).abs() < 1e-12 && ff.clause.starts_with("25.345"));
+    let f15 = d.points.iter().find(|p| p.label == "F1.5").unwrap();
+    assert!((f15.n - 1.5).abs() < 1e-12 && (f15.v_eas_ms - ff.v_eas_ms).abs() < 1e-12);
+    let gp = d.points.iter().find(|p| p.label == "FG+").unwrap();
+    let gm = d.points.iter().find(|p| p.label == "FG-").unwrap();
+    assert!((gp.n + gm.n - 2.0).abs() < 1e-9);
+}
