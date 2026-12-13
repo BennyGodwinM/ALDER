@@ -1,9 +1,10 @@
 //! Contract types. Unknown fields are rejected so a typo never silently drops data.
+//! Every type derives `JsonSchema` so `alder schema` stays in step with the code.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Contract {
     /// Must equal [`super::SCHEMA_VERSION`] in major version.
@@ -30,7 +31,7 @@ pub struct Contract {
     pub provenance: Vec<Provenance>,
 }
 
-#[derive(JsonSchema, Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
     #[default]
@@ -45,7 +46,7 @@ pub enum Category {
     Other,
 }
 
-#[derive(JsonSchema, Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CertBasis {
     Far23,
@@ -58,7 +59,7 @@ pub enum CertBasis {
     None,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Aircraft {
     pub name: String,
@@ -77,7 +78,7 @@ pub struct Aircraft {
     pub mtow_kg: f64,
 }
 
-#[derive(JsonSchema, Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     /// Wing root leading edge (AVIDES convention for its beam model).
@@ -87,7 +88,7 @@ pub enum Origin {
     Datum,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Frame {
     #[serde(default)]
@@ -110,7 +111,7 @@ pub fn default_axes() -> String {
     "x_aft_y_right_z_up".to_string()
 }
 
-#[derive(JsonSchema, Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceKind {
     Wing,
@@ -121,7 +122,7 @@ pub enum SurfaceKind {
     Boom,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Surface {
     pub name: String,
@@ -152,7 +153,7 @@ pub struct Surface {
     pub cm_ac: Option<f64>,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Fuselage {
     pub length_m: f64,
@@ -167,7 +168,7 @@ pub struct Fuselage {
     pub stations: Vec<FuselageStation>,
 }
 
-#[derive(JsonSchema, Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FuselageStation {
     pub x_m: f64,
@@ -176,7 +177,7 @@ pub struct FuselageStation {
 }
 
 /// Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Speeds {
     pub vs1_eas_ms: f64,
@@ -194,7 +195,7 @@ pub struct Speeds {
     pub design_altitude_m: f64,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Aero {
     pub cl_max_clean: f64,
@@ -219,7 +220,7 @@ pub struct Aero {
     pub sectional: Vec<SectionalDistribution>,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SectionalDistribution {
     pub surface: String,
@@ -235,7 +236,7 @@ pub struct SectionalDistribution {
     pub cm_c4: Vec<f64>,
 }
 
-#[derive(JsonSchema, Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum MassGroup {
     Structure,
@@ -250,7 +251,7 @@ pub enum MassGroup {
     Other,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct MassItem {
     pub name: String,
@@ -271,7 +272,7 @@ pub struct MassItem {
 
 /// A mass spread along one surface in proportion to local chord, over a span fraction range.
 /// `mass_kg` is the total for both sides; each semi-span carries half.
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Spanwise {
     pub surface: String,
@@ -281,7 +282,7 @@ pub struct Spanwise {
 }
 
 /// A named loading condition: a total, a CG and inertias (or the items that make it).
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct LoadingCondition {
     pub name: String,
@@ -291,7 +292,7 @@ pub struct LoadingCondition {
     pub inertia_kgm2: Option<[f64; 4]>,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Mass {
     pub items: Vec<MassItem>,
@@ -299,7 +300,7 @@ pub struct Mass {
     pub conditions: Vec<LoadingCondition>,
 }
 
-#[derive(JsonSchema, Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PropulsorKind {
     Piston,
@@ -310,7 +311,7 @@ pub enum PropulsorKind {
     Rotor,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Propulsor {
     pub name: String,
@@ -327,7 +328,7 @@ pub struct Propulsor {
     pub rpm: Option<f64>,
 }
 
-#[derive(JsonSchema, Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GearType {
     Tricycle,
@@ -338,7 +339,7 @@ pub enum GearType {
     None,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct GearLeg {
     pub name: String,
@@ -346,7 +347,7 @@ pub struct GearLeg {
     pub stroke_m: f64,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Gear {
     pub kind: GearType,
@@ -354,7 +355,7 @@ pub struct Gear {
     pub legs: Vec<GearLeg>,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Material {
     pub name: String,
@@ -367,7 +368,7 @@ pub struct Material {
     pub allowable_source: String,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Structure {
     /// Ultimate factor on limit. Default 1.5.
@@ -381,7 +382,7 @@ fn default_factor() -> f64 {
     1.5
 }
 
-#[derive(JsonSchema, Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Basis {
     Computed,
@@ -391,7 +392,7 @@ pub enum Basis {
     Digitised,
 }
 
-#[derive(JsonSchema, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Provenance {
     /// Section or field path this entry covers, e.g. "mass.items" or "aero.sectional".

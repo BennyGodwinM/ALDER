@@ -1,12 +1,13 @@
 //! ALDER technical-report export. One format-neutral document model ([`Report`]) built from the
 //! contract, the run manifest and the optional load results, rendered to Markdown, HTML, PDF,
-//! XLSX, CSV and JSON. The layout follows the NASA technical-report convention AVIDES uses for its
+//! XLSX, CSV, JSON and LaTeX. The layout follows the NASA technical-report convention AVIDES uses for its
 //! review packages: cover and report documentation page, contents, numbered sections, appendices.
 //! Output is deterministic: no clock is read.
 
 mod adapt;
 mod build;
 mod chart;
+mod latex;
 mod model;
 mod pdf;
 mod pdfw;
@@ -30,16 +31,18 @@ pub enum Format {
     Xlsx,
     Csv,
     Json,
+    Latex,
 }
 
 impl Format {
-    pub const ALL: [Format; 6] = [
+    pub const ALL: [Format; 7] = [
         Format::Markdown,
         Format::Html,
         Format::Pdf,
         Format::Xlsx,
         Format::Csv,
         Format::Json,
+        Format::Latex,
     ];
     pub fn parse(s: &str) -> Option<Format> {
         match s.trim().to_ascii_lowercase().as_str() {
@@ -49,6 +52,7 @@ impl Format {
             "xlsx" => Some(Format::Xlsx),
             "csv" => Some(Format::Csv),
             "json" => Some(Format::Json),
+            "tex" | "latex" => Some(Format::Latex),
             _ => None,
         }
     }
@@ -59,6 +63,14 @@ pub fn markdown(r: &Report) -> String {
 }
 pub fn html(r: &Report) -> String {
     text::html(r)
+}
+/// LaTeX source (`article`); figures are the `figures/*.svg` files of the Markdown export.
+pub fn latex(r: &Report) -> String {
+    latex::render(r)
+}
+/// LaTeX-escape one string.
+pub fn latex_escape(s: &str) -> String {
+    latex::escape(s)
 }
 pub fn json(r: &Report) -> String {
     text::json(r)
@@ -82,6 +94,7 @@ pub fn figure_svg(c: &Chart) -> String {
 pub fn write_all(r: &Report, dir: &Path, formats: &[Format]) -> Result<Vec<PathBuf>, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create '{}': {e}", dir.display()))?;
     let mut out = Vec::new();
+    let mut figures_done = false;
     let mut put = |name: &str, bytes: &[u8]| -> Result<(), String> {
         let p = dir.join(name);
         if let Some(parent) = p.parent() {
@@ -94,10 +107,17 @@ pub fn write_all(r: &Report, dir: &Path, formats: &[Format]) -> Result<Vec<PathB
     };
     for f in formats {
         match f {
-            Format::Markdown => {
-                put("alder_report.md", markdown(r).as_bytes())?;
-                for (id, _, ch) in r.figures() {
-                    put(&format!("figures/{id}.svg"), figure_svg(ch).as_bytes())?;
+            Format::Markdown | Format::Latex => {
+                if *f == Format::Markdown {
+                    put("alder_report.md", markdown(r).as_bytes())?;
+                } else {
+                    put("alder_report.tex", latex(r).as_bytes())?;
+                }
+                if !figures_done {
+                    for (id, _, ch) in r.figures() {
+                        put(&format!("figures/{id}.svg"), figure_svg(ch).as_bytes())?;
+                    }
+                    figures_done = true;
                 }
             }
             Format::Html => put("alder_report.html", html(r).as_bytes())?,

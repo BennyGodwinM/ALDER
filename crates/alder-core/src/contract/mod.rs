@@ -34,7 +34,19 @@ impl std::fmt::Display for ReadError {
 
 impl std::error::Error for ReadError {}
 
+/// Commented starter file written by `alder new`.
+pub const TEMPLATE: &str = include_str!("template.toml");
+
 impl Contract {
+    /// JSON Schema (draft 2020-12) of the contract, generated from the Rust types so they cannot
+    /// drift, with the schema version attached as `x-schema-version`. No trailing newline.
+    /// `alder schema` prints it; the copy in `contracts/alder-contract/schema.json` (that output plus
+    /// one newline) is checked against it by a test and against interface-contracts in CI.
+    pub fn json_schema_string() -> String {
+        let mut v = serde_json::to_value(schemars::schema_for!(Contract)).expect("schema is JSON");
+        v["x-schema-version"] = SCHEMA_VERSION.into();
+        serde_json::to_string_pretty(&v).expect("schema serialises")
+    }
     pub fn from_toml_str(s: &str) -> Result<Contract, ReadError> {
         toml::from_str(s).map_err(|e| ReadError::Toml(e.to_string()))
     }
@@ -47,13 +59,4 @@ impl Contract {
     pub fn to_json_string(&self) -> String {
         serde_json::to_string_pretty(self).expect("contract serialises to JSON")
     }
-}
-
-/// JSON Schema of the contract, generated from the types above. Carries the schema version as
-/// `x-schema-version`. The copy in `contracts/alder-contract/schema.json` is checked against this
-/// by a test, and against the interface-contracts repository in CI.
-pub fn schema_json() -> String {
-    let mut v = serde_json::to_value(schemars::schema_for!(Contract)).expect("schema is JSON");
-    v["x-schema-version"] = SCHEMA_VERSION.into();
-    serde_json::to_string_pretty(&v).expect("schema serialises") + "\n"
 }

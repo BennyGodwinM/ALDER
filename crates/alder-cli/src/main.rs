@@ -6,6 +6,8 @@ use alder_core::manifest::RunManifest;
 
 const USAGE: &str = "Usage:
   alder --version
+  alder new <contract.toml>   write a commented starter file
+  alder schema   print the JSON Schema of the contract
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
@@ -15,7 +17,7 @@ const USAGE: &str = "Usage:
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
              --cert-amendment <text>
-  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json|all]
+  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]";
 
 fn usage_error(msg: &str) -> ! {
@@ -155,13 +157,20 @@ fn vn_cmd(args: &[String]) -> i32 {
     };
     let errors = print_issues(&result.issues);
     println!(
-        "V-n per {} ({}): n+ = {:.3} (23.337(a)), n- = {:.3} (23.337(b)), n at VD negative side = {:.1} (23.333(b)(3))",
-        result.clause_set, contract.aircraft.name, result.n_pos, result.n_neg, result.n_at_vd_neg
+        "V-n per {} ({}): n+ = {:.3} ({p}.337), n- = {:.3} ({p}.337), n at VD negative side = {:.1} ({p}.333)",
+        result.clause_set,
+        contract.aircraft.name,
+        result.n_pos,
+        result.n_neg,
+        result.n_at_vd_neg,
+        p = result.part
     );
-    println!(
-        "Minimum VC {:.1} m/s (23.335(a)), minimum VD {:.1} m/s (23.335(b))",
-        result.vc_min_eas_ms, result.vd_min_eas_ms
-    );
+    if result.part == "23" {
+        println!(
+            "Minimum VC {:.1} m/s (23.335(a)), minimum VD {:.1} m/s (23.335(b))",
+            result.vc_min_eas_ms, result.vd_min_eas_ms
+        );
+    }
     for d in &result.diagrams {
         println!(
             "\n[{}] {:.0} kg, Vs1 {:.1} m/s",
@@ -433,7 +442,14 @@ fn report_cmd(args: &[String]) -> i32 {
         &opts,
     );
     match alder_report::write_all(&report, std::path::Path::new(&out), &fmts) {
-        Ok(files) => {
+        Ok(mut files) => {
+            // the run manifest travels with the report, so the numbers stay traceable
+            let mpath = std::path::Path::new(&out).join("alder_report_manifest.json");
+            if let Err(e) = std::fs::write(&mpath, manifest.to_json_string()) {
+                eprintln!("Error: cannot write '{}': {e}.", mpath.display());
+                return 1;
+            }
+            files.push(mpath);
             for f in files {
                 println!("{}", f.display());
             }
@@ -687,6 +703,8 @@ fn main() {
                 }
             }
         }
+        Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
+        Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
@@ -703,4 +721,21 @@ fn fmt(v: &alder_core::update::Version) -> String {
         Some(p) => format!("{base}-{p}"),
         None => base,
     }
+}
+
+/// `alder new <file>`: write the commented starter contract, never overwriting an existing file.
+fn new_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("new needs an output path")
+    };
+    if std::path::Path::new(path).exists() {
+        eprintln!("Error: '{path}' already exists. Choose a new path or delete the file first.");
+        return 1;
+    }
+    if let Err(e) = std::fs::write(path, alder_core::contract::TEMPLATE) {
+        eprintln!("Error: cannot write '{path}': {e}. Choose a writable path.");
+        return 1;
+    }
+    println!("Wrote {path}. Edit it, then run: alder validate {path}");
+    0
 }

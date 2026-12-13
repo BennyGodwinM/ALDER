@@ -60,6 +60,8 @@ pub struct VnDiagram {
 pub struct VnResult {
     pub clause_set: String,
     pub category: Category,
+    /// CFR part the clause numbers belong to ("23" or "25").
+    pub part: &'static str,
     /// Positive limit manoeuvring load factor and its clause.
     pub n_pos: f64,
     pub n_neg: f64,
@@ -72,7 +74,7 @@ pub struct VnResult {
     pub issues: Vec<Issue>,
 }
 
-fn err(path: &str, message: impl Into<String>, action: impl Into<String>) -> Issue {
+pub(crate) fn err(path: &str, message: impl Into<String>, action: impl Into<String>) -> Issue {
     Issue {
         severity: Severity::Error,
         path: path.to_string(),
@@ -80,7 +82,7 @@ fn err(path: &str, message: impl Into<String>, action: impl Into<String>) -> Iss
         action: action.into(),
     }
 }
-fn warn(path: &str, message: impl Into<String>, action: impl Into<String>) -> Issue {
+pub(crate) fn warn(path: &str, message: impl Into<String>, action: impl Into<String>) -> Issue {
     Issue {
         severity: Severity::Warning,
         path: path.to_string(),
@@ -208,7 +210,7 @@ pub fn to_json(r: &VnResult) -> String {
         })
         .collect();
     let v = json!({
-        "clause_set": r.clause_set, "n_pos": r.n_pos, "n_neg": r.n_neg, "n_at_vd_neg": r.n_at_vd_neg,
+        "clause_set": r.clause_set, "part": r.part, "n_pos": r.n_pos, "n_neg": r.n_neg, "n_at_vd_neg": r.n_at_vd_neg,
         "vc_min_eas_ms": r.vc_min_eas_ms, "vd_min_eas_ms": r.vd_min_eas_ms,
         "assumptions": r.assumptions,
         "issues": r.issues.iter().map(|i| json!({
@@ -219,7 +221,7 @@ pub fn to_json(r: &VnResult) -> String {
     serde_json::to_string_pretty(&v).expect("json")
 }
 
-fn lerp(p: &[(f64, f64)], x: f64) -> f64 {
+pub(crate) fn lerp(p: &[(f64, f64)], x: f64) -> f64 {
     if x <= p[0].0 {
         return p[0].1;
     }
@@ -237,6 +239,7 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     let mut errs = Vec::new();
     match c.aircraft.cert_basis {
         CertBasis::Far23 => {}
+        CertBasis::Far25 => return crate::vn25::compute(c),
         other => errs.push(err(
             "aircraft.cert_basis",
             format!("V-n for {other:?} is not implemented yet"),
@@ -377,6 +380,7 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     Ok(VnResult {
         clause_set: CLAUSE_SET.to_string(),
         category: cat,
+        part: "23",
         n_pos: n1,
         n_neg,
         n_at_vd_neg: n_e,

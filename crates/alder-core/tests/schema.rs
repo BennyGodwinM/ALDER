@@ -2,7 +2,7 @@
 //! `ALDER_BLESS=1 cargo test -p alder-core --test schema`, then copy `contracts/alder-contract/`
 //! into the interface-contracts repository (CI compares the two).
 
-use alder_core::contract::{schema_json, validate, Contract, Severity, SCHEMA_VERSION};
+use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +13,7 @@ fn dir() -> PathBuf {
 #[test]
 fn vendored_schema_matches_types() {
     let path = dir().join("schema.json");
-    let generated = schema_json();
+    let generated = format!("{}\n", Contract::json_schema_string());
     if std::env::var_os("ALDER_BLESS").is_some() {
         fs::write(&path, &generated).unwrap();
     }
