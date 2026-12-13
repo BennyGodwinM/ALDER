@@ -104,6 +104,9 @@ pub struct CrashItem {
     pub up_n: f64,
     pub forward_n: f64,
     pub side_n: f64,
+    /// Downward and rearward inertia loads (14 CFR 25.561(b)(3)); zero for Part 23, which lists neither here.
+    pub down_n: f64,
+    pub rear_n: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +116,11 @@ pub struct FuselageLoads {
     pub ultimate_factor: f64,
     pub cases: Vec<FuselageCase>,
     pub pressure_delta_p_pa: Option<f64>,
+    /// Factor on the relief setting and the clause it comes from (23.365(d) or 25.365(d)).
+    pub pressure_factor: f64,
+    pub pressure_clause: &'static str,
+    /// Maximum sudden-release opening Ho in m2 (25.365(e)(2)), Part 25 only.
+    pub decompression_opening_m2: Option<f64>,
     pub pressure: Vec<PressureStation>,
     pub crash_items: Vec<CrashItem>,
     /// Ultimate forward emergency-landing axial force at each station, N (compression).
@@ -497,10 +505,19 @@ pub fn compute(
     // 2. Pressure, 23.365(d).
     let mut pressure = Vec::new();
     let mut dp_out = None;
+    let mut factor = 1.33;
+    let mut clause = "23.365(d)";
+    let mut opening = None;
     if fus.pressurised {
         match (fus.delta_p_pa, c.aircraft.cert_basis) {
-            (Some(dp), CertBasis::Far23) => {
-                let dp_d = 1.33 * dp;
+            (Some(dp), basis @ (CertBasis::Far23 | CertBasis::Far25)) => {
+                let part25 = basis == CertBasis::Far25;
+                // 25.365(d): 1.33 up to 45,000 ft, 1.67 above. The contract has no maximum operating
+                // altitude, so the design cruise altitude stands in for it (flagged below).
+                let high = part25 && c.speeds.design_altitude_m > 45_000.0 * 0.3048;
+                factor = if high { 1.67 } else { 1.33 };
+                clause = if part25 { "25.365(d)" } else { "23.365(d)" };
+                let dp_d = factor * dp;
                 dp_out = Some(dp);
                 let stations: Vec<(f64, f64, f64)> = if fus.stations.is_empty() {
                     vec![(0.5 * (x_nose + x_tail), fus.max_width_m, fus.max_height_m)]
@@ -521,7 +538,17 @@ pub fn compute(
                         hoop_n_per_m: dp_d * radius,
                     });
                 }
-                assumptions.push("Pressure: 1.33 x the relief valve setting (23.365(d)), ellipse area for the axial force, hoop line load from the larger half-dimension (conservative); flight-load combinations (23.365(a)) and cutouts are not modelled.".into());
+                let sec = &clause[..2];
+                assumptions.push(format!("Pressure: {factor} x the relief valve setting ({clause}), ellipse area for the axial force, hoop line load from the larger half-dimension (conservative); flight-load combinations ({sec}.365(a)) and cutouts are not modelled."));
+                if part25 {
+                    let a_s = pressure.iter().map(|p| p.area_m2).fold(0.0, f64::max) / 0.092_903_04;
+                    let ho_ft2 = ((a_s / 6240.0 + 0.024) * a_s).min(20.0);
+                    opening = Some(ho_ft2 * 0.092_903_04);
+                    assumptions.push(format!("25.365(e)(2) sudden-release opening Ho = P As with P = As/6240 + 0.024, As the largest cross-section area, not above 20 ft2: {:.2} m2. The decompression load case itself is not modelled.", ho_ft2 * 0.092_903_04));
+                    if high {
+                        assumptions.push("Factor 1.67 applies above 45,000 ft; the design cruise altitude is used as the maximum operating altitude because the contract has no such field.".into());
+                    }
+                }
             }
             (None, _) => issues.push(issue(
                 Severity::Warning,
@@ -532,8 +559,8 @@ pub fn compute(
             (Some(_), _) => issues.push(issue(
                 Severity::Warning,
                 "aircraft.cert_basis",
-                "pressure loads are implemented for 14 CFR 23.365 only",
-                "Use far23, or take the pressure case from the structural criteria.",
+                "pressure loads are implemented for 14 CFR 23.365 and 25.365 only",
+                "Use far23 or far25, or take the pressure case from the structural criteria.",
             )),
         }
     }
@@ -541,7 +568,8 @@ pub fn compute(
     // 3. Emergency landing, 23.561(b).
     let mut crash_items = Vec::new();
     let mut crash_axial = Vec::new();
-    if c.aircraft.cert_basis == CertBasis::Far23 {
+    if matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) {
+        let part25 = c.aircraft.cert_basis == CertBasis::Far25;
         let acro = c.aircraft.category == Category::GaAerobatic;
         let up_occ = if acro { 4.5 } else { 3.0 };
         let base = &conds[0];
@@ -552,7 +580,17 @@ pub fn compute(
                 it.group,
                 MassGroup::Baggage | MassGroup::Payload | MassGroup::Equipment
             );
-            let (f_up, f_fwd, f_side, clause) = if occupant {
+            let (f_up, f_fwd, f_side, clause) = if part25 {
+                // 25.561(b)(3): 3.0 up, 9.0 forward, 3.0 side on the airframe and 4.0 on seats, 6.0 down, 1.5 rear;
+                // 25.561(c)(2) restrains other large masses to the same loads.
+                if occupant {
+                    (3.0, 9.0, 4.0, "25.561(b)(3)")
+                } else if cabin_item {
+                    (3.0, 9.0, 3.0, "25.561(c)(2)")
+                } else {
+                    continue;
+                }
+            } else if occupant {
                 (up_occ, 9.0, 1.5, "23.561(b)(2)")
             } else if cabin_item {
                 (3.0, 18.0, 4.5, "23.561(b)(3)")
@@ -568,6 +606,8 @@ pub fn compute(
                 up_n: f_up * w,
                 forward_n: f_fwd * w,
                 side_n: f_side * w,
+                down_n: if part25 { 6.0 * w } else { 0.0 },
+                rear_n: if part25 { 1.5 * w } else { 0.0 },
             });
         }
         // Forward axial force: items aft of the station push forward through it (9 g all fuselage-carried masses).
@@ -582,12 +622,16 @@ pub fn compute(
                 .sum();
             crash_axial.push((x, n));
         }
-        assumptions.push("Emergency landing: occupants (crew, passengers) at 3.0/9.0/1.5 g (4.5 g up for aerobatic) and cabin items (baggage, payload, equipment) at 3.0/18.0/4.5 g are an assumption about which items lie in the cabin; the forward axial diagram applies 9 g to every fuselage-carried mass and puts the reaction at the nose. These are ultimate loads (static inertia factors of 23.561 are ultimate).".into());
+        if part25 {
+            assumptions.push("Emergency landing (25.561): all factors are ultimate; occupants and cabin items at 3.0 up, 9.0 forward, 6.0 down, 1.5 rear, 3.0 side (4.0 on seats, taken for occupant items), which items lie in the cabin is an assumption; the 1.33 factor for frequently removed items (25.561(c)(2)) and the dynamic conditions of 25.562 are not modelled.".into());
+        } else {
+            assumptions.push("Emergency landing: occupants (crew, passengers) at 3.0/9.0/1.5 g (4.5 g up for aerobatic) and cabin items (baggage, payload, equipment) at 3.0/18.0/4.5 g are an assumption about which items lie in the cabin; the forward axial diagram applies 9 g to every fuselage-carried mass and puts the reaction at the nose. These are ultimate loads (static inertia factors of 23.561 are ultimate).".into());
+        }
         if crash_items.is_empty() {
             issues.push(issue(
                 Severity::Warning,
                 "mass.items",
-                "no occupant or cabin items found for 23.561",
+                "no occupant or cabin items found for the emergency landing case",
                 "Put crew, passengers, baggage, payload or equipment in mass items with those groups.",
             ));
         }
@@ -598,6 +642,9 @@ pub fn compute(
         ultimate_factor: wing.ultimate_factor,
         cases,
         pressure_delta_p_pa: dp_out,
+        pressure_factor: factor,
+        pressure_clause: clause,
+        decompression_opening_m2: opening,
         pressure,
         crash_items,
         crash_axial,
@@ -626,6 +673,8 @@ pub fn to_json(f: &FuselageLoads) -> String {
         })).collect::<Vec<_>>(),
         "pressure": {
             "relief_setting_pa": f.pressure_delta_p_pa,
+            "factor": f.pressure_factor, "clause": f.pressure_clause,
+            "decompression_opening_m2": f.decompression_opening_m2,
             "stations": f.pressure.iter().map(|p| json!({
                 "x_m": p.x_m, "area_m2": p.area_m2, "radius_m": p.radius_m,
                 "axial_n": p.axial_n, "hoop_n_per_m": p.hoop_n_per_m})).collect::<Vec<_>>(),
@@ -633,7 +682,8 @@ pub fn to_json(f: &FuselageLoads) -> String {
         "emergency_landing": {
             "items": f.crash_items.iter().map(|i| json!({
                 "name": i.name, "group": i.group, "mass_kg": i.mass_kg, "clause": i.clause,
-                "up_n": i.up_n, "forward_n": i.forward_n, "side_n": i.side_n})).collect::<Vec<_>>(),
+                "up_n": i.up_n, "forward_n": i.forward_n, "side_n": i.side_n,
+                "down_n": i.down_n, "rear_n": i.rear_n})).collect::<Vec<_>>(),
             "forward_axial_n": f.crash_axial.iter().map(|(x, n)| json!({"x_m": x, "axial_n": n})).collect::<Vec<_>>(),
         },
         "issues": f.issues.iter().map(|i| json!({

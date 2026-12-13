@@ -88,3 +88,37 @@ fn missing_fuselage_is_an_error_with_an_action() {
     let e = compute(&c, &w, None).unwrap_err();
     assert!(e[0].action.contains("[fuselage]"));
 }
+
+#[test]
+fn part_25_pressure_and_emergency_landing_factors() {
+    let mut c = gear();
+    c.aircraft.cert_basis = alder_core::contract::CertBasis::Far25;
+    c.aircraft.category = alder_core::contract::Category::Transport;
+    {
+        let fus = c.fuselage.as_mut().unwrap();
+        fus.pressurised = true;
+        fus.delta_p_pa = Some(55_000.0);
+    }
+    let f = run(&c);
+    assert_eq!(f.pressure_clause, "25.365(d)");
+    assert!((f.pressure_factor - 1.33).abs() < 1e-12);
+    let widest = f
+        .pressure
+        .iter()
+        .max_by(|a, b| a.area_m2.partial_cmp(&b.area_m2).unwrap())
+        .unwrap();
+    assert!((widest.axial_n - 1.33 * 55_000.0 * widest.area_m2).abs() < 1e-6);
+    // Ho = P As, P = As/6240 + 0.024 (ft2), capped at 20 ft2.
+    let a = widest.area_m2 / 0.09290304;
+    let ho = ((a / 6240.0 + 0.024) * a).min(20.0) * 0.09290304;
+    assert!((f.decompression_opening_m2.unwrap() - ho).abs() < 1e-9);
+    let it = f.crash_items.iter().find(|i| i.group == "payload").unwrap();
+    let w = it.mass_kg * G0;
+    assert!((it.forward_n / w - 9.0).abs() < 1e-9);
+    assert!((it.down_n / w - 6.0).abs() < 1e-9);
+    assert!((it.rear_n / w - 1.5).abs() < 1e-9);
+    assert!((it.side_n / w - 3.0).abs() < 1e-9);
+    // Above 45,000 ft the factor is 1.67.
+    c.speeds.design_altitude_m = 14_000.0;
+    assert!((run(&c).pressure_factor - 1.67).abs() < 1e-12);
+}
