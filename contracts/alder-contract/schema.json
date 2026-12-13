@@ -611,6 +611,65 @@
       ],
       "type": "object"
     },
+    "Rudder": {
+      "additionalProperties": false,
+      "description": "Rudder and vertical-tail data for the yaw manoeuvre of 14 CFR 25.351. Every value is the\ndesigner's: ALDER does not estimate the control system.",
+      "properties": {
+        "cl_alpha_per_rad": {
+          "description": "Vertical-tail lift-curve slope per radian; when absent the Helmbold estimate is used.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cl_delta_per_rad": {
+          "description": "Vertical-tail side-force coefficient per radian of rudder deflection (on the vertical-tail area).",
+          "format": "double",
+          "type": "number"
+        },
+        "deflection_va_deg": {
+          "description": "Deflection reached with the limit pilot force of 300 lb at VA (25.351(a)(2)); at most the stop.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deflection_vc_deg": {
+          "description": "Deflection reached with the limit pilot force of 200 lb at VC (and VD); at most the stop.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_deflection_deg": {
+          "description": "Rudder deflection at the control stops (degrees, positive magnitude).",
+          "format": "double",
+          "type": "number"
+        },
+        "sideslip_per_deflection": {
+          "description": "Static equilibrium sideslip angle per unit rudder deflection (rad/rad) with the rudder held,\nfrom the yaw moment balance (from wind-tunnel or CFD data, or the designer's estimate).",
+          "format": "double",
+          "type": "number"
+        },
+        "yaw_damping_ratio": {
+          "description": "Dutch-roll damping ratio for the overswing factor 1 + exp(-pi z / sqrt(1 - z^2)); absent means\nan undamped response (factor 2, conservative).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "max_deflection_deg",
+        "cl_delta_per_rad",
+        "sideslip_per_deflection"
+      ],
+      "type": "object"
+    },
     "SectionalDistribution": {
       "additionalProperties": false,
       "properties": {
@@ -692,6 +751,14 @@
           "description": "Design cruise altitude (m).",
           "format": "double",
           "type": "number"
+        },
+        "max_operating_altitude_m": {
+          "description": "Maximum operating altitude (m); 25.365(d) uses 1.67 instead of 1.33 above 45,000 ft. When\nabsent ALDER uses the design cruise altitude and says so.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "va_eas_ms": {
           "format": "double",
@@ -922,6 +989,17 @@
       },
       "type": "array"
     },
+    "rudder": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Rudder"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Rudder data for 25.351; without it the yaw manoeuvre is reported as not computed."
+    },
     "schema_version": {
       "description": "Must equal [`super::SCHEMA_VERSION`] in major version.",
       "type": "string"
@@ -955,5 +1033,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.2"
+  "x-schema-version": "0.3"
 }

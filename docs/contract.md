@@ -1,4 +1,4 @@
-# Input contract (v0.2)
+# Input contract (v0.3)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -21,7 +21,8 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 | `[frame]` | origin and axes |
 | `[[surfaces]]` | wing, tails, canard: area, span, taper, sweep, position, elastic axis |
 | `[fuselage]` | length, width, height, pressurisation, stations |
-| `[speeds]` | Vs1, Vs0, VA, VB, VC, VD, VF, design altitude |
+| `[speeds]` | Vs1, Vs0, VA, VB, VC, VD, VF, design altitude, maximum operating altitude |
+| `[rudder]` | optional: rudder stop and pilot-force-limited deflection, side-force slope, static sideslip per deflection, damping ratio (25.351 yaw manoeuvre) |
 | `[aero]` | CLmax, lift slope, Cm, drag, optional sectional distributions |
 | `[[mass.items]]`, `[[mass.conditions]]` | item masses with positions and inertias; loading conditions |
 | `[[propulsion]]` | engines, rotors: position, mass, power, thrust |
@@ -42,6 +43,11 @@ or unreadable, 2 bad invocation.
 - `[[mass.items]]` may carry `spanwise = { surface, eta_start, eta_end }` to spread the item along a
   surface (wing structure, wing fuel).
 - `[[surfaces]]` may carry `cm_ac`, the section pitching-moment coefficient about the quarter chord.
+
+## Changes in 0.3 (additive)
+
+- `speeds.max_operating_altitude_m`: chooses 1.33 or 1.67 in 25.365(d) (above 45,000 ft).
+- `[rudder]`: the designer's rudder data for the Part 25 yaw manoeuvre, 25.351.
 
 ## Start a file, get the schema
 

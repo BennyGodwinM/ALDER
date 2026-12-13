@@ -10,9 +10,17 @@
 //! Not modelled: the dynamic pitch-control manoeuvres of 25.331(c) (they need a time history with the elevator
 //! and tail effectiveness data), the dynamic gust of 25.341 (the gust points B, C and D come from the preliminary
 //! rigid quasi-static estimate, flagged in the wing loads), 25.427(c) dihedral over 10 degrees, 25.427(a)
-//! slipstream and interference effects, the yaw manoeuvre of 25.351 (needs rudder data). The vertical-tail lateral gust is the
+//! slipstream and interference effects. The vertical-tail lateral gust is the
 //! Part 23 formula `L = Kgt Ude V a S / 498` with Ude = Uref (VC) and Uref/2 (VD) of 25.341(a)(5): a preliminary rigid
 //! quasi-static estimate that is not the dynamic 25.341 analysis.
+//!
+//! 25.351 yaw manoeuvre (printed pages 431-432, PDF pp. 48-49), with the designer's `[rudder]` data:
+//! at VA, VC and VD (VMC is not given, and the load grows with speed) the rudder deflection `d` is the control stop or the
+//! deflection the limit pilot force allows (300 lb at VA, 200 lb at VC and VD). With `q = rho0 V^2 / 2`, `S` the fin area,
+//! `a_d` the side-force slope per rudder deflection, `a` the fin lift-curve slope and `b_eq = k d` the static sideslip
+//! (`k` = `sideslip_per_deflection`): (a) sudden displacement `F = q S a_d d`; (b) overswing `F = q S (a_d d - a f b_eq)`
+//! with `f = 1 + exp(-pi z / sqrt(1 - z^2))`; (c) static equilibrium `F = q S (a_d d - a b_eq)`; (d) rudder returned to
+//! neutral `F = -q S a b_eq`. Each is applied in both directions. The yaw velocity is zero in the tail loads, as the clause allows.
 
 use crate::contract::{Contract, Issue, Severity, SurfaceKind};
 use crate::tail::{TailCase, TailLoads};
@@ -72,7 +80,7 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> 
     let mut issues = vec![Issue {
         severity: Severity::Warning,
         path: "tail".into(),
-        message: "25.331(c) pitch manoeuvres, the dynamic gust of 25.341, 25.427(a), (c) and the yaw manoeuvre of 25.351 are not modelled".into(),
+        message: "25.331(c) pitch manoeuvres, the dynamic gust of 25.341, 25.427(a) and (c) are not modelled".into(),
         action: "Treat the gust-case tail loads as preliminary; use a dynamic analysis for compliance.".into(),
     }];
     if let Some(vt) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) {
@@ -90,12 +98,105 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> 
             &mut issues,
         );
     }
-    Ok(TailLoads {
-        cases,
-        assumptions: vec![
+    let mut extra: Vec<String> = Vec::new();
+    if let Some(vt) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) {
+        match &c.rudder {
+            Some(r) => yaw_manoeuvre(c, vt, r, &mut cases, &mut issues, &mut extra),
+            None => issues.push(Issue {
+                severity: Severity::Warning,
+                path: "rudder".into(),
+                message: "25.351 yaw manoeuvre not computed: no [rudder] data".into(),
+                action: "Add [rudder] (stop deflection, side-force slope, sideslip per deflection) to compute it.".into(),
+            }),
+        }
+    }
+    let mut assumptions = vec![
             "Loads are limit loads, positive up; the unsymmetrical cases give the load on the more heavily loaded side as the full tail load and 80 % on the other (25.427(b): 100 % of the maximum loading on one side).".into(),
             "The balancing loads come from the wing-load cases (no pitching acceleration).".into(),
-        ],
+    ];
+    assumptions.extend(extra);
+    Ok(TailLoads {
+        cases,
+        assumptions,
         issues,
     })
+}
+
+fn yaw_manoeuvre(
+    c: &Contract,
+    vt: &crate::contract::Surface,
+    r: &crate::contract::Rudder,
+    cases: &mut Vec<TailCase>,
+    issues: &mut Vec<Issue>,
+    assumptions: &mut Vec<String>,
+) {
+    use crate::tail::helmbold_slope;
+    let rho0 = crate::atmosphere::isa(0.0).density_kgm3;
+    let a_fin = r
+        .cl_alpha_per_rad
+        .unwrap_or_else(|| helmbold_slope(vt.span_m * vt.span_m / vt.area_m2));
+    let z = r.yaw_damping_ratio.unwrap_or(0.0);
+    let f_os = 1.0 + (-std::f64::consts::PI * z / (1.0 - z * z).sqrt()).exp();
+    let stop = r.max_deflection_deg;
+    let Some(va) = c.speeds.va_eas_ms else {
+        issues.push(Issue {
+            severity: Severity::Warning,
+            path: "speeds.va_eas_ms".into(),
+            message: "25.351 at VA skipped: no va_eas_ms".into(),
+            action: "Give VA to include the manoeuvring-speed yaw case.".into(),
+        });
+        return;
+    };
+    let speeds = [
+        ("VA", va, r.deflection_va_deg.unwrap_or(stop).min(stop)),
+        (
+            "VC",
+            c.speeds.vc_eas_ms,
+            r.deflection_vc_deg.unwrap_or(stop).min(stop),
+        ),
+        (
+            "VD",
+            c.speeds.vd_eas_ms,
+            r.deflection_vc_deg.unwrap_or(stop).min(stop),
+        ),
+    ];
+    for cond in crate::loading::conditions(c) {
+        for (vname, v, d_deg) in speeds {
+            let q_s = 0.5 * rho0 * v * v * vt.area_m2;
+            let d = d_deg.to_radians();
+            let b_eq = r.sideslip_per_deflection * d;
+            let sub = [
+                ("a", "rudder displaced", q_s * r.cl_delta_per_rad * d),
+                (
+                    "b",
+                    "overswing sideslip",
+                    q_s * (r.cl_delta_per_rad * d - a_fin * f_os * b_eq),
+                ),
+                (
+                    "c",
+                    "static equilibrium sideslip",
+                    q_s * (r.cl_delta_per_rad * d - a_fin * b_eq),
+                ),
+                ("d", "rudder returned to neutral", -q_s * a_fin * b_eq),
+            ];
+            for (tag, name, f) in sub {
+                for (sgn, side) in [(1.0, "right"), (-1.0, "left")] {
+                    cases.push(TailCase {
+                        label: format!("{} / yaw {vname} ({tag}) {name}, {side}", cond.name),
+                        surface: vt.name.clone(),
+                        condition: cond.name.clone(),
+                        clause: format!("25.351({tag})"),
+                        v_eas_ms: v,
+                        n: 1.0,
+                        balancing_n: 0.0,
+                        increment_n: sgn * f,
+                        total_n: sgn * f,
+                        side_loaded_n: 0.0,
+                        side_opposite_n: 0.0,
+                    });
+                }
+            }
+        }
+    }
+    assumptions.push(format!("25.351 yaw: rudder deflection is the stop or the designer's pilot-force-limited value; sideslip at equilibrium is {} rad per rad of rudder (designer's value); overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad ({}); no yaw velocity in the tail loads (as 25.351 allows); the airplane inertia reaction is applied by `alder fuselage`.", r.sideslip_per_deflection, if r.yaw_damping_ratio.is_some() { "from the given damping ratio" } else { "undamped, conservative" }, if r.cl_alpha_per_rad.is_some() { "given" } else { "Helmbold estimate" }));
 }

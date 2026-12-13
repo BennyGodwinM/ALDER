@@ -51,6 +51,16 @@ va_eas_ms = 110.0
 vc_eas_ms = 150.0
 vd_eas_ms = 175.0
 design_altitude_m = 7000.0
+max_operating_altitude_m = 12500.0
+
+# 25.351 yaw manoeuvre: designer's rudder data (SYNTHETIC values)
+[rudder]
+max_deflection_deg = 30.0
+deflection_va_deg = 30.0
+deflection_vc_deg = 12.0
+cl_delta_per_rad = 1.1
+sideslip_per_deflection = 0.25
+yaw_damping_ratio = 0.1
 
 [aero]
 cl_max_clean = 1.4

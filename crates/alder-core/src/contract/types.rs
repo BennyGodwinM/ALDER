@@ -17,6 +17,9 @@ pub struct Contract {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fuselage: Option<Fuselage>,
     pub speeds: Speeds,
+    /// Rudder data for 25.351; without it the yaw manoeuvre is reported as not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rudder: Option<Rudder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aero: Option<Aero>,
     pub mass: Mass,
@@ -193,6 +196,37 @@ pub struct Speeds {
     pub vf_eas_ms: Option<f64>,
     /// Design cruise altitude (m).
     pub design_altitude_m: f64,
+    /// Maximum operating altitude (m); 25.365(d) uses 1.67 instead of 1.33 above 45,000 ft. When
+    /// absent ALDER uses the design cruise altitude and says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_operating_altitude_m: Option<f64>,
+}
+
+/// Rudder and vertical-tail data for the yaw manoeuvre of 14 CFR 25.351. Every value is the
+/// designer's: ALDER does not estimate the control system.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Rudder {
+    /// Rudder deflection at the control stops (degrees, positive magnitude).
+    pub max_deflection_deg: f64,
+    /// Deflection reached with the limit pilot force of 300 lb at VA (25.351(a)(2)); at most the stop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_va_deg: Option<f64>,
+    /// Deflection reached with the limit pilot force of 200 lb at VC (and VD); at most the stop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_vc_deg: Option<f64>,
+    /// Vertical-tail side-force coefficient per radian of rudder deflection (on the vertical-tail area).
+    pub cl_delta_per_rad: f64,
+    /// Vertical-tail lift-curve slope per radian; when absent the Helmbold estimate is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_alpha_per_rad: Option<f64>,
+    /// Static equilibrium sideslip angle per unit rudder deflection (rad/rad) with the rudder held,
+    /// from the yaw moment balance (from wind-tunnel or CFD data, or the designer's estimate).
+    pub sideslip_per_deflection: f64,
+    /// Dutch-roll damping ratio for the overswing factor 1 + exp(-pi z / sqrt(1 - z^2)); absent means
+    /// an undamped response (factor 2, conservative).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw_damping_ratio: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
