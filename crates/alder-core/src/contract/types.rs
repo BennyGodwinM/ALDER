@@ -86,7 +86,7 @@ pub enum Origin {
     Datum,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Frame {
     #[serde(default)]
@@ -94,6 +94,15 @@ pub struct Frame {
     /// Fixed by the contract: "x_aft_y_right_z_up". Present so a file states it explicitly.
     #[serde(default = "default_axes")]
     pub axes: String,
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Frame {
+            origin: Origin::default(),
+            axes: default_axes(),
+        }
+    }
 }
 
 pub fn default_axes() -> String {

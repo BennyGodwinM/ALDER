@@ -83,3 +83,12 @@ fn manifest_hashes_the_input_bytes() {
     assert_eq!(m.inputs_sha256, sha256_hex(EXAMPLE.as_bytes()));
     assert!(m.to_json_string().contains("alder_version"));
 }
+
+#[test]
+fn omitted_frame_defaults_to_the_fixed_axes() {
+    let no_frame: String = EXAMPLE.split("[frame]").next().unwrap().to_string()
+        + &EXAMPLE[EXAMPLE.find("[[surfaces]]").unwrap()..];
+    let c = Contract::from_toml_str(&no_frame).unwrap();
+    assert_eq!(c.frame.axes, "x_aft_y_right_z_up");
+    assert!(paths(&c, Severity::Error).is_empty(), "{:?}", validate(&c));
+}
