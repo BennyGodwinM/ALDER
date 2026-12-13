@@ -169,6 +169,13 @@ side and 75 % on the other (acrobatic: 60 %, conditions A and F). It reports eac
 moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; the aileron
 conditions of 23.349(b) are not modelled.
 
+## Asymmetric masses
+
+Off-centre point masses (an engine, a tip tank) relieve only the wing that carries them. `alder loads` reports the right wing as
+`root` and the left wing as `root_left`; with symmetric items they are equal. The aerodynamic loads stay symmetric, so a
+difference appears as a net rolling moment at the root (`net_root_roll_moment_nm` in the JSON), which the fuselage reacts by
+inertia. Spanwise `spanwise` items are shared equally by both wings.
+
 ## Part 25 ground loads
 
 `alder ground` with `cert_basis = "far25"` applies 25.473-25.499 from the printed pages: the vertical ground reaction is

@@ -385,8 +385,8 @@ pub fn compute(
             name: "wing root reaction".into(),
             kind: "wing",
             x_m: wing_x_root,
-            force_n: 2.0 * wc.root.shear_n,
-            couple_nm: 2.0 * wc.root.my_nm,
+            force_n: wc.root.shear_n + wc.root_left.shear_n,
+            couple_nm: wc.root.my_nm + wc.root_left.my_nm,
             roll_nm: 0.0,
         });
         if let Some(t) = htail {
