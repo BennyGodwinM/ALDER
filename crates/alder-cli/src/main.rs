@@ -8,6 +8,7 @@ const USAGE: &str = "Usage:
   alder --version
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
+  alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import stokesfoam <export.toml|.json> --into <contract.toml> -o <out.toml>
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
@@ -369,6 +370,167 @@ fn import_stokesfoam(args: &[String]) -> i32 {
     }
 }
 
+fn loads_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("loads needs a contract file")
+    };
+    let mut svg_dir = None;
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--svg" => {
+                svg_dir = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--svg needs a directory"))
+                        .clone(),
+                )
+            }
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&vn.issues) + print_issues(&w.issues);
+    println!(
+        "Wing root loads, {} ({} critical cases, limit loads; ultimate = {} x limit, 23.303)",
+        w.surface,
+        w.cases.len(),
+        w.ultimate_factor
+    );
+    println!("section cm_ac {:.3} ({})", w.cm_ac, w.cm_ac_basis);
+    println!(
+        "\n  case                              V m/s      n   shear kN  bending kNm  torsion kNm"
+    );
+    for c in &w.cases {
+        println!(
+            "  {:<32} {:>6.1} {:>6.2} {:>9.2} {:>12.2} {:>12.2}",
+            c.label,
+            c.v_eas_ms,
+            c.n,
+            c.root.shear_n / 1e3,
+            c.root.bending_nm / 1e3,
+            c.root.torsion_nm / 1e3
+        );
+    }
+    println!("\nCritical root loads (limit):");
+    for e in &w.extremes {
+        println!("  {:<30} {:>12.1}  {}", e.quantity, e.value, e.case);
+    }
+    if let Some(top) = w
+        .cases
+        .iter()
+        .max_by(|a, b| a.root.bending_nm.partial_cmp(&b.root.bending_nm).unwrap())
+    {
+        println!(
+            "\nComponent breakdown at the root for the critical bending case [{}]:",
+            top.label
+        );
+        for k in &top.components {
+            println!(
+                "  {:<34} shear {:>9.1} N  bending {:>10.1} N m  torsion {:>9.1} N m",
+                k.name, k.root.shear_n, k.root.bending_nm, k.root.torsion_nm
+            );
+        }
+    }
+    if let Some(dir) = svg_dir {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            eprintln!("Error: cannot create '{dir}': {e}. Choose a writable directory.");
+            return 1;
+        }
+        let top_b = w
+            .cases
+            .iter()
+            .max_by(|a, b| a.root.bending_nm.partial_cmp(&b.root.bending_nm).unwrap())
+            .unwrap();
+        let sub = format!(
+            "{}: envelope of {} critical limit cases; line = {}",
+            contract.aircraft.name,
+            w.cases.len(),
+            top_b.label
+        );
+        type Pick = fn(&alder_core::wing::Resultant) -> f64;
+        let plots: [(&str, &str, Pick, f64); 3] = [
+            (
+                "wing-shear",
+                "Wing shear force (kN, limit)",
+                |r| r.shear_n,
+                1e3,
+            ),
+            (
+                "wing-bending",
+                "Wing bending moment (kN m, limit)",
+                |r| r.bending_nm,
+                1e3,
+            ),
+            (
+                "wing-torsion",
+                "Wing torsion about the elastic axis (kN m, limit)",
+                |r| r.torsion_nm,
+                1e3,
+            ),
+        ];
+        for (name, label, f, k) in plots {
+            let lo: Vec<f64> = w.envelope_min.iter().map(|r| f(r) / k).collect();
+            let hi: Vec<f64> = w.envelope_max.iter().map(|r| f(r) / k).collect();
+            let line: Vec<f64> = top_b.stations.iter().map(|r| f(r) / k).collect();
+            let svg = alder_core::plot::span_loads_svg(
+                label,
+                &sub,
+                label,
+                &w.y_m,
+                &lo,
+                &hi,
+                &[(top_b.label.as_str(), line)],
+            );
+            let file = format!("{dir}/{name}.svg");
+            if let Err(e) = std::fs::write(&file, svg) {
+                eprintln!("Error: cannot write '{file}': {e}.");
+                return 1;
+            }
+            println!("wrote {file}");
+        }
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::wing::to_json(&w)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    i32::from(errors > 0)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -400,6 +562,7 @@ fn main() {
             }
         }
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
+        Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
         Some("import") => std::process::exit(import_cmd(&args[1..])),
