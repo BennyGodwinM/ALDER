@@ -1,0 +1,97 @@
+name: Release
+# Bumping [workspace.package] version on main tags vX.Y.Z and publishes a GitHub release with
+# built assets and the CHANGELOG section as notes. See RELEASING.md.
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(scripts/version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
+            echo "v$version already released; nothing to do"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            scripts/release-notes.sh "$version" >/dev/null
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+  build:
+    name: build (${{ matrix.target }})
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu,  ext: tar.gz }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc,    ext: zip }
+          - { os: macos-latest,   target: aarch64-apple-darwin,      ext: tar.gz }
+          - { os: macos-15-intel,      target: x86_64-apple-darwin,       ext: tar.gz }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --workspace --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          name="alder-v${VERSION}-${TARGET}"
+          mkdir "$name"
+          exe=alder; [[ "$TARGET" == *windows* ]] && exe=alder.exe
+          cp "target/${TARGET}/release/${exe}" LICENSE README.md "$name/"
+          if [[ "$EXT" == zip ]]; then 7z a "${name}.zip" "$name" >/dev/null; else tar czf "${name}.tar.gz" "$name"; fi
+          if command -v sha256sum >/dev/null; then sha256sum "${name}.${EXT}" > "${name}.${EXT}.sha256"; else shasum -a 256 "${name}.${EXT}" > "${name}.${EXT}.sha256"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: |
+            alder-v*.tar.gz
+            alder-v*.zip
+            alder-v*.sha256
+  publish:
+    name: publish
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          scripts/release-notes.sh "$VERSION" > notes.md
+          cat dist/*.sha256 > dist/SHA256SUMS
+          pre=""; [[ "$VERSION" == *-* ]] && pre="--prerelease"
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "ALDER v$VERSION" --notes-file notes.md $pre
