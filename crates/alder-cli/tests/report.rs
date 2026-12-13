@@ -63,3 +63,26 @@ fn report_missing_contract_exits_1_with_guidance() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("Check the path"));
 }
+
+#[test]
+fn report_without_results_file_includes_the_computed_vn() {
+    let dir = std::env::temp_dir().join(format!("alder-cli-report-vn-{}", std::process::id()));
+    let ex = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
+    let out = alder()
+        .args([
+            "report",
+            &format!("{ex}light_twin_far23.toml"),
+            "--out",
+            dir.to_str().unwrap(),
+            "--format",
+            "md",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let md = std::fs::read_to_string(dir.join("alder_report.md")).unwrap();
+    assert!(md.contains("23.337"));
+    assert!(md.contains("V-n points"));
+    assert!(dir.join("figures/F7-1.svg").exists());
+    std::fs::remove_dir_all(&dir).ok();
+}

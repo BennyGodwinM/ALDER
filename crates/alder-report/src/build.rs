@@ -194,7 +194,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
     let m = inp.manifest;
     let empty = LoadsResults::default();
     let res = inp.results.unwrap_or(&empty);
-    let have = !res.cases.is_empty() || res.vn.is_some() || !res.components.is_empty();
+    let have = !res.cases.is_empty() || !res.vn.is_empty() || !res.components.is_empty();
     let issues = validate(c);
     let errors = issues
         .iter()
@@ -793,62 +793,71 @@ pub fn build(inp: &Input, o: &Options) -> Report {
 
     // ---------------------------------------------------------------- 7 V-n
     b.h2(S_VN, "V-n diagram");
-    match &res.vn {
-        None => b.pending("Not computed. The V-n envelope is not in the results of this run."),
-        Some(vn) => {
-            b.0.push(Block::Figure {
-                id: "F7-1".into(),
-                caption: "V-n diagram (limit load factor against equivalent airspeed)".into(),
-                chart: Chart {
-                    x_label: "EAS (m/s)".into(),
-                    y_label: "n".into(),
-                    series: vn
-                        .curves
-                        .iter()
-                        .map(|k| Series {
-                            name: k.name.clone(),
-                            points: k.points.clone(),
-                        })
-                        .collect(),
-                    markers: vn
-                        .corners
-                        .iter()
-                        .map(|k| Marker {
-                            label: k.label.clone(),
-                            x: k.eas_ms,
-                            y: k.n,
-                        })
-                        .collect(),
-                },
-            });
-            if !vn.corners.is_empty() {
-                b.table(
-                    "T7-1",
-                    "V-n corner points",
-                    &["Point", "EAS m/s", "n", "Clause"],
-                    vn.corners
-                        .iter()
-                        .map(|k| {
-                            vec![
-                                k.label.clone(),
-                                num(k.eas_ms, 1),
-                                num(k.n, 2),
-                                k.clause.clone(),
-                            ]
-                        })
-                        .collect(),
-                );
-            }
-            b.table(
-                "T7-2",
-                "V-n curves and their clauses",
-                &["Curve", "Clause", "Points"],
-                vn.curves
+    if res.vn.is_empty() {
+        b.pending("Not computed. The V-n envelope is not in the results of this run.");
+    }
+    for (k, vn) in res.vn.iter().enumerate() {
+        let k = k + 1;
+        let cond = if vn.condition.is_empty() {
+            String::new()
+        } else {
+            format!(", loading condition '{}'", vn.condition)
+        };
+        if !vn.condition.is_empty() {
+            b.h3(&format!("Loading condition: {}", vn.condition));
+        }
+        b.0.push(Block::Figure {
+            id: format!("F7-{k}"),
+            caption: format!("V-n diagram{cond} (limit load factor against equivalent airspeed)"),
+            chart: Chart {
+                x_label: "EAS (m/s)".into(),
+                y_label: "n".into(),
+                series: vn
+                    .curves
                     .iter()
-                    .map(|k| vec![k.name.clone(), k.clause.clone(), k.points.len().to_string()])
+                    .map(|c| Series {
+                        name: c.name.clone(),
+                        points: c.points.clone(),
+                    })
+                    .collect(),
+                markers: vn
+                    .corners
+                    .iter()
+                    .map(|c| Marker {
+                        label: c.label.clone(),
+                        x: c.eas_ms,
+                        y: c.n,
+                    })
+                    .collect(),
+            },
+        });
+        if !vn.corners.is_empty() {
+            b.table(
+                &format!("T7-{k}a"),
+                &format!("V-n points{cond}"),
+                &["Point", "EAS m/s", "n", "Clause"],
+                vn.corners
+                    .iter()
+                    .map(|c| {
+                        vec![
+                            c.label.clone(),
+                            num(c.eas_ms, 1),
+                            num(c.n, 2),
+                            c.clause.clone(),
+                        ]
+                    })
                     .collect(),
             );
         }
+        b.table(
+            &format!("T7-{k}b"),
+            &format!("V-n curves and their clauses{cond}"),
+            &["Curve", "Clause", "Points"],
+            vn.curves
+                .iter()
+                .map(|c| vec![c.name.clone(), c.clause.clone(), c.points.len().to_string()])
+                .collect(),
+        );
     }
 
     // ---------------------------------------------------------------- 8 Component loads

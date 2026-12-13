@@ -19,106 +19,109 @@
    "condition": "mtow"
   }
  ],
- "vn": {
-  "curves": [
-   {
-    "name": "Positive manoeuvre",
-    "clause": "SYNTHETIC",
-    "points": [
-     [
-      0,
-      0.0
-     ],
-     [
-      10,
-      0.092
-     ],
-     [
-      20,
-      0.367
-     ],
-     [
-      30,
-      0.826
-     ],
-     [
-      40,
-      1.469
-     ],
-     [
-      50,
-      2.296
-     ],
-     [
-      60,
-      3.306
-     ],
-     [
-      63,
-      3.645
-     ],
-     [
-      125.0,
-      3.64
-     ],
-     [
-      125.0,
-      0.0
+ "vn": [
+  {
+   "condition": "",
+   "curves": [
+    {
+     "name": "Positive manoeuvre",
+     "clause": "SYNTHETIC",
+     "points": [
+      [
+       0,
+       0.0
+      ],
+      [
+       10,
+       0.092
+      ],
+      [
+       20,
+       0.367
+      ],
+      [
+       30,
+       0.826
+      ],
+      [
+       40,
+       1.469
+      ],
+      [
+       50,
+       2.296
+      ],
+      [
+       60,
+       3.306
+      ],
+      [
+       63,
+       3.645
+      ],
+      [
+       125.0,
+       3.64
+      ],
+      [
+       125.0,
+       0.0
+      ]
      ]
-    ]
-   },
-   {
-    "name": "Negative manoeuvre",
-    "clause": "SYNTHETIC",
-    "points": [
-     [
-      0.0,
-      0.0
-     ],
-     [
-      20.0,
-      -0.242
-     ],
-     [
-      40.0,
-      -0.97
-     ],
-     [
-      63.0,
-      -1.46
-     ],
-     [
-      125.0,
-      -1.46
-     ],
-     [
-      125.0,
-      0.0
+    },
+    {
+     "name": "Negative manoeuvre",
+     "clause": "SYNTHETIC",
+     "points": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       20.0,
+       -0.242
+      ],
+      [
+       40.0,
+       -0.97
+      ],
+      [
+       63.0,
+       -1.46
+      ],
+      [
+       125.0,
+       -1.46
+      ],
+      [
+       125.0,
+       0.0
+      ]
      ]
-    ]
-   }
-  ],
-  "corners": [
-   {
-    "label": "A",
-    "eas_ms": 63.0,
-    "n": 3.64,
-    "clause": "SYNTHETIC"
-   },
-   {
-    "label": "D+",
-    "eas_ms": 125.0,
-    "n": 3.64,
-    "clause": "SYNTHETIC"
-   },
-   {
-    "label": "D-",
-    "eas_ms": 125.0,
-    "n": -1.46,
-    "clause": "SYNTHETIC"
-   }
-  ]
- },
+    }
+   ],
+   "corners": [
+    {
+     "label": "A",
+     "eas_ms": 63.0,
+     "n": 3.64,
+     "clause": "SYNTHETIC"
+    },
+    {
+     "label": "D+",
+     "eas_ms": 125.0,
+     "n": 3.64,
+     "clause": "SYNTHETIC"
+    },
+    {
+     "label": "D-",
+     "eas_ms": 125.0,
+     "n": -1.46,
+     "clause": "SYNTHETIC"
+    }
+   ]
+  }
+ ],
  "components": [
   {
    "component": "wing",

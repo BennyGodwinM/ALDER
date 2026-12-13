@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 pub struct LoadsResults {
     #[serde(default)]
     pub cases: Vec<LoadCase>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vn: Option<VnDiagram>,
+    /// One V-n diagram per loading condition.
+    #[serde(default)]
+    pub vn: Vec<VnDiagram>,
     #[serde(default)]
     pub components: Vec<ComponentLoads>,
     #[serde(default)]
@@ -91,6 +92,9 @@ pub struct VnCorner {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct VnDiagram {
+    /// Loading condition name; empty if there is one diagram.
+    #[serde(default)]
+    pub condition: String,
     pub curves: Vec<VnCurve>,
     #[serde(default)]
     pub corners: Vec<VnCorner>,
@@ -129,7 +133,7 @@ pub struct FeaExport {
 impl LoadsResults {
     pub fn is_empty(&self) -> bool {
         self.cases.is_empty()
-            && self.vn.is_none()
+            && self.vn.is_empty()
             && self.components.is_empty()
             && self.fea_exports.is_empty()
             && self.methods.is_empty()

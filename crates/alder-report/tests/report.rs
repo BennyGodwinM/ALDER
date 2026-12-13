@@ -173,3 +173,46 @@ fn long_hash_does_not_overflow_and_report_number_uses_input_hash() {
     );
     assert!(!pdf(&r).is_empty());
 }
+
+#[test]
+fn vn_results_from_alder_core_fill_the_vn_sections() {
+    let c = Contract::from_toml_str(CONTRACT).unwrap();
+    let vn = alder_core::vn::compute(&c).expect("example computes");
+    let mut m = RunManifest::new(CONTRACT.as_bytes(), SCHEMA_VERSION);
+    m.results.extend(vn_manifest_records(&vn, true));
+    let mut loads = LoadsResults::default();
+    merge_missing(&mut loads, from_vn(&vn));
+    let r = build(
+        &Input {
+            contract: &c,
+            manifest: &m,
+            results: Some(&loads),
+        },
+        &Options::default(),
+    );
+    assert_eq!(r.figures().count(), vn.diagrams.len());
+    assert!(!loads.cases.is_empty());
+    // every governing point is a case with a clause and has a manifest record
+    for k in &loads.cases {
+        assert!(k.clause.contains("23.3"), "{}", k.clause);
+        assert!(m.results.iter().any(|x| x.id == k.id), "{}", k.id);
+    }
+    // V-n sections are filled; component loads are still honestly pending
+    let md = markdown(&r);
+    assert!(md.contains("23.337"));
+    assert!(md.contains("E-VN3"));
+    assert!(md.contains("NOT verified against the source page"));
+    assert!(pending(&r) >= 2); // components and critical cases
+                               // the engine's own warning (Amdt 23-64) is carried into the limitations
+    assert!(md.contains("Amdt 23-64"));
+}
+
+#[test]
+fn a_results_file_wins_over_computed_vn() {
+    let c = Contract::from_toml_str(CONTRACT).unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let mut loads: LoadsResults = serde_json::from_str(RESULTS).unwrap();
+    let before = loads.vn.clone();
+    merge_missing(&mut loads, from_vn(&vn));
+    assert_eq!(loads.vn, before);
+}

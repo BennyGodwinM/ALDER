@@ -4,6 +4,7 @@
 //! review packages: cover and report documentation page, contents, numbered sections, appendices.
 //! Output is deterministic: no clock is read.
 
+mod adapt;
 mod build;
 mod chart;
 mod model;
@@ -13,6 +14,7 @@ mod results;
 mod text;
 mod xlsx;
 
+pub use adapt::{from_vn, merge_missing, vn_manifest_records};
 pub use build::{build, Input, Options};
 pub use model::*;
 pub use results::*;

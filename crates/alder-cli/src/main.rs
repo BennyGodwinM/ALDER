@@ -321,6 +321,12 @@ fn import_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn print_issues_to_stderr(issues: &[alder_core::contract::Issue]) {
+    for i in issues {
+        eprintln!("  {}: {} -> {}", i.path, i.message, i.action);
+    }
+}
+
 fn report_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("report needs a contract file")
@@ -393,12 +399,35 @@ fn report_cmd(args: &[String]) -> i32 {
             }
         },
     };
-    let manifest = RunManifest::new(&bytes, SCHEMA_VERSION);
+    let mut manifest = RunManifest::new(&bytes, SCHEMA_VERSION);
+    let mut loads = loads.unwrap_or_default();
+    // Without V-n results of its own, the report computes the V-n envelope (alder vn).
+    if loads.vn.is_empty() && loads.cases.is_empty() {
+        match alder_core::vn::compute(&contract) {
+            Ok(r) => {
+                let est = contract.provenance.iter().any(|p| {
+                    matches!(
+                        p.basis,
+                        alder_core::contract::Basis::Estimated
+                            | alder_core::contract::Basis::Digitised
+                    )
+                });
+                manifest
+                    .results
+                    .extend(alder_report::vn_manifest_records(&r, est));
+                alder_report::merge_missing(&mut loads, alder_report::from_vn(&r));
+            }
+            Err(issues) => {
+                eprintln!("Note: V-n not included in the report:");
+                print_issues_to_stderr(&issues);
+            }
+        }
+    }
     let report = alder_report::build(
         &alder_report::Input {
             contract: &contract,
             manifest: &manifest,
-            results: loads.as_ref(),
+            results: Some(&loads),
         },
         &opts,
     );

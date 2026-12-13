@@ -463,10 +463,16 @@ fn layout(r: &Report, pages: &[(String, usize)]) -> Pb {
     };
     cover_page(&mut pb, r);
     contents_page(&mut pb, r, pages);
-    for b in &r.blocks {
+    for (i, b) in r.blocks.iter().enumerate() {
         match b {
             Block::Heading { level: 2, text } => pb.heading2(text),
-            Block::Heading { text, .. } => pb.heading3(text),
+            Block::Heading { text, .. } => {
+                // keep a sub-heading with the figure that follows it
+                if matches!(r.blocks.get(i + 1), Some(Block::Figure { .. })) {
+                    pb.ensure(270.0);
+                }
+                pb.heading3(text)
+            }
             Block::Para { text } => pb.para(text, 8.5, Font::Regular, INK, 0.0),
             Block::Bullets { items } => {
                 for i in items {
