@@ -23,7 +23,7 @@ traceability: every result records the inputs, tool versions and regulation clau
 ## Project status and schedule
 
 ALDER is **pre-alpha**. Today it can validate the input contract, import from AVIDES and
-StokesFOAM, and write a run manifest. It does not compute loads yet; that is milestone M1.
+ORION, and write a run manifest. It does not compute loads yet; that is milestone M1.
 This section is regenerated automatically from the GitHub milestones and issues.
 
 <!-- status:start -->
@@ -58,7 +58,7 @@ Two sibling tools can feed it through **optional importers**:
 | Tool | What it provides | Importer |
 |---|---|---|
 | [AVIDES](https://github.com/BennyGodwinM/AVIDES) (Aircraft Constraint Design) | sizing, configuration, masses and CG | `alder import avides` (available) |
-| [StokesFOAM](https://github.com/BennyGodwinM/StokesFOAM) (aerodynamics) | forces, coefficients, sectional loads | `alder import stokesfoam` (available) |
+| ORION (aerodynamics; formerly StokesFOAM) | forces, coefficients, sectional loads | `alder import stokesfoam` (available; command name kept until renamed in the CLI) |
 
 An importer never invents a value. What the source cannot supply is reported as a gap, which you
 close with a supplement file. After import, ALDER treats the result like a contract you wrote.
@@ -76,7 +76,7 @@ loads are reported **per component**, not only as a total.
 | Area | State |
 |---|---|
 | Input contract v0.1, validator, JSON/TOML, run manifest | Available (M0) |
-| AVIDES and StokesFOAM importers | Available |
+| AVIDES and ORION importers | Available |
 | V-n envelope (manoeuvre and gust) per CS/FAR 23 and 25, with clause citations | M1, next |
 | Wing root shear, bending moment and torque per critical case | M1, next |
 | FEA export: neutral nodal-load model, Nastran BDF, CalculiX; then all targets; wing box margin check | M2 |
@@ -121,7 +121,7 @@ alder import avides --project examples/avides/light_twin_far23.project.toml \
       --supplement examples/avides/light_twin_far23.supplement.toml -o contract.toml
 alder validate contract.toml
 
-# 3. Add StokesFOAM sectional loads to an existing contract
+# 3. Add ORION sectional loads to an existing contract
 alder import stokesfoam <export.toml|.json> --into contract.toml -o contract_with_aero.toml
 ```
 
