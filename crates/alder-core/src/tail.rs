@@ -106,6 +106,64 @@ pub(crate) fn x_ac_vertical(s: &Surface) -> (f64, f64) {
     )
 }
 
+/// Vertical-tail lateral gust cases, `L = Kgt Ude V a S / 498` (23.443(c)), at VC and VD with the given
+/// gust velocities (ft/s EAS) and clause text. Part 25 uses it as a preliminary rigid estimate.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn vertical_gust_cases(
+    c: &Contract,
+    vt: &Surface,
+    conds: &[Condition],
+    vc: (f64, f64),
+    vd: (f64, f64),
+    clause: &str,
+    cases: &mut Vec<TailCase>,
+    issues: &mut Vec<Issue>,
+) {
+    let (x_v, _) = x_ac_vertical(vt);
+    let (_, mac_v) = x_ac_vertical(vt);
+    let ar_v = vt.span_m * vt.span_m / vt.area_m2;
+    let a_v = helmbold_slope(ar_v);
+    let rho = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
+    for cond in conds {
+        let l_vt = x_v - cond.cg_m[0];
+        if l_vt <= 0.0 {
+            issues.push(issue(
+                Severity::Error,
+                "surfaces.vtail",
+                format!("fin is not aft of the CG in '{}'", cond.name),
+                "Check the fin position and the mass CG.",
+            ));
+            continue;
+        }
+        let (_, izz) = inertias(c, cond);
+        let k_gyr = (izz / cond.mass_kg).sqrt();
+        let w_lb = cond.mass_kg * G0 / 4.448_221_615_260_5;
+        let s_ft2 = vt.area_m2 / (M_PER_FT * M_PER_FT);
+        let mu =
+            2.0 * w_lb / (rho * m_to_ft(mac_v) * G0_FTS2 * a_v * s_ft2) * (k_gyr / l_vt).powi(2);
+        let kgt = 0.88 * mu / (5.3 + mu);
+        for (vname, v, ude) in [("VC", vc.0, vc.1), ("VD", vd.0, vd.1)] {
+            let l_lb = kgt * ude * ms_to_kt(v) * a_v * s_ft2 / 498.0;
+            let l_n = l_lb * 4.448_221_615_260_5;
+            for (sgn, tag) in [(1.0, "right"), (-1.0, "left")] {
+                cases.push(TailCase {
+                    label: format!("{} / {tag} lateral gust {vname}", cond.name),
+                    surface: vt.name.clone(),
+                    condition: cond.name.clone(),
+                    clause: clause.into(),
+                    v_eas_ms: v,
+                    n: 1.0,
+                    balancing_n: 0.0,
+                    increment_n: sgn * l_n,
+                    total_n: sgn * l_n,
+                    side_loaded_n: 0.0,
+                    side_opposite_n: 0.0,
+                });
+            }
+        }
+    }
+}
+
 pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
     if c.aircraft.cert_basis == CertBasis::Far25 {
         return crate::tail25::compute(c, wing);
@@ -274,49 +332,16 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
     }
 
     if let Some(vt) = vtail {
-        let (x_v, _) = x_ac_vertical(vt);
-        let (_, mac_v) = x_ac_vertical(vt);
-        let ar_v = vt.span_m * vt.span_m / vt.area_m2;
-        let a_v = helmbold_slope(ar_v);
-        let rho = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
-        for cond in &conds {
-            let l_vt = x_v - cond.cg_m[0];
-            if l_vt <= 0.0 {
-                issues.push(issue(
-                    Severity::Error,
-                    "surfaces.vtail",
-                    format!("fin is not aft of the CG in '{}'", cond.name),
-                    "Check the fin position and the mass CG.",
-                ));
-                continue;
-            }
-            let (_, izz) = inertias(c, cond);
-            let k_gyr = (izz / cond.mass_kg).sqrt();
-            let w_lb = cond.mass_kg * G0 / 4.448_221_615_260_5;
-            let s_ft2 = vt.area_m2 / (M_PER_FT * M_PER_FT);
-            let mu = 2.0 * w_lb / (rho * m_to_ft(mac_v) * G0_FTS2 * a_v * s_ft2)
-                * (k_gyr / l_vt).powi(2);
-            let kgt = 0.88 * mu / (5.3 + mu);
-            for (vname, v, ude) in [("VC", sp.vc_eas_ms, 50.0), ("VD", sp.vd_eas_ms, 25.0)] {
-                let l_lb = kgt * ude * ms_to_kt(v) * a_v * s_ft2 / 498.0;
-                let l_n = l_lb * 4.448_221_615_260_5;
-                for (sgn, tag) in [(1.0, "right"), (-1.0, "left")] {
-                    cases.push(TailCase {
-                        label: format!("{} / {tag} lateral gust {vname}", cond.name),
-                        surface: vt.name.clone(),
-                        condition: cond.name.clone(),
-                        clause: "23.443(a), (c)".into(),
-                        v_eas_ms: v,
-                        n: 1.0,
-                        balancing_n: 0.0,
-                        increment_n: sgn * l_n,
-                        total_n: sgn * l_n,
-                        side_loaded_n: 0.0,
-                        side_opposite_n: 0.0,
-                    });
-                }
-            }
-        }
+        vertical_gust_cases(
+            c,
+            vt,
+            &conds,
+            (sp.vc_eas_ms, 50.0),
+            (sp.vd_eas_ms, 25.0),
+            "23.443(a), (c)",
+            &mut cases,
+            &mut issues,
+        );
         assumptions.push("Vertical gust: K is the yaw radius of gyration from the mass items, l_vt the CG to fin quarter-chord distance; fin slope uses AR = height^2/area (no fuselage end-plate effect).".to_string());
     } else {
         issues.push(issue(

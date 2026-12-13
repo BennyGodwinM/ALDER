@@ -177,6 +177,15 @@ Off-centre point masses (an engine, a tip tank) relieve only the wing that carri
 difference appears as a net rolling moment at the root (`net_root_roll_moment_nm` in the JSON), which the fuselage reacts by
 inertia. Spanwise `spanwise` items are shared equally by both wings.
 
+## Part 25 tail loads
+
+`alder tail` with `cert_basis = "far25"` gives the horizontal-tail balancing load of every symmetric manoeuvre and gust case
+(25.331(a); sections 25.421 to 25.425 were removed from Part 25 and are absent from the printed 2017 text), the 25.427(b)
+unsymmetrical loading (100 % of the half-tail load on one side, 80 % on the other, for the largest up and down load of each
+condition) and a vertical-tail lateral gust. The lateral gust is a preliminary rigid quasi-static estimate: the Part 23
+formula of 23.443(c) with Ude = Uref (VC) and Uref/2 (VD) from 25.341(a)(5). It is not the dynamic analysis of 25.341, and the
+yaw manoeuvre of 25.351 is not modelled.
+
 ## Part 25 ground loads
 
 `alder ground` with `cert_basis = "far25"` applies 25.473-25.499 from the printed pages: the vertical ground reaction is
@@ -203,7 +212,7 @@ from the wing and tail loads. It reports, per case, shear and bending by station
 * **Vertical tail (Part 23)**: lateral shear, yaw bending and torsion for each `alder tail` vertical-tail case, with the
   airplane free body accelerated in sway, yaw and roll (point masses, no aerodynamic damping, axis at CG height).
 
-Part 25 gets the flight cases; its pressure, emergency-landing and lateral clauses are not implemented.
+Part 25 gets the flight cases and the lateral cases from the preliminary vertical-tail gust; its pressure and emergency-landing clauses are not implemented.
 
 ## User-defined envelope (military and special requirements)
 

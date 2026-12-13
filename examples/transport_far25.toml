@@ -36,6 +36,15 @@ taper = 0.4
 sweep_le_deg = 28.0
 root_le_m = [14.0, 0.0, 1.5]
 
+[[surfaces]]
+name = "vtail"
+kind = "vtail"
+area_m2 = 12.0
+span_m = 4.5
+taper = 0.5
+sweep_le_deg = 35.0
+root_le_m = [13.5, 0.0, 1.0]
+
 [speeds]
 vs1_eas_ms = 56.0
 va_eas_ms = 110.0

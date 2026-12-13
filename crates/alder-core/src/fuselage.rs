@@ -489,8 +489,8 @@ pub fn compute(
         issues.push(issue(
             Severity::Warning,
             "aircraft.cert_basis",
-            "no lateral fuselage cases: vertical-tail loads are implemented for far23 only",
-            "Use alder tail for Part 23 aeroplanes; Part 25 lateral loads need 25.351 and 25.427.",
+            "no lateral fuselage cases: no vertical-tail loads (needs a vtail surface and far23 or far25)",
+            "Add a surface of kind \"vtail\"; Part 25 lateral loads are a preliminary gust estimate (25.351 is not modelled).",
         ));
     }
 

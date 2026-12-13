@@ -88,6 +88,20 @@ fn far25_gets_balancing_and_unsymmetrical_cases() {
         .cases
         .iter()
         .any(|k| k.clause.starts_with("25.331") && k.total_n != 0.0));
+    // Vertical tail: preliminary lateral gust with Uref 56 ft/s at VC and half at VD.
+    let g: Vec<_> = t.cases.iter().filter(|k| k.surface == "vtail").collect();
+    assert!(g.len() >= 4 && g.iter().all(|k| k.clause.contains("preliminary")));
+    let vc = g
+        .iter()
+        .find(|k| k.label.contains("right lateral gust VC"))
+        .unwrap();
+    let vd = g
+        .iter()
+        .find(|k| k.label.contains("right lateral gust VD"))
+        .unwrap();
+    // Load is proportional to Ude V: VD/VC = 0.5 * VD speed / VC speed.
+    let want = 0.5 * c.speeds.vd_eas_ms / c.speeds.vc_eas_ms;
+    assert!((vd.total_n / vc.total_n - want).abs() < 1e-9);
 }
 
 #[test]
