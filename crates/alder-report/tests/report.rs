@@ -341,3 +341,29 @@ fn decimated_station_tables_keep_first_and_last() {
     assert_eq!(rows[0][0], "0.000");
     assert_eq!(rows[20][0], "1.000");
 }
+
+#[test]
+fn part_25_report_cites_part_25_not_part_23() {
+    let src = include_str!("../../../examples/transport_far25.toml");
+    let c = Contract::from_toml_str(src).unwrap();
+    let vn = alder_core::vn::compute(&c).expect("far25 example computes");
+    assert_eq!(vn.part, "25");
+    let mut loads = LoadsResults::default();
+    merge_missing(&mut loads, from_vn(&vn));
+    let m = RunManifest::new(src.as_bytes(), SCHEMA_VERSION);
+    let r = build(
+        &Input {
+            contract: &c,
+            manifest: &m,
+            results: Some(&loads),
+        },
+        &Options::default(),
+    );
+    let md = markdown(&r);
+    assert!(md.contains("25.337(b)"));
+    assert!(
+        !md.contains("23.337") && !md.contains("23.341") && !md.contains("23.333"),
+        "no Part 23 clause may appear in a Part 25 report"
+    );
+    assert!(md.contains("not a 25.341 means of compliance"));
+}
