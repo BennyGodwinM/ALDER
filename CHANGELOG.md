@@ -11,6 +11,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- Comprehensive README with badges and a project status and schedule section that a workflow regenerates hourly from the GitHub milestones, issues and `docs/roadmap.toml` (`scripts/readme_status.py`).
 - Optional StokesFOAM importer: `alder import stokesfoam <export> --into <contract> -o <out>` adds sectional loads from a `stokesfoam-to-alder` export to `aero.sectional`, with self-consistency notes and `estimated` provenance for unconverged cases.
 - Optional AVIDES importer: `alder import avides` reads AVIDES `solution.json` plus the project (and V-n JSON), or an `avides-to-alder` export, and writes a draft contract; missing fields are listed as gaps and closed with a `--supplement` file. Worked example and golden tests for `light_twin_far23` in `examples/avides/`.
 - User guide (mdBook) and Gantt roadmap built from GitHub milestones and issues, deployed to GitHub Pages on every merge to main and refreshed hourly. ALDER is documented as standalone, with AVIDES and StokesFOAM imports optional.
