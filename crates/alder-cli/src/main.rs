@@ -12,14 +12,18 @@ const USAGE: &str = "Usage:
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder tail <contract.toml|.json> [--json <out.json>]
+  alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import stokesfoam <export.toml|.json> --into <contract.toml> -o <out.toml>
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
              --cert-amendment <text>
+  alder fea <contract.toml|.json> --out <dir> [--format nastran,calculix,abaqus,ansys|all] [--level limit|ultimate]
+            [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
   alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
-               [--author <text>] [--date <text>] [--title <text>]";
+               [--author <text>] [--date <text>] [--title <text>]
+               [--fea nastran,calculix,abaqus,ansys|all] [--fea-level limit|ultimate]";
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Error: {msg}\n{USAGE}");
@@ -344,6 +348,8 @@ fn report_cmd(args: &[String]) -> i32 {
     };
     let (mut out, mut results, mut formats) = (None, None, String::from("all"));
     let mut opts = alder_report::Options::default();
+    let mut fea: Option<String> = None;
+    let mut fea_level = alder_fea::Level::Limit;
     let mut i = 1;
     while i < args.len() {
         let val = |i: usize| -> &String {
@@ -357,6 +363,11 @@ fn report_cmd(args: &[String]) -> i32 {
             "--author" => opts.author = Some(val(i).clone()),
             "--date" => opts.date = Some(val(i).clone()),
             "--title" => opts.title = Some(val(i).clone()),
+            "--fea" => fea = Some(val(i).clone()),
+            "--fea-level" => {
+                fea_level = alder_fea::Level::parse(val(i))
+                    .unwrap_or_else(|| usage_error("--fea-level is limit or ultimate"))
+            }
             other => usage_error(&format!("unknown argument '{other}'")),
         }
         i += 2;
@@ -433,6 +444,18 @@ fn report_cmd(args: &[String]) -> i32 {
                             .results
                             .extend(alder_report::wing_manifest_records(&w, est));
                         alder_report::add_wing(&mut loads, &w);
+                        if let Some(f) = &fea {
+                            match write_fea_for_report(&w, f, fea_level, &out) {
+                                Ok((exports, recs)) => {
+                                    loads.fea_exports.extend(exports);
+                                    manifest.results.extend(recs);
+                                }
+                                Err(e) => {
+                                    eprintln!("Error: {e}");
+                                    return 1;
+                                }
+                            }
+                        }
                     }
                     Err(issues) => {
                         eprintln!("Note: wing loads not included in the report:");
@@ -536,6 +559,78 @@ fn import_stokesfoam(args: &[String]) -> i32 {
             eprintln!("Error: {e}");
             1
         }
+    }
+}
+
+fn ground_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("ground needs a contract file")
+    };
+    let mut json_out = None;
+    let mut n_inertia = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            "--n-inertia" => {
+                n_inertia = Some(
+                    args.get(i + 1)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .unwrap_or_else(|| usage_error("--n-inertia needs a number")),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let g = match alder_core::ground::compute(&contract, n_inertia) {
+        Ok(g) => g,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&g.issues);
+    println!(
+        "Ground loads, limit: W = {:.0} N, descent {:.2} m/s (23.473(d)), n inertia {:.2} ({}), K = {:.3}",
+        g.weight_n, g.descent_velocity_ms, g.n_inertia, g.n_inertia_basis, g.k
+    );
+    println!("\n  case                                  leg           vertical N   drag N (aft)   side N  clause");
+    for k in &g.cases {
+        for l in &k.legs {
+            println!(
+                "  {:<38}{:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
+                k.label, l.leg, l.vertical_n, l.drag_n, l.side_n, k.clause
+            );
+        }
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::ground::to_json(&g)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
     }
 }
 
@@ -813,14 +908,184 @@ fn main() {
         Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
+        Some("ground") => std::process::exit(ground_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
         Some("import") => std::process::exit(import_cmd(&args[1..])),
         Some("report") => std::process::exit(report_cmd(&args[1..])),
+        Some("fea") => std::process::exit(fea_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
     }
+}
+
+/// `alder fea`: nodal loads for finite-element solvers, one load set per critical case.
+fn fea_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("fea needs a contract file")
+    };
+    let mut out = None;
+    let mut formats = "all".to_string();
+    let mut opts = alder_fea::Options::default();
+    let mut check = false;
+    let mut i = 1;
+    while i < args.len() {
+        let val = |i: usize| -> &String {
+            args.get(i + 1)
+                .unwrap_or_else(|| usage_error(&format!("{} needs a value", args[i])))
+        };
+        match args[i].as_str() {
+            "--out" => out = Some(val(i).clone()),
+            "--format" => formats = val(i).clone(),
+            "--level" => {
+                opts.level = alder_fea::Level::parse(val(i))
+                    .unwrap_or_else(|| usage_error("--level is limit or ultimate"))
+            }
+            "--segments" => {
+                opts.segments = val(i)
+                    .parse()
+                    .unwrap_or_else(|_| usage_error("--segments needs a whole number"))
+            }
+            "--first-node-id" => {
+                opts.first_node_id = val(i)
+                    .parse()
+                    .unwrap_or_else(|_| usage_error("--first-node-id needs a whole number"))
+            }
+            "--first-set-id" => {
+                opts.first_set_id = val(i)
+                    .parse()
+                    .unwrap_or_else(|_| usage_error("--first-set-id needs a whole number"))
+            }
+            "--check-model" => {
+                check = true;
+                i += 1;
+                continue;
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let Some(out) = out else {
+        usage_error("fea needs --out <dir>")
+    };
+    let fmts: Vec<alder_fea::Format> = if formats == "all" {
+        alder_fea::Format::ALL.to_vec()
+    } else {
+        formats
+            .split(',')
+            .map(|f| {
+                alder_fea::Format::parse(f.trim())
+                    .unwrap_or_else(|| usage_error(&format!("unknown FEA format '{f}'")))
+            })
+            .collect()
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let model = match alder_fea::from_wing(&w, &opts) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    match alder_fea::write_files(&model, &fmts, std::path::Path::new(&out), check) {
+        Ok(files) => {
+            for f in files {
+                println!("{}\t{}\t{}", f.format.id(), f.path.display(), f.sha256);
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            1
+        }
+    }
+}
+
+/// Write the FEA files next to the report and describe them for the report and the manifest.
+fn write_fea_for_report(
+    w: &alder_core::wing::WingLoads,
+    formats: &str,
+    level: alder_fea::Level,
+    out: &str,
+) -> Result<
+    (
+        Vec<alder_report::FeaExport>,
+        Vec<alder_core::manifest::ResultRecord>,
+    ),
+    String,
+> {
+    let fmts: Vec<alder_fea::Format> = if formats == "all" {
+        alder_fea::Format::ALL.to_vec()
+    } else {
+        formats
+            .split(',')
+            .map(|f| {
+                alder_fea::Format::parse(f.trim()).ok_or_else(|| {
+                    format!(
+                        "unknown FEA format '{f}'. Use nastran, calculix, abaqus, ansys or all."
+                    )
+                })
+            })
+            .collect::<Result<_, _>>()?
+    };
+    let model = alder_fea::from_wing(
+        w,
+        &alder_fea::Options {
+            level,
+            ..Default::default()
+        },
+    )?;
+    let files = alder_fea::write_files(&model, &fmts, std::path::Path::new(out), false)?;
+    let mut exports = Vec::new();
+    let mut recs = Vec::new();
+    for f in files {
+        let name = f
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let verification = match f.format {
+            alder_fea::Format::CalculixInp => "statically equivalent to the wing loads (tested); the card syntax was run in CalculiX 2.21 with --check-model; this file itself was not run",
+            alder_fea::Format::NastranBdf => "statically equivalent to the wing loads (tested); not run in a Nastran-family solver",
+            _ => "statically equivalent to the wing loads (tested); not run in this solver",
+        };
+        recs.push(alder_core::manifest::ResultRecord {
+            id: format!("fea.{}", f.format.id()),
+            source: "ALDER nodal-load model on the elastic axis (alder-fea)".into(),
+            uses_estimated_inputs: false,
+            verification: verification.into(),
+        });
+        exports.push(alder_report::FeaExport {
+            format: f.format.id().into(),
+            file: name,
+            sha256: f.sha256,
+        });
+    }
+    Ok((exports, recs))
 }
 
 fn fmt(v: &alder_core::update::Version) -> String {
