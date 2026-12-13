@@ -1,0 +1,390 @@
+//! Validator. Every issue names the field path and the next action.
+
+use super::types::*;
+use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    Warning,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Issue {
+    pub severity: Severity,
+    pub path: String,
+    pub message: String,
+    /// What the user should do next.
+    pub action: String,
+}
+
+struct V(Vec<Issue>);
+
+impl V {
+    fn err(
+        &mut self,
+        path: impl Into<String>,
+        message: impl Into<String>,
+        action: impl Into<String>,
+    ) {
+        self.0.push(Issue {
+            severity: Severity::Error,
+            path: path.into(),
+            message: message.into(),
+            action: action.into(),
+        });
+    }
+    fn warn(
+        &mut self,
+        path: impl Into<String>,
+        message: impl Into<String>,
+        action: impl Into<String>,
+    ) {
+        self.0.push(Issue {
+            severity: Severity::Warning,
+            path: path.into(),
+            message: message.into(),
+            action: action.into(),
+        });
+    }
+    /// Reject NaN, infinities and non-positive values.
+    fn pos(&mut self, path: &str, x: f64, unit: &str) {
+        if !(x.is_finite() && x > 0.0) {
+            self.err(
+                path,
+                format!("must be a finite number greater than 0 {unit}, got {x}"),
+                format!("Set {path} to a positive value in {unit}."),
+            );
+        }
+    }
+    fn finite3(&mut self, path: &str, p: [f64; 3]) {
+        if p.iter().any(|v| !v.is_finite()) {
+            self.err(
+                path,
+                "position has a non-finite component",
+                format!("Give {path} as three finite numbers [x, y, z] in metres."),
+            );
+        }
+    }
+}
+
+fn major(v: &str) -> Option<&str> {
+    v.split('.').next()
+}
+
+/// Validate a contract. No issue with severity `Error` means the contract can be used.
+pub fn validate(c: &Contract) -> Vec<Issue> {
+    let mut v = V(Vec::new());
+
+    if major(&c.schema_version) != major(super::SCHEMA_VERSION) {
+        v.err(
+            "schema_version",
+            format!(
+                "'{}' is not supported; this build reads {}",
+                c.schema_version,
+                super::SCHEMA_VERSION
+            ),
+            "Regenerate the file with a matching producer, or upgrade ALDER.",
+        );
+    }
+    if c.frame.axes != default_axes() {
+        v.err(
+            "frame.axes",
+            format!(
+                "'{}' is not supported; the contract fixes x aft, y right, z up",
+                c.frame.axes
+            ),
+            "Convert positions to x aft, y right, z up and set axes = \"x_aft_y_right_z_up\".",
+        );
+    }
+    if c.aircraft.name.trim().is_empty() {
+        v.err(
+            "aircraft.name",
+            "is empty",
+            "Give the aircraft a name; it is written into every result.",
+        );
+    }
+    v.pos("aircraft.mtow_kg", c.aircraft.mtow_kg, "kg");
+    if c.aircraft.cert_basis != CertBasis::None
+        && c.aircraft
+            .cert_amendment
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+    {
+        v.err(
+            "aircraft.cert_amendment",
+            "is required when a certification basis is set",
+            "Name the amendment, e.g. \"Amdt 23-64\"; clause numbers differ between amendments.",
+        );
+    }
+
+    // Surfaces.
+    let mut names = HashSet::new();
+    for (i, s) in c.surfaces.iter().enumerate() {
+        let p = format!("surfaces[{i}]");
+        if !names.insert(s.name.clone()) {
+            v.err(
+                format!("{p}.name"),
+                format!("'{}' is used twice", s.name),
+                "Surface names must be unique; results refer to them.",
+            );
+        }
+        v.pos(&format!("{p}.area_m2"), s.area_m2, "m2");
+        v.pos(&format!("{p}.span_m"), s.span_m, "m");
+        if !(s.taper.is_finite() && s.taper > 0.0 && s.taper <= 1.5) {
+            v.err(
+                format!("{p}.taper"),
+                format!("{} is outside (0, 1.5]", s.taper),
+                "Taper is tip chord over root chord.",
+            );
+        }
+        if !(s.sweep_le_deg.is_finite() && s.sweep_le_deg.abs() < 80.0) {
+            v.err(
+                format!("{p}.sweep_le_deg"),
+                format!("{} is outside (-80, 80) degrees", s.sweep_le_deg),
+                "Give the leading-edge sweep in degrees.",
+            );
+        }
+        v.finite3(&format!("{p}.root_le_m"), s.root_le_m);
+        if let Some(e) = s.elastic_axis_frac {
+            if !(0.0..=1.0).contains(&e) {
+                v.err(
+                    format!("{p}.elastic_axis_frac"),
+                    format!("{e} is outside 0..1"),
+                    "Give the elastic axis as a fraction of local chord.",
+                );
+            }
+        }
+    }
+    if !c.surfaces.iter().any(|s| s.kind == SurfaceKind::Wing) {
+        v.err(
+            "surfaces",
+            "no surface of kind \"wing\"",
+            "Add the wing; every stage-1 load case needs it.",
+        );
+    }
+
+    // Fuselage.
+    if let Some(f) = &c.fuselage {
+        v.pos("fuselage.length_m", f.length_m, "m");
+        v.pos("fuselage.max_width_m", f.max_width_m, "m");
+        v.pos("fuselage.max_height_m", f.max_height_m, "m");
+        if f.pressurised {
+            match f.delta_p_pa {
+                Some(d) if d.is_finite() && d > 0.0 => {}
+                _ => v.err(
+                    "fuselage.delta_p_pa",
+                    "is required and must be positive when pressurised",
+                    "Give the limit cabin differential pressure in Pa.",
+                ),
+            }
+        }
+        if f.stations.windows(2).any(|w| w[1].x_m <= w[0].x_m) {
+            v.err(
+                "fuselage.stations",
+                "x_m must be strictly increasing",
+                "Sort the stations from nose to tail with no duplicates.",
+            );
+        }
+    }
+
+    // Speeds.
+    let s = &c.speeds;
+    v.pos("speeds.vs1_eas_ms", s.vs1_eas_ms, "m/s");
+    v.pos("speeds.vc_eas_ms", s.vc_eas_ms, "m/s");
+    v.pos("speeds.vd_eas_ms", s.vd_eas_ms, "m/s");
+    if s.vc_eas_ms <= s.vs1_eas_ms {
+        v.err(
+            "speeds.vc_eas_ms",
+            "must exceed vs1_eas_ms",
+            "Check the speeds are equivalent airspeeds in m/s, not knots.",
+        );
+    }
+    if s.vd_eas_ms < s.vc_eas_ms {
+        v.err(
+            "speeds.vd_eas_ms",
+            "must be at least vc_eas_ms",
+            "Vd is the design dive speed, normally 1.25 to 1.5 Vc.",
+        );
+    }
+    if let Some(va) = s.va_eas_ms {
+        if va < s.vs1_eas_ms || va > s.vd_eas_ms {
+            v.err(
+                "speeds.va_eas_ms",
+                "must lie between vs1 and vd",
+                "Check units (m/s) and the value.",
+            );
+        }
+    }
+    if !s.design_altitude_m.is_finite() || !(-500.0..=20_000.0).contains(&s.design_altitude_m) {
+        v.err(
+            "speeds.design_altitude_m",
+            "is outside -500..20000 m",
+            "Give the design altitude in metres.",
+        );
+    }
+    if s.vs1_eas_ms > 150.0 || s.vd_eas_ms > 500.0 {
+        v.warn(
+            "speeds",
+            "values look like knots, not m/s",
+            "Confirm the speeds are in m/s.",
+        );
+    }
+
+    // Aero.
+    if let Some(a) = &c.aero {
+        v.pos("aero.cl_max_clean", a.cl_max_clean, "(dimensionless)");
+        v.pos("aero.cl_alpha_per_rad", a.cl_alpha_per_rad, "per rad");
+        if a.cl_alpha_per_rad > 12.6 {
+            v.warn("aero.cl_alpha_per_rad", "exceeds the 2 pi (about 6.3) 2-D limit by a wide margin; looks like per degree mistaken for per rad", "Check units: this field is per radian.");
+        }
+        for (i, d) in a.sectional.iter().enumerate() {
+            let p = format!("aero.sectional[{i}]");
+            if !c.surfaces.iter().any(|s| s.name == d.surface) {
+                v.err(
+                    format!("{p}.surface"),
+                    format!("'{}' is not a surface in this contract", d.surface),
+                    "Use the exact surface name.",
+                );
+            }
+            if d.eta.len() != d.cl_c_over_cref.len() || d.eta.len() < 2 {
+                v.err(
+                    format!("{p}.eta"),
+                    "eta and cl_c_over_cref must have the same length, at least 2",
+                    "Provide one value per span station.",
+                );
+            }
+            if d.eta.windows(2).any(|w| w[1] <= w[0])
+                || d.eta.iter().any(|e| !(0.0..=1.0).contains(e))
+            {
+                v.err(
+                    format!("{p}.eta"),
+                    "must be strictly increasing within 0..1",
+                    "Stations are fractions of semi-span from root to tip.",
+                );
+            }
+            if !d.cm_c4.is_empty() && d.cm_c4.len() != d.eta.len() {
+                v.err(
+                    format!("{p}.cm_c4"),
+                    "length differs from eta",
+                    "Give cm_c4 per station or leave it empty.",
+                );
+            }
+        }
+    } else {
+        v.warn("aero", "missing", "Needed for the V-n envelope (cl_alpha) and span loading; add it from AVIDES or a tool run.");
+    }
+
+    // Mass.
+    if c.mass.items.is_empty() {
+        v.err(
+            "mass.items",
+            "no mass items",
+            "Add at least the structure, powerplant, payload and fuel items with positions.",
+        );
+    }
+    for (i, m) in c.mass.items.iter().enumerate() {
+        let p = format!("mass.items[{i}]");
+        if !(m.mass_kg.is_finite() && m.mass_kg >= 0.0) {
+            v.err(
+                format!("{p}.mass_kg"),
+                format!("{} is not a finite non-negative mass", m.mass_kg),
+                "Masses are in kg.",
+            );
+        }
+        v.finite3(&format!("{p}.position_m"), m.position_m);
+        if m.name.trim().is_empty() {
+            v.err(
+                format!("{p}.name"),
+                "is empty",
+                "Name every item; load cases list them.",
+            );
+        }
+    }
+    let total: f64 = c.mass.items.iter().map(|m| m.mass_kg).sum();
+    if c.aircraft.mtow_kg > 0.0 && total > 0.0 {
+        let r = (total - c.aircraft.mtow_kg) / c.aircraft.mtow_kg;
+        if r.abs() > 0.02 {
+            v.warn("mass.items", format!("items sum to {total:.1} kg, {:.1}% from mtow_kg", r * 100.0), "Add the missing items or correct MTOW; if variable items are not all included at MTOW this is expected.");
+        }
+    }
+    let mut cond_names = HashSet::new();
+    for (i, k) in c.mass.conditions.iter().enumerate() {
+        let p = format!("mass.conditions[{i}]");
+        if !cond_names.insert(k.name.clone()) {
+            v.err(
+                format!("{p}.name"),
+                format!("'{}' is used twice", k.name),
+                "Loading condition names must be unique.",
+            );
+        }
+        v.pos(&format!("{p}.mass_kg"), k.mass_kg, "kg");
+        v.finite3(&format!("{p}.cg_m"), k.cg_m);
+        if k.mass_kg > c.aircraft.mtow_kg * 1.001 {
+            v.err(
+                format!("{p}.mass_kg"),
+                "exceeds mtow_kg",
+                "A loading condition cannot exceed MTOW; raise MTOW or fix the mass.",
+            );
+        }
+    }
+    if c.mass.conditions.is_empty() {
+        v.warn("mass.conditions", "none given", "Stage-1 cases need at least MTOW with forward and aft CG; generate them in ALDER or add them.");
+    }
+
+    // Propulsion.
+    for (i, p) in c.propulsion.iter().enumerate() {
+        v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
+        v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");
+    }
+
+    // Structure.
+    if let Some(st) = &c.structure {
+        if !(st.ultimate_factor.is_finite() && st.ultimate_factor >= 1.0) {
+            v.err(
+                "structure.ultimate_factor",
+                "must be at least 1.0",
+                "The ultimate factor on limit is normally 1.5.",
+            );
+        }
+        for (i, m) in st.materials.iter().enumerate() {
+            let p = format!("structure.materials[{i}]");
+            if m.allowable_source.trim().is_empty() {
+                v.err(format!("{p}.allowable_source"), "is empty", "Cite the source of the allowables (e.g. MMPDS table); unsourced allowables are not accepted.");
+            }
+            v.pos(&format!("{p}.youngs_modulus_pa"), m.youngs_modulus_pa, "Pa");
+            v.pos(&format!("{p}.yield_pa"), m.yield_pa, "Pa");
+            if m.ultimate_pa < m.yield_pa {
+                v.err(
+                    format!("{p}.ultimate_pa"),
+                    "is below yield_pa",
+                    "Check the allowables.",
+                );
+            }
+        }
+    }
+
+    // Provenance.
+    if c.provenance.is_empty() {
+        v.warn(
+            "provenance",
+            "empty",
+            "Add an entry per producing tool so results trace back to their sources.",
+        );
+    }
+    for (i, p) in c.provenance.iter().enumerate() {
+        if p.basis == Basis::Estimated {
+            v.warn(
+                format!("provenance[{i}]"),
+                format!("'{}' is estimated", p.covers),
+                "Reports will flag results that use this section as estimated.",
+            );
+        }
+    }
+
+    let mut out = v.0;
+    out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.path.cmp(&b.path)));
+    out
+}
