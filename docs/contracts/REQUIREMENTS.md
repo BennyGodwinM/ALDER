@@ -16,8 +16,13 @@ night at midnight (America/Los_Angeles) and whenever a requirement changes.
 - Reasons are ALDER's. Where a number or equation comes from a source page, the source is named
   where it is used, not here.
 
-Last refreshed: 2026-12-13 (first version). Verified against: ALDER main after PR 22; AVIDES list of
-2026-12-13; ORION list of 2026-12-13. Not verified: nothing here was run against a real AVIDES or ORION
+`contracts/interface-contracts.md` is a different file: the contracts session manages it and lists work
+items for ALDER's agent. This file is ALDER's own statement of what it provides and needs. Where an item
+appears in both, the status here follows the evidence (merged code), and the managed file's own status
+column is updated by ALDER's agent when its pull request merges.
+
+Last refreshed: 2026-12-13 (first version). Verified against: ALDER main after PR 21 (schema 0.2); AVIDES
+list of 2026-12-13; ORION list of 2026-12-13. Not verified: nothing here was run against a real AVIDES or ORION
 export, because neither exporter exists.
 
 ## 1. What ALDER provides
@@ -26,13 +31,14 @@ export, because neither exporter exists.
 |---|---|---|---|---|
 | AL-01 | Native input contract (TOML or JSON), `alder validate`, fixed SI units and axes, every error names a field and the next step | ALDER must work standalone and be robust enough for industry use; a hand-written file is the primary input | P1 | complete (M0) |
 | AL-02 | Run manifest: SHA-256 of the exact input, ALDER and schema versions | A result must trace to its exact input | P1 | complete (M0) |
-| AL-03 | JSON Schema generated from the Rust types, a vendored copy with golden examples in `contracts/alder-contract/`, tests that keep them equal | The schema and the code that reads files cannot drift; other tools can validate before sending | P1 | in progress (PR 21) |
-| AL-04 | CI check that the vendored schema equals the released copy in interface-contracts | Detects drift between ALDER and the contracts session's copy | P2 | in progress. It skips with a warning until the secret `CONTRACTS_READ_TOKEN` exists |
+| AL-03 | JSON Schema generated from the Rust types by one generator (`alder schema`, `Contract::json_schema_string`), a vendored copy (schema, VERSION, golden examples) in `contracts/alder-contract/`, tests that keep copy and types equal | The schema and the code that reads files cannot drift; other tools can validate before sending | P1 | complete (PR 21, schema 0.2.0 vendored) |
+| AL-04 | CI check that the vendored schema and VERSION equal the released copy in interface-contracts (tag `alder-contract-v<VERSION>`) | Detects drift between ALDER and the contracts session's copy | P2 | in progress. It skips with a warning until the secret `CONTRACTS_READ_TOKEN` exists, and the 0.2.0 tag must be published by the contracts session |
 | AL-05 | AVIDES importer (`alder import avides`): reads today's files or an `avides-to-alder` export, writes a draft contract and lists gaps; never invents a value | ALDER reuses sizing and mass data without making AVIDES a dependency | P1 | complete |
-| AL-06 | ORION importer for sectional loads, `alder import orion` (alias `alder import stokesfoam` kept) | Spanwise loads for wing root shear and bending; the tool was renamed | P2 | in progress (rename, see section 4) |
-| AL-07 | V-n envelope and wing root shear, bending and torque per critical case, with clause citations | First milestone | P1 | open (M1) |
+| AL-06 | ORION importer for sectional loads, `alder import orion` (alias `alder import stokesfoam` kept, prints a notice); accepts `producer.tool` `ORION` and `StokesFOAM` | Spanwise loads for wing root shear and bending; the tool was renamed | P2 | in progress (ALDER PR 38) |
+| AL-07 | V-n envelope (`alder vn`) and wing spanwise loads with root shear, bending and torque per critical case (`alder loads`), with clause citations | First milestone | P1 | complete on main for Part 23 and Part 25 as of 2026-12-13; checking against hand calculations and real aircraft data is not part of this file |
 | AL-08 | Per-component load breakdown | A project requirement: loads are reported by component | P2 | open |
 | AL-09 | FEA load export to all targets | Project requirement; later milestones | P3 | open |
+| AL-10 | Contract 0.2.0 (additive): `spanwise = { surface, eta_start, eta_end }` on mass items; `cm_ac` on surfaces | Wing root bending and torsion need the mass distribution along the span (wing structure and fuel relieve the root bending moment) and the section pitching moment, which neither AVIDES nor ORION carries | P1 | complete (ALDER PR 26, schema 0.2). The contracts session must publish `alder-contract` 0.2.0; older ALDER readers (0.1) reject 0.2 files by the reading rule |
 
 ## 2. What ALDER needs from AVIDES (exchange `avides-to-alder`)
 
@@ -88,9 +94,10 @@ ALDER does not edit interface-contracts. These are what ALDER needs the contract
 
 | ID | Requirement | Why | ALDER priority | Status |
 |---|---|---|---|---|
-| CR-01 | Rename `stokesfoam-to-alder` to `orion-to-alder`; `producer.tool` is the constant `ORION`. ALDER accepts both `ORION` and `StokesFOAM` until the contracts session retires the old value (ORN-10 suggested one minor version of overlap) | StokesFOAM was renamed ORION. A proposal exists in interface-contracts PR 14, left as it was written | P1 | proposed |
+| CR-01 | Rename `stokesfoam-to-alder` to `orion-to-alder`; `producer.tool` is the constant `ORION`. ALDER accepts both `ORION` and `StokesFOAM` until the contracts session retires the old value (ORN-10 suggested one minor version of overlap) | StokesFOAM was renamed ORION. The contracts session lists `orion-to-alder` 0.1.0 as stable. interface-contracts PR 14 (opened by this thread at about 07:55 UTC, before Benny's rule against writing to other repositories) is left untouched for the contracts session to merge, reuse or close | P1 | in progress. ALDER side is PR 38 |
 | CR-02 | `avides-to-alder` 0.2.0, additive: optional `geometry`, `balance`, `aero.cl_alpha_per_rad`, `loads.vb_eas_ms` | AV-06, AV-07, AV-08, AV-09 need somewhere to go | P1 | proposed |
 | CR-03 | `alder-contract` 0.1.1 released (the omitted `[frame]` default fix) | The generated schema must match the merged types | P1 | complete |
+| CR-06 | Publish `alder-contract` 0.2.0 matching `contracts/alder-contract/schema.json` here (minor: `spanwise`, `cm_ac`) | ALDER 0.2 reads and writes these fields; CI compares against the released tag | P1 | open |
 | CR-04 | Keep the exchange contracts free of anything ALDER would have to infer: every default is stated, every gap is listed | ALDER never invents a value | P1 | complete (as of 0.1.x) |
 | CR-05 | A contract version registry ALDER can pin: ALDER pins `alder-contract` 0.1, `orion-to-alder` 0.1 | A reader accepts the same major with an equal or older minor | P2 | complete (registry exists) |
 
@@ -123,6 +130,9 @@ Nothing removed yet.
 | 2026-12-13 | CR-01 added from ORN-10 | The tool was renamed; the contract field is the contracts session's to change |
 | 2026-12-13 | CR-03 marked complete | `alder-contract` 0.1.1 was released after the Frame default fix |
 | 2026-12-13 | `stokesfoam-to-alder` renamed `orion-to-alder` throughout; old importer name kept as an alias | The tool was renamed ORION |
+| 2026-12-13 | AL-10 and CR-06 added (schema 0.2: `spanwise`, `cm_ac`) | Wing root bending and torsion need the span-wise mass distribution and the section pitching moment (ALDER PR 26) |
+| 2026-12-13 | AL-03 set to complete; AL-07 set to complete | PR 21 merged with one generator; `alder vn` and `alder loads` are on main |
+| 2026-12-13 | CR-01 note: interface-contracts PR 14 left for the contracts session | Benny's rule: ALDER is the only repository this work writes to |
 
 ## 8. How this file is refreshed
 
