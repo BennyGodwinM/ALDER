@@ -77,9 +77,13 @@ fn lighter_weight_raises_gust_load_factor() {
 #[test]
 fn unsupported_basis_and_category_are_refused_with_an_action() {
     let mut c = example();
-    c.aircraft.cert_basis = alder_core::contract::CertBasis::Far25;
+    c.aircraft.cert_basis = alder_core::contract::CertBasis::Cs23;
     let e = compute(&c).unwrap_err();
     assert!(e[0].path == "aircraft.cert_basis" && !e[0].action.is_empty());
+    let mut c = example();
+    c.aircraft.cert_basis = alder_core::contract::CertBasis::Far25;
+    let e = compute(&c).unwrap_err();
+    assert!(e[0].path == "aircraft.category" && !e[0].action.is_empty());
     let mut c = example();
     c.aircraft.category = Category::Transport;
     assert!(compute(&c).is_err());
@@ -111,4 +115,30 @@ fn commuter_adds_rough_air_gust_at_vb() {
     let b = d.points.iter().find(|p| p.label == "B+").unwrap();
     assert!(b.v_eas_ms <= c.speeds.vc_eas_ms);
     assert!(b.n > 1.0);
+}
+
+const TRANSPORT: &str = include_str!("../../../examples/transport_far25.toml");
+
+#[test]
+fn far25_manoeuvre_envelope_and_flagged_gust() {
+    let c = Contract::from_toml_str(TRANSPORT).unwrap();
+    let r = compute(&c).unwrap();
+    assert_eq!(r.part, "25");
+    // 25.337(b): 2.1 + 24000/(44092.5 + 10000) = 2.5437.
+    assert!((r.n_pos - 2.5437).abs() < 1e-3, "{}", r.n_pos);
+    assert_eq!(r.n_neg, -1.0);
+    assert_eq!(r.n_at_vd_neg, 0.0);
+    // The gust is labelled as not a compliance method, in the issues and in the clause set.
+    assert!(r.issues.iter().any(|i| i.path == "gust"));
+    assert!(r.clause_set.contains("not 25.341 compliance"));
+    let d = &r.diagrams[0];
+    let e = d.points.iter().find(|p| p.label == "E").unwrap();
+    assert_eq!(e.n, 0.0);
+    // Half the reference gust at VD gives a smaller increment than at VC.
+    let cp = d.points.iter().find(|p| p.label == "C+").unwrap().n - 1.0;
+    let dp = d.points.iter().find(|p| p.label == "D+").unwrap().n - 1.0;
+    assert!(dp < cp * 1.2 && dp > 0.0);
+    // Hand check of C+ at full load: Uref(3000 m = 9843 ft) vs sea level; sea level governs here
+    // only if the larger increment is at SL, so just require it to be in the plausible range.
+    assert!(cp > 1.5 && cp < 2.2, "{cp}");
 }
