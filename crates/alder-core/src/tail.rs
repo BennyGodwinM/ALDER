@@ -1,0 +1,373 @@
+//! Horizontal and vertical tail loads, 14 CFR Part 23 (legacy detailed text, Amdt 23-48).
+//!
+//! Every formula was read from the printed pages of the 1 Jan 2017 edition of 14 CFR (govinfo
+//! PDF, pp. 226-229), not from OCR text:
+//! * 23.421 balancing load, no pitching acceleration (moment balance about the CG).
+//! * 23.423(b) checked manoeuvre above VA: nose-up `n = 1.0`, angular acceleration
+//!   `+39 nm/V (nm - 1.5)` rad/s2; nose-down `n = nm`, `-39 nm/V (nm - 1.5)`; V in knots; the total is
+//!   the balancing load at V and n plus the increment `Iyy * accel / arm`.
+//! * 23.425(d) gust: `dL = Kg Ude V a_ht S_ht (1 - de/da) / 498` (lb, kt, ft/s, ft2).
+//! * 23.427(b) unsymmetrical loading: 100 % of the load on one side, `100 - 10 (n - 1)` percent
+//!   (at most 80) on the other.
+//! * 23.443(c) vertical gust: `L = Kgt Ude V a_vt S_vt / 498`, `Kgt = 0.88 mu/(5.3 + mu)`,
+//!   `mu = 2W/(rho c a g S) (K/l)^2`.
+//!
+//! Not modelled: the abrupt pitch-control manoeuvre of 23.423(a) and the rudder and yaw manoeuvres
+//! of 23.441 (they need control-surface effectiveness data), 23.445 fins, and flap conditions.
+//! Estimates that are not in the regulation are listed in `assumptions` and as warnings.
+
+use crate::atmosphere::isa;
+use crate::contract::{CertBasis, Contract, Issue, Severity, Surface, SurfaceKind};
+use crate::loading::{conditions, Condition};
+use crate::units::*;
+use crate::vn::{gust_load_factor_us, VnResult};
+use crate::wing::{balancing_tail_load, WingLoads};
+use std::f64::consts::PI;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TailCase {
+    pub label: String,
+    pub surface: String,
+    pub condition: String,
+    pub clause: String,
+    pub v_eas_ms: f64,
+    pub n: f64,
+    /// Balancing (steady) part of the load, N, up (horizontal) or toward +y (vertical).
+    pub balancing_n: f64,
+    /// Manoeuvre or gust increment, N.
+    pub increment_n: f64,
+    pub total_n: f64,
+    /// Load on the more heavily loaded side and the opposite side (23.427), horizontal only.
+    pub side_loaded_n: f64,
+    pub side_opposite_n: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TailLoads {
+    pub cases: Vec<TailCase>,
+    pub assumptions: Vec<String>,
+    pub issues: Vec<Issue>,
+}
+
+fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<String>) -> Issue {
+    Issue {
+        severity: sev,
+        path: path.into(),
+        message: msg.into(),
+        action: act.into(),
+    }
+}
+
+/// Helmbold lift-curve slope per radian of a surface with the given aspect ratio and half-chord sweep.
+pub fn helmbold_slope(ar: f64) -> f64 {
+    2.0 * PI * ar / (2.0 + (4.0 + ar * ar).sqrt())
+}
+
+/// Pitch (Iyy) and yaw (Izz) inertia about the CG of a condition, kg m2, from the mass items
+/// (own inertia where given, otherwise point masses, which under-estimates).
+pub fn inertias(c: &Contract, cond: &Condition) -> (f64, f64) {
+    let (mut iyy, mut izz) = (0.0, 0.0);
+    for &i in &cond.item_indices {
+        let it = &c.mass.items[i];
+        let d = [
+            it.position_m[0] - cond.cg_m[0],
+            it.position_m[1] - cond.cg_m[1],
+            it.position_m[2] - cond.cg_m[2],
+        ];
+        iyy += it.mass_kg * (d[0] * d[0] + d[2] * d[2]);
+        izz += it.mass_kg * (d[0] * d[0] + d[1] * d[1]);
+        if let Some(own) = it.inertia_kgm2 {
+            iyy += own[1];
+            izz += own[2];
+        }
+    }
+    (iyy, izz)
+}
+
+fn x_ac_horizontal(s: &Surface) -> (f64, f64) {
+    let l = s.taper;
+    let cr = 2.0 * s.area_m2 / (s.span_m * (1.0 + l));
+    let mac = 2.0 / 3.0 * cr * (1.0 + l + l * l) / (1.0 + l);
+    let y_mac = s.span_m / 6.0 * (1.0 + 2.0 * l) / (1.0 + l);
+    (
+        s.root_le_m[0] + y_mac * s.sweep_le_deg.to_radians().tan() + 0.25 * mac,
+        mac,
+    )
+}
+
+fn x_ac_vertical(s: &Surface) -> (f64, f64) {
+    let l = s.taper;
+    let cr = 2.0 * s.area_m2 / (s.span_m * (1.0 + l));
+    let mac = 2.0 / 3.0 * cr * (1.0 + l + l * l) / (1.0 + l);
+    let z_mac = s.span_m / 3.0 * (1.0 + 2.0 * l) / (1.0 + l);
+    (
+        s.root_le_m[0] + z_mac * s.sweep_le_deg.to_radians().tan() + 0.25 * mac,
+        mac,
+    )
+}
+
+pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis != CertBasis::Far23 {
+        return Err(vec![issue(
+            Severity::Error,
+            "aircraft.cert_basis",
+            "tail loads are implemented for far23 only",
+            "Use cert_basis = \"far23\"; Part 25 tail loads are on the roadmap.",
+        )]);
+    }
+    let mut issues = vec![issue(
+        Severity::Warning,
+        "tail",
+        "23.423(a) abrupt pitch control, 23.441 rudder and yaw manoeuvres and 23.445 fins are not modelled",
+        "These need control-surface effectiveness and rudder data that the contract does not carry yet.",
+    )];
+    let mut assumptions = vec![
+        "Loads are limit loads. Horizontal loads are positive up, vertical loads toward +y.".to_string(),
+        "Tail lift-curve slopes use the Helmbold formula from the aspect ratio (estimated, 23.425(d) and 23.443(c) 'a').".to_string(),
+        "Downwash factor 1 - de/da with de/da = 2 a_wing / (pi AR_wing) (estimated).".to_string(),
+        "Pitch and yaw inertia come from the mass items about the CG, point masses unless an item gives its own inertia (an under-estimate otherwise).".to_string(),
+        "Vertical gust uses sea-level density and Ude at VC 50 ft/s and VD 25 ft/s (23.333(c)).".to_string(),
+    ];
+    let wing_s = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == SurfaceKind::Wing)
+        .ok_or_else(|| {
+            vec![issue(
+                Severity::Error,
+                "surfaces",
+                "no wing",
+                "Add the wing to [[surfaces]].",
+            )]
+        })?;
+    let aero = c.aero.as_ref().ok_or_else(|| {
+        vec![issue(
+            Severity::Error,
+            "aero",
+            "missing",
+            "Add [aero] with cl_alpha_per_rad.",
+        )]
+    })?;
+    let a_w = aero.cl_alpha_per_rad;
+    let ar_w = wing_s.span_m * wing_s.span_m / wing_s.area_m2;
+    let one_minus_de = (1.0 - 2.0 * a_w / (PI * ar_w)).max(0.1);
+    let cbar_w = wing_s.area_m2 / wing_s.span_m;
+    let conds: Vec<Condition> = conditions(c);
+    let htail = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail);
+    let vtail = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail);
+    let sp = &c.speeds;
+    let nm = vn.n_pos;
+    let va = sp.va_eas_ms.unwrap_or_else(|| {
+        vn.diagrams
+            .first()
+            .and_then(|d| d.points.iter().find(|p| p.label == "A"))
+            .map_or(sp.vc_eas_ms * 0.7, |p| p.v_eas_ms)
+    });
+    let mut cases = Vec::new();
+
+    if let Some(ht) = htail {
+        let (x_t, _) = x_ac_horizontal(ht);
+        let ar_t = ht.span_m * ht.span_m / ht.area_m2;
+        let a_t = helmbold_slope(ar_t);
+        for cond in &conds {
+            let arm = x_t - cond.cg_m[0];
+            if arm <= 0.0 {
+                issues.push(issue(
+                    Severity::Error,
+                    "surfaces.htail",
+                    format!("tail is not aft of the CG in '{}'", cond.name),
+                    "Check the tail position and the mass CG.",
+                ));
+                continue;
+            }
+            let (iyy, _) = inertias(c, cond);
+            let bal = |n: f64, v: f64| {
+                balancing_tail_load(c, wing.cm_ac, cond.cg_m[0], cond.mass_kg, n, v).unwrap_or(0.0)
+            };
+            let mut push = |label: &str, clause: &str, v: f64, n: f64, b: f64, inc: f64| {
+                let total = b + inc;
+                let pct = (100.0 - 10.0 * (nm - 1.0)).min(80.0) / 100.0;
+                cases.push(TailCase {
+                    label: format!("{} / {}", cond.name, label),
+                    surface: ht.name.clone(),
+                    condition: cond.name.clone(),
+                    clause: format!("{clause}; unsymmetrical 23.427(b)"),
+                    v_eas_ms: v,
+                    n,
+                    balancing_n: b,
+                    increment_n: inc,
+                    total_n: total,
+                    side_loaded_n: total / 2.0,
+                    side_opposite_n: total / 2.0 * pct,
+                });
+            };
+            // 23.421: balancing loads at every governing V-n point of this condition.
+            if let Some(d) = vn.diagrams.iter().find(|d| d.condition == cond.name) {
+                for p in d.points.iter().filter(|p| p.governs) {
+                    push(
+                        &format!("balancing {}", p.label),
+                        "23.421",
+                        p.v_eas_ms,
+                        p.n,
+                        bal(p.n, p.v_eas_ms),
+                        0.0,
+                    );
+                }
+            }
+            // 23.423(b): checked manoeuvre at VA, VC and VD.
+            for (vname, v) in [("VA", va), ("VC", sp.vc_eas_ms), ("VD", sp.vd_eas_ms)] {
+                let vk = ms_to_kt(v);
+                let acc = 39.0 * nm / vk * (nm - 1.5);
+                push(
+                    &format!("nose-up pitch {vname}"),
+                    "23.423(b)",
+                    v,
+                    1.0,
+                    bal(1.0, v),
+                    -iyy * acc / arm,
+                );
+                push(
+                    &format!("nose-down pitch {vname}"),
+                    "23.423(b)",
+                    v,
+                    nm,
+                    bal(nm, v),
+                    iyy * acc / arm,
+                );
+            }
+            // 23.425: gust at VC and VD (Ude 50 and 25 ft/s), added to the 1 g balancing load.
+            let w_psf = cond.mass_kg * G0 / wing_s.area_m2 / PA_PER_PSF;
+            let rho = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
+            for (vname, v, ude) in [("VC", sp.vc_eas_ms, 50.0), ("VD", sp.vd_eas_ms, 25.0)] {
+                let (_, kg, _) =
+                    gust_load_factor_us(w_psf, rho, m_to_ft(cbar_w), a_w, ms_to_kt(v), ude);
+                let dl_lb = kg
+                    * ude
+                    * ms_to_kt(v)
+                    * a_t
+                    * (ht.area_m2 / (M_PER_FT * M_PER_FT))
+                    * one_minus_de
+                    / 498.0;
+                let dl = dl_lb * 4.448_221_615_260_5;
+                for (sgn, tag) in [(1.0, "up"), (-1.0, "down")] {
+                    push(
+                        &format!("{tag}-gust {vname}"),
+                        "23.425(a), (d)",
+                        v,
+                        1.0,
+                        bal(1.0, v),
+                        sgn * dl,
+                    );
+                }
+            }
+        }
+    } else {
+        issues.push(issue(
+            Severity::Warning,
+            "surfaces",
+            "no horizontal tail; horizontal tail loads skipped",
+            "Add a surface of kind \"htail\".",
+        ));
+    }
+
+    if let Some(vt) = vtail {
+        let (x_v, _) = x_ac_vertical(vt);
+        let (_, mac_v) = x_ac_vertical(vt);
+        let ar_v = vt.span_m * vt.span_m / vt.area_m2;
+        let a_v = helmbold_slope(ar_v);
+        let rho = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
+        for cond in &conds {
+            let l_vt = x_v - cond.cg_m[0];
+            if l_vt <= 0.0 {
+                issues.push(issue(
+                    Severity::Error,
+                    "surfaces.vtail",
+                    format!("fin is not aft of the CG in '{}'", cond.name),
+                    "Check the fin position and the mass CG.",
+                ));
+                continue;
+            }
+            let (_, izz) = inertias(c, cond);
+            let k_gyr = (izz / cond.mass_kg).sqrt();
+            let w_lb = cond.mass_kg * G0 / 4.448_221_615_260_5;
+            let s_ft2 = vt.area_m2 / (M_PER_FT * M_PER_FT);
+            let mu = 2.0 * w_lb / (rho * m_to_ft(mac_v) * G0_FTS2 * a_v * s_ft2)
+                * (k_gyr / l_vt).powi(2);
+            let kgt = 0.88 * mu / (5.3 + mu);
+            for (vname, v, ude) in [("VC", sp.vc_eas_ms, 50.0), ("VD", sp.vd_eas_ms, 25.0)] {
+                let l_lb = kgt * ude * ms_to_kt(v) * a_v * s_ft2 / 498.0;
+                let l_n = l_lb * 4.448_221_615_260_5;
+                for (sgn, tag) in [(1.0, "right"), (-1.0, "left")] {
+                    cases.push(TailCase {
+                        label: format!("{} / {tag} lateral gust {vname}", cond.name),
+                        surface: vt.name.clone(),
+                        condition: cond.name.clone(),
+                        clause: "23.443(a), (c)".into(),
+                        v_eas_ms: v,
+                        n: 1.0,
+                        balancing_n: 0.0,
+                        increment_n: sgn * l_n,
+                        total_n: sgn * l_n,
+                        side_loaded_n: 0.0,
+                        side_opposite_n: 0.0,
+                    });
+                }
+            }
+        }
+        assumptions.push("Vertical gust: K is the yaw radius of gyration from the mass items, l_vt the CG to fin quarter-chord distance; fin slope uses AR = height^2/area (no fuselage end-plate effect).".to_string());
+    } else {
+        issues.push(issue(
+            Severity::Warning,
+            "surfaces",
+            "no vertical tail; vertical tail loads skipped",
+            "Add a surface of kind \"vtail\".",
+        ));
+    }
+    if cases.is_empty() {
+        issues.push(issue(
+            Severity::Error,
+            "surfaces",
+            "no tail cases could be computed",
+            "Add a horizontal or vertical tail aft of the CG.",
+        ));
+        return Err(issues);
+    }
+    assumptions.push(
+        "23.427(b) split: the heavier side carries total/2, the other side that times (100 - 10(n-1))% limited to 80%.".to_string(),
+    );
+    Ok(TailLoads {
+        cases,
+        assumptions,
+        issues,
+    })
+}
+
+pub fn to_json(t: &TailLoads) -> String {
+    use serde_json::json;
+    let v = json!({
+        "assumptions": t.assumptions,
+        "issues": t.issues.iter().map(|i| json!({
+            "severity": if i.severity == Severity::Error {"error"} else {"warning"},
+            "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),
+        "cases": t.cases.iter().map(|k| json!({
+            "label": k.label, "surface": k.surface, "condition": k.condition, "clause": k.clause,
+            "v_eas_ms": k.v_eas_ms, "n": k.n, "balancing_n": k.balancing_n,
+            "increment_n": k.increment_n, "total_n": k.total_n,
+            "side_loaded_n": k.side_loaded_n, "side_opposite_n": k.side_opposite_n,
+        })).collect::<Vec<_>>(),
+    });
+    serde_json::to_string_pretty(&v).expect("json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn helmbold_matches_known_values() {
+        // AR 4: 2 pi 4 / (2 + sqrt(20)) = 3.8832 per rad.
+        assert!((helmbold_slope(4.0) - 3.8832).abs() < 1e-3);
+        // Large AR approaches 2 pi.
+        assert!(helmbold_slope(1e6) > 6.2);
+    }
+}

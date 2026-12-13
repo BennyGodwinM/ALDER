@@ -11,6 +11,7 @@ const USAGE: &str = "Usage:
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
+  alder tail <contract.toml|.json> [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import stokesfoam <export.toml|.json> --into <contract.toml> -o <out.toml>
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
@@ -538,6 +539,85 @@ fn import_stokesfoam(args: &[String]) -> i32 {
     }
 }
 
+fn tail_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("tail needs a contract file")
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let t = match alder_core::tail::compute(&contract, &vn, &w) {
+        Ok(t) => t,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&t.issues);
+    println!("Tail loads, limit (ultimate = limit x factor, 23.303)");
+    println!("\n  case                                         V m/s      n  balancing N  increment N     total N  clause");
+    for k in &t.cases {
+        println!(
+            "  {:<44} {:>6.1} {:>6.2} {:>12.0} {:>12.0} {:>11.0}  {}",
+            format!("{} {}", k.surface, k.label),
+            k.v_eas_ms,
+            k.n,
+            k.balancing_n,
+            k.increment_n,
+            k.total_n,
+            k.clause
+        );
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::tail::to_json(&t)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn loads_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("loads needs a contract file")
@@ -733,6 +813,7 @@ fn main() {
         Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
+        Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),

@@ -95,3 +95,20 @@ cases. These are on the roadmap.
 `alder loads` also runs on `cert_basis = "far25"` contracts. The cases are the governing points of
 the Part 25 V-n diagram. Gust-point (B, C, D) loads inherit the preliminary rigid gust estimate
 and carry a warning; they are not a 25.341 result.
+
+## Tail loads (14 CFR Part 23)
+
+`alder tail <contract>` gives horizontal and vertical tail limit loads for every loading condition.
+
+| Case | Clause |
+| --- | --- |
+| Balancing load at each governing V-n point (moment balance about the CG) | 23.421 |
+| Checked manoeuvre at VA, VC, VD: nose-up n = 1.0, angular acceleration `+39 nm/V (nm - 1.5)`; nose-down n = nm, `-39 nm/V (nm - 1.5)` (V in knots); total = balancing load plus `Iyy x acceleration / arm` | 23.423(b) |
+| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s) | 23.425(a), (d) |
+| Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
+| Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio | 23.443(a), (c) |
+
+Tail lift-curve slopes (Helmbold), the wing downwash factor and the pitch and yaw inertias (from the
+mass items, point masses unless an item gives its own inertia) are estimates and are flagged. The abrupt
+pitch-control manoeuvre (23.423(a)), the rudder and yaw manoeuvres (23.441) and fins (23.445) need
+control-surface data the contract does not carry yet and are reported as not modelled. Part 25 is refused.
