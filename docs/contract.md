@@ -1,4 +1,4 @@
-# Input contract (v0.1)
+# Input contract (v0.2)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -36,6 +36,12 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 Every error names the field path and what to do next. The optional manifest records the SHA-256 of
 the exact input bytes, the ALDER version and the schema version. Exit codes: 0 valid, 1 invalid
 or unreadable, 2 bad invocation.
+
+## Changes in 0.2 (additive)
+
+- `[[mass.items]]` may carry `spanwise = { surface, eta_start, eta_end }` to spread the item along a
+  surface (wing structure, wing fuel).
+- `[[surfaces]]` may carry `cm_ac`, the section pitching-moment coefficient about the quarter chord.
 
 ## Schema and compatibility
 
