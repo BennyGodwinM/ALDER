@@ -112,3 +112,23 @@ Tail lift-curve slopes (Helmbold), the wing downwash factor and the pitch and ya
 mass items, point masses unless an item gives its own inertia) are estimates and are flagged. The abrupt
 pitch-control manoeuvre (23.423(a)), the rudder and yaw manoeuvres (23.441) and fins (23.445) need
 control-surface data the contract does not carry yet and are reported as not modelled. Part 25 is refused.
+
+## Ground and landing loads (14 CFR Part 23)
+
+`alder ground <contract> [--n-inertia n]` needs a `[gear]` section (kind and one `[[gear.legs]]` entry per
+leg: name, position, stroke; see `examples/light_twin_gear_far23.toml`) and gives limit loads per leg.
+
+| Item | Clause |
+| --- | --- |
+| Descent velocity `4.4 (W/S)^(1/4)` ft/s, between 7 and 10 | 23.473(d) |
+| Wing lift up to 2/3 W; ground reaction factor `n - L/W`; inertia factor at least 2.67, reaction factor at least 2.0 | 23.473(e), (g) |
+| Level, nose-wheel-clear and tail-down landing: vertical `n W`, fore-aft `K n W` (K 0.25 to 0.33 with weight), shares by wheelbase | 23.479, 23.481, Appendix C |
+| One-wheel landing | 23.483 |
+| Side load: 1.33 vertical, 0.83 W side (0.5 W inboard on one side, 0.33 W outboard on the other) | 23.485 |
+| Braked roll: 1.33 vertical, drag 0.8 x vertical | 23.493 |
+| Nose wheel: vertical 2.25 x static, aft drag 0.8, forward 0.4, side 0.7 | 23.499(a)-(c) |
+
+The limit inertia load factor comes from a drop test (23.723). Without one, ALDER uses an energy
+estimate (assumed efficiency 0.7 and the main leg stroke), flags it, and `--n-inertia` replaces it. Tail wheel
+loads (23.497), steering, Appendix D spin-up and spring-back, tip-tank dynamics and unbalanced moments
+are not modelled; the design landing weight is taken as the full-load mass.
