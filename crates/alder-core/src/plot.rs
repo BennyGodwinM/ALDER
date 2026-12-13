@@ -221,3 +221,64 @@ pub fn vn_svg(d: &VnDiagram, title: &str) -> String {
     s.push_str("</svg>\n");
     s
 }
+
+/// Spanwise load plot: shaded band between the minimum and maximum over all critical cases, with
+/// the lines of the case that gives the root extreme drawn on top.
+pub fn span_loads_svg(
+    title: &str,
+    subtitle: &str,
+    ylabel: &str,
+    y_m: &[f64],
+    lo: &[f64],
+    hi: &[f64],
+    lines: &[(&str, Vec<f64>)],
+) -> String {
+    let ymax = hi
+        .iter()
+        .chain(lines.iter().flat_map(|l| l.1.iter()))
+        .cloned()
+        .fold(0.0, f64::max);
+    let ymin = lo
+        .iter()
+        .chain(lines.iter().flat_map(|l| l.1.iter()))
+        .cloned()
+        .fold(0.0, f64::min);
+    let pad = 0.08 * (ymax - ymin).max(1e-9);
+    let ax = Axes {
+        x0: 0.0,
+        x1: y_m[y_m.len() - 1],
+        y0: ymin - pad,
+        y1: ymax + pad,
+    };
+    let mut s = String::new();
+    frame(
+        &mut s,
+        &ax,
+        title,
+        subtitle,
+        "Span station y (m from the centreline)",
+        ylabel,
+    );
+    let mut band: Vec<(f64, f64)> = y_m.iter().zip(hi).map(|(&x, &v)| (x, v)).collect();
+    band.extend(y_m.iter().zip(lo).rev().map(|(&x, &v)| (x, v)));
+    let _ = write!(
+        s,
+        r##"<polygon points="{}" fill="{FILL}" fill-opacity="0.15" stroke="{BLUE}" stroke-width="1.6"/>"##,
+        poly(&ax, &band)
+    );
+    let cols = [ORANGE, INK];
+    for (i, (name, v)) in lines.iter().enumerate() {
+        let pts: Vec<(f64, f64)> = y_m.iter().zip(v).map(|(&x, &v)| (x, v)).collect();
+        let col = cols[i % cols.len()];
+        let _ = write!(
+            s,
+            r#"<polyline points="{}" fill="none" stroke="{col}" stroke-width="2"/><text x="{}" y="{}" font-size="11" fill="{col}">{}</text>"#,
+            poly(&ax, &pts),
+            ML + 8.0,
+            H - MB - 10.0 - 14.0 * i as f64,
+            esc(name)
+        );
+    }
+    s.push_str("</svg>\n");
+    s
+}

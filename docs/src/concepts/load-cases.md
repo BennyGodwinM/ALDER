@@ -37,3 +37,38 @@ gust load factor rises as weight falls and the stall boundary moves with weight
   your accepted means of compliance.
 - CS-23, Part 25 and CS-25 bases are refused with a message; flaps (23.345) are not included.
 - CN max is taken equal to CL max; the gust slope `a` is the whole-aircraft lift-curve slope.
+
+## Wing root shear, bending and torque
+
+    alder loads examples/light_twin_far23.toml --svg out/ --json out/loads.json
+
+For every governing V-n point of every loading condition ALDER balances the aircraft and
+integrates the wing loads from the tip to each station. It reports limit loads (and ultimate, the
+limit times `structure.ultimate_factor`, 23.303) at the root and at 200 stations, the extreme
+root values with the case that produces them, and a per-component breakdown at the root: wing
+aerodynamic lift, the section pitching moment, and the inertia relief of each item the wing
+carries (wing structure, wing fuel, engines).
+
+| Step | Basis |
+|---|---|
+| Symmetric flight at the point's load factor and speed | 23.321, 23.333 to 23.341 |
+| Balancing tail (or canard) load from moment equilibrium about the CG | 23.331(a) |
+| Lift distribution: Schrenk's approximation, or your own `aero.sectional` (AVL, StokesFOAM, hand) | NACA TM 948 |
+| Inertia relief at n g from items on the wing | 23.321, 23.343 |
+
+Conventions: x aft, y right, z up. Shear is positive up; the bending moment is positive when the
+outboard loading is upward; torsion is positive nose-up, about the elastic axis. For a swept
+elastic axis the moment is resolved along and across it.
+
+**Wing mass and fuel** are given with `spanwise = { surface = "wing", eta_start = 0.0, eta_end = 1.0 }`
+on a mass item (total for both sides, spread by chord). Point masses off the centreline, such as
+engines, are carried by the wing at their position. Items on the centreline without `spanwise` are
+carried by the fuselage.
+
+**Section pitching moment** comes from `cm_ac` on the surface. If absent and the airfoil is a
+NACA 4-digit name, ALDER estimates it by thin-airfoil theory and flags it as estimated (it
+over-predicts by roughly 10%).
+
+Not modelled yet: pitch acceleration, flaps, drag and thrust offsets, twist and aeroelastic
+effects, asymmetric (single-engine or one-sided) mass, and landing, ground and control-surface
+cases. These are on the roadmap.
