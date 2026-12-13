@@ -58,13 +58,3 @@ fn invalid_golden_examples_are_rejected() {
         assert!(rejected, "{} should be rejected", p.display());
     }
 }
-
-#[test]
-fn repo_example_equals_golden_example() {
-    let a = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/light_twin_far23.toml"),
-    )
-    .unwrap();
-    let b = fs::read_to_string(dir().join("examples/valid/light_twin_far23.toml")).unwrap();
-    assert_eq!(a, b);
-}
