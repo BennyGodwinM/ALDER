@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AVIDES to ALDER exchange",
+  "description": "What an AVIDES export hands to the optional ALDER importer, which maps it into the ALDER native contract. SI units only: the exporter converts imperial projects. PROPOSED: AVIDES has no exporter for this yet. It is shaped from what AVIDES computes today (acd-core: Project, Masses, LoadsSpec, Aero) so that an exporter is a thin mapping. Fields AVIDES cannot supply are absent, and the exporter lists them in `gaps`; the importer must not invent them.",
+  "x-schema-version": "0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "producer", "unit_system", "aircraft", "sizing", "provenance"],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "major.minor of this exchange schema." },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "tool_version", "project_name"],
+      "properties": {
+        "tool": { "const": "AVIDES" },
+        "tool_version": { "type": "string" },
+        "git_commit": { "type": "string" },
+        "project_name": { "type": "string", "description": "`name` of the AVIDES project file." },
+        "project_file_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the exact project TOML the export came from." }
+      }
+    },
+    "unit_system": { "const": "SI", "description": "m, kg, N, s, Pa, W. Angles in degrees where a name says _deg." },
+    "aircraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category"],
+      "properties": {
+        "category": { "enum": ["ga_normal", "ga_utility", "ga_aerobatic", "transport", "strategic_bomber", "tactical_bomber", "fighter"], "description": "AVIDES LoadCategory (acd-core loads.rs). The importer maps it to an ALDER category and cert basis; the mapping is a documented choice, not implied by AVIDES." },
+        "layout": { "type": "string", "description": "AVIDES layout kind, e.g. conventional, canard, tandem_wing. Kept as text." },
+        "lift_system": { "type": "string" },
+        "objective": { "type": "string" }
+      }
+    },
+    "sizing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mtow_kg", "wing_area_m2"],
+      "properties": {
+        "mtow_kg": { "type": "number", "exclusiveMinimum": 0 },
+        "wing_area_m2": { "type": "number", "exclusiveMinimum": 0 },
+        "wing_loading_n_m2": { "type": "number", "exclusiveMinimum": 0 },
+        "thrust_or_power_loading": { "type": "number", "description": "T/W (jet) or P/W in W/N (propeller), as in the sizing diagram." },
+        "propulsion_kind": { "enum": ["propeller", "jet"] },
+        "installed_power_w": { "type": "number", "minimum": 0 },
+        "installed_thrust_n": { "type": "number", "minimum": 0 }
+      }
+    },
+    "masses": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "payload_kg": { "type": "number", "minimum": 0 },
+        "fuel_kg": { "type": "number", "minimum": 0 },
+        "empty_kg": { "type": "number", "minimum": 0 }
+      }
+    },
+    "component_weights": {
+      "type": "array",
+      "description": "Tier 2 weight buildup. AVIDES gives masses without positions; `position_m` is present only if a later AVIDES version provides it.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "mass_kg"],
+        "properties": {
+          "name": { "type": "string" },
+          "group": { "enum": ["structure", "propulsion", "systems", "equipment", "fuel", "payload", "crew", "passengers", "baggage", "other"] },
+          "mass_kg": { "type": "number", "minimum": 0 },
+          "method": { "type": "string", "description": "Weight-estimation method, e.g. Raymer or Roskam, with the equation source." },
+          "position_m": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+        }
+      }
+    },
+    "aero": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cd0": { "type": "number" },
+        "k1": { "type": "number" },
+        "cl_max_clean": { "type": "number", "exclusiveMinimum": 0 },
+        "cl_max_takeoff": { "type": "number", "exclusiveMinimum": 0 },
+        "cl_max_landing": { "type": "number", "exclusiveMinimum": 0 },
+        "source": { "enum": ["constraint_inputs", "aero_buildup", "aero_cfd"], "description": "Which AVIDES path produced cd0 and k1 (cfd wins over buildup, buildup over constraint inputs)." }
+      }
+    },
+    "loads": {
+      "type": "object",
+      "description": "Report-only V-n inputs from the AVIDES [loads] section. AVIDES treats the airplane as rigid and quasi-steady, so these seed ALDER; they do not replace its envelope.",
+      "additionalProperties": false,
+      "properties": {
+        "n_max": { "type": "number", "exclusiveMinimum": 0 },
+        "n_min": { "type": "number", "maximum": 0 },
+        "gust_profile": { "enum": ["far", "raymer"] },
+        "vs1_eas_ms": { "type": "number", "exclusiveMinimum": 0 },
+        "va_eas_ms": { "type": "number", "exclusiveMinimum": 0 },
+        "vc_eas_ms": { "type": "number", "exclusiveMinimum": 0 },
+        "vd_eas_ms": { "type": "number", "exclusiveMinimum": 0 },
+        "design_altitude_m": { "type": "number" }
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "description": "ALDER contract field paths AVIDES cannot supply, so the importer and user know what to fill in, e.g. mass.items[].position_m or surfaces[].elastic_axis_frac.",
+      "items": { "type": "string" }
+    },
+    "provenance": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["covers", "basis"],
+        "properties": {
+          "covers": { "type": "string", "description": "Section or field path, e.g. sizing or component_weights." },
+          "basis": { "enum": ["computed", "measured", "estimated", "digitised"] },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  }
+}

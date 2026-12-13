@@ -1,0 +1,56 @@
+# Supplement for the AVIDES light_twin_far23 import: everything AVIDES does not give. EVERY value
+# below is an ESTIMATE or a placeholder chosen to be self-consistent; none is measured or from a
+# real aircraft. Sources are noted per value. Replace with your own data.
+
+[speeds]
+design_altitude_m = 2438.4     # 8000 ft, the cruise constraint altitude in the AVIDES project
+
+[aero]
+cl_alpha_per_rad = 5.29        # AVIDES stability report (design level), copied by hand
+
+[[surfaces]]
+name = "wing"
+span_m = 13.65                 # sqrt(AR * S) with AR = 7.8 from the AVIDES [stability] block
+taper = 0.6                    # AVIDES [stability] taper
+sweep_le_deg = 0.0
+dihedral_deg = 2.0             # AVIDES [stability] dihedral
+root_le_m = [0.0, 0.0, 0.0]
+elastic_axis_frac = 0.4        # estimate
+airfoil = "NACA 2412"          # estimate
+thickness_ratio = 0.12         # estimate
+
+[[surfaces]]
+name = "htail"
+kind = "htail"
+area_m2 = 5.55                 # AVIDES static-stability report, hand-copied
+span_m = 4.7                   # estimate
+taper = 0.6
+sweep_le_deg = 5.0
+root_le_m = [6.1, 0.0, 0.6]    # tail arm 6.14 m from the AVIDES report; z estimated
+
+[[surfaces]]
+name = "vtail"
+kind = "vtail"
+area_m2 = 3.71                 # AVIDES static-stability report, hand-copied
+span_m = 2.1                   # estimate (height)
+taper = 0.55
+sweep_le_deg = 15.0
+root_le_m = [5.8, 0.0, 0.5]
+
+[[mass.items]]
+name = "empty mass (lumped)"
+position_m = [0.75, 0.0, 0.15] # estimate: near the AVIDES design CG of 41 % MAC
+
+[[mass.items]]
+name = "fuel"
+position_m = [0.7, 0.0, 0.0]   # estimate
+
+[[mass.items]]
+name = "payload"
+position_m = [0.9, 0.0, 0.2]   # estimate
+
+[[provenance]]
+covers = "surfaces, speeds.design_altitude_m, aero.cl_alpha_per_rad, mass.items positions"
+tool = "hand-entered, partly copied from the AVIDES stability report"
+tool_version = "0"
+basis = "estimated"

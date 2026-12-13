@@ -4,6 +4,7 @@
 //! traceable structural loads. It is not a solver. The data contract lives in `contract` (M0).
 
 pub mod contract;
+pub mod import;
 pub mod manifest;
 pub mod update;
 

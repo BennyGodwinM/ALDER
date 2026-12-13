@@ -1,0 +1,170 @@
+# Light single-engine GA aircraft with a Tier 2 component weight buildup (Raymer section 15.3.3,
+# Eqs. 15.46 to 15.59). Sizing uses the simple weight model; the buildup is reported alongside and
+# does not feed back. With from_sizing = true the design gross weight (w_dg, w_l) and wing area (sw)
+# come from the solved design point, so only the remaining geometry is given here (lb, ft2, ft).
+# All geometry values are PLACEHOLDERS for a Cessna-172-class airplane: edit them.
+name = "Light single-engine GA aircraft with Raymer component weight buildup"
+units = "imperial"
+objective = "takeoff_weight"
+
+[aero]
+cd0 = 0.025                 # PLACEHOLDER
+k1 = 0.075                  # PLACEHOLDER
+cl_max_clean = 1.4          # PLACEHOLDER
+cl_max_takeoff = 1.7        # PLACEHOLDER
+cl_max_landing = 2.0        # PLACEHOLDER
+delta_cd0_takeoff = 0.012   # PLACEHOLDER
+
+[propulsion]
+kind = "propeller"
+eta = 0.8
+lapse = "piston"
+
+[masses]
+payload = "400 kg"          # PLACEHOLDER: pilot + 3 passengers/baggage
+fixed_fraction = 0.30       # PLACEHOLDER
+wing_mass_per_area = 12.0   # PLACEHOLDER kg/m2
+engine_specific = 75.0      # PLACEHOLDER installed piston P/W, W/N
+fuel_reserve_factor = 1.10  # PLACEHOLDER
+
+[[mission]]
+type = "fixed"
+name = "Start, taxi, takeoff"
+fraction = 0.9900           # Roskam Table 2.1 single-engine: 0.995 x 0.997 x 0.998
+
+[[mission]]
+type = "fixed"
+name = "Climb"
+fraction = 0.992            # Roskam Table 2.1
+
+[[mission]]
+type = "cruise"
+name = "Cruise"
+range = "500 nmi"           # PLACEHOLDER
+altitude = "8000 ft"
+speed = "130 kt"            # PLACEHOLDER
+sfc = "0.19 1/h"           # 0.4 x 220 ft/s / (550 x 0.8), Raymer Table 3.4
+
+[[mission]]
+type = "loiter"
+name = "Reserve loiter"
+endurance = "45 min"        # PLACEHOLDER
+sfc = "0.15 1/h"           # 0.5 x 135 ft/s (80 kt) / (550 x 0.7), Raymer Table 3.4
+
+[[mission]]
+type = "fixed"
+name = "Descent, landing, shutdown"
+fraction = 0.9860           # Roskam Table 2.1 single-engine: 0.993 x 0.993
+
+[[constraints]]
+name = "Takeoff 1500 ft (PLACEHOLDER)"
+type = "takeoff_roll"
+altitude = "0 ft"
+distance = "1500 ft"
+mu = 0.04
+beta = 1.0
+
+[[constraints]]
+name = "Landing 1500 ft (PLACEHOLDER)"
+type = "landing_roll"
+altitude = "0 ft"
+distance = "1500 ft"
+decel_g = 0.3
+beta = 0.95
+
+[[constraints]]
+name = "Stall 55 kt (PLACEHOLDER)"
+type = "stall"
+altitude = "0 ft"
+speed = "55 kt"
+beta = 1.0
+
+[[constraints]]
+name = "Cruise 135 kt at 8000 ft (PLACEHOLDER)"
+type = "cruise"
+altitude = "8000 ft"
+speed = "135 kt"
+beta = 0.95
+
+[[constraints]]
+name = "Initial climb 800 ft/min (PLACEHOLDER)"
+type = "climb"
+altitude = "0 ft"
+speed = "75 kt"
+rate = "800 ft/min"
+beta = 1.0
+cdr = 0.012
+
+[[constraints]]
+name = "Service ceiling 15 kft (PLACEHOLDER)"
+type = "climb"
+altitude = "15000 ft"
+speed = "90 kt"
+rate = "100 ft/min"
+beta = 0.9
+
+[sweep]
+ws_min = "8 psf"
+ws_max = "40 psf"
+n_ws = 400
+n_loading = 100
+
+[component_weights]
+method = "raymer_ga"
+from_sizing = true
+
+[component_weights.inputs]
+w_l = 3400.0       # landing design gross weight, lb (not overwritten by from_sizing)
+w_fw = 0.0
+aspect_ratio = 7.5
+sweep = 0.0
+q = 25.0           # cruise dynamic pressure, lb/ft2
+taper = 0.7
+t_c = 0.12
+n_z = 5.7          # ultimate load factor
+s_ht = 21.0
+t_c_ht = 0.09
+sweep_ht = 0.0
+aspect_ratio_ht = 4.0
+taper_ht = 0.7
+s_vt = 11.0
+t_c_vt = 0.09
+sweep_vt = 0.3
+aspect_ratio_vt = 1.5
+taper_vt = 0.5
+ht_over_hv = 0.0
+s_f = 330.0
+l_t = 16.0
+l_over_d = 7.0
+w_press = 0.0
+n_l = 4.5
+l_m = 25.0
+l_n = 22.0
+retractable = false
+w_en = 270.0
+n_en = 1.0
+v_t = 56.0
+v_i = 56.0
+n_t = 2.0
+length = 27.0
+span = 36.0
+mach = 0.18
+k_h = 0.013
+w_uav = 80.0
+n_p = 4.0
+
+# Design-level static stability and tail sizing (report only; never feeds the sizing).
+# Geometry is a PLACEHOLDER for the class: edit it. Tail volumes come from Raymer Table 6.4.
+[stability]
+class = "ga_single"
+aspect_ratio = 7.5
+taper = 0.65
+sweep_quarter_deg = 0
+dihedral_deg = 1.5
+mach = 0.18
+cg_mac = 0.37
+
+# Added for ALDER: category only. PLACEHOLDER.
+[loads]
+category = "ga_normal"
+vc_eas_ms = 60.0
