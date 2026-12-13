@@ -13,6 +13,7 @@ under **Unreleased**.
 
 ### Added
 - `alder loads` accepts `cert_basis = "far25"`; gust cases carry a warning that they come from the preliminary rigid gust estimate.
+- `alder-core` generates the contract JSON Schema (schemars). A vendored copy of the schema, version and golden examples lives in `contracts/alder-contract/`; tests keep it equal to the types, and CI compares it with the released copy in the interface-contracts repository. ALDER never fetches the schema at run time.
 - `alder vn` for 14 CFR Part 25 (`cert_basis = "far25"`, category `transport`): exact manoeuvre envelope (25.333, 25.335, 25.337) plus a preliminary rigid gust estimate clearly flagged as not a 25.341 compliance method. Example `examples/transport_far25.toml`.
 - `alder report` includes the wing spanwise shear, bending moment and torsion (from `alder loads`) in the component-loads and critical-case sections: envelope figures, root load by case, root load by contributor for the critical cases, one manifest record per case, and `alder_report_results.json` with every distribution.
 - `alder loads`: wing spanwise loads and root shear, bending moment and torsion (limit and ultimate) for every governing V-n point, with tail balance, Schrenk or user-supplied lift distribution, inertia relief, per-component breakdown, SVG plots and JSON. Contract schema 0.2 (additive): `spanwise` on mass items, `cm_ac` on surfaces.

@@ -1,1 +1,3 @@
 examples/** text eol=lf
+# Golden contract files are compared byte for byte, so they keep LF on every platform.
+contracts/** text eol=lf

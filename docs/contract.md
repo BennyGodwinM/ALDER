@@ -51,3 +51,16 @@ or unreadable, 2 bad invocation.
 `alder new` refuses to overwrite an existing file. `alder schema` prints the JSON Schema generated from
 the same Rust types the validator uses, so editors can complete and check the file and the schema
 cannot drift from the code.
+
+## Schema and compatibility
+
+The contract has a JSON Schema generated from the same Rust types ALDER reads, so the two cannot
+drift. The schema, its semantic version and golden examples are vendored in
+`contracts/alder-contract/`. The versioned source for all of Benny's tool contracts
+(ALDER, AVIDES export, StokesFOAM export) is the private `interface-contracts` repository.
+Minor versions are additive and major versions are breaking. A reader accepts the same major
+version with an equal or older minor; ALDER never fetches the schema while running.
+
+To change the contract: edit the types, run `ALDER_BLESS=1 cargo test -p alder-core --test schema`,
+bump `contracts/alder-contract/VERSION` as the compatibility rules say, and make the matching
+change in the interface-contracts repository.

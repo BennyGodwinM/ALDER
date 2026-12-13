@@ -1,0 +1,7 @@
+# Must be rejected: [speeds] is required.
+schema_version = "0.1"
+[aircraft]
+name = "No speeds"
+mtow_kg = 25.0
+[mass]
+items = []
