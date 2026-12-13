@@ -223,7 +223,13 @@ Part 25 gets the flight cases and the lateral cases from the preliminary vertica
   9.0 g forward, 6.0 g down, 1.5 g rearward, 3.0 g sideways (4.0 g on seats, applied to occupant items). The 1.33
   factor for frequently removed items and the dynamic conditions of 25.562 are not modelled.
 
-The 25.351 yaw manoeuvre is not modelled: it needs rudder deflection and pilot-force data the contract does not carry.
+The 25.351 yaw manoeuvre (printed pages 431-432) is computed by `alder tail` when the contract has a `[rudder]`
+section (schema 0.3): the stop deflection, optionally the deflection the 300 lb (VA) and 200 lb (VC, VD) pilot force
+allows, the vertical-tail side-force slope per rudder deflection, the static sideslip per deflection, and optionally the
+dutch-roll damping ratio. It gives the fin load for (a) sudden rudder displacement, (b) overswing sideslip,
+(c) static equilibrium sideslip and (d) rudder returned to neutral, both directions, at VA, VC and VD, and
+`alder fuselage` reacts each with the airplane inertia. These are the designer's rudder and sideslip values, not ALDER's
+estimates; without `[rudder]` the report says the manoeuvre was not computed.
 
 ## User-defined envelope (military and special requirements)
 

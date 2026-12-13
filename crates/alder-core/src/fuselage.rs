@@ -514,7 +514,11 @@ pub fn compute(
                 let part25 = basis == CertBasis::Far25;
                 // 25.365(d): 1.33 up to 45,000 ft, 1.67 above. The contract has no maximum operating
                 // altitude, so the design cruise altitude stands in for it (flagged below).
-                let high = part25 && c.speeds.design_altitude_m > 45_000.0 * 0.3048;
+                let alt_m = c
+                    .speeds
+                    .max_operating_altitude_m
+                    .unwrap_or(c.speeds.design_altitude_m);
+                let high = part25 && alt_m > 45_000.0 * 0.3048;
                 factor = if high { 1.67 } else { 1.33 };
                 clause = if part25 { "25.365(d)" } else { "23.365(d)" };
                 let dp_d = factor * dp;
@@ -545,8 +549,8 @@ pub fn compute(
                     let ho_ft2 = ((a_s / 6240.0 + 0.024) * a_s).min(20.0);
                     opening = Some(ho_ft2 * 0.092_903_04);
                     assumptions.push(format!("25.365(e)(2) sudden-release opening Ho = P As with P = As/6240 + 0.024, As the largest cross-section area, not above 20 ft2: {:.2} m2. The decompression load case itself is not modelled.", ho_ft2 * 0.092_903_04));
-                    if high {
-                        assumptions.push("Factor 1.67 applies above 45,000 ft; the design cruise altitude is used as the maximum operating altitude because the contract has no such field.".into());
+                    if c.speeds.max_operating_altitude_m.is_none() {
+                        assumptions.push("The design cruise altitude stands in for the maximum operating altitude (set speeds.max_operating_altitude_m) when choosing 1.33 or 1.67 in 25.365(d).".into());
                     }
                 }
             }

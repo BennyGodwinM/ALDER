@@ -97,8 +97,8 @@ ALDER does not edit interface-contracts. These are what ALDER needs the contract
 | CR-01 | Rename `stokesfoam-to-alder` to `orion-to-alder`; `producer.tool` is the constant `ORION`. ALDER accepts both `ORION` and `StokesFOAM` until the contracts session retires the old value (ORN-10 suggested one minor version of overlap) | StokesFOAM was renamed ORION. The contracts session lists `orion-to-alder` 0.1.0 as stable. interface-contracts PR 14 (opened by this thread at about 07:55 UTC, before Benny's rule against writing to other repositories) is left untouched for the contracts session to merge, reuse or close | P1 | in progress. ALDER side is PR 38 |
 | CR-02 | `avides-to-alder` 0.2.0, additive: optional `geometry`, `balance`, `aero.cl_alpha_per_rad`, `loads.vb_eas_ms` | AV-06, AV-07, AV-08, AV-09 need somewhere to go | P1 | proposed |
 | CR-03 | `alder-contract` 0.1.1 released (the omitted `[frame]` default fix) | The generated schema must match the merged types | P1 | complete |
-| CR-06 | Publish `alder-contract` 0.2.0 matching `contracts/alder-contract/schema.json` here (minor: `spanwise`, `cm_ac`) | ALDER 0.2 reads and writes these fields; CI compares against the released tag | P1 | open |
-| CR-07 | `alder-contract` next minor: `aircraft.max_operating_altitude_m` and, for the vertical tail, rudder data (maximum deflection, hinge moment or effectiveness, pilot force limit at VA and VC, overswing sideslip data) | 25.365(d) needs the maximum operating altitude to choose 1.33 or 1.67 (ALDER uses the design cruise altitude as a stand-in and says so); 25.351 yaw manoeuvre loads cannot be computed without rudder data | P2 | open |
+| CR-06 | Publish `alder-contract` 0.3.0 (0.2 added `spanwise`, `cm_ac`; 0.3 adds `speeds.max_operating_altitude_m` and `[rudder]`) matching `contracts/alder-contract/schema.json` here (minor: `spanwise`, `cm_ac`) | ALDER 0.2 reads and writes these fields; CI compares against the released tag | P1 | open |
+| CR-07 | AVIDES could supply `speeds.max_operating_altitude_m` and the `[rudder]` data (stop and pilot-force-limited deflection, side-force slope per deflection, static sideslip per deflection, damping ratio) in a later `avides-to-alder` minor | ALDER added these to its own contract at 0.3 (25.365(d) altitude choice, 25.351 yaw manoeuvre) and the user fills them in directly; no change is required of AVIDES or ORION | P3 | open (optional) |
 | CR-04 | Keep the exchange contracts free of anything ALDER would have to infer: every default is stated, every gap is listed | ALDER never invents a value | P1 | complete (as of 0.1.x) |
 | CR-05 | A contract version registry ALDER can pin: ALDER pins `alder-contract` 0.1, `orion-to-alder` 0.1 | A reader accepts the same major with an equal or older minor | P2 | complete (registry exists) |
 
@@ -133,7 +133,7 @@ Nothing removed yet.
 | 2026-12-13 | `stokesfoam-to-alder` renamed `orion-to-alder` throughout; old importer name kept as an alias | The tool was renamed ORION |
 | 2026-12-13 | AL-10 and CR-06 added (schema 0.2: `spanwise`, `cm_ac`) | Wing root bending and torsion need the span-wise mass distribution and the section pitching moment (ALDER PR 26) |
 | 2026-12-13 | AL-03 set to complete; AL-07 set to complete | PR 21 merged with one generator; `alder vn` and `alder loads` are on main |
-| 2026-12-13 | CR-07 added | Part 25 pressure (25.365(d)) and yaw (25.351) need a maximum operating altitude and rudder data that the contract lacks |
+| 2026-12-13 | CR-07 added, then reduced to an optional AVIDES hint; schema 0.3 | Part 25 pressure (25.365(d)) and yaw (25.351) need a maximum operating altitude and rudder data. ALDER owns its native contract, so ALDER added them itself (additive, backward compatible) |
 | 2026-12-13 | CR-01 note: interface-contracts PR 14 left for the contracts session | Benny's rule: ALDER is the only repository this work writes to |
 
 ## 8. How this file is refreshed

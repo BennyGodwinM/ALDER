@@ -89,7 +89,11 @@ fn far25_gets_balancing_and_unsymmetrical_cases() {
         .iter()
         .any(|k| k.clause.starts_with("25.331") && k.total_n != 0.0));
     // Vertical tail: preliminary lateral gust with Uref 56 ft/s at VC and half at VD.
-    let g: Vec<_> = t.cases.iter().filter(|k| k.surface == "vtail").collect();
+    let g: Vec<_> = t
+        .cases
+        .iter()
+        .filter(|k| k.surface == "vtail" && !k.clause.starts_with("25.351"))
+        .collect();
     assert!(g.len() >= 4 && g.iter().all(|k| k.clause.contains("preliminary")));
     let vc = g
         .iter()

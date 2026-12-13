@@ -234,6 +234,47 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             "Give the design altitude in metres.",
         );
     }
+    if let Some(h) = s.max_operating_altitude_m {
+        if !h.is_finite() || !(-500.0..=30_000.0).contains(&h) || h < s.design_altitude_m {
+            v.err(
+                "speeds.max_operating_altitude_m",
+                "is outside -500..30000 m or below the design altitude",
+                "Give the maximum operating altitude in metres, at least the design cruise altitude.",
+            );
+        }
+    }
+    if let Some(r) = &c.rudder {
+        v.pos("rudder.max_deflection_deg", r.max_deflection_deg, "degrees");
+        v.pos("rudder.cl_delta_per_rad", r.cl_delta_per_rad, "per radian");
+        v.pos(
+            "rudder.sideslip_per_deflection",
+            r.sideslip_per_deflection,
+            "rad/rad",
+        );
+        for (path, d) in [
+            ("rudder.deflection_va_deg", r.deflection_va_deg),
+            ("rudder.deflection_vc_deg", r.deflection_vc_deg),
+        ] {
+            if let Some(d) = d {
+                if !(d > 0.0 && d <= r.max_deflection_deg) {
+                    v.err(
+                        path,
+                        "must be positive and at most the stop deflection",
+                        "Give the pilot-force-limited deflection in degrees, not above rudder.max_deflection_deg.",
+                    );
+                }
+            }
+        }
+        if let Some(z) = r.yaw_damping_ratio {
+            if !(0.0..1.0).contains(&z) {
+                v.err(
+                    "rudder.yaw_damping_ratio",
+                    "must be at least 0 and below 1",
+                    "Give the dutch-roll damping ratio, or leave it out for the conservative undamped value.",
+                );
+            }
+        }
+    }
     if s.vs1_eas_ms > 150.0 || s.vd_eas_ms > 500.0 {
         v.warn(
             "speeds",
