@@ -132,3 +132,53 @@ The limit inertia load factor comes from a drop test (23.723). Without one, ALDE
 estimate (assumed efficiency 0.7 and the main leg stroke), flags it, and `--n-inertia` replaces it. Tail wheel
 loads (23.497), steering, Appendix D spin-up and spring-back, tip-tank dynamics and unbalanced moments
 are not modelled; the design landing weight is taken as the full-load mass.
+
+## Engine mount loads (14 CFR Part 23)
+
+`alder engine <contract> [--cylinders n]` gives limit loads per engine.
+
+| Item | Clause |
+| --- | --- |
+| Takeoff torque with 75 % of the flight condition A limit loads; maximum continuous torque with 100 % | 23.361(a)(1), (2) |
+| Turboprop: takeoff torque times 1.6 (propeller control malfunction) with 1 g loads | 23.361(a)(3) |
+| Limit torque = mean torque times 1.25 (turboprop), 1.33 (five or more cylinders) or 2, 3, 4 (four, three, two cylinders) | 23.361(c) |
+| Side load factor, the larger of 1.33 and one third of the condition A load factor | 23.363 |
+
+Mean torque is `power_w / angular speed` from `power_w` and `rpm`; the contract has one power rating, used
+for both torque cases (conservative). A piston engine needs `--cylinders`; without it ALDER assumes four and warns.
+Gyroscopic loads (23.371), turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled.
+
+## Source checks
+
+Reports list each equation with its verification status. The V-n, tail, ground and engine clauses
+carry a recorded check (document, pages, date) in `alder_core::verification`: the equation was
+compared with the rendered printed page of the 14 CFR 2017 edition. This checks the transcription, not
+the results. Equations without a recorded check, such as the Schrenk distribution, are reported as not verified.
+
+## Flaps-extended conditions (14 CFR 23.345)
+
+`alder flaps <contract>` needs `speeds.vf_eas_ms` and `aero.cl_max_landing`. It checks that VF is at least
+1.4 VS and 1.8 VSF (23.345(b)), and gives the n = 2.0 manoeuvre points (FA where the flap stall line meets 2.0,
+FF at VF) and the 25 ft/s up and down gust points at VF (23.345(a), gust factor of 23.341(c)), for every loading condition.
+The head-on gust with slipstream (23.345(d)) is not modelled.
+
+## Rolling conditions (14 CFR 23.349)
+
+`alder roll <contract>` takes the wing loads at condition A and applies 100 % of the semispan airload on one
+side and 75 % on the other (acrobatic: 60 %, conditions A and F). It reports each side's root loads and the rolling
+moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; the aileron
+conditions of 23.349(b) are not modelled.
+
+## User-defined envelope (military and special requirements)
+
+Set `cert_basis = "none"` and give the limits on the command line:
+
+    alder vn aircraft.toml --n-pos 6.5 --n-neg -3 --n-vd-neg 0 --ude-vc 40 --ude-vd 20
+    alder loads aircraft.toml --n-pos 6.5 --n-neg -3
+
+Specifications such as the MIL-A-8861 family take limit load factors and speeds from the airplane
+specification rather than from a formula, so ALDER takes them as input. The envelope uses the stall lines up to the
+limit load factors, flat to VD, the negative side held to VC and then linear to `--n-vd-neg` at VD; the optional gust
+lines use the rigid quasi-static formula. Every point is labelled `user-defined` and no regulation is cited: the
+result is not a compliance result, and ALDER says so. Clause-by-clause military requirements will be added once the
+source pages have been checked.

@@ -1,0 +1,96 @@
+//! Record of which regulation clauses ALDER's equations were checked against a printed source page.
+//!
+//! A clause listed here was read from a rendered image of the printed page (not from OCR or eCFR
+//! text, which drop equations and figures) by an ALDER development session, on the date given.
+//! Anything not listed has no recorded check, and reports say so. This is a check of the
+//! transcription of the equation, not an independent validation of the results.
+
+/// One recorded page check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Verification {
+    /// Source document and edition.
+    pub document: &'static str,
+    /// Where in that document (printed pages, or PDF pages where the printed number was not recorded).
+    pub pages: &'static str,
+    /// Date of the check (ISO 8601).
+    pub checked: &'static str,
+}
+
+impl Verification {
+    /// One-line text for a report: document, pages, date and method.
+    pub fn describe(&self) -> String {
+        format!(
+            "{}, {}; checked against the rendered printed page on {} by an ALDER development session",
+            self.document, self.pages, self.checked
+        )
+    }
+}
+
+const CFR23: &str = "14 CFR Part 23, 1 Jan 2017 edition (govinfo PDF, Amdt 23-48 text)";
+const CFR25: &str = "14 CFR Part 25, 1 Jan 2017 edition (govinfo PDF)";
+const DATE: &str = "2026-12-13";
+
+/// Section number such as `23.337` from a clause string like `23.337(a)`, `14 CFR 25.333(b), 25.335(c)`.
+fn first_section(clause: &str) -> Option<&str> {
+    let b = clause.as_bytes();
+    for i in 0..b.len().saturating_sub(5) {
+        let ok = b[i].is_ascii_digit()
+            && b[i + 1].is_ascii_digit()
+            && b[i + 2] == b'.'
+            && b[i + 3..i + 6].iter().all(|c| c.is_ascii_digit())
+            && (i == 0 || !b[i - 1].is_ascii_digit());
+        if ok {
+            return Some(&clause[i..i + 6]);
+        }
+    }
+    None
+}
+
+/// The recorded check for the first section named in `clause`, if there is one.
+pub fn lookup(clause: &str) -> Option<Verification> {
+    let (document, pages) = match first_section(clause)? {
+        "23.333" | "23.335" | "23.337" | "23.341" | "23.345" => {
+            (CFR23, "PDF pp. 44-45 (printed 220-221)")
+        }
+        "23.361" | "23.363" => (CFR23, "PDF p. 46 (printed 222)"),
+        "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
+        "23.441" | "23.443" => (CFR23, "PDF pp. 51-53 (printed 227-229)"),
+        "23.471" | "23.473" | "23.477" => (CFR23, "PDF p. 54 (printed 230)"),
+        "23.479" | "23.481" | "23.483" | "23.485" => (CFR23, "PDF p. 55 (printed 231)"),
+        "23.493" | "23.497" | "23.499" => (CFR23, "PDF p. 56 (printed 232)"),
+        "25.331" | "25.333" | "25.335" | "25.337" | "25.341" => (CFR25, "PDF pp. 42-46"),
+        _ => return None,
+    };
+    Some(Verification {
+        document,
+        pages,
+        checked: DATE,
+    })
+}
+
+/// `lookup` as report text.
+pub fn describe(clause: &str) -> Option<String> {
+    lookup(clause).map(|v| v.describe())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_first_section() {
+        assert_eq!(first_section("14 CFR 23.337(a), formulas"), Some("23.337"));
+        assert_eq!(first_section("25.333(b), 25.335(c)"), Some("25.333"));
+        assert_eq!(first_section("statics (definition)"), None);
+    }
+
+    #[test]
+    fn lookup_reports_document_pages_and_date() {
+        let v = lookup("23.425(d)").unwrap();
+        assert!(
+            v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-13"
+        );
+        assert!(describe("25.337(b)").unwrap().contains("Part 25"));
+        assert!(lookup("O. Schrenk, NACA TM 948").is_none());
+    }
+}

@@ -10,8 +10,12 @@ const USAGE: &str = "Usage:
   alder schema   print the JSON Schema of the contract
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
+    cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder tail <contract.toml|.json> [--json <out.json>]
+  alder flaps <contract.toml|.json> [--json <out.json>]
+  alder roll <contract.toml|.json> [--json <out.json>]
+  alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
@@ -117,7 +121,69 @@ fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
     errors
 }
 
+/// Pull the user-defined limit flags out of `args`: returns the remaining arguments and the limits
+/// (present when `--n-pos` and `--n-neg` are given). For `cert_basis = "none"` contracts.
+fn extract_limits(args: &[String]) -> (Vec<String>, Option<alder_core::vn_user::UserLimits>) {
+    let mut rest = Vec::new();
+    let (mut n_pos, mut n_neg, mut n_e, mut u_c, mut u_d) = (None, None, 0.0, None, None);
+    let mut i = 0;
+    while i < args.len() {
+        let flag = args[i].as_str();
+        if matches!(
+            flag,
+            "--n-pos" | "--n-neg" | "--n-vd-neg" | "--ude-vc" | "--ude-vd"
+        ) {
+            let v = args
+                .get(i + 1)
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap_or_else(|| usage_error(&format!("{flag} needs a number")));
+            match flag {
+                "--n-pos" => n_pos = Some(v),
+                "--n-neg" => n_neg = Some(v),
+                "--n-vd-neg" => n_e = v,
+                "--ude-vc" => u_c = Some(v),
+                _ => u_d = Some(v),
+            }
+            i += 2;
+        } else {
+            rest.push(args[i].clone());
+            i += 1;
+        }
+    }
+    let lim = match (n_pos, n_neg) {
+        (Some(p), Some(n)) => Some(alder_core::vn_user::UserLimits {
+            n_pos: p,
+            n_neg: n,
+            n_vd_neg: n_e,
+            ude_vc_fps: u_c,
+            ude_vd_fps: u_d,
+        }),
+        _ => None,
+    };
+    (rest, lim)
+}
+
+/// V-n for a contract: Part 23 or 25 by `cert_basis`, or the user-defined limits for `none`.
+fn compute_vn(
+    c: &alder_core::contract::Contract,
+    lim: &Option<alder_core::vn_user::UserLimits>,
+) -> Result<alder_core::vn::VnResult, Vec<alder_core::contract::Issue>> {
+    match (c.aircraft.cert_basis, lim) {
+        (alder_core::contract::CertBasis::None, Some(l)) => alder_core::vn_user::compute(c, l),
+        (alder_core::contract::CertBasis::None, None) => Err(vec![alder_core::contract::Issue {
+            severity: alder_core::contract::Severity::Error,
+            path: "aircraft.cert_basis".into(),
+            message: "cert_basis \"none\" needs user-defined limits".into(),
+            action: "Pass --n-pos and --n-neg (and optionally --n-vd-neg, --ude-vc, --ude-vd)."
+                .into(),
+        }]),
+        _ => alder_core::vn::compute(c),
+    }
+}
+
 fn vn_cmd(args: &[String]) -> i32 {
+    let (args, user_limits) = extract_limits(args);
+    let args = &args[..];
     let Some(path) = args.first() else {
         usage_error("vn needs a contract file")
     };
@@ -154,7 +220,7 @@ fn vn_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let result = match alder_core::vn::compute(&contract) {
+    let result = match compute_vn(&contract, &user_limits) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -162,14 +228,14 @@ fn vn_cmd(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&result.issues);
+    let p = if result.part == "user" {
+        String::new()
+    } else {
+        format!(" ({}.337)", result.part)
+    };
     println!(
-        "V-n per {} ({}): n+ = {:.3} ({p}.337), n- = {:.3} ({p}.337), n at VD negative side = {:.1} ({p}.333)",
-        result.clause_set,
-        contract.aircraft.name,
-        result.n_pos,
-        result.n_neg,
-        result.n_at_vd_neg,
-        p = result.part
+        "V-n per {} ({}): n+ = {:.3}{p}, n- = {:.3}{p}, n at VD negative side = {:.1}",
+        result.clause_set, contract.aircraft.name, result.n_pos, result.n_neg, result.n_at_vd_neg
     );
     if result.part == "23" {
         println!(
@@ -570,6 +636,226 @@ fn import_orion(args: &[String], name: &str) -> i32 {
     }
 }
 
+fn flaps_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("flaps needs a contract file")
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let r = match alder_core::flaps::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "Flaps-extended conditions, 23.345: minimum VF {:.1} m/s (1.4 VS or 1.8 VSF, 23.345(b))",
+        r.vf_min_eas_ms
+    );
+    for d in &r.diagrams {
+        println!(
+            "\n[{}] {:.0} kg, VS {:.1} m/s, VSF {:.1} m/s",
+            d.condition, d.mass_kg, d.vs_eas_ms, d.vsf_eas_ms
+        );
+        println!("  label  V_EAS m/s       n  clause");
+        for p in &d.points {
+            println!(
+                "  {:<5} {:>8.1} {:>7.3}  {}",
+                p.label, p.v_eas_ms, p.n, p.clause
+            );
+        }
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = std::fs::write(&out, alder_core::flaps::to_json(&r)) {
+            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+fn roll_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("roll needs a contract file")
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let r = match alder_core::rolling::compute(&contract, &w) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!("Unsymmetrical (rolling) wing loads, limit, 23.349(a)");
+    println!("\n  case                         side fraction   loaded root Mx kNm   other root Mx kNm   net roll kNm   net shear kN");
+    for k in &r.cases {
+        println!(
+            "  {:<28}{:>13.2}{:>21.1}{:>20.1}{:>15.1}{:>15.1}",
+            k.label,
+            k.other_side_fraction,
+            k.loaded_side.mx_nm / 1000.0,
+            k.other_side.mx_nm / 1000.0,
+            k.net_rolling_moment_nm / 1000.0,
+            k.net_shear_n / 1000.0
+        );
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = std::fs::write(&out, alder_core::rolling::to_json(&r)) {
+            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+fn engine_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("engine needs a contract file")
+    };
+    let mut json_out = None;
+    let mut cylinders = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            "--cylinders" => {
+                cylinders = Some(
+                    args.get(i + 1)
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .unwrap_or_else(|| usage_error("--cylinders needs a whole number")),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let e = match alder_core::engine::compute(&contract, &vn, cylinders) {
+        Ok(e) => e,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&e.issues);
+    println!("Engine mount loads, limit (condition A n = {:.3})", e.n_a);
+    println!("\n  engine           case                                          torque N m  vertical N    side N  clause");
+    for k in &e.cases {
+        println!(
+            "  {:<16} {:<45}{:>10.0}{:>12.0}{:>10.0}  {}",
+            k.engine, k.label, k.torque_nm, k.vertical_n, k.side_n, k.clause
+        );
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = std::fs::write(&out, alder_core::engine::to_json(&e)) {
+            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn ground_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("ground needs a contract file")
@@ -722,6 +1008,8 @@ fn tail_cmd(args: &[String]) -> i32 {
 }
 
 fn loads_cmd(args: &[String]) -> i32 {
+    let (args, user_limits) = extract_limits(args);
+    let args = &args[..];
     let Some(path) = args.first() else {
         usage_error("loads needs a contract file")
     };
@@ -758,7 +1046,7 @@ fn loads_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let vn = match alder_core::vn::compute(&contract) {
+    let vn = match compute_vn(&contract, &user_limits) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -774,11 +1062,15 @@ fn loads_cmd(args: &[String]) -> i32 {
     };
     let errors = print_issues(&vn.issues) + print_issues(&w.issues);
     println!(
-        "Wing root loads, {} ({} critical cases, limit loads; ultimate = {} x limit, {}.303)",
+        "Wing root loads, {} ({} critical cases, limit loads; ultimate = {} x limit{})",
         w.surface,
         w.cases.len(),
         w.ultimate_factor,
-        vn.part
+        if vn.part == "user" {
+            String::new()
+        } else {
+            format!(", {}.303", vn.part)
+        }
     );
     println!("section cm_ac {:.3} ({})", w.cm_ac, w.cm_ac_basis);
     println!(
@@ -916,6 +1208,9 @@ fn main() {
         Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
+        Some("flaps") => std::process::exit(flaps_cmd(&args[1..])),
+        Some("roll") => std::process::exit(roll_cmd(&args[1..])),
+        Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),

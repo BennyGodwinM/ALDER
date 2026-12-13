@@ -1,0 +1,208 @@
+//! Flaps-extended flight conditions, 14 CFR 23.345(a)-(c).
+//!
+//! Read from the printed pages of the 1 Jan 2017 edition (govinfo PDF pp. 44-45, printed 220-221):
+//! with the high-lift devices extended at VF the airplane is designed for symmetric manoeuvres to a
+//! positive limit load factor of 2.0 and for positive and negative gusts of 25 ft/s normal to the
+//! flight path in level flight (gust load factor of 23.341(c)); VF is at least 1.4 VS or
+//! 1.8 VSF, whichever is greater (VS the clean stall speed, VSF the stall speed with flaps fully
+//! extended, both at the design weight); thrust, slipstream and pitching acceleration are taken as
+//! zero (23.345(c)).
+//!
+//! Not modelled: the head-on gust with slipstream of 23.345(d) (flap and mechanism loads), and
+//! automatic flap load limiters (23.345(b)(3)).
+
+use crate::atmosphere::{isa, RHO0};
+use crate::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
+use crate::loading::conditions;
+use crate::units::*;
+use crate::vn::gust_load_factor_us;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlapPoint {
+    pub label: String,
+    pub v_eas_ms: f64,
+    pub n: f64,
+    pub clause: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlapDiagram {
+    pub condition: String,
+    pub mass_kg: f64,
+    pub vs_eas_ms: f64,
+    pub vsf_eas_ms: f64,
+    pub points: Vec<FlapPoint>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlapResult {
+    pub vf_min_eas_ms: f64,
+    pub diagrams: Vec<FlapDiagram>,
+    pub assumptions: Vec<String>,
+    pub issues: Vec<Issue>,
+}
+
+fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<String>) -> Issue {
+    Issue {
+        severity: sev,
+        path: path.into(),
+        message: msg.into(),
+        action: act.into(),
+    }
+}
+
+pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
+    if c.aircraft.cert_basis != CertBasis::Far23 {
+        return Err(vec![issue(
+            Severity::Error,
+            "aircraft.cert_basis",
+            "flap conditions are implemented for far23 only",
+            "Use cert_basis = \"far23\".",
+        )]);
+    }
+    let mut errs = Vec::new();
+    let vf = c.speeds.vf_eas_ms;
+    if vf.is_none() {
+        errs.push(issue(
+            Severity::Error,
+            "speeds.vf_eas_ms",
+            "missing",
+            "Give the design flap speed VF (EAS, m/s); it must be at least 1.4 VS and 1.8 VSF (23.345(b)).",
+        ));
+    }
+    let aero = c.aero.as_ref();
+    let cl_land = aero.and_then(|a| a.cl_max_landing);
+    if cl_land.is_none() {
+        errs.push(issue(
+            Severity::Error,
+            "aero.cl_max_landing",
+            "missing",
+            "Give CL max with flaps fully extended; VSF and the flap stall line need it.",
+        ));
+    }
+    let area: f64 = c
+        .surfaces
+        .iter()
+        .filter(|s| s.kind == SurfaceKind::Wing)
+        .map(|s| s.area_m2)
+        .sum();
+    let span = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == SurfaceKind::Wing)
+        .map_or(0.0, |s| s.span_m);
+    if area <= 0.0 || span <= 0.0 {
+        errs.push(issue(
+            Severity::Error,
+            "surfaces",
+            "no wing",
+            "Add the wing to [[surfaces]].",
+        ));
+    }
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    let (vf, cl_land, aero) = (vf.unwrap(), cl_land.unwrap(), aero.unwrap());
+    let cbar = area / span;
+    let rho = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
+    let mut issues = Vec::new();
+    let mut diagrams = Vec::new();
+    let mut vf_min: f64 = 0.0;
+    for cond in conditions(c) {
+        let ws_pa = cond.mass_kg * G0 / area;
+        let vs = (2.0 * ws_pa / (RHO0 * aero.cl_max_clean)).sqrt();
+        let vsf = (2.0 * ws_pa / (RHO0 * cl_land)).sqrt();
+        let need = (1.4 * vs).max(1.8 * vsf);
+        vf_min = vf_min.max(need);
+        // The design weight governs VF (23.345(b)): check on the heaviest condition only.
+        if diagrams.is_empty() && vf + 1e-9 < need {
+            issues.push(issue(
+                Severity::Error,
+                "speeds.vf_eas_ms",
+                format!(
+                    "VF {:.1} m/s is below the minimum {:.1} m/s (1.4 VS = {:.1}, 1.8 VSF = {:.1}; 23.345(b))",
+                    vf,
+                    need,
+                    1.4 * vs,
+                    1.8 * vsf
+                ),
+                "Raise VF or reduce the flap stall speed.",
+            ));
+        }
+        let ws_psf = ws_pa / PA_PER_PSF;
+        let (n, _, _) = gust_load_factor_us(
+            ws_psf,
+            rho,
+            m_to_ft(cbar),
+            aero.cl_alpha_per_rad,
+            ms_to_kt(vf),
+            25.0,
+        );
+        let v_a = vsf * 2.0_f64.sqrt();
+        diagrams.push(FlapDiagram {
+            condition: cond.name.clone(),
+            mass_kg: cond.mass_kg,
+            vs_eas_ms: vs,
+            vsf_eas_ms: vsf,
+            points: vec![
+                FlapPoint {
+                    label: "FA".into(),
+                    v_eas_ms: v_a,
+                    n: 2.0,
+                    clause: "23.345(a)(1)".into(),
+                },
+                FlapPoint {
+                    label: "FF".into(),
+                    v_eas_ms: vf,
+                    n: 2.0,
+                    clause: "23.345(a)(1)".into(),
+                },
+                FlapPoint {
+                    label: "FG+".into(),
+                    v_eas_ms: vf,
+                    n,
+                    clause: "23.345(a)(2), 23.341(c)".into(),
+                },
+                FlapPoint {
+                    label: "FG-".into(),
+                    v_eas_ms: vf,
+                    n: 2.0 - n,
+                    clause: "23.345(a)(2), 23.341(c)".into(),
+                },
+            ],
+        });
+    }
+    issues.push(issue(
+        Severity::Warning,
+        "flaps",
+        "the head-on gust and slipstream conditions of 23.345(d) are not modelled",
+        "Check the flaps, their mechanism and their supports separately.",
+    ));
+    Ok(FlapResult {
+        vf_min_eas_ms: vf_min,
+        diagrams,
+        assumptions: vec![
+            "Sea-level density; the flap gust slope is the clean whole-aircraft lift slope (flaps raise it, so this is unconservative for the gust point).".to_string(),
+            "Thrust, slipstream and pitching acceleration are zero (23.345(c)).".to_string(),
+            "FA is where the flap stall line meets n = 2.0.".to_string(),
+        ],
+        issues,
+    })
+}
+
+pub fn to_json(r: &FlapResult) -> String {
+    use serde_json::json;
+    let v = json!({
+        "vf_min_eas_ms": r.vf_min_eas_ms, "assumptions": r.assumptions,
+        "issues": r.issues.iter().map(|i| json!({
+            "severity": if i.severity == Severity::Error {"error"} else {"warning"},
+            "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),
+        "diagrams": r.diagrams.iter().map(|d| json!({
+            "condition": d.condition, "mass_kg": d.mass_kg, "vs_eas_ms": d.vs_eas_ms,
+            "vsf_eas_ms": d.vsf_eas_ms,
+            "points": d.points.iter().map(|p| json!({"label": p.label, "v_eas_ms": p.v_eas_ms,
+                "n": p.n, "clause": p.clause})).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    });
+    serde_json::to_string_pretty(&v).expect("json")
+}

@@ -1,0 +1,47 @@
+use alder_core::contract::Contract;
+use alder_core::flaps::compute;
+
+fn with_flaps() -> Contract {
+    let s = include_str!("../../../examples/light_twin_far23.toml")
+        .replace("va_eas_ms = 69.0", "va_eas_ms = 69.0\nvf_eas_ms = 60.0")
+        .replace("cl_max_neg = 1.0", "cl_max_neg = 1.0\ncl_max_landing = 2.2");
+    Contract::from_toml_str(&s).unwrap()
+}
+
+#[test]
+fn flap_points_follow_23_345() {
+    let r = compute(&with_flaps()).unwrap();
+    let d = &r.diagrams[0];
+    // VSF = sqrt(2 (W/S) / (rho0 CLmax_landing)), W/S = 2000 g / 17.
+    let vsf = (2.0 * 2000.0 * 9.80665 / 17.0 / (1.225 * 2.2_f64)).sqrt();
+    assert!((d.vsf_eas_ms - vsf).abs() < 1e-9);
+    let fa = d.points.iter().find(|p| p.label == "FA").unwrap();
+    assert!((fa.v_eas_ms - vsf * 2.0_f64.sqrt()).abs() < 1e-9 && fa.n == 2.0);
+    // Gust is symmetric about 1 g.
+    let up = d.points.iter().find(|p| p.label == "FG+").unwrap().n;
+    let dn = d.points.iter().find(|p| p.label == "FG-").unwrap().n;
+    assert!((up + dn - 2.0).abs() < 1e-12 && up > 1.0);
+    // VF minimum is the larger of 1.4 VS and 1.8 VSF.
+    let vs = d.vs_eas_ms;
+    assert!(r.vf_min_eas_ms >= (1.4 * vs).max(1.8 * vsf) - 1e-9);
+}
+
+#[test]
+fn vf_below_minimum_is_an_error() {
+    let mut c = with_flaps();
+    c.speeds.vf_eas_ms = Some(40.0);
+    let r = compute(&c).unwrap();
+    assert!(r.issues.iter().any(
+        |i| i.path == "speeds.vf_eas_ms" && i.severity == alder_core::contract::Severity::Error
+    ));
+}
+
+#[test]
+fn missing_inputs_are_refused_with_an_action() {
+    let c =
+        Contract::from_toml_str(include_str!("../../../examples/light_twin_far23.toml")).unwrap();
+    let e = compute(&c).unwrap_err();
+    assert!(e
+        .iter()
+        .any(|i| i.path == "speeds.vf_eas_ms" && !i.action.is_empty()));
+}

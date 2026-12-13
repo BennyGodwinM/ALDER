@@ -5,16 +5,21 @@
 
 pub mod atmosphere;
 pub mod contract;
+pub mod engine;
+pub mod flaps;
 pub mod ground;
 pub mod import;
 pub mod loading;
 pub mod manifest;
 pub mod plot;
+pub mod rolling;
 pub mod tail;
 pub mod units;
 pub mod update;
+pub mod verification;
 pub mod vn;
 pub mod vn25;
+pub mod vn_user;
 pub mod wing;
 
 /// The crate version, single source of truth for the CLI and the run manifest.
