@@ -11,7 +11,7 @@ $ alder report examples/light_twin_far23.toml --out report
 $ alder report my_aircraft.toml --results results.json --out report --format pdf,html --author "A. Name" --date "2026-12-13"
 ```
 
-`--format` takes `md`, `html`, `pdf`, `xlsx`, `csv`, `json` or `all` (the default). Files written:
+`--format` takes `md`, `html`, `pdf`, `xlsx`, `csv`, `json`, `tex` or `all` (the default). Files written:
 
 | File | Contents |
 |---|---|
@@ -21,6 +21,8 @@ $ alder report my_aircraft.toml --results results.json --out report --format pdf
 | `alder_report.xlsx` | A Cover sheet, one sheet per table, and a Figures sheet with the chart data |
 | `alder_report_tables.csv` | Every table in long form: `table_id, caption, row, column, value` |
 | `alder_report.json` | The whole report as data |
+| `alder_report.tex` | LaTeX `article` source. Figures are the `figures/*.svg` files (written alongside), included with the `svg` package, which needs Inkscape: compile with `pdflatex --shell-escape`. The source is generated and tested for balance and escaping, but was not compiled in CI |
+| `alder_report_manifest.json` | The run manifest (inputs SHA-256, versions, one record per result with its source) |
 
 The report has no timestamp. Identical inputs give byte-identical output in every format. The date
 and author are blank placeholders unless you pass `--date` and `--author`.

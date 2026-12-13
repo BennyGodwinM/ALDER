@@ -42,3 +42,12 @@ or unreadable, 2 bad invocation.
 - `[[mass.items]]` may carry `spanwise = { surface, eta_start, eta_end }` to spread the item along a
   surface (wing structure, wing fuel).
 - `[[surfaces]]` may carry `cm_ac`, the section pitching-moment coefficient about the quarter chord.
+
+## Start a file, get the schema
+
+    alder new my_aircraft.toml      # commented starter file (synthetic placeholder aircraft)
+    alder schema > alder-contract.schema.json
+
+`alder new` refuses to overwrite an existing file. `alder schema` prints the JSON Schema generated from
+the same Rust types the validator uses, so editors can complete and check the file and the schema
+cannot drift from the code.
