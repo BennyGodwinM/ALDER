@@ -15,7 +15,7 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
-  alder roll <contract.toml|.json> [--json <out.json>]
+  alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder import avides <export.toml|.json> -o <contract.toml> [options]
@@ -710,6 +710,7 @@ fn roll_cmd(args: &[String]) -> i32 {
         usage_error("roll needs a contract file")
     };
     let mut json_out = None;
+    let mut aileron: Option<(f64, f64, f64)> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -719,6 +720,22 @@ fn roll_cmd(args: &[String]) -> i32 {
                         .unwrap_or_else(|| usage_error("--json needs a path"))
                         .clone(),
                 )
+            }
+            "--aileron" => {
+                let v: Vec<f64> = args
+                    .get(i + 1)
+                    .unwrap_or_else(|| usage_error("--aileron needs eta0:eta1:deg"))
+                    .split(':')
+                    .map(|t| {
+                        t.parse().unwrap_or_else(|_| {
+                            usage_error("--aileron needs numbers eta0:eta1:deg")
+                        })
+                    })
+                    .collect();
+                if v.len() != 3 {
+                    usage_error("--aileron needs eta0:eta1:deg");
+                }
+                aileron = Some((v[0], v[1], v[2]));
             }
             other => usage_error(&format!("unknown argument '{other}'")),
         }
@@ -769,8 +786,33 @@ fn roll_cmd(args: &[String]) -> i32 {
             k.net_shear_n / 1000.0
         );
     }
+    let mut ail_json = None;
+    if let Some((e0, e1, d)) = aileron {
+        match alder_core::rolling::aileron_increment(&contract, &w, e0, e1, d) {
+            Ok(a) => {
+                println!("\n  23.349(b) aileron torsion increment (dCm = -0.01 delta, delta = {d} deg, span {e0}..{e1} of the semi-span)");
+                for k in &a {
+                    println!(
+                        "  {:<28} V {:>6.1} m/s  n {:>5.2}  increment {:>10.0} N m  root torsion {:>10.0} N m",
+                        k.label, k.v_eas_ms, k.n, k.torsion_increment_nm, k.root_torsion_nm
+                    );
+                }
+                ail_json = Some(alder_core::rolling::aileron_json(&a));
+            }
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        }
+    }
     if let Some(out) = json_out {
-        if let Err(err) = std::fs::write(&out, alder_core::rolling::to_json(&r)) {
+        let mut text = alder_core::rolling::to_json(&r);
+        if let Some(a) = ail_json {
+            let mut v: serde_json::Value = serde_json::from_str(&text).expect("json");
+            v["aileron_23_349_b"] = a;
+            text = serde_json::to_string_pretty(&v).expect("json");
+        }
+        if let Err(err) = std::fs::write(&out, text) {
             eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }

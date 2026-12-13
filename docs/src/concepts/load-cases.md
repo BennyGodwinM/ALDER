@@ -166,8 +166,9 @@ The head-on gust with slipstream (23.345(d)) is not modelled.
 
 `alder roll <contract>` takes the wing loads at condition A and applies 100 % of the semispan airload on one
 side and 75 % on the other (acrobatic: 60 %, conditions A and F). It reports each side's root loads and the rolling
-moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; the aileron
-conditions of 23.349(b) are not modelled.
+moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; With `--aileron <eta0>:<eta1>:<deg>`
+the 23.349(b) torsion increment (`dCm = -0.01 delta`, delta the down deflection in degrees, over the aileron span) is added
+at points A and C+; the deflection is an input because 23.455 gives it by speed and control layout.
 
 ## Asymmetric masses
 
