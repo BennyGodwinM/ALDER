@@ -152,13 +152,20 @@ fn vn_cmd(args: &[String]) -> i32 {
     };
     let errors = print_issues(&result.issues);
     println!(
-        "V-n per {} ({}): n+ = {:.3} (23.337(a)), n- = {:.3} (23.337(b)), n at VD negative side = {:.1} (23.333(b)(3))",
-        result.clause_set, contract.aircraft.name, result.n_pos, result.n_neg, result.n_at_vd_neg
+        "V-n per {} ({}): n+ = {:.3} ({p}.337), n- = {:.3} ({p}.337), n at VD negative side = {:.1} ({p}.333)",
+        result.clause_set,
+        contract.aircraft.name,
+        result.n_pos,
+        result.n_neg,
+        result.n_at_vd_neg,
+        p = result.part
     );
-    println!(
-        "Minimum VC {:.1} m/s (23.335(a)), minimum VD {:.1} m/s (23.335(b))",
-        result.vc_min_eas_ms, result.vd_min_eas_ms
-    );
+    if result.part == "23" {
+        println!(
+            "Minimum VC {:.1} m/s (23.335(a)), minimum VD {:.1} m/s (23.335(b))",
+            result.vc_min_eas_ms, result.vd_min_eas_ms
+        );
+    }
     for d in &result.diagrams {
         println!(
             "\n[{}] {:.0} kg, Vs1 {:.1} m/s",
