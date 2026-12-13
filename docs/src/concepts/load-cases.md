@@ -168,3 +168,17 @@ The head-on gust with slipstream (23.345(d)) is not modelled.
 side and 75 % on the other (acrobatic: 60 %, conditions A and F). It reports each side's root loads and the rolling
 moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; the aileron
 conditions of 23.349(b) are not modelled.
+
+## User-defined envelope (military and special requirements)
+
+Set `cert_basis = "none"` and give the limits on the command line:
+
+    alder vn aircraft.toml --n-pos 6.5 --n-neg -3 --n-vd-neg 0 --ude-vc 40 --ude-vd 20
+    alder loads aircraft.toml --n-pos 6.5 --n-neg -3
+
+Specifications such as the MIL-A-8861 family take limit load factors and speeds from the airplane
+specification rather than from a formula, so ALDER takes them as input. The envelope uses the stall lines up to the
+limit load factors, flat to VD, the negative side held to VC and then linear to `--n-vd-neg` at VD; the optional gust
+lines use the rigid quasi-static formula. Every point is labelled `user-defined` and no regulation is cited: the
+result is not a compliance result, and ALDER says so. Clause-by-clause military requirements will be added once the
+source pages have been checked.

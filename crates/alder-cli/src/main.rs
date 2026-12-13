@@ -10,6 +10,7 @@ const USAGE: &str = "Usage:
   alder schema   print the JSON Schema of the contract
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
+    cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder tail <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
@@ -119,7 +120,69 @@ fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
     errors
 }
 
+/// Pull the user-defined limit flags out of `args`: returns the remaining arguments and the limits
+/// (present when `--n-pos` and `--n-neg` are given). For `cert_basis = "none"` contracts.
+fn extract_limits(args: &[String]) -> (Vec<String>, Option<alder_core::vn_user::UserLimits>) {
+    let mut rest = Vec::new();
+    let (mut n_pos, mut n_neg, mut n_e, mut u_c, mut u_d) = (None, None, 0.0, None, None);
+    let mut i = 0;
+    while i < args.len() {
+        let flag = args[i].as_str();
+        if matches!(
+            flag,
+            "--n-pos" | "--n-neg" | "--n-vd-neg" | "--ude-vc" | "--ude-vd"
+        ) {
+            let v = args
+                .get(i + 1)
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap_or_else(|| usage_error(&format!("{flag} needs a number")));
+            match flag {
+                "--n-pos" => n_pos = Some(v),
+                "--n-neg" => n_neg = Some(v),
+                "--n-vd-neg" => n_e = v,
+                "--ude-vc" => u_c = Some(v),
+                _ => u_d = Some(v),
+            }
+            i += 2;
+        } else {
+            rest.push(args[i].clone());
+            i += 1;
+        }
+    }
+    let lim = match (n_pos, n_neg) {
+        (Some(p), Some(n)) => Some(alder_core::vn_user::UserLimits {
+            n_pos: p,
+            n_neg: n,
+            n_vd_neg: n_e,
+            ude_vc_fps: u_c,
+            ude_vd_fps: u_d,
+        }),
+        _ => None,
+    };
+    (rest, lim)
+}
+
+/// V-n for a contract: Part 23 or 25 by `cert_basis`, or the user-defined limits for `none`.
+fn compute_vn(
+    c: &alder_core::contract::Contract,
+    lim: &Option<alder_core::vn_user::UserLimits>,
+) -> Result<alder_core::vn::VnResult, Vec<alder_core::contract::Issue>> {
+    match (c.aircraft.cert_basis, lim) {
+        (alder_core::contract::CertBasis::None, Some(l)) => alder_core::vn_user::compute(c, l),
+        (alder_core::contract::CertBasis::None, None) => Err(vec![alder_core::contract::Issue {
+            severity: alder_core::contract::Severity::Error,
+            path: "aircraft.cert_basis".into(),
+            message: "cert_basis \"none\" needs user-defined limits".into(),
+            action: "Pass --n-pos and --n-neg (and optionally --n-vd-neg, --ude-vc, --ude-vd)."
+                .into(),
+        }]),
+        _ => alder_core::vn::compute(c),
+    }
+}
+
 fn vn_cmd(args: &[String]) -> i32 {
+    let (args, user_limits) = extract_limits(args);
+    let args = &args[..];
     let Some(path) = args.first() else {
         usage_error("vn needs a contract file")
     };
@@ -156,7 +219,7 @@ fn vn_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let result = match alder_core::vn::compute(&contract) {
+    let result = match compute_vn(&contract, &user_limits) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -164,14 +227,14 @@ fn vn_cmd(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&result.issues);
+    let p = if result.part == "user" {
+        String::new()
+    } else {
+        format!(" ({}.337)", result.part)
+    };
     println!(
-        "V-n per {} ({}): n+ = {:.3} ({p}.337), n- = {:.3} ({p}.337), n at VD negative side = {:.1} ({p}.333)",
-        result.clause_set,
-        contract.aircraft.name,
-        result.n_pos,
-        result.n_neg,
-        result.n_at_vd_neg,
-        p = result.part
+        "V-n per {} ({}): n+ = {:.3}{p}, n- = {:.3}{p}, n at VD negative side = {:.1}",
+        result.clause_set, contract.aircraft.name, result.n_pos, result.n_neg, result.n_at_vd_neg
     );
     if result.part == "23" {
         println!(
@@ -937,6 +1000,8 @@ fn tail_cmd(args: &[String]) -> i32 {
 }
 
 fn loads_cmd(args: &[String]) -> i32 {
+    let (args, user_limits) = extract_limits(args);
+    let args = &args[..];
     let Some(path) = args.first() else {
         usage_error("loads needs a contract file")
     };
@@ -973,7 +1038,7 @@ fn loads_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let vn = match alder_core::vn::compute(&contract) {
+    let vn = match compute_vn(&contract, &user_limits) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -989,11 +1054,15 @@ fn loads_cmd(args: &[String]) -> i32 {
     };
     let errors = print_issues(&vn.issues) + print_issues(&w.issues);
     println!(
-        "Wing root loads, {} ({} critical cases, limit loads; ultimate = {} x limit, {}.303)",
+        "Wing root loads, {} ({} critical cases, limit loads; ultimate = {} x limit{})",
         w.surface,
         w.cases.len(),
         w.ultimate_factor,
-        vn.part
+        if vn.part == "user" {
+            String::new()
+        } else {
+            format!(", {}.303", vn.part)
+        }
     );
     println!("section cm_ac {:.3} ({})", w.cm_ac, w.cm_ac_basis);
     println!(
