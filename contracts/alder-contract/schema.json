@@ -871,6 +871,22 @@
             "null"
           ]
         },
+        "fin_above_m2": {
+          "description": "Horizontal tail only: planform area of outboard fins (end plates) above the horizontal surface,\nboth sides together (m2). Used for the unsymmetrical fin loading of 25.445(b).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fin_below_m2": {
+          "description": "As `fin_above_m2`, for fins below the horizontal surface (m2).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "incidence_deg": {
           "default": 0.0,
           "format": "double",
@@ -1041,5 +1057,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.4"
+  "x-schema-version": "0.5"
 }

@@ -71,7 +71,7 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.561" => (CFR25, "PDF p. 65 (printed 448)"),
         "25.351" => (CFR25, "PDF pp. 48-49 (printed 431-432)"),
         "25.345" => (CFR25, "PDF pp. 47-48 (printed 430-431)"),
-        "25.427" => (CFR25, "PDF p. 54 (printed 437)"),
+        "25.427" | "25.445" => (CFR25, "PDF p. 54 (printed 437)"),
         "25.331" | "25.333" | "25.335" | "25.337" | "25.341" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
     };

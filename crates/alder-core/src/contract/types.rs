@@ -154,6 +154,13 @@ pub struct Surface {
     /// flags the result as estimated; absent and not a 4-digit name means zero, with a warning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cm_ac: Option<f64>,
+    /// Horizontal tail only: planform area of outboard fins (end plates) above the horizontal surface,
+    /// both sides together (m2). Used for the unsymmetrical fin loading of 25.445(b).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fin_above_m2: Option<f64>,
+    /// As `fin_above_m2`, for fins below the horizontal surface (m2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fin_below_m2: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
