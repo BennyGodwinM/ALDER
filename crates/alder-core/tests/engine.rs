@@ -58,3 +58,40 @@ fn unknown_cylinders_warn_and_use_four() {
     let mean = 190_000.0 / (2.0 * PI * 2575.0 / 60.0);
     assert!((k.torque_nm - 2.0 * mean).abs() < 1e-6);
 }
+
+#[test]
+fn part25_turboprop_torque_follows_25_361() {
+    use alder_core::contract::{CertBasis, PropulsorKind};
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    assert_eq!(c.aircraft.cert_basis, CertBasis::Far25);
+    for p in c.propulsion.iter_mut() {
+        p.kind = PropulsorKind::Turboprop;
+        p.power_w = Some(1_500_000.0);
+        p.rpm = Some(1200.0);
+    }
+    let v = vn::compute(&c).unwrap();
+    let n_a = v.diagrams[0]
+        .points
+        .iter()
+        .find(|p| p.label == "A")
+        .unwrap()
+        .n;
+    let e = engine::compute(&c, &v, None).unwrap();
+    let mean = 1_500_000.0 / (2.0 * PI * 1200.0 / 60.0);
+    let k1 = e
+        .cases
+        .iter()
+        .find(|k| k.clause.starts_with("25.361(a)(1)(i),"))
+        .unwrap();
+    assert!((k1.torque_nm - 1.25 * mean).abs() < 1e-6);
+    let w = k1.vertical_n / (0.75 * n_a);
+    let k3 = e
+        .cases
+        .iter()
+        .find(|k| k.clause == "25.361(a)(1)(iii)")
+        .unwrap();
+    assert!((k3.torque_nm - 1.6 * 1.25 * mean).abs() < 1e-6);
+    assert!((k3.vertical_n - w).abs() < 1e-6);
+    assert!(e.cases.iter().all(|k| !k.clause.starts_with("23.")));
+}

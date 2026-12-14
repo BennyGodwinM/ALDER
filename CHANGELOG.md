@@ -12,6 +12,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- `alder engine` for Part 25 turboprops: the 25.361(a)(1) torque cases with the condition A load fractions and the 1.6 propeller-control factor, read from printed p. 432. Turbofans (maximum accelerating torque), 25.362, 25.363 and 25.371 are listed as not modelled. The example `transport_far25.toml` now has two turbofans.
 - `alder roll` for Part 25: the unsymmetrical gust of 25.349(b) (100 % of the wing airload on one side, 80 % on the other) at the gust points, read from printed p. 431. The 25.349(a) roll manoeuvres are listed as not modelled.
 - `alder fea --part htail` exports the horizontal-tail cases (including the 25.427(b)/23.427 unsymmetrical ones) as nodal loads on a cantilever stick along the right semi-span, load spread in proportion to the chord. Torsion about the elastic axis is not applied; outboard-fin cases are not exported.
 - Contract 0.6 (additive): `propulsion[].flap_area_in_slipstream_m2` and `aero.cn_flap`; `alder flaps` then gives the local flap normal force of 23.345(d) (dynamic pressure in the slipstream times area times CN). Mechanism and support loads are not computed.

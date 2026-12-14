@@ -133,3 +133,15 @@ name = "main right"
 position_m = [8.8, 2.6, -2.6]
 stroke_m = 0.50
 unsprung_mass_kg = 320.0
+
+[[propulsion]]
+name = "engine left"
+kind = "turbofan"
+position_m = [10.0, -6.0, -1.0]
+mass_kg = 2500.0
+
+[[propulsion]]
+name = "engine right"
+kind = "turbofan"
+position_m = [10.0, 6.0, -1.0]
+mass_kg = 2500.0

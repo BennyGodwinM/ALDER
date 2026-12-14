@@ -65,12 +65,13 @@ pub fn compute(
     vn: &VnResult,
     cylinders: Option<u32>,
 ) -> Result<EngineLoads, Vec<Issue>> {
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+    if !part25 && c.aircraft.cert_basis != CertBasis::Far23 {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
-            "engine mount loads are implemented for far23 only",
-            "Use cert_basis = \"far23\".",
+            "engine mount loads are implemented for far23 and far25 only",
+            "Use cert_basis = \"far23\" or \"far25\".",
         )]);
     }
     let n_a = vn
@@ -79,27 +80,56 @@ pub fn compute(
         .and_then(|d| d.points.iter().find(|p| p.label == "A"))
         .map(|p| p.n)
         .unwrap_or(vn.n_pos);
-    let mut issues = vec![issue(
-        Severity::Warning,
-        "propulsion",
-        "gyroscopic loads (23.371), turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled",
-        "These need the propeller polar inertia and engine data the contract does not carry yet.",
-    )];
+    let mut issues = vec![if part25 {
+        issue(
+            Severity::Warning,
+            "propulsion",
+            "25.361(a)(3) malfunction/acceleration torques, 25.362 engine failure loads, 25.363 side load and 25.371 gyroscopic loads are not modelled",
+            "These need engine and propeller data the contract does not carry yet (and 25.362/25.363 were not read for this module).",
+        )
+    } else {
+        issue(
+            Severity::Warning,
+            "propulsion",
+            "gyroscopic loads (23.371), turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled",
+            "These need the propeller polar inertia and engine data the contract does not carry yet.",
+        )
+    }];
     let mut cases = Vec::new();
     for e in &c.propulsion {
         let m = e.mass_kg;
         let w = m * G0;
-        // 23.363 applies to every engine mount.
-        cases.push(EngineCase {
-            engine: e.name.clone(),
-            label: "side load".into(),
-            clause: "23.363".into(),
-            torque_nm: 0.0,
-            vertical_n: 0.0,
-            side_n: (n_a / 3.0).max(1.33) * w,
-        });
+        // 23.363 applies to every engine mount (Part 23 only; 25.363 was not read).
+        if !part25 {
+            cases.push(EngineCase {
+                engine: e.name.clone(),
+                label: "side load".into(),
+                clause: "23.363".into(),
+                torque_nm: 0.0,
+                vertical_n: 0.0,
+                side_n: (n_a / 3.0).max(1.33) * w,
+            });
+        }
         let torque_factor = match e.kind {
             PropulsorKind::Turboprop => Some(1.25),
+            PropulsorKind::Piston if part25 => {
+                issues.push(issue(
+                    Severity::Warning,
+                    "propulsion",
+                    format!("no torque case for piston engine '{}': 25.361 gives no piston torque factor", e.name),
+                    "Use far23 for piston installations, or supply the limit torque from the engine manufacturer.",
+                ));
+                None
+            }
+            PropulsorKind::Turbofan | PropulsorKind::Turbojet if part25 => {
+                issues.push(issue(
+                    Severity::Warning,
+                    "propulsion",
+                    format!("no torque case for turbine engine '{}': 25.361(a)(2)(ii) takes the maximum accelerating torque, which the contract does not carry", e.name),
+                    "Add the engine's maximum accelerating torque (not in the contract yet).",
+                ));
+                None
+            }
             PropulsorKind::Piston => {
                 let cyl = cylinders.unwrap_or_else(|| {
                     issues.push(issue(
@@ -134,7 +164,12 @@ pub fn compute(
         cases.push(EngineCase {
             engine: e.name.clone(),
             label: "takeoff torque with 75% of condition A".into(),
-            clause: "23.361(a)(1), (c)".into(),
+            clause: if part25 {
+                "25.361(a)(1)(i), (a)(2)(i)"
+            } else {
+                "23.361(a)(1), (c)"
+            }
+            .into(),
             torque_nm: limit,
             vertical_n: 0.75 * n_a * w,
             side_n: 0.0,
@@ -142,7 +177,12 @@ pub fn compute(
         cases.push(EngineCase {
             engine: e.name.clone(),
             label: "maximum continuous torque with condition A".into(),
-            clause: "23.361(a)(2), (c)".into(),
+            clause: if part25 {
+                "25.361(a)(1)(ii), (a)(2)(i)"
+            } else {
+                "23.361(a)(2), (c)"
+            }
+            .into(),
             torque_nm: limit,
             vertical_n: n_a * w,
             side_n: 0.0,
@@ -151,20 +191,36 @@ pub fn compute(
             cases.push(EngineCase {
                 engine: e.name.clone(),
                 label: "takeoff torque with propeller control factor, 1 g".into(),
-                clause: "23.361(a)(3)".into(),
-                torque_nm: mean * 1.6,
+                clause: if part25 {
+                    "25.361(a)(1)(iii)"
+                } else {
+                    "23.361(a)(3)"
+                }
+                .into(),
+                torque_nm: if part25 { limit * 1.6 } else { mean * 1.6 },
                 vertical_n: w,
                 side_n: 0.0,
             });
         }
     }
     if cases.is_empty() {
-        return Err(vec![issue(
-            Severity::Error,
-            "propulsion",
-            "no engines",
-            "Add [[propulsion]] entries.",
-        )]);
+        let mut errs = issues;
+        errs.push(if c.propulsion.is_empty() {
+            issue(
+                Severity::Error,
+                "propulsion",
+                "no engines",
+                "Add [[propulsion]] entries.",
+            )
+        } else {
+            issue(
+                Severity::Error,
+                "propulsion",
+                "no engine mount case could be computed for the engines given",
+                "See the warnings above for what each engine needs.",
+            )
+        });
+        return Err(errs);
     }
     Ok(EngineLoads {
         n_a,
