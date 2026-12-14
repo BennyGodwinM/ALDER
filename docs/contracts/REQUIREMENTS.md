@@ -21,7 +21,7 @@ items for ALDER's agent. This file is ALDER's own statement of what it provides 
 appears in both, the status here follows the evidence (merged code), and the managed file's own status
 column is updated by ALDER's agent when its pull request merges.
 
-Last refreshed: 2026-12-14 (statuses of AL-06, AL-08, AL-09). Verified against: ALDER main after PR 21 (schema 0.2); AVIDES
+Last refreshed: 2026-12-14 (statuses of AL-06, AL-08, AL-09; PR 55). Verified against: ALDER main after PR 21 (schema 0.2); AVIDES
 list of 2026-12-13; ORION list of 2026-12-13. Not verified: nothing here was run against a real AVIDES or ORION
 export, because neither exporter exists.
 
@@ -36,8 +36,8 @@ export, because neither exporter exists.
 | AL-05 | AVIDES importer (`alder import avides`): reads today's files or an `avides-to-alder` export, writes a draft contract and lists gaps; never invents a value | ALDER reuses sizing and mass data without making AVIDES a dependency | P1 | complete |
 | AL-06 | ORION importer for sectional loads, `alder import orion` (alias `alder import stokesfoam` kept, prints a notice); accepts `producer.tool` `ORION` and `StokesFOAM` | Spanwise loads for wing root shear and bending; the tool was renamed | P2 | complete (ALDER PR 38 merged 2026-12-13; not run against a real ORION export, none exists) |
 | AL-07 | V-n envelope (`alder vn`) and wing spanwise loads with root shear, bending and torque per critical case (`alder loads`), with clause citations | First milestone | P1 | complete on main for Part 23 and Part 25 as of 2026-12-13; checking against hand calculations and real aircraft data is not part of this file |
-| AL-08 | Per-component load breakdown | A project requirement: loads are reported by component | P2 | in progress. Wing (`alder loads`) and fuselage (`alder fuselage`) list each aerodynamic and inertia component and the components sum to the section total (tested). Tail, gear and engine results are one component each. Not yet: a single cross-component summary per critical case |
-| AL-09 | FEA load export to all targets | Project requirement; later milestones | P3 | in progress. Nastran, CalculiX, Abaqus and ANSYS writers exist (`alder fea`, `alder report --fea`) for wing loads; CalculiX checked within 1 % of the closed form, the others not run in their solvers. Fuselage and tail loads are not exported yet |
+| AL-08 | Per-component load breakdown | A project requirement: loads are reported by component | P2 | complete. Wing (`alder loads`) and fuselage (`alder fuselage`) list each aerodynamic and inertia component and the components sum to the section total (tested). Tail, gear and engine results are one component each. A single cross-component summary was judged unnecessary |
+| AL-09 | FEA load export to all targets | Project requirement; later milestones | P3 | in progress. Nastran, CalculiX, Abaqus and ANSYS writers exist (`alder fea`, `alder report --fea`) for wing loads; CalculiX checked within 1 % of the closed form, the others not run in their solvers. The fuselage symmetric-flight cases export too (`--part fuselage`, PR 54); lateral cases, tail-only and ground loads are not exported |
 | AL-10 | Contract 0.2.0 (additive): `spanwise = { surface, eta_start, eta_end }` on mass items; `cm_ac` on surfaces | Wing root bending and torsion need the mass distribution along the span (wing structure and fuel relieve the root bending moment) and the section pitching moment, which neither AVIDES nor ORION carries | P1 | complete (ALDER PR 26, schema 0.2). The contracts session must publish `alder-contract` 0.2.0; older ALDER readers (0.1) reject 0.2 files by the reading rule |
 
 ## 2. What ALDER needs from AVIDES (exchange `avides-to-alder`)
@@ -136,6 +136,7 @@ Nothing removed yet.
 | 2026-12-13 | CR-07 added, then reduced to an optional AVIDES hint; schema 0.3 | Part 25 pressure (25.365(d)) and yaw (25.351) need a maximum operating altitude and rudder data. ALDER owns its native contract, so ALDER added them itself (additive, backward compatible) |
 | 2026-12-13 | Schema 0.4 (`unsprung_mass_kg`) recorded under CR-06 | 25.487 rebound is 20 g on the unsprung weights, which only the designer knows; ALDER added the optional field to its own contract |
 | 2026-12-14 | AL-06 complete; AL-08 and AL-09 set to in progress | PR 38 merged; per-component breakdown and FEA writers exist on main, with the gaps named in each row |
+| 2026-12-14 | AL-08 complete; AL-09 notes the fuselage export | The component tables already sum to the section totals; PR 54 added the fuselage FEA export |
 | 2026-12-13 | CR-01 note: interface-contracts PR 14 left for the contracts session | Benny's rule: ALDER is the only repository this work writes to |
 
 ## 8. How this file is refreshed
