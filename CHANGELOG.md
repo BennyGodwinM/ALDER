@@ -12,6 +12,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- `alder flaps` checks the Part 25 design flap speed minimum, 25.335(e)(3) (1.6 VS1 with take-off flaps as an error; 1.8 VS0 at the heaviest condition as a warning, because the contract holds no maximum landing weight). Read from printed page 427.
 - FEA export: CalculiX `.inp`, Abaqus `.inp` and ANSYS APDL writers, and `alder report --fea` writes the files next to the report with hashes in section 10 and manifest records. The CalculiX check deck was run in CalculiX 2.21 and matches the closed-form cantilever deflection within 1 %.
 - `alder fea`: nodal-load model on the wing elastic axis (new crate `alder-fea`) and a Nastran bulk-data writer (large-field `GRID*`, `FORCE*`, `MOMENT*`, one load set per critical case, limit or ultimate, optional runnable reaction-check deck). `WingLoads` now carries the elastic-axis x and z.
 - User guide shows page images of the technical report.

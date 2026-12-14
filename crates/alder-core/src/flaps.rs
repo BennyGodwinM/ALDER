@@ -130,6 +130,30 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
                 "Raise VF or reduce the flap stall speed.",
             ));
         }
+        // 25.335(e)(3): VF not less than 1.6 VS1 (take-off flaps, maximum take-off weight) and
+        // 1.8 VS0 (landing flaps, maximum landing weight). The landing weight is not in the
+        // contract, so the heaviest condition is used: conservative, hence a warning.
+        if part25 && diagrams.is_empty() {
+            if let Some(cl_to) = aero.cl_max_takeoff {
+                let vs_to = (2.0 * ws_pa / (RHO0 * cl_to)).sqrt();
+                if vf + 1e-9 < 1.6 * vs_to {
+                    issues.push(issue(
+                        Severity::Error,
+                        "speeds.vf_eas_ms",
+                        format!("VF {:.1} m/s is below 1.6 VS1 = {:.1} m/s with take-off flaps (25.335(e)(3)(i))", vf, 1.6 * vs_to),
+                        "Raise VF, or give a higher aero.cl_max_takeoff if the take-off flap stall speed is lower.",
+                    ));
+                }
+            }
+            if vf + 1e-9 < 1.8 * vsf {
+                issues.push(issue(
+                    Severity::Warning,
+                    "speeds.vf_eas_ms",
+                    format!("VF {:.1} m/s is below 1.8 VS0 = {:.1} m/s (25.335(e)(3)(ii), (iii)) evaluated at the heaviest condition; the rule applies at maximum landing weight, which is lower", vf, 1.8 * vsf),
+                    "Confirm VF against 1.8 VS0 at the maximum landing weight, or raise VF.",
+                ));
+            }
+        }
         let ws_psf = ws_pa / PA_PER_PSF;
         let (n, _, _) = gust_load_factor_us(
             ws_psf,
@@ -194,7 +218,7 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
         Severity::Warning,
         "flaps",
         if part25 {
-            "the slipstream and head-on gust conditions of 25.345(b), the en route flap conditions of 25.345(c), the VF minimum of 25.335(e) and the dynamic gust of 25.345(a)(2) are not modelled"
+            "the slipstream and head-on gust conditions of 25.345(b), the en route flap conditions of 25.345(c), the dynamic gust of 25.345(a)(2) are not modelled"
         } else {
             "the head-on gust and slipstream conditions of 23.345(d) are not modelled"
         },
