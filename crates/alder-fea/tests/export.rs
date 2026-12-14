@@ -154,3 +154,35 @@ fn fuselage_sets_are_in_equilibrium_and_carry_the_case_loads() {
     let bdf = nastran::write(&m, &nastran::NastranOptions::default());
     assert!(bdf.contains("FORCE*") && bdf.contains("fuselage"));
 }
+
+#[test]
+fn tail_stick_carries_the_semi_span_load_with_the_chord_weighted_moment() {
+    let text = include_str!("../../../examples/light_twin_far23.toml");
+    let c = Contract::from_toml_str(text).unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let t = alder_core::tail::compute(&c, &vn, &w).unwrap();
+    let m = alder_fea::from_tail(&c, &t, w.ultimate_factor, &Options::default()).unwrap();
+    let ht = c.surfaces.iter().find(|s| s.name == "htail").unwrap();
+    let half = ht.span_m / 2.0;
+    // Chord-weighted mean span position of a linearly tapered semi-span: integral c y / integral c.
+    let l = ht.taper;
+    let ybar = half * (1.0 + 2.0 * l) / (3.0 * (1.0 + l));
+    for s in &m.sets {
+        let (_, mx, _) = s.sum_about_root(&m.nodes);
+        let moment_arm = if s.root_shear_n != 0.0 {
+            mx / s.root_shear_n
+        } else {
+            0.0
+        };
+        assert!(
+            (moment_arm - ybar).abs() < 1e-9 * half.max(1.0),
+            "{} vs {}",
+            moment_arm,
+            ybar
+        );
+        let applied: f64 = s.loads.iter().map(|l| l.fz_n).sum();
+        assert!(applied.abs() <= s.root_shear_n.abs() + 1e-9);
+    }
+    assert!(nastran::write(&m, &nastran::NastranOptions::default()).contains("FORCE*"));
+}
