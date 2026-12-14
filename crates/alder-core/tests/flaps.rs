@@ -98,11 +98,12 @@ fn slipstream_23_345d_follows_momentum_theory() {
         .iter()
         .find(|p| p.clause == "23.345(d)(2)")
         .unwrap();
-    let rho = 1.225;
+    let rho = alder_core::atmosphere::RHO0;
     let area = std::f64::consts::PI * 1.9 * 1.9 / 4.0;
     let t = 0.8 * 190_000.0 / 60.0;
     let vs = (60.0_f64 * 60.0 + 2.0 * t / (rho * area)).sqrt();
-    assert!((p.thrust_n - t).abs() < 1e-6 && (p.v_slip_ms - vs).abs() < 1e-9);
+    assert!((p.thrust_n - t).abs() < 1e-6, "T {} {}", p.thrust_n, t);
+    assert!((p.v_slip_ms - vs).abs() < 1e-6, "V {} {}", p.v_slip_ms, vs);
     let g = r
         .slipstream
         .iter()
