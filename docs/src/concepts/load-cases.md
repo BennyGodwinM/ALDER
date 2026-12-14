@@ -162,8 +162,7 @@ the results. Equations without a recorded check, such as the Schrenk distributio
 FF at VF) and the 25 ft/s up and down gust points at VF (23.345(a), gust factor of 23.341(c)), for every loading condition.
 For 23.345(d) (head-on gust of 25 ft/s with slipstream at 75 % of maximum continuous power, and slipstream at take-off power) ALDER gives the
 slipstream velocity and dynamic pressure per propeller from actuator-disc momentum theory (propeller efficiency 0.8 assumed; needs `power_w` and
-`prop_diameter_m`; the one power rating stands for both conditions). The local flap and mechanism loads are not computed: they need a flap normal force
-coefficient and the flap area in the slipstream, which the contract does not carry (secondary structure, outside ALDER's primary-structure scope).
+`prop_diameter_m`; the one power rating stands for both conditions). With `propulsion[].flap_area_in_slipstream_m2` and `aero.cn_flap` (contract 0.6) the local flap normal force is q(slipstream) x area x CN. Mechanism and support loads are not computed (secondary structure, outside ALDER's primary-structure scope).
 
 With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed pages 430-431): n = 2.0 points, the 25 ft/s gust
 points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),
