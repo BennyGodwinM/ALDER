@@ -12,6 +12,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- `alder roll` for Part 25: the unsymmetrical gust of 25.349(b) (100 % of the wing airload on one side, 80 % on the other) at the gust points, read from printed p. 431. The 25.349(a) roll manoeuvres are listed as not modelled.
 - `alder fea --part htail` exports the horizontal-tail cases (including the 25.427(b)/23.427 unsymmetrical ones) as nodal loads on a cantilever stick along the right semi-span, load spread in proportion to the chord. Torsion about the elastic axis is not applied; outboard-fin cases are not exported.
 - Contract 0.6 (additive): `propulsion[].flap_area_in_slipstream_m2` and `aero.cn_flap`; `alder flaps` then gives the local flap normal force of 23.345(d) (dynamic pressure in the slipstream times area times CN). Mechanism and support loads are not computed.
 - `alder flaps` (Part 23) computes the propeller slipstream of 23.345(d): head-on 25 ft/s gust with 75 % of maximum continuous power, and take-off power, at VF with flaps extended, by actuator-disc momentum theory (propeller efficiency 0.8 assumed; `power_w` and `prop_diameter_m` per engine; the one power rating stands for both). It gives the slipstream velocity and dynamic pressure; the local flap and mechanism loads are not computed (no flap normal force coefficient or flap area in the contract). Also fixes a stale CLI line about the Part 25 VF check.

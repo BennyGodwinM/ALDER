@@ -178,6 +178,11 @@ moment and shear the fuselage and centre section must react. Inertia relief stay
 the 23.349(b) torsion increment (`dCm = -0.01 delta`, delta the down deflection in degrees, over the aileron span) is added
 at points A and C+; the deflection is an input because 23.455 gives it by speed and control layout.
 
+For Part 25 (`cert_basis = "far25"`) `alder roll` applies the unsymmetrical gust of 25.349(b) (printed page 431, 1 Jan 2017 edition): 100 % of the
+wing airload on one side and 80 % on the other, at the gust points of the V-n diagram. These are the preliminary rigid gust points, so the
+result is flagged as not a 25.341 compliance method. The rolling manoeuvres of 25.349(a) (steady roll rate at VA, VC and VD, and the angular
+acceleration of outboard masses) need aileron effectiveness and roll damping and are not modelled.
+
 ## Asymmetric masses
 
 Off-centre point masses (an engine, a tip tank) relieve only the wing that carries them. `alder loads` reports the right wing as

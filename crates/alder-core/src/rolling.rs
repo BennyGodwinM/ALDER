@@ -58,19 +58,31 @@ fn add(a: &Resultant, b: &Resultant, fa: f64, fb: f64) -> Resultant {
 }
 
 pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue>> {
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+    if !part25 && c.aircraft.cert_basis != CertBasis::Far23 {
         return Err(vec![Issue {
             severity: Severity::Error,
             path: "aircraft.cert_basis".into(),
-            message: "rolling conditions are implemented for far23 only".into(),
-            action: "Use cert_basis = \"far23\".".into(),
+            message: "rolling conditions are implemented for far23 and far25 only".into(),
+            action: "Use cert_basis = \"far23\" or \"far25\".".into(),
         }]);
     }
-    let aerobatic = c.aircraft.category == Category::GaAerobatic;
-    let frac = if aerobatic { 0.60 } else { 0.75 };
+    let aerobatic = !part25 && c.aircraft.category == Category::GaAerobatic;
+    let frac = if part25 {
+        0.80
+    } else if aerobatic {
+        0.60
+    } else {
+        0.75
+    };
     let mut cases = Vec::new();
     for k in &wing.cases {
-        let wanted = k.point == "A" || (aerobatic && k.point == "F");
+        // Part 25: the unsymmetrical gust of 25.349(b) acts on the gust points of the V-n diagram.
+        let wanted = if part25 {
+            ["B+", "B-", "C+", "C-", "D+", "D-"].contains(&k.point.as_str())
+        } else {
+            k.point == "A" || (aerobatic && k.point == "F")
+        };
         if !wanted {
             continue;
         }
@@ -96,7 +108,11 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue
         let sign = |r: &Resultant| r.mx_nm;
         cases.push(RollingCase {
             label: k.label.clone(),
-            clause: format!("23.349(a)({}), {}", if aerobatic { 1 } else { 2 }, k.clause),
+            clause: if part25 {
+                format!("25.349(b), {}", k.clause)
+            } else {
+                format!("23.349(a)({}), {}", if aerobatic { 1 } else { 2 }, k.clause)
+            },
             n: k.n,
             v_eas_ms: k.v_eas_ms,
             other_side_fraction: frac,
@@ -110,23 +126,46 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue
         return Err(vec![Issue {
             severity: Severity::Error,
             path: "wing".into(),
-            message: "no condition A case found".into(),
-            action: "Check that the V-n diagram has a governing point A.".into(),
+            message: "no condition A (Part 23) or gust (Part 25) case found".into(),
+            action:
+                "Check that the V-n diagram has a governing point A, or gust points for Part 25."
+                    .into(),
         }]);
     }
     Ok(RollingLoads {
         cases,
         assumptions: vec![
-            format!("Airload on the lightly loaded side is {:.0}% of the loaded side (23.349(a)).", frac * 100.0),
+            format!(
+                "Airload on the lightly loaded side is {:.0}% of the loaded side ({}).",
+                frac * 100.0,
+                if part25 { "25.349(b), printed p. 431" } else { "23.349(a)" }
+            ),
             "Only the wing aerodynamic lift and section moment are scaled; inertia relief stays at 100% on both sides.".into(),
             "The rolling moment and shear are the difference of the two root resultants, reacted by the fuselage and centre section.".into(),
         ],
-        issues: vec![Issue {
-            severity: Severity::Warning,
-            path: "rolling".into(),
-            message: "the aileron torsion increment of 23.349(b) is only added when --aileron is given".into(),
-            action: "Give the aileron span and the 23.455 deflection with --aileron eta0:eta1:deg.".into(),
-        }],
+        issues: if part25 {
+            vec![
+                Issue {
+                    severity: Severity::Warning,
+                    path: "rolling".into(),
+                    message: "25.349(b) is applied to the preliminary rigid gust points, which are not a 25.341 means of compliance".into(),
+                    action: "Redo with the dynamic gust loads once the 25.341 analysis exists.".into(),
+                },
+                Issue {
+                    severity: Severity::Warning,
+                    path: "rolling".into(),
+                    message: "25.349(a) rolling manoeuvres (steady roll rate at VA, VC, VD and the angular acceleration of outboard masses) are not modelled".into(),
+                    action: "Provide them from a roll-manoeuvre analysis; they need aileron effectiveness and roll damping.".into(),
+                },
+            ]
+        } else {
+            vec![Issue {
+                severity: Severity::Warning,
+                path: "rolling".into(),
+                message: "the aileron torsion increment of 23.349(b) is only added when --aileron is given".into(),
+                action: "Give the aileron span and the 23.455 deflection with --aileron eta0:eta1:deg.".into(),
+            }]
+        },
     })
 }
 
