@@ -20,8 +20,10 @@
 //! reaction factor is `n - 1`). The design landing weight is not in the contract, so the full-load
 //! mass is used for it and for the 1.2 braked-roll factor (conservative).
 //!
-//! Not modelled: 25.489-25.491, 25.503 pivoting, 25.507
-//! reversed braking, 25.509 towing, 25.511 unsymmetrical loads, spin-up and springback (25.473(c)), figures of Appendix A.
+//! 25.507(a) reversed braking (0.55 of the vertical, forward, on braked wheels) and 25.509 towing (F_TOW and the table of
+//! loads 1-12, printed p. 442-443; the swiveled-45-degree loads 10 and 11 mirror 9 and 12 and are not listed separately).
+//!
+//! Not modelled: 25.489-25.491, 25.503 pivoting (Figure 8 of Appendix A not read), 25.511 unsymmetrical loads, spin-up and springback (25.473(c)), figures of Appendix A.
 //! Tail-down drag is assumed to be the 25 % of 25.479(d)(1) because Figure 3 of Appendix A was not read.
 //!
 //! Gear leg positions are taken as the ground contact points; the CG height above them is `E`.
@@ -30,6 +32,8 @@ use crate::contract::{CertBasis, Contract, GearType, Issue, Severity, SurfaceKin
 use crate::ground::{GroundCase, GroundLoads, LegLoad, ASSUMED_EFFICIENCY};
 use crate::loading::conditions;
 use crate::units::*;
+
+const LB_PER_KG_: f64 = 2.204_622_621_848_776;
 
 fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<String>) -> Issue {
     Issue {
@@ -325,10 +329,124 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             legs: rebound,
         });
     }
+    // 25.507 reversed braking: three-point static attitude, forward horizontal reactions of 0.55 times the
+    // vertical load at each braked wheel (the 1.2 x nominal brake torque alternative needs brake data).
+    // Positive drag is aft-acting on the gear, so forward is negative.
+    {
+        let (vm, vn_) = (w * vr_share, w * vf_share);
+        let mut legs: Vec<LegLoad> = mains
+            .iter()
+            .map(|l| leg(&l.name, vm / nm, -0.55 * vm / nm, 0.0))
+            .collect();
+        if let Some(f) = nose_like.first() {
+            legs.push(leg(&f.name, vn_, 0.0, 0.0));
+        }
+        cases.push(GroundCase {
+            label: "reversed braking".into(),
+            clause: "25.507(a)".into(),
+            legs,
+        });
+    }
+    // 25.509 towing: F_TOW from the design ramp weight (the full-load mass stands in), loads at the towing
+    // fittings (forward = negative drag), with a vertical load factor of 1.0 at the CG (static shares).
+    {
+        let wt_lb = w / G0 * LB_PER_KG_;
+        let f_tow = if wt_lb < 30_000.0 {
+            0.3 * w
+        } else if wt_lb <= 100_000.0 {
+            (6.0 * wt_lb + 450_000.0) / 70.0 * (w / wt_lb)
+        } else {
+            0.15 * w
+        };
+        let c30 = 30.0_f64.to_radians();
+        let c45 = 45.0_f64.to_radians();
+        let main_loads: [(&str, f64, f64, &str); 4] = [
+            (
+                "1 forward, parallel to drag axis",
+                -1.0,
+                0.0,
+                "25.509(d) load 1",
+            ),
+            (
+                "2 forward, 30 deg to drag axis",
+                -c30.cos(),
+                c30.sin(),
+                "25.509(d) load 2",
+            ),
+            ("3 aft, parallel to drag axis", 1.0, 0.0, "25.509(d) load 3"),
+            (
+                "4 aft, 30 deg to drag axis",
+                c30.cos(),
+                c30.sin(),
+                "25.509(d) load 4",
+            ),
+        ];
+        let statics = |legs: &mut Vec<LegLoad>| {
+            if let Some(f) = nose_like.first() {
+                legs.push(leg(&f.name, w * vf_share, 0.0, 0.0));
+            }
+        };
+        for (name, dx, sy, cl) in main_loads {
+            let mut legs: Vec<LegLoad> = mains
+                .iter()
+                .map(|l| {
+                    leg(
+                        &l.name,
+                        w * vr_share / nm,
+                        0.75 * f_tow * dx,
+                        0.75 * f_tow * sy,
+                    )
+                })
+                .collect();
+            statics(&mut legs);
+            cases.push(GroundCase {
+                label: format!("towing at the main gear, {name}"),
+                clause: cl.into(),
+                legs,
+            });
+        }
+        if let Some(f) = nose_like.first() {
+            let aux: [(&str, f64, f64, &str); 6] = [
+                (
+                    "swiveled forward, forward (5)",
+                    -1.0,
+                    0.0,
+                    "25.509(d) load 5",
+                ),
+                ("swiveled forward, aft (6)", 1.0, 0.0, "25.509(d) load 6"),
+                ("swiveled aft, forward (7)", -1.0, 0.0, "25.509(d) load 7"),
+                ("swiveled aft, aft (8)", 1.0, 0.0, "25.509(d) load 8"),
+                (
+                    "swiveled 45 deg from forward, forward in plane of wheel (9)",
+                    -0.5 * c45.cos(),
+                    0.5 * c45.sin(),
+                    "25.509(d) load 9",
+                ),
+                (
+                    "swiveled 45 deg from aft, aft in plane of wheel (12)",
+                    0.5 * c45.cos(),
+                    0.5 * c45.sin(),
+                    "25.509(d) load 12",
+                ),
+            ];
+            for (name, dx, sy, cl) in aux {
+                let mut legs: Vec<LegLoad> = mains
+                    .iter()
+                    .map(|l| leg(&l.name, w * vr_share / nm, 0.0, 0.0))
+                    .collect();
+                legs.push(leg(&f.name, w * vf_share, f_tow * dx, f_tow * sy));
+                cases.push(GroundCase {
+                    label: format!("towing at the auxiliary gear, {name}"),
+                    clause: cl.into(),
+                    legs,
+                });
+            }
+        }
+    }
     issues.push(issue(
         Severity::Warning,
         "gear",
-        "25.503 pivoting, 25.507, 25.509, 25.511 and spin-up/springback are not modelled; the tail-down drag is assumed 25 %",
+        "25.503 pivoting (needs Figure 8 of Appendix A, not read), 25.511 unsymmetrical wheel loads and spin-up/springback are not modelled; the tail-down drag is assumed 25 %",
         "Add them before relying on the gear and fuselage attachment loads.",
     ));
     let assumptions = vec![

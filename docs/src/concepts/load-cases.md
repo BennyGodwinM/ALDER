@@ -200,8 +200,9 @@ yaw manoeuvre of 25.351 is not modelled.
 level and tail-down landings carry an aft drag of 25 % of the vertical, the drift landing 75 % vertical with 40 % drag and 25 %
 side, braked roll 1.2 W with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
 f = 2.0 and mu = 0.8. The full-load mass stands in for the design landing weight (conservative). Rebound (25.487(b), printed p. 440) is 20 g on each
-leg's unsprung weight (`gear.legs[].unsprung_mass_kg`, schema 0.4); it is skipped with a warning when none is given. Pivoting,
-reversed braking, towing and spin-up are not modelled.
+leg's unsprung weight (`gear.legs[].unsprung_mass_kg`, schema 0.4); it is skipped with a warning when none is given. Reversed braking (25.507(a): 0.55 of the static vertical, forward, on braked wheels) and
+towing (25.509: F_TOW from the ramp weight, main gear loads 1-4 and auxiliary gear loads 5-9 and 12; the full-load mass stands in for the ramp weight) are
+included (printed pp. 442-443). Pivoting (needs Figure 8 of Appendix A), unsymmetrical wheel loads (25.511) and spin-up are not modelled.
 
 ## Fuselage loads
 
