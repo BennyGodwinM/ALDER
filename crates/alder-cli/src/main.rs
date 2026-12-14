@@ -804,7 +804,14 @@ fn roll_cmd(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&r.issues);
-    println!("Unsymmetrical (rolling) wing loads, limit, 23.349(a)");
+    println!(
+        "Unsymmetrical (rolling) wing loads, limit, {}",
+        if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+            "25.349(b)"
+        } else {
+            "23.349(a)"
+        }
+    );
     println!("\n  case                         side fraction   loaded root Mx kNm   other root Mx kNm   net roll kNm   net shear kN");
     for k in &r.cases {
         println!(
