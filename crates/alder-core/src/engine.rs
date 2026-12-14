@@ -84,8 +84,8 @@ pub fn compute(
         issue(
             Severity::Warning,
             "propulsion",
-            "25.361(a)(3) malfunction/acceleration torques, 25.362 engine failure loads, 25.363 side load and 25.371 gyroscopic loads are not modelled",
-            "These need engine and propeller data the contract does not carry yet (and 25.362/25.363 were not read for this module).",
+            "25.361(a)(3) malfunction/acceleration torques, 25.362 engine failure loads, the yaw-condition lateral factor of 25.363(a) (only its 1.33 / nA/3 minimum is applied) and 25.371 gyroscopic loads are not modelled",
+            "These need engine and propeller data the contract does not carry yet (25.362 was not read for this module).",
         )
     } else {
         issue(
@@ -99,17 +99,20 @@ pub fn compute(
     for e in &c.propulsion {
         let m = e.mass_kg;
         let w = m * G0;
-        // 23.363 applies to every engine mount (Part 23 only; 25.363 was not read).
-        if !part25 {
-            cases.push(EngineCase {
-                engine: e.name.clone(),
-                label: "side load".into(),
-                clause: "23.363".into(),
-                torque_nm: 0.0,
-                vertical_n: 0.0,
-                side_n: (n_a / 3.0).max(1.33) * w,
-            });
-        }
+        // 23.363 / 25.363: side load factor of at least 1.33 or one third of the condition A load factor.
+        // Part 25 also asks for the largest lateral factor of the yaw conditions of 25.351 (not included).
+        cases.push(EngineCase {
+            engine: e.name.clone(),
+            label: if part25 {
+                "side load (lower bound)".into()
+            } else {
+                "side load".into()
+            },
+            clause: if part25 { "25.363(a)" } else { "23.363" }.into(),
+            torque_nm: 0.0,
+            vertical_n: 0.0,
+            side_n: (n_a / 3.0).max(1.33) * w,
+        });
         let torque_factor = match e.kind {
             PropulsorKind::Turboprop => Some(1.25),
             PropulsorKind::Piston if part25 => {
