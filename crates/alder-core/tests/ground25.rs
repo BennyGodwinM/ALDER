@@ -89,3 +89,41 @@ fn rebound_is_20_g_on_each_unsprung_mass() {
     assert!(g2.cases.iter().all(|k| k.label != "rebound"));
     assert!(g2.issues.iter().any(|i| i.message.contains("25.487")));
 }
+
+#[test]
+fn reversed_braking_is_0_55_of_the_static_vertical_forward() {
+    let g = compute(&c25(), Some(2.5)).unwrap();
+    let k = case(&g, "reversed braking");
+    let v: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
+    assert!((v / g.weight_n - 1.0).abs() < 1e-9); // 1 g static
+    for l in k.legs.iter().filter(|l| l.drag_n != 0.0) {
+        assert!((l.drag_n / l.vertical_n + 0.55).abs() < 1e-9); // forward
+    }
+}
+
+#[test]
+fn towing_uses_the_25_509_magnitudes() {
+    let g = compute(&c25(), Some(2.5)).unwrap();
+    let w_lb = g.weight_n / G0 * 2.204_622_621_848_776;
+    let f_tow_n = if w_lb < 30_000.0 {
+        0.3 * g.weight_n
+    } else if w_lb <= 100_000.0 {
+        (6.0 * w_lb + 450_000.0) / 70.0 * g.weight_n / w_lb
+    } else {
+        0.15 * g.weight_n
+    };
+    let m = case(
+        &g,
+        "towing at the main gear, 1 forward, parallel to drag axis",
+    );
+    let d: f64 = m.legs.iter().map(|l| l.drag_n).sum();
+    // 0.75 F_TOW per main gear unit.
+    let n_main = m.legs.iter().filter(|l| l.drag_n != 0.0).count() as f64;
+    assert!((d + 0.75 * f_tow_n * n_main).abs() < 1e-6);
+    let a = case(
+        &g,
+        "towing at the auxiliary gear, swiveled forward, aft (6)",
+    );
+    let aux = a.legs.iter().map(|l| l.drag_n).fold(0.0, f64::max);
+    assert!((aux - f_tow_n).abs() < 1e-6);
+}
