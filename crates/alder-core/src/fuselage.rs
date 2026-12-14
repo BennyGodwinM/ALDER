@@ -72,6 +72,8 @@ pub struct FuselageCase {
     pub plane: &'static str,
     pub n: f64,
     pub sections: Vec<Section>,
+    /// The free-body loads the sections are built from (used by the FEA export).
+    pub loads: Vec<Load>,
     /// Largest |shear| and |bending| over the stations (limit), with the x position.
     pub max_shear_n: f64,
     pub max_shear_x_m: f64,
@@ -228,6 +230,7 @@ fn make_case(
         plane,
         n,
         sections: secs,
+        loads: loads.to_vec(),
         max_shear_n: vs,
         max_shear_x_m: xv,
         max_bending_nm: ms,

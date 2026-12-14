@@ -227,6 +227,106 @@ pub fn from_wing(w: &WingLoads, o: &Options) -> Result<NodalLoadModel, String> {
     })
 }
 
+/// Build the nodal-load model of the fuselage vertical (symmetric flight) cases.
+///
+/// The fuselage free body is already a set of point loads, so each load becomes a nodal load at its
+/// station on the fuselage axis (z = 0, y = 0): `fz` is the force (up positive) and `my` the applied
+/// couple (nose-up positive). Every set is in equilibrium, so the resultant about the first node is
+/// ~0 (the closure check). Lateral and emergency-landing cases are not exported.
+pub fn from_fuselage(
+    f: &alder_core::fuselage::FuselageLoads,
+    o: &Options,
+) -> Result<NodalLoadModel, String> {
+    let factor = match o.level {
+        Level::Limit => 1.0,
+        Level::Ultimate => f.ultimate_factor,
+    };
+    let cases: Vec<_> = f.cases.iter().filter(|c| c.plane == "vertical").collect();
+    if cases.is_empty() {
+        return Err(
+            "the fuselage loads hold no vertical cases. Run 'alder fuselage' and fix its errors."
+                .into(),
+        );
+    }
+    let mut xs: Vec<f64> = cases
+        .iter()
+        .flat_map(|c| c.loads.iter().map(|l| l.x_m))
+        .collect();
+    xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    xs.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let nodes: Vec<Node> = xs
+        .iter()
+        .enumerate()
+        .map(|(k, &x)| Node {
+            id: o.first_node_id + k as u32,
+            x,
+            y: 0.0,
+            z: 0.0,
+            eta: (x - f.x_nose_m) / (f.x_tail_m - f.x_nose_m).max(1e-9),
+        })
+        .collect();
+    let node_of = |x: f64| xs.iter().position(|&v| (v - x).abs() < 1e-6).unwrap();
+    let mut sets = Vec::new();
+    for (ci, c) in cases.iter().enumerate() {
+        let mut acc: Vec<NodalLoad> = Vec::new();
+        for l in &c.loads {
+            if l.force_n == 0.0 && l.couple_nm == 0.0 {
+                continue;
+            }
+            let k = node_of(l.x_m);
+            match acc.iter_mut().find(|a| a.node == k) {
+                Some(a) => {
+                    a.fz_n += l.force_n * factor;
+                    a.my_nm += l.couple_nm * factor;
+                }
+                None => acc.push(NodalLoad {
+                    node: k,
+                    fz_n: l.force_n * factor,
+                    mx_nm: 0.0,
+                    my_nm: l.couple_nm * factor,
+                }),
+            }
+        }
+        acc.sort_by_key(|a| a.node);
+        let mut set = LoadSet {
+            id: o.first_set_id + ci as u32,
+            label: c.label.clone(),
+            condition: c.condition.clone(),
+            clause: c.clause.clone(),
+            loads: acc,
+            root_shear_n: 0.0,
+            root_mx_nm: 0.0,
+            root_my_nm: 0.0,
+        };
+        let (rs, rmx, rmy) = set.sum_about_root(&nodes);
+        set.root_shear_n = rs;
+        set.root_mx_nm = rmx;
+        set.root_my_nm = rmy;
+        sets.push(set);
+    }
+    let notes = vec![
+        format!(
+            "Loads are {} loads{}.",
+            o.level.name(),
+            if o.level == Level::Ultimate {
+                format!(" (limit times the ultimate factor {})", f.ultimate_factor)
+            } else {
+                String::new()
+            }
+        ),
+        "Fuselage free-body loads of the symmetric flight cases, applied at their stations on the fuselage axis (y = 0, z = 0). Each set is in equilibrium: the 'root resultant' below is the residual and should be ~0.".into(),
+        "Point masses make stepped loads: split structure into frames in the contract to smooth them. Lateral, pressure and emergency-landing cases are not exported.".into(),
+    ];
+    Ok(NodalLoadModel {
+        surface: "fuselage".into(),
+        level: o.level,
+        factor,
+        nodes,
+        sets,
+        notes,
+    })
+}
+
 impl LoadSet {
     /// Resultant of the nodal loads about the root node: `(shear, Mx, My)`.
     pub fn sum_about_root(&self, nodes: &[Node]) -> (f64, f64, f64) {

@@ -126,3 +126,31 @@ fn every_format_carries_every_case_and_every_load() {
     assert_eq!(loads(&cal), nz);
     assert_eq!(loads(&abq), nz);
 }
+
+#[test]
+fn fuselage_sets_are_in_equilibrium_and_carry_the_case_loads() {
+    let text = include_str!("../../../examples/light_twin_gear_far23.toml");
+    let c = Contract::from_toml_str(text).unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let t = alder_core::tail::compute(&c, &vn, &w).ok();
+    let f = alder_core::fuselage::compute(&c, &w, t.as_ref()).unwrap();
+    let m = alder_fea::from_fuselage(&f, &Options::default()).unwrap();
+    let vertical: Vec<_> = f.cases.iter().filter(|k| k.plane == "vertical").collect();
+    assert_eq!(m.sets.len(), vertical.len());
+    for (s, k) in m.sets.iter().zip(&vertical) {
+        let (fz, _, my) = s.sum_about_root(&m.nodes);
+        let scale: f64 = k
+            .loads
+            .iter()
+            .map(|l| l.force_n.abs())
+            .sum::<f64>()
+            .max(1.0);
+        assert!(fz.abs() < 1e-6 * scale, "force residual {fz}");
+        // Moment residual is the case's own closure error, under 1 % of force times length.
+        let len = f.x_tail_m - f.x_nose_m;
+        assert!(my.abs() < 0.01 * scale * len, "moment residual {my}");
+    }
+    let bdf = nastran::write(&m, &nastran::NastranOptions::default());
+    assert!(bdf.contains("FORCE*") && bdf.contains("fuselage"));
+}
