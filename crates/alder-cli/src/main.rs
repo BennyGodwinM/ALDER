@@ -26,7 +26,7 @@ const USAGE: &str = "Usage:
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
              --cert-amendment <text>
   alder fea <contract.toml|.json> --out <dir> [--format nastran,calculix,abaqus,ansys|all] [--level limit|ultimate]
-            [--part wing|fuselage] [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
+            [--part wing|fuselage|htail] [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
   alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]
                [--fea nastran,calculix,abaqus,ansys|all] [--fea-level limit|ultimate]";
@@ -1431,8 +1431,8 @@ fn fea_cmd(args: &[String]) -> i32 {
             "--out" => out = Some(val(i).clone()),
             "--part" => {
                 part = val(i).clone();
-                if part != "wing" && part != "fuselage" {
-                    usage_error("--part is wing or fuselage")
+                if !["wing", "fuselage", "htail"].contains(&part.as_str()) {
+                    usage_error("--part is wing, fuselage or htail")
                 }
             }
             "--format" => formats = val(i).clone(),
@@ -1502,7 +1502,19 @@ fn fea_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let model = if part == "fuselage" {
+    let model = if part == "htail" {
+        if check {
+            eprintln!("Error: --check-model is only available for the wing. Remove it or use --part wing.");
+            return 2;
+        }
+        match alder_core::tail::compute(&contract, &vn, &w) {
+            Ok(t) => alder_fea::from_tail(&contract, &t, w.ultimate_factor, &opts),
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        }
+    } else if part == "fuselage" {
         if check {
             eprintln!("Error: --check-model is only available for the wing. Remove it or use --part wing.");
             return 2;

@@ -5,7 +5,7 @@ finite-element model.
 
 ```
 alder fea contract.toml --out fea/ [--format nastran,calculix,abaqus,ansys|all] [--level limit|ultimate]
-          [--part wing|fuselage] [--segments 10] [--first-node-id 1001] [--first-set-id 1] [--check-model]
+          [--part wing|fuselage|htail] [--segments 10] [--first-node-id 1001] [--first-set-id 1] [--check-model]
 ```
 
 stdout prints one tab-separated line per file: format id, path, SHA-256.
@@ -19,6 +19,10 @@ set is in equilibrium, so the "root resultant" line in each file is the residual
 fixed-support reaction, and `--check-model` is refused. Loads are stepped because mass items are point masses. Lateral,
 pressure and emergency-landing cases are not exported. Tail loads are not exported separately: the horizontal-tail
 load appears in the fuselage sets at the tail attachment.
+
+## Horizontal tail (`--part htail`)
+
+Each horizontal-tail case from `alder tail` becomes one load set on a cantilever stick along the right semi-span (quarter-chord line, `--segments` segments). The semi-span load (half the total, or the loaded side of an unsymmetrical case) is spread in proportion to the local chord and lumped to the nodes by the segment centroid, so the root shear equals the semi-span load and the moment arm is the chord-weighted mean span position. The root node is the fixed support. Torsion about the elastic axis is not applied and the outboard-fin cases are not exported.
 
 ## Method
 

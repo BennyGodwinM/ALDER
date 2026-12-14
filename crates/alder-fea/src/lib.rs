@@ -327,6 +327,125 @@ pub fn from_fuselage(
     })
 }
 
+/// Build the nodal-load model of the horizontal tail from the `alder tail` cases.
+///
+/// A cantilever stick along the right semi-span on the quarter-chord line (z = root leading edge height). Each case's
+/// semi-span load (half the total, or the loaded-side share of an unsymmetrical case) is spread in proportion to the
+/// local chord and lumped to the stick nodes by the segment centroid. Torsion from the offset between the load and the
+/// elastic axis is not applied. The outboard-fin cases (25.445(b)) are not exported.
+pub fn from_tail(
+    c: &alder_core::contract::Contract,
+    t: &alder_core::tail::TailLoads,
+    ultimate_factor: f64,
+    o: &Options,
+) -> Result<NodalLoadModel, String> {
+    use alder_core::contract::SurfaceKind;
+    let ht = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == SurfaceKind::Htail)
+        .ok_or(
+            "the contract has no horizontal tail. Add it to [[surfaces]] with kind = \"htail\".",
+        )?;
+    if o.segments < 1 {
+        return Err("segments must be at least 1. Choose a larger value.".into());
+    }
+    let factor = match o.level {
+        Level::Limit => 1.0,
+        Level::Ultimate => ultimate_factor,
+    };
+    let half = ht.span_m / 2.0;
+    let cr = 2.0 * ht.area_m2 / (ht.span_m * (1.0 + ht.taper));
+    let chord = |y: f64| cr * (1.0 - (1.0 - ht.taper) * y / half);
+    let tan_le = ht.sweep_le_deg.to_radians().tan();
+    let m = o.segments;
+    let ys: Vec<f64> = (0..=m).map(|k| half * k as f64 / m as f64).collect();
+    let nodes: Vec<Node> = ys
+        .iter()
+        .enumerate()
+        .map(|(k, &y)| Node {
+            id: o.first_node_id + k as u32,
+            x: ht.root_le_m[0] + y * tan_le + 0.25 * chord(y),
+            y,
+            z: ht.root_le_m[2],
+            eta: y / half,
+        })
+        .collect();
+    // Chord-weighted shares of each segment (trapezoid) and their centroids.
+    let seg: Vec<(f64, f64)> = (0..m)
+        .map(|k| {
+            let (y0, y1) = (ys[k], ys[k + 1]);
+            let (c0, c1) = (chord(y0), chord(y1));
+            let w = 0.5 * (c0 + c1) * (y1 - y0);
+            let yc = y0 + (y1 - y0) * (c0 + 2.0 * c1) / (3.0 * (c0 + c1));
+            (w, yc)
+        })
+        .collect();
+    let w_tot: f64 = seg.iter().map(|s| s.0).sum();
+    let mut sets = Vec::new();
+    for k in t
+        .cases
+        .iter()
+        .filter(|k| k.surface == ht.name && k.clause != "25.445(b)")
+    {
+        let semi = if k.side_loaded_n != 0.0 {
+            k.side_loaded_n
+        } else {
+            0.5 * k.total_n
+        } * factor;
+        let mut fz = vec![0.0; m + 1];
+        for (i, (w, yc)) in seg.iter().enumerate() {
+            let f = semi * w / w_tot;
+            let dy = ys[i + 1] - ys[i];
+            let outer = (yc - ys[i]) / dy;
+            fz[i] += f * (1.0 - outer);
+            fz[i + 1] += f * outer;
+        }
+        let loads: Vec<NodalLoad> = (1..=m)
+            .filter(|&i| fz[i] != 0.0)
+            .map(|i| NodalLoad {
+                node: i,
+                fz_n: fz[i],
+                mx_nm: 0.0,
+                my_nm: 0.0,
+            })
+            .collect();
+        let mut set = LoadSet {
+            id: o.first_set_id + sets.len() as u32,
+            label: k.label.clone(),
+            condition: k.condition.clone(),
+            clause: k.clause.clone(),
+            loads,
+            root_shear_n: semi,
+            root_mx_nm: 0.0,
+            root_my_nm: 0.0,
+        };
+        let (_, mx, my) = set.sum_about_root(&nodes);
+        set.root_mx_nm = mx;
+        set.root_my_nm = my;
+        sets.push(set);
+    }
+    if sets.is_empty() {
+        return Err(
+            "the tail loads hold no horizontal-tail cases. Run 'alder tail' and fix its errors."
+                .into(),
+        );
+    }
+    let notes = vec![
+        format!("Loads are {} loads{}.", o.level.name(), if o.level == Level::Ultimate { format!(" (limit times the ultimate factor {ultimate_factor})") } else { String::new() }),
+        "Cantilever stick along the right horizontal-tail semi-span on the quarter-chord line; the root node is the fixed support and carries no load (its share is the root reaction).".into(),
+        "Each case's semi-span load (half the total tail load, or the loaded side of an unsymmetrical case) is spread in proportion to the local chord; torsion about the elastic axis and chordwise pressure are not applied. Outboard-fin cases are not exported.".into(),
+    ];
+    Ok(NodalLoadModel {
+        surface: ht.name.clone(),
+        level: o.level,
+        factor,
+        nodes,
+        sets,
+        notes,
+    })
+}
+
 impl LoadSet {
     /// Resultant of the nodal loads about the root node: `(shear, Mx, My)`.
     pub fn sum_about_root(&self, nodes: &[Node]) -> (f64, f64, f64) {
