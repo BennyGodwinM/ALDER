@@ -26,7 +26,7 @@ const USAGE: &str = "Usage:
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
              --cert-amendment <text>
   alder fea <contract.toml|.json> --out <dir> [--format nastran,calculix,abaqus,ansys|all] [--level limit|ultimate]
-            [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
+            [--part wing|fuselage] [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
   alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]
                [--fea nastran,calculix,abaqus,ansys|all] [--fea-level limit|ultimate]";
@@ -1408,6 +1408,7 @@ fn fea_cmd(args: &[String]) -> i32 {
     let mut formats = "all".to_string();
     let mut opts = alder_fea::Options::default();
     let mut check = false;
+    let mut part = "wing".to_string();
     let mut i = 1;
     while i < args.len() {
         let val = |i: usize| -> &String {
@@ -1416,6 +1417,12 @@ fn fea_cmd(args: &[String]) -> i32 {
         };
         match args[i].as_str() {
             "--out" => out = Some(val(i).clone()),
+            "--part" => {
+                part = val(i).clone();
+                if part != "wing" && part != "fuselage" {
+                    usage_error("--part is wing or fuselage")
+                }
+            }
             "--format" => formats = val(i).clone(),
             "--level" => {
                 opts.level = alder_fea::Level::parse(val(i))
@@ -1483,7 +1490,23 @@ fn fea_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let model = match alder_fea::from_wing(&w, &opts) {
+    let model = if part == "fuselage" {
+        if check {
+            eprintln!("Error: --check-model is only available for the wing. Remove it or use --part wing.");
+            return 2;
+        }
+        let t = alder_core::tail::compute(&contract, &vn, &w).ok();
+        match alder_core::fuselage::compute(&contract, &w, t.as_ref()) {
+            Ok(f) => alder_fea::from_fuselage(&f, &opts),
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        }
+    } else {
+        alder_fea::from_wing(&w, &opts)
+    };
+    let model = match model {
         Ok(m) => m,
         Err(e) => {
             eprintln!("Error: {e}");

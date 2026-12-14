@@ -5,10 +5,20 @@ finite-element model.
 
 ```
 alder fea contract.toml --out fea/ [--format nastran,calculix,abaqus,ansys|all] [--level limit|ultimate]
-          [--segments 10] [--first-node-id 1001] [--first-set-id 1] [--check-model]
+          [--part wing|fuselage] [--segments 10] [--first-node-id 1001] [--first-set-id 1] [--check-model]
 ```
 
 stdout prints one tab-separated line per file: format id, path, SHA-256.
+
+## Fuselage (`--part fuselage`)
+
+The fuselage free body from `alder fuselage` is already a set of point loads (wing root reaction, tail load,
+every mass item at `n g`). `--part fuselage` applies each at its station on the fuselage axis (y = 0, z = 0) as a
+force `Fz` (up positive) and an applied couple `My` (nose-up positive), one load set per symmetric-flight case. Every
+set is in equilibrium, so the "root resultant" line in each file is the residual and should be near zero; it is not a
+fixed-support reaction, and `--check-model` is refused. Loads are stepped because mass items are point masses. Lateral,
+pressure and emergency-landing cases are not exported. Tail loads are not exported separately: the horizontal-tail
+load appears in the fuselage sets at the tail attachment.
 
 ## Method
 

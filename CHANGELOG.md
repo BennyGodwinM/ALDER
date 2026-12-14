@@ -12,6 +12,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- `alder fea --part fuselage` exports the fuselage symmetric-flight free-body loads as nodal loads on the fuselage axis, one load set per vertical case, in all four FEA formats. Each set is in equilibrium (residual reported in the file). Lateral, pressure and emergency-landing cases and `--check-model` are not available for the fuselage.
 - `alder ground` for Part 25: reversed braking (25.507(a)) and the towing loads of 25.509(d) (main gear loads 1-4, auxiliary gear loads 5-9 and 12), read from printed pages 442-443. 25.503 pivoting needs Figure 8 of Appendix A and 25.511 needs tyre-level data; both stay unmodelled and are named in the warning.
 - `alder flaps` checks the Part 25 design flap speed minimum, 25.335(e)(3) (1.6 VS1 with take-off flaps as an error; 1.8 VS0 at the heaviest condition as a warning, because the contract holds no maximum landing weight). Read from printed page 427.
 - FEA export: CalculiX `.inp`, Abaqus `.inp` and ANSYS APDL writers, and `alder report --fea` writes the files next to the report with hashes in section 10 and manifest records. The CalculiX check deck was run in CalculiX 2.21 and matches the closed-form cantilever deflection within 1 %.
