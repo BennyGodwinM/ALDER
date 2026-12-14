@@ -297,6 +297,15 @@
             "number",
             "null"
           ]
+        },
+        "wheels": {
+          "description": "Number of wheels on this leg (default 1). Units with two or more wheels get the deflated-tire\nconditions of 25.511(d) and (f); two deflated tires need four or more wheels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [

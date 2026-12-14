@@ -149,3 +149,29 @@ fn pivoting_is_in_horizontal_equilibrium_with_friction_0_8_on_sliding_wheels() {
         assert!((h / l.vertical_n - 0.8).abs() < 1e-9);
     }
 }
+
+#[test]
+fn deflated_tires_25_511_scale_multiple_wheel_units() {
+    let s = include_str!("../../../examples/transport_far25.toml")
+        .replace("stroke_m = 0.50\n", "stroke_m = 0.50\nwheels = 4\n");
+    let c = Contract::from_toml_str(&s).unwrap();
+    let g = compute(&c, Some(2.5)).unwrap();
+    let base = case(&g, "level landing, nose wheel just clear");
+    let one = case(&g, "level landing, nose wheel just clear, 1 tire deflated");
+    let two = case(&g, "level landing, nose wheel just clear, 2 tires deflated");
+    for (b, (o, t)) in base.legs.iter().zip(one.legs.iter().zip(&two.legs)) {
+        assert!((o.vertical_n / b.vertical_n - 0.6).abs() < 1e-12);
+        assert!((t.drag_n / b.drag_n - 0.5).abs() < 1e-12);
+    }
+    // Side-load condition keeps 100 % of the vertical load.
+    let sb = case(&g, "side load");
+    let so = case(&g, "side load, 1 tire deflated");
+    assert!((so.legs[0].vertical_n / sb.legs[0].vertical_n - 1.0).abs() < 1e-12);
+    assert!((so.legs[0].side_n / sb.legs[0].side_n - 0.6).abs() < 1e-12);
+    // Single-wheel units (the nose gear) are untouched, and no cases appear without wheels.
+    assert!(compute(&c25(), Some(2.5))
+        .unwrap()
+        .cases
+        .iter()
+        .all(|k| !k.clause.contains("25.511")));
+}

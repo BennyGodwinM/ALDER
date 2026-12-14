@@ -56,6 +56,7 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.5 (additive)
 
 - `[[surfaces]].fin_above_m2` and `fin_below_m2` (horizontal tail only): outboard fin areas above and below the horizontal surface, for the unsymmetrical fin loading of 25.445(b).
+- `[[gear.legs]].wheels`: number of wheels on the leg (default 1); units with two or more wheels get the deflated-tire landing and towing cases of 25.511(d) and (f).
 
 ## Start a file, get the schema
 

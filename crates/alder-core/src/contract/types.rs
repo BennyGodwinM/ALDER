@@ -389,6 +389,10 @@ pub struct GearLeg {
     /// Unsprung mass of this leg (wheels, brakes, axle, lower leg), kg; 25.487 rebound loads need it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsprung_mass_kg: Option<f64>,
+    /// Number of wheels on this leg (default 1). Units with two or more wheels get the deflated-tire
+    /// conditions of 25.511(d) and (f); two deflated tires need four or more wheels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheels: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
