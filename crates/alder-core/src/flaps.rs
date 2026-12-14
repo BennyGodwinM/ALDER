@@ -34,8 +34,28 @@ pub struct FlapDiagram {
     pub points: Vec<FlapPoint>,
 }
 
+/// Propeller slipstream at the extended flaps, 23.345(d): flight speed, shaft power used, thrust and the
+/// slipstream velocity and dynamic pressure from actuator-disc momentum theory.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlipstreamPoint {
+    pub engine: String,
+    pub case: String,
+    pub clause: String,
+    pub v_flight_ms: f64,
+    pub power_w: f64,
+    pub thrust_n: f64,
+    pub v_slip_ms: f64,
+    pub q_slip_pa: f64,
+    /// Dynamic pressure of the flight speed alone, Pa.
+    pub q_flight_pa: f64,
+}
+
+/// Assumed propeller efficiency for the thrust (not in the contract).
+pub const ASSUMED_PROP_EFFICIENCY: f64 = 0.8;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlapResult {
+    pub slipstream: Vec<SlipstreamPoint>,
     pub vf_min_eas_ms: f64,
     pub diagrams: Vec<FlapDiagram>,
     pub assumptions: Vec<String>,
@@ -220,17 +240,77 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
         if part25 {
             "the slipstream and head-on gust conditions of 25.345(b), the en route flap conditions of 25.345(c), the dynamic gust of 25.345(a)(2) are not modelled"
         } else {
-            "the head-on gust and slipstream conditions of 23.345(d) are not modelled"
+            "23.345(d): only the slipstream dynamic pressure is computed; the local flap and mechanism loads follow from it with the flap normal force coefficient and the flap area in the slipstream, which are not in the contract"
         },
         "Check the flaps, their mechanism and their supports separately; local flap and mechanism loads need propeller slipstream data.",
     ));
+    // 23.345(d): head-on gust of 25 ft/s with slipstream at 75 % of maximum continuous power, and slipstream at
+    // maximum take-off power, with the flaps fully extended at VF. The contract has one power rating: it is used for
+    // both (flagged). Momentum theory: T = eta P / V, V_s = sqrt(V^2 + 2 T / (rho A)); the far-wake velocity is used
+    // at the flap (conservative against the slipstream at the disc).
+    let mut slipstream = Vec::new();
+    if !part25 {
+        let rho = isa(0.0).density_kgm3;
+        for e in &c.propulsion {
+            let (Some(pw), Some(d)) = (e.power_w, e.prop_diameter_m) else {
+                continue;
+            };
+            if !matches!(
+                e.kind,
+                crate::contract::PropulsorKind::Piston
+                    | crate::contract::PropulsorKind::Turboprop
+                    | crate::contract::PropulsorKind::Electric
+            ) {
+                continue;
+            }
+            let area = std::f64::consts::PI * d * d / 4.0;
+            for (case, clause, v, p_used) in [
+                (
+                    "head-on gust 25 ft/s, 75 % of maximum continuous power",
+                    "23.345(d)(1)",
+                    vf + ft_to_m(25.0),
+                    0.75 * pw,
+                ),
+                (
+                    "slipstream at maximum take-off power",
+                    "23.345(d)(2)",
+                    vf,
+                    pw,
+                ),
+            ] {
+                let t = ASSUMED_PROP_EFFICIENCY * p_used / v;
+                let vs = (v * v + 2.0 * t / (rho * area)).sqrt();
+                slipstream.push(SlipstreamPoint {
+                    engine: e.name.clone(),
+                    case: case.into(),
+                    clause: clause.into(),
+                    v_flight_ms: v,
+                    power_w: p_used,
+                    thrust_n: t,
+                    v_slip_ms: vs,
+                    q_slip_pa: 0.5 * rho * vs * vs,
+                    q_flight_pa: 0.5 * rho * v * v,
+                });
+            }
+        }
+        if slipstream.is_empty() {
+            issues.push(issue(
+                Severity::Warning,
+                "propulsion",
+                "23.345(d) slipstream not computed: no propeller engine with power_w and prop_diameter_m",
+                "Give power_w and prop_diameter_m on each propeller [[propulsion]] entry.",
+            ));
+        }
+    }
     Ok(FlapResult {
+        slipstream,
         vf_min_eas_ms: vf_min,
         diagrams,
         assumptions: vec![
             "Sea-level density; the flap gust slope is the clean whole-aircraft lift slope (flaps raise it, so this is unconservative for the gust point).".to_string(),
             "Thrust, slipstream and pitching acceleration are zero (23.345(c)).".to_string(),
             "FA is where the flap stall line meets n = 2.0.".to_string(),
+            format!("23.345(d) slipstream: actuator-disc momentum theory, propeller efficiency {ASSUMED_PROP_EFFICIENCY} (assumed), sea-level density; the contract's one power rating stands for both maximum continuous (x 0.75) and take-off power; the far-wake velocity is used at the flap."),
         ],
         issues,
     })
@@ -240,6 +320,9 @@ pub fn to_json(r: &FlapResult) -> String {
     use serde_json::json;
     let v = json!({
         "vf_min_eas_ms": r.vf_min_eas_ms, "assumptions": r.assumptions,
+        "slipstream": r.slipstream.iter().map(|p| json!({"engine": p.engine, "case": p.case, "clause": p.clause,
+            "v_flight_ms": p.v_flight_ms, "power_w": p.power_w, "thrust_n": p.thrust_n,
+            "v_slip_ms": p.v_slip_ms, "q_slip_pa": p.q_slip_pa, "q_flight_pa": p.q_flight_pa})).collect::<Vec<_>>(),
         "issues": r.issues.iter().map(|i| json!({
             "severity": if i.severity == Severity::Error {"error"} else {"warning"},
             "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),

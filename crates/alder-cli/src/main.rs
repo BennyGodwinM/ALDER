@@ -690,7 +690,7 @@ fn flaps_cmd(args: &[String]) -> i32 {
     };
     let errors = print_issues(&r.issues);
     if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
-        println!("Flaps-extended conditions, 25.345 (VF is the given value; the 25.335(e) minimum is not checked)");
+        println!("Flaps-extended conditions, 25.345 (VF is the given value; see the 25.335(e) checks above)");
     } else {
         println!(
             "Flaps-extended conditions, 23.345: minimum VF {:.1} m/s (1.4 VS or 1.8 VSF, 23.345(b))",
@@ -707,6 +707,15 @@ fn flaps_cmd(args: &[String]) -> i32 {
             println!(
                 "  {:<5} {:>8.1} {:>7.3}  {}",
                 p.label, p.v_eas_ms, p.n, p.clause
+            );
+        }
+    }
+    if !r.slipstream.is_empty() {
+        println!("\nPropeller slipstream at the extended flaps, 23.345(d):");
+        for p in &r.slipstream {
+            println!(
+                "  {:<14} {:<54} V {:>6.1} m/s  T {:>8.0} N  V_slip {:>6.1} m/s  q {:>7.0} Pa ({:.2} x flight)",
+                p.engine, p.case, p.v_flight_ms, p.thrust_n, p.v_slip_ms, p.q_slip_pa, p.q_slip_pa / p.q_flight_pa
             );
         }
     }
