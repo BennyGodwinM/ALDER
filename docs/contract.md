@@ -1,4 +1,4 @@
-# Input contract (v0.5)
+# Input contract (v0.6)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -57,6 +57,10 @@ or unreadable, 2 bad invocation.
 
 - `[[surfaces]].fin_above_m2` and `fin_below_m2` (horizontal tail only): outboard fin areas above and below the horizontal surface, for the unsymmetrical fin loading of 25.445(b).
 - `[[gear.legs]].wheels`: number of wheels on the leg (default 1); units with two or more wheels get the deflated-tire landing and towing cases of 25.511(d) and (f).
+
+## Changes in 0.6 (additive)
+
+- `[[propulsion]].flap_area_in_slipstream_m2` and `aero.cn_flap`: with them `alder flaps` gives the local flap normal force of 23.345(d), q(slipstream) x area x CN.
 
 ## Start a file, get the schema
 

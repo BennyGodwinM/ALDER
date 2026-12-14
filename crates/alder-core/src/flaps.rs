@@ -48,6 +48,8 @@ pub struct SlipstreamPoint {
     pub q_slip_pa: f64,
     /// Dynamic pressure of the flight speed alone, Pa.
     pub q_flight_pa: f64,
+    /// Local flap normal force q_slip * S * CN (N), when the flap area in the slipstream and `aero.cn_flap` are given.
+    pub flap_force_n: Option<f64>,
 }
 
 /// Assumed propeller efficiency for the thrust (not in the contract).
@@ -240,7 +242,7 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
         if part25 {
             "the slipstream and head-on gust conditions of 25.345(b), the en route flap conditions of 25.345(c), the dynamic gust of 25.345(a)(2) are not modelled"
         } else {
-            "23.345(d): only the slipstream dynamic pressure is computed; the local flap and mechanism loads follow from it with the flap normal force coefficient and the flap area in the slipstream, which are not in the contract"
+            "23.345(d): the local flap normal force is q_slip x flap area x CN (needs propulsion.flap_area_in_slipstream_m2 and aero.cn_flap); mechanism and support loads follow from the flap force and are not computed"
         },
         "Check the flaps, their mechanism and their supports separately; local flap and mechanism loads need propeller slipstream data.",
     ));
@@ -290,6 +292,10 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
                     v_slip_ms: vs,
                     q_slip_pa: 0.5 * rho * vs * vs,
                     q_flight_pa: 0.5 * rho * v * v,
+                    flap_force_n: e
+                        .flap_area_in_slipstream_m2
+                        .zip(aero.cn_flap)
+                        .map(|(a, cn)| 0.5 * rho * vs * vs * a * cn),
                 });
             }
         }
@@ -322,7 +328,8 @@ pub fn to_json(r: &FlapResult) -> String {
         "vf_min_eas_ms": r.vf_min_eas_ms, "assumptions": r.assumptions,
         "slipstream": r.slipstream.iter().map(|p| json!({"engine": p.engine, "case": p.case, "clause": p.clause,
             "v_flight_ms": p.v_flight_ms, "power_w": p.power_w, "thrust_n": p.thrust_n,
-            "v_slip_ms": p.v_slip_ms, "q_slip_pa": p.q_slip_pa, "q_flight_pa": p.q_flight_pa})).collect::<Vec<_>>(),
+            "v_slip_ms": p.v_slip_ms, "q_slip_pa": p.q_slip_pa, "q_flight_pa": p.q_flight_pa,
+            "flap_force_n": p.flap_force_n})).collect::<Vec<_>>(),
         "issues": r.issues.iter().map(|i| json!({
             "severity": if i.severity == Severity::Error {"error"} else {"warning"},
             "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),

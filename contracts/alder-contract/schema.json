@@ -54,6 +54,14 @@
             "null"
           ]
         },
+        "cn_flap": {
+          "description": "Flap normal-force coefficient (based on flap area) with the flaps fully extended, for the local\nflap load of 23.345(d).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "k1": {
           "format": "double",
           "type": [
@@ -524,6 +532,14 @@
     "Propulsor": {
       "additionalProperties": false,
       "properties": {
+        "flap_area_in_slipstream_m2": {
+          "description": "Flap area washed by this propeller's slipstream (m2); with `aero.cn_flap` it gives the local\nflap load of 23.345(d).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "kind": {
           "$ref": "#/$defs/PropulsorKind"
         },
@@ -1066,5 +1082,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.5"
+  "x-schema-version": "0.6"
 }

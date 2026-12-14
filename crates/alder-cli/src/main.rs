@@ -717,6 +717,9 @@ fn flaps_cmd(args: &[String]) -> i32 {
                 "  {:<14} {:<54} V {:>6.1} m/s  T {:>8.0} N  V_slip {:>6.1} m/s  q {:>7.0} Pa ({:.2} x flight)",
                 p.engine, p.case, p.v_flight_ms, p.thrust_n, p.v_slip_ms, p.q_slip_pa, p.q_slip_pa / p.q_flight_pa
             );
+            if let Some(f) = p.flap_force_n {
+                println!("  {:<14} local flap normal force {:.0} N", "", f);
+            }
         }
     }
     if let Some(out) = json_out {

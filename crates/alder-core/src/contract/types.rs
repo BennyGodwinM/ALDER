@@ -246,6 +246,10 @@ pub struct Aero {
     pub cl_max_takeoff: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cl_max_landing: Option<f64>,
+    /// Flap normal-force coefficient (based on flap area) with the flaps fully extended, for the local
+    /// flap load of 23.345(d).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cn_flap: Option<f64>,
     /// Whole-aircraft lift-curve slope per radian.
     pub cl_alpha_per_rad: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -367,6 +371,10 @@ pub struct Propulsor {
     pub prop_diameter_m: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rpm: Option<f64>,
+    /// Flap area washed by this propeller's slipstream (m2); with `aero.cn_flap` it gives the local
+    /// flap load of 23.345(d).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flap_area_in_slipstream_m2: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

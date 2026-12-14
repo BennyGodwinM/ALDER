@@ -117,3 +117,20 @@ fn slipstream_23_345d_follows_momentum_theory() {
     let r0 = compute(&with_flaps()).unwrap();
     assert!(r0.slipstream.is_empty() && r0.issues.iter().any(|i| i.path == "propulsion"));
 }
+
+#[test]
+fn local_flap_force_needs_area_and_cn() {
+    let s = include_str!("../../../examples/light_twin_far23.toml")
+        .replace(
+            "power_w = 190000.0",
+            "power_w = 190000.0\nprop_diameter_m = 1.9\nflap_area_in_slipstream_m2 = 0.9",
+        )
+        .replace("va_eas_ms = 69.0", "va_eas_ms = 69.0\nvf_eas_ms = 60.0")
+        .replace(
+            "cl_max_neg = 1.0",
+            "cl_max_neg = 1.0\ncl_max_landing = 2.2\ncn_flap = 1.1",
+        );
+    let r = compute(&Contract::from_toml_str(&s).unwrap()).unwrap();
+    let p = &r.slipstream[0];
+    assert!((p.flap_force_n.unwrap() - p.q_slip_pa * 0.9 * 1.1).abs() < 1e-6);
+}
