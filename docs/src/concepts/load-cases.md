@@ -165,8 +165,9 @@ propeller slipstream data the contract does not carry (secondary structure, outs
 
 With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed pages 430-431): n = 2.0 points, the 25 ft/s gust
 points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),
-and the 1.5 g case at maximum take-off weight. VF is taken as given: the 25.335(e) minimum is not checked, and the
+and the 1.5 g case at maximum take-off weight. The
 slipstream and en route conditions of 25.345(b) and (c) are not modelled.
+For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too: 1.6 VS1 with take-off flaps (needs `aero.cl_max_takeoff`) is an error, and 1.8 VS0 is a warning evaluated at the heaviest condition because the contract has no maximum landing weight.
 
 ## Rolling conditions (14 CFR 23.349)
 

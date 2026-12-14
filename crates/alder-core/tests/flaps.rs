@@ -62,3 +62,22 @@ fn part_25_flaps_give_2g_gust_points_and_the_1_5g_case() {
     let gm = d.points.iter().find(|p| p.label == "FG-").unwrap();
     assert!((gp.n + gm.n - 2.0).abs() < 1e-9);
 }
+
+#[test]
+fn part25_vf_minimum_25_335e() {
+    use alder_core::contract::Severity;
+    let s = include_str!("../../../examples/transport_far25.toml")
+        .replace("cl_max_neg = 0.9", "cl_max_neg = 0.9\ncl_max_takeoff = 1.9");
+    let mut c = Contract::from_toml_str(&s).unwrap();
+    c.speeds.vf_eas_ms = Some(40.0);
+    let r = compute(&c).unwrap();
+    assert!(r.issues.iter().any(|i| i.path == "speeds.vf_eas_ms"
+        && i.severity == Severity::Error
+        && i.message.contains("25.335(e)(3)(i)")));
+    assert!(r.issues.iter().any(|i| i.path == "speeds.vf_eas_ms"
+        && i.severity == Severity::Warning
+        && i.message.contains("25.335(e)(3)(ii)")));
+    c.speeds.vf_eas_ms = Some(300.0);
+    let r = compute(&c).unwrap();
+    assert!(!r.issues.iter().any(|i| i.path == "speeds.vf_eas_ms"));
+}
