@@ -1,4 +1,4 @@
-# Input contract (v0.4)
+# Input contract (v0.5)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -52,6 +52,11 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.4 (additive)
 
 - `[[gear.legs]].unsprung_mass_kg`: the 25.487 rebound load (20 g on the unsprung weight).
+
+## Changes in 0.5 (additive)
+
+- `[[surfaces]].fin_above_m2` and `fin_below_m2` (horizontal tail only): outboard fin areas above and below the horizontal surface, for the unsymmetrical fin loading of 25.445(b).
+- `[[gear.legs]].wheels`: number of wheels on the leg (default 1); units with two or more wheels get the deflated-tire landing and towing cases of 25.511(d) and (f).
 
 ## Start a file, get the schema
 

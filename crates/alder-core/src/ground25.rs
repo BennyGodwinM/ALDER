@@ -481,10 +481,79 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             }
         }
     }
+    // 25.511(d), (f): deflated tires on multiple-wheel units. Landing conditions: the unit load is 60 % (one deflated)
+    // or 50 % (two deflated, four or more wheels) of the load with all tires inflated, but 100 % of the vertical load in
+    // the side-load condition of 25.485. Towing: F_TOW is 60 % and 50 %. The load per inflated wheel is the unit load
+    // divided by the number of inflated wheels (a plain split: tyre diameter differences, inflation and runway crown
+    // of 25.511(b), and the taxiing and braking factors of 25.511(e), are not modelled).
+    {
+        let wheels = |name: &str| -> u32 {
+            gear.legs
+                .iter()
+                .find(|l| l.name == name)
+                .and_then(|l| l.wheels)
+                .unwrap_or(1)
+        };
+        let base: Vec<GroundCase> = cases
+            .iter()
+            .filter(|k| {
+                ["25.479", "25.481", "25.483", "25.485", "25.509"]
+                    .iter()
+                    .any(|p| k.clause.starts_with(p))
+            })
+            .cloned()
+            .collect();
+        let mut extra_cases = Vec::new();
+        for (ndef, f) in [(1u32, 0.6), (2u32, 0.5)] {
+            for k in &base {
+                let unit_ok = |name: &str| wheels(name) >= if ndef == 2 { 4 } else { 2 };
+                if !k.legs.iter().any(|l| unit_ok(&l.leg)) {
+                    continue;
+                }
+                let side_case = k.clause.starts_with("25.485");
+                let legs = k
+                    .legs
+                    .iter()
+                    .map(|l| {
+                        if unit_ok(&l.leg) {
+                            let fv = if side_case { 1.0 } else { f };
+                            LegLoad {
+                                leg: l.leg.clone(),
+                                vertical_n: l.vertical_n * fv,
+                                drag_n: l.drag_n * f,
+                                side_n: l.side_n * f,
+                            }
+                        } else {
+                            l.clone()
+                        }
+                    })
+                    .collect();
+                extra_cases.push(GroundCase {
+                    label: format!(
+                        "{}, {} tire{} deflated",
+                        k.label,
+                        ndef,
+                        if ndef == 1 { "" } else { "s" }
+                    ),
+                    clause: format!(
+                        "{} with {}",
+                        k.clause,
+                        if k.clause.starts_with("25.509") {
+                            "25.511(f)"
+                        } else {
+                            "25.511(d)"
+                        }
+                    ),
+                    legs,
+                });
+            }
+        }
+        cases.extend(extra_cases);
+    }
     issues.push(issue(
         Severity::Warning,
         "gear",
-        "25.511 unsymmetrical wheel loads and spin-up/springback are not modelled; the 25.503 pivoting forces are ALDER's reading of Figure 8 (a figure, not a table); the tail-down drag is assumed 25 %",
+        "25.511(b) wheel-to-wheel load distribution, (c) and (e) taxiing/braking with deflated tires, and spin-up/springback are not modelled; the 25.503 pivoting forces are ALDER's reading of Figure 8 (a figure, not a table); the tail-down drag is assumed 25 %",
         "Add them before relying on the gear and fuselage attachment loads.",
     ));
     let assumptions = vec![
