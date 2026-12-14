@@ -137,6 +137,8 @@ are not modelled; the design landing weight is taken as the full-load mass.
 
 `alder engine <contract> [--cylinders n]` gives limit loads per engine.
 
+For Part 25 (`cert_basis = "far25"`) `alder engine` gives the torque cases of 25.361(a) (printed page 432): turboprop limit torque (mean torque times 1.25) with 75 % of condition A, with 100 % of condition A, and times the propeller-control factor 1.6 with 1 g loads. Turbofans and turbojets need the maximum accelerating torque, piston engines have no 25.361 factor, and 25.362, 25.363 and 25.371 are not modelled; each is listed as a warning.
+
 | Item | Clause |
 | --- | --- |
 | Takeoff torque with 75 % of the flight condition A limit loads; maximum continuous torque with 100 % | 23.361(a)(1), (2) |
