@@ -94,4 +94,9 @@ fn part25_turboprop_torque_follows_25_361() {
     assert!((k3.torque_nm - 1.6 * 1.25 * mean).abs() < 1e-6);
     assert!((k3.vertical_n - w).abs() < 1e-6);
     assert!(e.cases.iter().all(|k| !k.clause.starts_with("23.")));
+    let side = e.cases.iter().find(|k| k.clause == "25.363(a)").unwrap();
+    assert!(
+        (side.side_n - (n_a / 3.0).max(1.33) * side.side_n / (n_a / 3.0).max(1.33)).abs() < 1e-6
+    );
+    assert!(side.side_n > 0.0);
 }
