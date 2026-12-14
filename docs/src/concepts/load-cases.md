@@ -160,8 +160,10 @@ the results. Equations without a recorded check, such as the Schrenk distributio
 `alder flaps <contract>` needs `speeds.vf_eas_ms` and `aero.cl_max_landing`. It checks that VF is at least
 1.4 VS and 1.8 VSF (23.345(b)), and gives the n = 2.0 manoeuvre points (FA where the flap stall line meets 2.0,
 FF at VF) and the 25 ft/s up and down gust points at VF (23.345(a), gust factor of 23.341(c)), for every loading condition.
-The head-on gust with slipstream (23.345(d)) is not modelled: it loads the flaps and their mechanism locally and needs
-propeller slipstream data the contract does not carry (secondary structure, outside ALDER's primary-structure scope).
+For 23.345(d) (head-on gust of 25 ft/s with slipstream at 75 % of maximum continuous power, and slipstream at take-off power) ALDER gives the
+slipstream velocity and dynamic pressure per propeller from actuator-disc momentum theory (propeller efficiency 0.8 assumed; needs `power_w` and
+`prop_diameter_m`; the one power rating stands for both conditions). The local flap and mechanism loads are not computed: they need a flap normal force
+coefficient and the flap area in the slipstream, which the contract does not carry (secondary structure, outside ALDER's primary-structure scope).
 
 With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed pages 430-431): n = 2.0 points, the 25 ft/s gust
 points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),

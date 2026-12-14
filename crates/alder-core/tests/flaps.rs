@@ -81,3 +81,39 @@ fn part25_vf_minimum_25_335e() {
     let r = compute(&c).unwrap();
     assert!(!r.issues.iter().any(|i| i.path == "speeds.vf_eas_ms"));
 }
+
+#[test]
+fn slipstream_23_345d_follows_momentum_theory() {
+    let s = include_str!("../../../examples/light_twin_far23.toml")
+        .replace(
+            "power_w = 190000.0",
+            "power_w = 190000.0\nprop_diameter_m = 1.9",
+        )
+        .replace("va_eas_ms = 69.0", "va_eas_ms = 69.0\nvf_eas_ms = 60.0")
+        .replace("cl_max_neg = 1.0", "cl_max_neg = 1.0\ncl_max_landing = 2.2");
+    let r = compute(&Contract::from_toml_str(&s).unwrap()).unwrap();
+    assert_eq!(r.slipstream.len(), 4); // two engines x two cases
+    let p = r
+        .slipstream
+        .iter()
+        .find(|p| p.clause == "23.345(d)(2)")
+        .unwrap();
+    let rho = alder_core::atmosphere::RHO0;
+    let area = std::f64::consts::PI * 1.9 * 1.9 / 4.0;
+    let t = 0.8 * 190_000.0 / 60.0;
+    let vs = (60.0_f64 * 60.0 + 2.0 * t / (rho * area)).sqrt();
+    assert!((p.thrust_n - t).abs() < 1e-6, "T {} {}", p.thrust_n, t);
+    assert!((p.v_slip_ms - vs).abs() < 1e-6, "V {} {}", p.v_slip_ms, vs);
+    let g = r
+        .slipstream
+        .iter()
+        .find(|p| p.clause == "23.345(d)(1)")
+        .unwrap();
+    assert!(
+        (g.v_flight_ms - (60.0 + 25.0 * 0.3048)).abs() < 1e-9
+            && (g.power_w - 0.75 * 190_000.0).abs() < 1e-6
+    );
+    // Without propeller diameters there is a warning and no points.
+    let r0 = compute(&with_flaps()).unwrap();
+    assert!(r0.slipstream.is_empty() && r0.issues.iter().any(|i| i.path == "propulsion"));
+}
