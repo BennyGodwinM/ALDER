@@ -127,3 +127,25 @@ fn towing_uses_the_25_509_magnitudes() {
     let aux = a.legs.iter().map(|l| l.drag_n).fold(0.0, f64::max);
     assert!((aux - f_tow_n).abs() < 1e-6);
 }
+
+#[test]
+fn pivoting_is_in_horizontal_equilibrium_with_friction_0_8_on_sliding_wheels() {
+    let g = compute(&c25(), Some(2.5)).unwrap();
+    let k = g
+        .cases
+        .iter()
+        .find(|c| c.label.starts_with("pivoting about"))
+        .unwrap();
+    let (sx, sy): (f64, f64) = k
+        .legs
+        .iter()
+        .fold((0.0, 0.0), |a, l| (a.0 + l.drag_n, a.1 + l.side_n));
+    assert!(sx.abs() < 1e-6 && sy.abs() < 1e-6);
+    let v: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
+    assert!((v / g.weight_n - 1.0).abs() < 1e-9);
+    // Every sliding wheel carries 0.8 of its vertical.
+    for l in k.legs.iter().skip(1) {
+        let h = (l.drag_n * l.drag_n + l.side_n * l.side_n).sqrt();
+        assert!((h / l.vertical_n - 0.8).abs() < 1e-9);
+    }
+}

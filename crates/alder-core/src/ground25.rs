@@ -23,7 +23,9 @@
 //! 25.507(a) reversed braking (0.55 of the vertical, forward, on braked wheels) and 25.509 towing (F_TOW and the table of
 //! loads 1-12, printed p. 442-443; the swiveled-45-degree loads 10 and 11 mirror 9 and 12 and are not listed separately).
 //!
-//! Not modelled: 25.489-25.491, 25.503 pivoting (Figure 8 of Appendix A not read), 25.511 unsymmetrical loads, spin-up and springback (25.473(c)), figures of Appendix A.
+//! 25.503 pivoting (printed p. 442 and Appendix A Figure 8, printed p. 569): see the comment at the case; the force split is an interpretation of the figure.
+//!
+//! Not modelled: 25.489-25.491, 25.511 unsymmetrical loads, spin-up and springback (25.473(c)), figures of Appendix A.
 //! Tail-down drag is assumed to be the 25 % of 25.479(d)(1) because Figure 3 of Appendix A was not read.
 //!
 //! Gear leg positions are taken as the ground contact points; the CG height above them is `E`.
@@ -329,6 +331,42 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             legs: rebound,
         });
     }
+    // 25.503 pivoting (Figure 8 of Appendix A, printed p. 569, read as an image): the airplane pivots about one
+    // main gear unit with the brakes on that side locked; vertical factor 1.0, friction coefficient 0.8, static
+    // equilibrium with the loads at the ground contact points. The figure gives the static reactions V_M and V_N and
+    // the inertia torque T, not a force table. ALDER's reading: every other wheel slides, so it carries 0.8 times its
+    // static vertical, perpendicular to the line from the pivot to that wheel; the pivot unit carries its static
+    // vertical and the horizontal force that balances the others (T is a pure couple of the airplane inertia).
+    if mains.len() >= 2 {
+        for pivot in mains.iter() {
+            let (px, py) = (pivot.position_m[0], pivot.position_m[1]);
+            let mut legs: Vec<LegLoad> = Vec::new();
+            let (mut sx, mut sy) = (0.0, 0.0);
+            for l in gear.legs.iter().filter(|l| l.name != pivot.name) {
+                let is_main = mains.iter().any(|m| m.name == l.name);
+                let vert = if is_main {
+                    w * vr_share / nm
+                } else {
+                    w * vf_share
+                };
+                let (rx, ry) = (l.position_m[0] - px, l.position_m[1] - py);
+                let r = (rx * rx + ry * ry).sqrt();
+                if r < 1e-9 {
+                    continue;
+                }
+                let (fx, fy) = (-0.8 * vert * ry / r, 0.8 * vert * rx / r);
+                sx += fx;
+                sy += fy;
+                legs.push(leg(&l.name, vert, fx, fy));
+            }
+            legs.insert(0, leg(&pivot.name, w * vr_share / nm, -sx, -sy));
+            cases.push(GroundCase {
+                label: format!("pivoting about {}", pivot.name),
+                clause: "25.503(a), (b), Appendix A Fig. 8".into(),
+                legs,
+            });
+        }
+    }
     // 25.507 reversed braking: three-point static attitude, forward horizontal reactions of 0.55 times the
     // vertical load at each braked wheel (the 1.2 x nominal brake torque alternative needs brake data).
     // Positive drag is aft-acting on the gear, so forward is negative.
@@ -446,7 +484,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
     issues.push(issue(
         Severity::Warning,
         "gear",
-        "25.503 pivoting (needs Figure 8 of Appendix A, not read), 25.511 unsymmetrical wheel loads and spin-up/springback are not modelled; the tail-down drag is assumed 25 %",
+        "25.511 unsymmetrical wheel loads and spin-up/springback are not modelled; the 25.503 pivoting forces are ALDER's reading of Figure 8 (a figure, not a table); the tail-down drag is assumed 25 %",
         "Add them before relying on the gear and fuselage attachment loads.",
     ));
     let assumptions = vec![
