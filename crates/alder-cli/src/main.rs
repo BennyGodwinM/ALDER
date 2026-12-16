@@ -15,6 +15,7 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
+  alder gust <contract.toml|.json> [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave response)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -736,6 +737,93 @@ fn flaps_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn gust_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("gust needs a contract file")
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
+        eprintln!("Error: alder gust applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
+        return 1;
+    }
+    let r = match alder_core::gust25::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!("{}", r.clause_set);
+    println!(
+        "Fg at sea level {:.4} (Zmo {:.0} m); Fg rises linearly to 1.0 at Zmo",
+        r.fg_sea_level, r.zmo_m
+    );
+    let mut last = String::new();
+    for w in &r.rows {
+        if w.condition != last {
+            println!("\n[{}] {:.0} kg", w.condition, w.mass_kg);
+            println!("  pt  V_EAS m/s  alt m   Uref  Fg     H ft   Uds ft/s  dn quasi-static  dn rigid   n up    n down  n prelim (vn)");
+            last = w.condition.clone();
+        }
+        println!(
+            "  {:<3} {:>8.1} {:>6.0} {:>6.1} {:>6.3} {:>6.1} {:>9.2} {:>15.3} {:>10.3} {:>7.3} {:>8.3} {:>10.3}",
+            w.label,
+            w.v_eas_ms,
+            w.altitude_m,
+            w.uref_fps,
+            w.fg,
+            w.response.h_ft,
+            w.response.uds_fps,
+            w.response.dn_quasi_static,
+            w.response.dn,
+            w.n_up,
+            w.n_down,
+            w.n_up_preliminary
+        );
+    }
+    println!();
+    for a in &r.assumptions {
+        println!("note: {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = std::fs::write(&out, alder_core::gust25::to_json(&r)) {
+            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn roll_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("roll needs a contract file")
@@ -1425,6 +1513,7 @@ fn main() {
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("flaps") => std::process::exit(flaps_cmd(&args[1..])),
+        Some("gust") => std::process::exit(gust_cmd(&args[1..])),
         Some("roll") => std::process::exit(roll_cmd(&args[1..])),
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),

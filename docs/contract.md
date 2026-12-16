@@ -1,4 +1,4 @@
-# Input contract (v0.7)
+# Input contract (v0.8)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -65,6 +65,10 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.7 (additive)
 
 - `[[propulsion]].prop_polar_inertia_kgm2`, `max_continuous_rpm` and `rotation_sense` (`"clockwise"` or `"counterclockwise"`, seen from behind, the pilot's view): with them `alder engine` gives the gyroscopic moments of 23.371. `alder validate` warns, for each propeller engine (piston, turboprop, electric) of a `far23` contract, about every one that is missing. The polar inertia is that of the propeller plus any part turning with it (refer geared parts to propeller speed); `max_continuous_rpm` is separate from `rpm`, which is the speed at the power rating used for the torque cases.
+
+## Changes in 0.8 (additive)
+
+- `aircraft.max_landing_mass_kg` and `aircraft.max_zero_fuel_mass_kg` (kg, each above 0 and not above `mtow_kg`): with them and `speeds.max_operating_altitude_m`, `alder gust` computes the flight profile alleviation factor Fg of 14 CFR 25.341(a)(6). Without them ALDER warns and uses Fg = 1 (the maximum landing mass may also come from a `mass.conditions` entry whose name contains "landing").
 
 ## Start a file, get the schema
 

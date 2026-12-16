@@ -74,7 +74,8 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.351" => (CFR25, "PDF pp. 48-49 (printed 431-432)"),
         "25.345" => (CFR25, "PDF pp. 47-48 (printed 430-431)"),
         "25.427" | "25.445" => (CFR25, "PDF p. 54 (printed 437)"),
-        "25.331" | "25.333" | "25.335" | "25.337" | "25.341" => (CFR25, "PDF pp. 42-46"),
+        "25.341" => (CFR25, "PDF p. 45 (printed 428)"),
+        "25.331" | "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
     };
     Some(Verification {
@@ -110,6 +111,11 @@ mod tests {
         assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));
         assert!(lookup("25.519(b)(1)").unwrap().pages.contains("444"));
         assert!(lookup("25.489").unwrap().pages.contains("440"));
+        // 25.341(a)(2)-(6): gust shape, Uds and Fg, read from printed p. 428 (PDF p. 45).
+        let g = lookup("25.341(a)").unwrap();
+        assert!(
+            g.document.contains("Part 25") && g.pages.contains("428") && g.pages.contains("45")
+        );
         assert!(lookup("O. Schrenk, NACA TM 948").is_none());
     }
 }

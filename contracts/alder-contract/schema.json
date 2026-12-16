@@ -115,6 +115,22 @@
             "null"
           ]
         },
+        "max_landing_mass_kg": {
+          "description": "Maximum landing weight as a mass (kg). 14 CFR 25.341(a)(6) needs it for the flight profile\nalleviation factor (R1 = maximum landing weight / maximum take-off weight). When absent\n`alder gust` takes the heaviest `mass.conditions` entry whose name contains \"landing\", else\nuses Fg = 1 and says so.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_zero_fuel_mass_kg": {
+          "description": "Maximum zero fuel weight as a mass (kg), for R2 of 14 CFR 25.341(a)(6). When absent\n`alder gust` uses Fg = 1 and says so.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "mtow_kg": {
           "format": "double",
           "type": "number"
@@ -1117,5 +1133,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.7"
+  "x-schema-version": "0.8"
 }

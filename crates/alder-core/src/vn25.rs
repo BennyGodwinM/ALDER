@@ -10,7 +10,8 @@
 //! with the Part 23 form `n = 1 + Kg Uds V a / (498 W/S)`, using the Part 25 reference gust
 //! velocity Uref (25.341(a)(5)) and the flight profile alleviation factor Fg = 1 (conservative:
 //! the real Fg is below 1). It is useful to size a first envelope and to see which condition
-//! drives, and every result says so.
+//! drives, and every result says so. `alder gust` (module `gust25`) adds the 1-cosine discrete gust
+//! of 25.341(a) with Fg from 25.341(a)(6) and a rigid heave response; it still omits flexibility.
 
 use crate::atmosphere::{isa, RHO0};
 use crate::contract::{Category, Contract, Issue, SurfaceKind};
@@ -117,7 +118,7 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
         warn(
             "gust",
             "the gust points are a preliminary rigid quasi-static estimate, not a 25.341 means of compliance",
-            "Run the discrete-gust and continuous-turbulence analysis of 25.341 on the flexible model before certification.",
+            "Run the discrete-gust and continuous-turbulence analysis of 25.341 on the flexible model before certification. `alder gust` gives the 1-cosine gust with Fg on a rigid airplane (still not a compliance method).",
         ),
         warn(
             "speeds.vd_eas_ms",

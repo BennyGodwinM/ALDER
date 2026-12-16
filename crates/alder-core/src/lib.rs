@@ -10,6 +10,7 @@ pub mod flaps;
 pub mod fuselage;
 pub mod ground;
 pub mod ground25;
+pub mod gust25;
 pub mod import;
 pub mod loading;
 pub mod manifest;

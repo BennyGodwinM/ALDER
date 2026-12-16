@@ -79,6 +79,16 @@ pub struct Aircraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lift_system: Option<String>,
     pub mtow_kg: f64,
+    /// Maximum landing weight as a mass (kg). 14 CFR 25.341(a)(6) needs it for the flight profile
+    /// alleviation factor (R1 = maximum landing weight / maximum take-off weight). When absent
+    /// `alder gust` takes the heaviest `mass.conditions` entry whose name contains "landing", else
+    /// uses Fg = 1 and says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_landing_mass_kg: Option<f64>,
+    /// Maximum zero fuel weight as a mass (kg), for R2 of 14 CFR 25.341(a)(6). When absent
+    /// `alder gust` uses Fg = 1 and says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_zero_fuel_mass_kg: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
