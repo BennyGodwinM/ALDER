@@ -25,7 +25,23 @@
 //!
 //! 25.503 pivoting (printed p. 442 and Appendix A Figure 8, printed p. 569): see the comment at the case; the force split is an interpretation of the figure.
 //!
-//! Not modelled: 25.489-25.491, 25.511 unsymmetrical loads, spin-up and springback (25.473(c)), figures of Appendix A.
+//! 25.511(e)(2)-(3) braked roll with deflated tires and 25.519(b)(1) jacking by the landing gear, both read from printed
+//! p. 444 (PDF p. 61); see the comments at the cases. Jacking is in 25.519, not in 25.489.
+//!
+//! What the printed pages hold for the rest (read from the images, PDF pp. 55-61):
+//! * 25.489 (printed p. 440) only fixes the conditions: design ramp weight, no wing lift, shock absorbers and tires static.
+//!   ALDER's braked-roll, reversed-braking, turning and towing cases already use the full-load mass without lift.
+//! * 25.491 (taxi, take-off and landing roll) gives no value: loads "not less than" those over the roughest ground
+//!   reasonably expected. It needs a runway profile or flight-test data, so it is not computed.
+//! * Spin-up and springback are named in 25.473(c)(2) (printed p. 438) as an element the method of analysis must
+//!   include. 25.479, 25.481 and 25.485 do not mention them and no clause gives a value, so they are not computed.
+//! * 25.511(b) lists the factors in the wheel-to-wheel distribution (printed p. 443). Only (b)(2) (tire-diameter
+//!   differential of 2/3 of the worst combination), (b)(3) (+-5 % inflation pressure) and (b)(4) (runway crown slope of
+//!   1.5 %) carry numbers; [`unequal_wheel_loads`] covers (b)(2) for a two-wheel rigid axle and is not yet fed by the contract.
+//!
+//! Not modelled: 25.491, 25.511(b) in the case list (tire stiffness and tolerances are not in the contract), 25.511(c)(2) strut
+//! distribution, 25.511(e)(1) taxiing factors, spin-up and springback (25.473(c)(2)), 25.519(b)(2) jacking by other
+//! structure and 25.519(c) tie-down (no jack points or wind loads in the contract), figures of Appendix A.
 //! Tail-down drag is assumed to be the 25 % of 25.479(d)(1) because Figure 3 of Appendix A was not read.
 //!
 //! Gear leg positions are taken as the ground contact points; the CG height above them is `E`.
@@ -49,6 +65,23 @@ fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<Strin
 /// Nose gear vertical reaction in sudden braking, 25.493(e) (N). `a`, `b`, `e` in metres.
 pub fn nose_dynamic_braking(w_n: f64, a: f64, b: f64, e: f64, mu: f64, f: f64) -> f64 {
     w_n / (a + b) * (b + f * mu * a * e / (a + b + mu * e))
+}
+
+/// Wheel loads on a two-wheel unit with a rigid axle when one tire is larger, 25.511(b)(2) (N).
+///
+/// Interpretation, not printed text: the clause only says the unit load is distributed taking account of a tire-diameter
+/// differential of 2/3 of the most unfavourable combination of tolerances, growth and wear. ALDER models linear tire springs
+/// `k` (N/m) on a level rigid axle: the larger tire is compressed by half the diameter differential more, so
+/// `P_large = P/2 + k d/2` and `P_small = P/2 - k d/2` with `d = (2/3) * worst_diameter_differential / 2`. The small
+/// tire carries nothing once `k d >= P`. Returns `(larger, smaller)`.
+pub fn unequal_wheel_loads(
+    unit_vertical_n: f64,
+    tire_stiffness_n_per_m: f64,
+    worst_diameter_differential_m: f64,
+) -> (f64, f64) {
+    let d = (2.0 / 3.0) * worst_diameter_differential_m / 2.0;
+    let shift = (tire_stiffness_n_per_m * d / 2.0).min(unit_vertical_n / 2.0);
+    (unit_vertical_n / 2.0 + shift, unit_vertical_n / 2.0 - shift)
 }
 
 pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLoads, Vec<Issue>> {
@@ -550,6 +583,85 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
         }
         cases.extend(extra_cases);
     }
+    // 25.511(e)(2)-(3), printed p. 444: braked roll of 25.493(a) and (b)(2) with one or two deflated tires. The vertical
+    // load factor at the CG is 60 % or 50 % of the 1.2 with no deflated tires but not below 1 g (so 1.0 in both cases), and
+    // the drag on each inflated tire is not less than that on each tire in the symmetrical distribution. ALDER's reading:
+    // the unit drag is the symmetrical unit drag times (wheels - deflated) / wheels, which exceeds 0.8 of the reduced vertical.
+    // (e)(1) needs the taxiing factors and is not modelled; (e)(4) says pivoting need not be considered.
+    {
+        let base = cases
+            .iter()
+            .find(|k| k.label == "braked roll, main wheels only")
+            .cloned();
+        let mut extra = Vec::new();
+        if let Some(k) = base {
+            for (ndef, f) in [(1u32, 0.6), (2u32, 0.5)] {
+                let fv = (f * 1.2_f64).max(1.0) / 1.2;
+                let mut any = false;
+                let legs = k
+                    .legs
+                    .iter()
+                    .map(|l| {
+                        let wh = gear
+                            .legs
+                            .iter()
+                            .find(|g| g.name == l.leg)
+                            .and_then(|g| g.wheels)
+                            .unwrap_or(1);
+                        if wh >= if ndef == 2 { 4 } else { 2 } {
+                            any = true;
+                            LegLoad {
+                                leg: l.leg.clone(),
+                                vertical_n: l.vertical_n * fv,
+                                drag_n: l.drag_n * f64::from(wh - ndef) / f64::from(wh),
+                                side_n: l.side_n,
+                            }
+                        } else {
+                            l.clone()
+                        }
+                    })
+                    .collect();
+                if any {
+                    extra.push(GroundCase {
+                        label: format!(
+                            "{}, {} tire{} deflated",
+                            k.label,
+                            ndef,
+                            if ndef == 1 { "" } else { "s" }
+                        ),
+                        clause: "25.493(b)(2) with 25.511(e)(2), (e)(3)".into(),
+                        legs,
+                    });
+                }
+            }
+        }
+        cases.extend(extra);
+    }
+    // 25.519(b)(1), printed p. 444: jacking by the landing gear at the maximum ramp weight (full-load mass stands in).
+    // Each jack point, acting singly, takes 1.33 times its vertical static reaction, alone and combined with a horizontal
+    // load of 0.33 times that static reaction "in any direction". ALDER evaluates aft, forward and lateral (one sign;
+    // the unit is symmetrical); a horizontal load at an intermediate angle is not evaluated. Jack points are taken at the
+    // gear legs, the static reaction is the wheelbase moment-balance share, and the critical CG is not searched.
+    for l in &gear.legs {
+        let is_main = mains.iter().any(|m| m.name == l.name);
+        let stat = if is_main {
+            w * vr_share / nm
+        } else {
+            w * vf_share
+        };
+        for (what, drag, side) in [
+            ("vertical only", 0.0, 0.0),
+            ("with horizontal aft", 0.33, 0.0),
+            ("with horizontal forward", -0.33, 0.0),
+            ("with horizontal lateral", 0.0, 0.33),
+        ] {
+            cases.push(GroundCase {
+                label: format!("jacking at {}, {}", l.name, what),
+                clause: "25.519(b)(1)".into(),
+                legs: vec![leg(&l.name, 1.33 * stat, drag * stat, side * stat)],
+            });
+        }
+    }
     issues.push(issue(
         Severity::Warning,
         "gear",
@@ -562,6 +674,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
         format!("Limit inertia load factor from an energy estimate (efficiency {ASSUMED_EFFICIENCY}) unless --n-inertia gives the drop-test value."),
         "Wheel shares come from the wheelbase moment balance; drag acts at the ground contact point; leg positions are the ground contact points.".to_string(),
         "25.485(b): one-half of the level-landing vertical reaction on each main gear (interpretation of 'one-half of the maximum vertical ground reactions').".to_string(),
+        "25.489: ground handling cases use the full-load mass as the design ramp weight, no wing lift and static shock struts.".to_string(),
         "Loads are limit loads.".to_string(),
     ];
     Ok(GroundLoads {
@@ -588,5 +701,16 @@ mod tests {
         let want = 100_000.0 / 9.0 * (1.0 + 38.4 / 11.4);
         assert!((v - want).abs() < 1e-6, "{v}");
         assert!((v - 48_538.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn unequal_tire_loads_match_a_hand_calculation() {
+        // P = 100 kN, k = 2 MN/m, worst diameter differential 30 mm: d = (2/3)(0.03/2) = 0.01 m,
+        // k d = 20 kN, so 50 +- 10 kN.
+        let (big, small) = unequal_wheel_loads(100_000.0, 2.0e6, 0.03);
+        assert!((big - 60_000.0).abs() < 1e-6 && (small - 40_000.0).abs() < 1e-6);
+        // A stiff tire or a large differential unloads the small tire completely.
+        let (b2, s2) = unequal_wheel_loads(100_000.0, 2.0e7, 0.03);
+        assert!((b2 - 100_000.0).abs() < 1e-6 && s2.abs() < 1e-6);
     }
 }

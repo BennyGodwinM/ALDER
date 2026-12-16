@@ -175,3 +175,54 @@ fn deflated_tires_25_511_scale_multiple_wheel_units() {
         .iter()
         .all(|k| !k.clause.contains("25.511")));
 }
+
+fn four_wheel_mains() -> Contract {
+    let s = include_str!("../../../examples/transport_far25.toml")
+        .replace("stroke_m = 0.50\n", "stroke_m = 0.50\nwheels = 4\n");
+    Contract::from_toml_str(&s).unwrap()
+}
+
+#[test]
+fn braked_roll_with_deflated_tires_25_511_e() {
+    // Hand calculation, W = 20 000 kg * G0. Main-wheels-only braked roll: 1.2 W split over two mains,
+    // each 0.6 W, drag 0.8 of that. One or two deflated tires: vertical factor max(0.6*1.2, 1.0) = 1.0 (not below 1 g),
+    // so each main carries 0.5 W; drag per inflated tire is unchanged, so the unit drag is
+    // 0.48 W * 3/4 and 0.48 W * 2/4.
+    let w = 20_000.0 * G0;
+    let g = compute(&four_wheel_mains(), Some(2.5)).unwrap();
+    let one = case(&g, "braked roll, main wheels only, 1 tire deflated");
+    let two = case(&g, "braked roll, main wheels only, 2 tires deflated");
+    assert!(one.clause.contains("25.511(e)"));
+    for k in [one, two] {
+        assert!((k.legs[0].vertical_n - 0.5 * w).abs() < 1e-6);
+        assert!((k.legs[1].vertical_n - 0.5 * w).abs() < 1e-6);
+    }
+    assert!((one.legs[0].drag_n - 0.48 * w * 0.75).abs() < 1e-6);
+    assert!((two.legs[0].drag_n - 0.48 * w * 0.5).abs() < 1e-6);
+    // No wheels given, no 25.511(e) cases.
+    assert!(compute(&c25(), Some(2.5))
+        .unwrap()
+        .cases
+        .iter()
+        .all(|k| !k.clause.contains("25.511(e)")));
+}
+
+#[test]
+fn jacking_25_519_b_1_is_1_33_vertical_with_0_33_horizontal() {
+    // Example CG: moments 142 200 kg m / 20 000 kg -> x = 7.11 m; nose at 1.0, mains at 8.8 m.
+    // Static shares: nose (8.8 - 7.11)/7.8 = 0.216667 W, each main (7.11 - 1.0)/7.8/2 = 0.391667 W.
+    let w = 20_000.0 * G0;
+    let g = compute(&c25(), Some(2.5)).unwrap();
+    let nose = 0.216_666_667 * w;
+    let main = 0.391_666_667 * w;
+    let v = case(&g, "jacking at nose, vertical only");
+    assert!((v.legs[0].vertical_n - 1.33 * nose).abs() < 1.0 && v.legs[0].drag_n == 0.0);
+    let aft = case(&g, "jacking at main left, with horizontal aft");
+    assert!((aft.legs[0].vertical_n - 1.33 * main).abs() < 1.0);
+    assert!((aft.legs[0].drag_n - 0.33 * main).abs() < 1.0);
+    let fwd = case(&g, "jacking at main right, with horizontal forward");
+    assert!((fwd.legs[0].drag_n + 0.33 * main).abs() < 1.0);
+    let lat = case(&g, "jacking at main right, with horizontal lateral");
+    assert!((lat.legs[0].side_n - 0.33 * main).abs() < 1.0);
+    assert_eq!(v.clause, "25.519(b)(1)");
+}

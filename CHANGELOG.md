@@ -13,6 +13,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- `alder ground` for Part 25: braked roll with one or two deflated tires (25.511(e)(2)-(3): vertical factor not below 1 g, drag on each inflated tire not below the symmetrical value) and jacking by the landing gear (25.519(b)(1): 1.33 times the static reaction alone and with 0.33 horizontal aft, forward and lateral), read from printed p. 444. `unequal_wheel_loads` gives the 25.511(b)(2) two-wheel split for a tire-diameter differential (ALDER's rigid-axle reading; not yet fed by the contract). Read but not computable, listed as not modelled: 25.489 (conditions only), 25.491 (no value), spin-up and springback (25.473(c)(2), no value), 25.511(e)(1), 25.519(b)(2) and (c).
 - `alder engine` for Part 25 adds the 25.363(a) engine-mount side load at its minimum (1.33 or one third of the condition A factor, printed p. 433); the larger yaw-condition factor of 25.351 is not included and is flagged.
 - `alder engine` for Part 25 turboprops: the 25.361(a)(1) torque cases with the condition A load fractions and the 1.6 propeller-control factor, read from printed p. 432. Turbofans (maximum accelerating torque), 25.362, 25.363 and 25.371 are listed as not modelled. The example `transport_far25.toml` now has two turbofans.
 - `alder roll` for Part 25: the unsymmetrical gust of 25.349(b) (100 % of the wing airload on one side, 80 % on the other) at the gust points, read from printed p. 431. The 25.349(a) roll manoeuvres are listed as not modelled.
