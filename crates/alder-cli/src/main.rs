@@ -807,7 +807,7 @@ fn roll_cmd(args: &[String]) -> i32 {
     println!(
         "Unsymmetrical (rolling) wing loads, limit, {}",
         if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
-            "25.349(b)"
+            "25.349(b) unsymmetrical gust"
         } else {
             "23.349(a)"
         }
@@ -823,6 +823,38 @@ fn roll_cmd(args: &[String]) -> i32 {
             k.net_rolling_moment_nm / 1000.0,
             k.net_shear_n / 1000.0
         );
+    }
+    let mut man_json = None;
+    if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25
+        && contract.aileron.is_some()
+    {
+        match alder_core::rolling::manoeuvres(&contract, &w) {
+            Ok(m) => {
+                println!("\n25.349(a) steady rolling manoeuvres, limit (ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A)");
+                println!("  case                                   V m/s   n    aileron deg  p deg/s  shear incr kN   bend incr kNm  down-wing root kN / kNm   other-wing root kN / kNm");
+                for k in &m {
+                    println!(
+                        "  {:<38}{:>6.1}{:>6.2}{:>11.2}{:>9.2}{:>14.2}{:>15.1}{:>14.1} /{:>8.1}{:>13.1} /{:>8.1}",
+                        k.label,
+                        k.v_eas_ms,
+                        k.n,
+                        k.aileron_deg,
+                        k.roll_rate_rad_s.to_degrees(),
+                        k.root_shear_increment_n / 1000.0,
+                        k.bending_increment_at_aileron_nm / 1000.0,
+                        k.down_aileron_wing.0 / 1000.0,
+                        k.down_aileron_wing.1 / 1000.0,
+                        k.other_wing.0 / 1000.0,
+                        k.other_wing.1 / 1000.0
+                    );
+                }
+                man_json = Some(alder_core::rolling::manoeuvres_json(&m));
+            }
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        }
     }
     let mut ail_json = None;
     if let Some((e0, e1, d)) = aileron {
@@ -845,9 +877,14 @@ fn roll_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         let mut text = alder_core::rolling::to_json(&r);
-        if let Some(a) = ail_json {
+        if ail_json.is_some() || man_json.is_some() {
             let mut v: serde_json::Value = serde_json::from_str(&text).expect("json");
-            v["aileron_23_349_b"] = a;
+            if let Some(a) = ail_json {
+                v["aileron_23_349_b"] = a;
+            }
+            if let Some(m) = man_json {
+                v["manoeuvres_25_349_a"] = m;
+            }
             text = serde_json::to_string_pretty(&v).expect("json");
         }
         if let Err(err) = std::fs::write(&out, text) {

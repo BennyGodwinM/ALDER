@@ -275,6 +275,42 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+    if let Some(a) = &c.aileron {
+        if !(a.eta_start.is_finite()
+            && a.eta_end.is_finite()
+            && 0.0 <= a.eta_start
+            && a.eta_start < a.eta_end
+            && a.eta_end <= 1.0)
+        {
+            v.err(
+                "aileron.eta_start",
+                "the aileron span must satisfy 0 <= eta_start < eta_end <= 1",
+                "Give the aileron ends as fractions of the semi-span.",
+            );
+        }
+        v.pos(
+            "aileron.max_deflection_deg",
+            a.max_deflection_deg,
+            "degrees",
+        );
+        v.pos("aileron.cl_delta_per_rad", a.cl_delta_per_rad, "per radian");
+        if !(a.cl_p.is_finite() && a.cl_p < 0.0) {
+            v.err(
+                "aileron.cl_p",
+                "the roll-damping derivative must be negative",
+                "Give Cl_p (per unit pb/2V), a negative number such as -0.5.",
+            );
+        }
+        if let Some(d) = a.max_deflection_va_deg {
+            if !(d > 0.0 && d <= a.max_deflection_deg) {
+                v.err(
+                    "aileron.max_deflection_va_deg",
+                    "must be positive and at most the stop deflection",
+                    "Give the pilot-force-limited deflection in degrees, not above aileron.max_deflection_deg.",
+                );
+            }
+        }
+    }
     if s.vs1_eas_ms > 150.0 || s.vd_eas_ms > 500.0 {
         v.warn(
             "speeds",

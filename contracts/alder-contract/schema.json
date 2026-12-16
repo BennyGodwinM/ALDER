@@ -84,6 +84,53 @@
       ],
       "type": "object"
     },
+    "Aileron": {
+      "additionalProperties": false,
+      "description": "Aileron and roll data for the rolling manoeuvres of 14 CFR 25.349(a). Every value is the\ndesigner's: ALDER does not estimate aileron effectiveness or roll damping.",
+      "properties": {
+        "cl_delta_per_rad": {
+          "description": "Rolling-moment coefficient per radian of aileron deflection (both ailerons together, on wing\narea times span), positive magnitude, including the wing's torsional flexibility (25.349(a)).",
+          "format": "double",
+          "type": "number"
+        },
+        "cl_p": {
+          "description": "Roll-damping derivative: rolling-moment coefficient per unit `p b / 2V` (negative).",
+          "format": "double",
+          "type": "number"
+        },
+        "eta_end": {
+          "description": "Outboard end of the aileron as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "eta_start": {
+          "description": "Inboard end of the aileron as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_deflection_deg": {
+          "description": "Aileron deflection at the control stops (degrees, positive magnitude, each aileron).",
+          "format": "double",
+          "type": "number"
+        },
+        "max_deflection_va_deg": {
+          "description": "Deflection reachable at VA with the pilot force limit (degrees); at most the stop. When absent\nthe stop is used (\"except as the deflections may be limited by pilot effort\", 25.349(a)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "eta_start",
+        "eta_end",
+        "max_deflection_deg",
+        "cl_delta_per_rad",
+        "cl_p"
+      ],
+      "type": "object"
+    },
     "Aircraft": {
       "additionalProperties": false,
       "properties": {
@@ -1065,6 +1112,17 @@
         }
       ]
     },
+    "aileron": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Aileron"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Aileron data for the 25.349(a) rolling manoeuvres; without it they are reported as not computed."
+    },
     "aircraft": {
       "$ref": "#/$defs/Aircraft"
     },
@@ -1157,5 +1215,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.8"
+  "x-schema-version": "0.9"
 }

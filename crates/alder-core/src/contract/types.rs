@@ -20,6 +20,9 @@ pub struct Contract {
     /// Rudder data for 25.351; without it the yaw manoeuvre is reported as not computed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rudder: Option<Rudder>,
+    /// Aileron data for the 25.349(a) rolling manoeuvres; without it they are reported as not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aileron: Option<Aileron>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aero: Option<Aero>,
     pub mass: Mass,
@@ -234,6 +237,28 @@ pub struct Rudder {
     /// an undamped response (factor 2, conservative).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yaw_damping_ratio: Option<f64>,
+}
+
+/// Aileron and roll data for the rolling manoeuvres of 14 CFR 25.349(a). Every value is the
+/// designer's: ALDER does not estimate aileron effectiveness or roll damping.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Aileron {
+    /// Inboard end of the aileron as a fraction of the wing semi-span.
+    pub eta_start: f64,
+    /// Outboard end of the aileron as a fraction of the wing semi-span.
+    pub eta_end: f64,
+    /// Aileron deflection at the control stops (degrees, positive magnitude, each aileron).
+    pub max_deflection_deg: f64,
+    /// Deflection reachable at VA with the pilot force limit (degrees); at most the stop. When absent
+    /// the stop is used ("except as the deflections may be limited by pilot effort", 25.349(a)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_deflection_va_deg: Option<f64>,
+    /// Rolling-moment coefficient per radian of aileron deflection (both ailerons together, on wing
+    /// area times span), positive magnitude, including the wing's torsional flexibility (25.349(a)).
+    pub cl_delta_per_rad: f64,
+    /// Roll-damping derivative: rolling-moment coefficient per unit `p b / 2V` (negative).
+    pub cl_p: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
