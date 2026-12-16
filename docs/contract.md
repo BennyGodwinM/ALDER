@@ -1,4 +1,8 @@
-# Input contract (v0.9)
+# Input contract (v0.10)
+
+## Changes in 0.10 (additive)
+
+# Input contract (v0.8)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -74,6 +78,10 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.9 (additive)
 
 - `[[propulsion]]` engine data from the manufacturer, all optional and positive when given: `max_accelerating_torque_nm` (25.361(a)(2)(ii) limit torque of a turbine engine other than a turboprop, and 25.361(a)(3)(ii)), `sudden_stop_torque_nm` (limit torque of a sudden maximum engine deceleration, 25.361(a)(3)(i)), `engine_failure_torque_nm` (ultimate torque of the most critical transient from a blade, shaft, bearing or bearing-support failure or a bird strike, from dynamic analysis, 25.362), and `rotor_polar_inertia_kgm2` with `max_rotor_rpm` (rotating assemblies referred to that speed, for the gyroscopic loads of 25.371; `rotation_sense` fixes the sign). A propeller engine also uses `prop_polar_inertia_kgm2` and `max_continuous_rpm` (the two terms add, assumed to turn the same way). `alder validate` warns, for each turbine engine of a `far25` contract, about every field it needs and lacks (`max_accelerating_torque_nm` not for turboprops).
+
+## Changes in 0.10 (additive)
+
+- `aircraft.max_landing_mass_kg` and `aircraft.max_zero_fuel_mass_kg` (kg, each above 0 and not above `mtow_kg`): with them and `speeds.max_operating_altitude_m`, `alder gust` computes the flight profile alleviation factor Fg of 14 CFR 25.341(a)(6). Without them ALDER warns and uses Fg = 1 (the maximum landing mass may also come from a `mass.conditions` entry whose name contains "landing").
 
 ## Start a file, get the schema
 

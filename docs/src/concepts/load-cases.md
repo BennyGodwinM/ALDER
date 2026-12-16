@@ -47,6 +47,35 @@ aircraft. ALDER gives a rigid quasi-static envelope with Uref (56 ft/s at sea le
 see which weight governs; every result carries a warning saying so. The VD margin of 25.335(b)
 (upset analysis) is not checked.
 
+### Discrete gust, 25.341(a): `alder gust`
+
+`alder gust <contract>` (Part 25 only) goes one step beyond the preliminary estimate, using the
+equations of 25.341(a) as printed on p. 428 of the 1 Jan 2017 edition:
+
+| Item | Clause |
+| --- | --- |
+| 1-cosine gust `U = Uds/2 [1 - cos(pi s/H)]`, `0 <= s <= 2H` | 25.341(a)(2) |
+| Gradient distance `H` from 30 to 350 ft, scanned in 1 ft steps for the critical value | 25.341(a)(3) |
+| `Uds = Uref Fg (H/350)^(1/6)`, Uref as above, 0.5 Uref at VD | 25.341(a)(4), (a)(5) |
+| `Fg = 0.5 (Fgz + Fgm)`, `Fgz = 1 - Zmo/250000`, `Fgm = sqrt(R2 tan(pi R1/4))`, `R1` = maximum landing weight / MTOW, `R2` = maximum zero fuel weight / MTOW, rising linearly from the sea level value to 1.0 at Zmo | 25.341(a)(6) |
+
+The airplane is one rigid body free to heave at constant speed (`dw/dt = k (U - w)`, `k = rho V S a
+/ (2 m)`, the whole-airplane lift-curve slope `a`). The closed-form solution gives the peak load
+factor increment for every `H`; the largest one, at the speeds VB, VC and VD and at sea level, the
+design altitude and the maximum operating altitude, is reported with its gradient distance, `Uds`,
+the quasi-static increment for comparison, `n` up and down, and the load factor of the same point in
+the preliminary estimate of `alder vn`. `Fg` needs the maximum landing mass and the maximum zero fuel
+mass (`aircraft.max_landing_mass_kg`, `aircraft.max_zero_fuel_mass_kg`, contract 0.8; the maximum
+landing mass may also come from a `mass.conditions` entry whose name contains "landing") and Zmo
+(`speeds.max_operating_altitude_m`). When they are missing ALDER warns and uses Fg = 1, which is
+conservative.
+
+**This is not a full 25.341 compliance method.** Structural flexibility and elastic modes (25.341(a)(1)
+asks for all significant structural degrees of freedom), unsteady aerodynamics, pitch and tail effects,
+continuous turbulence (25.341(b)), lateral gusts and stability augmentation (25.341(a)(7)) are not
+modelled. Use the result to size a first envelope and to check a flexible-aircraft analysis. The V-n
+diagram, `alder loads` and the tail, roll and engine cases still use the preliminary points.
+
 ### What is not covered yet
 
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The

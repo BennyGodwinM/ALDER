@@ -105,6 +105,29 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         );
     }
     v.pos("aircraft.mtow_kg", c.aircraft.mtow_kg, "kg");
+    for (path, x) in [
+        (
+            "aircraft.max_landing_mass_kg",
+            c.aircraft.max_landing_mass_kg,
+        ),
+        (
+            "aircraft.max_zero_fuel_mass_kg",
+            c.aircraft.max_zero_fuel_mass_kg,
+        ),
+    ] {
+        if let Some(x) = x {
+            if !(x.is_finite() && x > 0.0 && x <= c.aircraft.mtow_kg) {
+                v.err(
+                    path,
+                    format!(
+                        "must be greater than 0 and not above mtow_kg ({} kg), got {x}",
+                        c.aircraft.mtow_kg
+                    ),
+                    format!("Give {path} in kg, at most the maximum take-off mass."),
+                );
+            }
+        }
+    }
     if c.aircraft.cert_basis != CertBasis::None
         && c.aircraft
             .cert_amendment

@@ -9,6 +9,8 @@ cert_basis = "far25"
 cert_amendment = "Amdt 25-141"
 layout = "conventional"
 mtow_kg = 20000.0
+max_landing_mass_kg = 17000.0
+max_zero_fuel_mass_kg = 15000.0
 
 [frame]
 origin = "wing_root_leading_edge"
