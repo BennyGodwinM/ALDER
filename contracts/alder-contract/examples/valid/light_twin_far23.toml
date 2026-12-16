@@ -116,6 +116,9 @@ kind = "piston"
 position_m = [-0.8, -2.2, 0.0]
 mass_kg = 190.0
 power_w = 190000.0
+prop_polar_inertia_kgm2 = 4.2
+max_continuous_rpm = 2575.0
+rotation_sense = "clockwise"
 
 [[propulsion]]
 name = "engine right"
@@ -123,6 +126,9 @@ kind = "piston"
 position_m = [-0.8, 2.2, 0.0]
 mass_kg = 190.0
 power_w = 190000.0
+prop_polar_inertia_kgm2 = 4.2
+max_continuous_rpm = 2575.0
+rotation_sense = "counterclockwise"
 
 [structure]
 ultimate_factor = 1.5

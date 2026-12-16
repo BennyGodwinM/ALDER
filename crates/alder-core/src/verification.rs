@@ -54,6 +54,7 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         }
         "23.347" | "23.349" => (CFR23, "PDF p. 45 (printed 221)"),
         "23.361" | "23.363" | "23.365" => (CFR23, "PDF p. 46 (printed 222)"),
+        "23.371" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.561" => (CFR23, "PDF p. 62 (printed 238)"),
         "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
         "23.441" | "23.443" => (CFR23, "PDF pp. 51-53 (printed 227-229)"),
@@ -106,6 +107,7 @@ mod tests {
             v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-13"
         );
         assert!(describe("25.337(b)").unwrap().contains("Part 25"));
+        assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));
         assert!(lookup("25.519(b)(1)").unwrap().pages.contains("444"));
         assert!(lookup("25.489").unwrap().pages.contains("440"));
         assert!(lookup("O. Schrenk, NACA TM 948").is_none());

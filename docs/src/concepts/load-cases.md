@@ -148,7 +148,27 @@ For Part 25 (`cert_basis = "far25"`) `alder engine` gives the torque cases of 25
 
 Mean torque is `power_w / angular speed` from `power_w` and `rpm`; the contract has one power rating, used
 for both torque cases (conservative). A piston engine needs `--cylinders`; without it ALDER assumes four and warns.
-Gyroscopic loads (23.371), turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled.
+Turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled.
+
+### Gyroscopic loads (23.371)
+
+23.371(a) (printed page 223) requires each engine mount to carry the gyroscopic, inertial and aerodynamic loads at maximum continuous rpm
+under either (1) the conditions of 23.351 and 23.423, or (2) all possible combinations of a yaw velocity of 2.5 rad/s, a pitch velocity of
+1.0 rad/s, a normal load factor of 2.5 and maximum continuous thrust. With `prop_polar_inertia_kgm2` and `max_continuous_rpm` on a piston, turboprop or
+electric propulsor (contract 0.7), `alder engine` prints a gyroscopic table: the propeller angular momentum `H = Ip x 2 pi rpm / 60`, a pitching moment
+`H x yaw rate` and a yawing moment `H x pitch rate` on the mount, their resultant, and the inertia load `n x W` at the engine CG.
+
+| Row | Rates | Source |
+| --- | --- | --- |
+| (a)(2) | pitch 1.0 rad/s, yaw 2.5 rad/s, n = 2.5 | stated in the clause |
+| (a)(1) | pitch `g (n - 1) / VA` at condition A (sea level), yaw 0, n = nA | ALDER's reading, flagged |
+
+23.351 only points to the vertical-surface loads of 23.441 to 23.445, and 23.423 gives pitch angular accelerations, not rates, so the rates behind (a)(1)
+are not in the regulation; 23.441(a) lets the yaw velocity be zero. The (a)(2) row is the one stated by the clause and is larger.
+`rotation_sense` (seen from behind) fixes the sign: for a clockwise propeller a nose-up pitch rate loads the mount with a nose-right yawing moment, and
+reversing a rate reverses its moment. Without it the moments are printed as magnitudes. Not modelled, and listed as a warning: the propeller
+aerodynamic loads and the maximum continuous thrust of 23.371(a), the combined yaw and pitch load factors of 23.371(b) (aerobatic) and the gust
+conditions of 23.371(c) (commuter). Part 25 (25.371) is not modelled. `alder validate` warns when a Part 23 propeller engine lacks any of the three fields.
 
 ## Source checks
 

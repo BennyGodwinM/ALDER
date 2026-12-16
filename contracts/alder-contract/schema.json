@@ -547,6 +547,14 @@
           "format": "double",
           "type": "number"
         },
+        "max_continuous_rpm": {
+          "description": "Maximum continuous propeller speed (rpm), the speed 23.371(a) prescribes for the gyroscopic loads.\n`rpm` stays the speed at the power rating used for the torque cases.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
         },
@@ -572,6 +580,25 @@
             "number",
             "null"
           ]
+        },
+        "prop_polar_inertia_kgm2": {
+          "description": "Polar moment of inertia (kg m2) of the propeller, with any other part that turns at propeller\nspeed (refer geared parts to propeller speed); the gyroscopic loads of 23.371 need it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rotation_sense": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RotationSense"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Sense of propeller rotation seen from behind (the pilot's view); it fixes the sign of the\ngyroscopic moments."
         },
         "rpm": {
           "format": "double",
@@ -643,6 +670,14 @@
         "basis"
       ],
       "type": "object"
+    },
+    "RotationSense": {
+      "description": "Direction a propeller turns as seen from behind the airplane looking forward (the pilot's view).",
+      "enum": [
+        "clockwise",
+        "counterclockwise"
+      ],
+      "type": "string"
     },
     "Rudder": {
       "additionalProperties": false,
@@ -1082,5 +1117,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.6"
+  "x-schema-version": "0.7"
 }
