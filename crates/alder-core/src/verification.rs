@@ -69,9 +69,12 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         }
         "25.503" | "25.507" | "25.509" | "25.511" => (CFR25, "PDF pp. 59-61 (printed 442-444)"),
         "25.519" => (CFR25, "PDF p. 61 (printed 444)"),
-        "25.365" => (CFR25, "PDF p. 50 (printed 433)"),
+        "25.361" | "25.362" => (CFR25, "PDF p. 49 (printed 432)"),
+        "25.363" | "25.365" => (CFR25, "PDF p. 50 (printed 433)"),
+        "25.371" => (CFR25, "PDF p. 51 (printed 434)"),
         "25.561" => (CFR25, "PDF p. 65 (printed 448)"),
         "25.351" => (CFR25, "PDF pp. 48-49 (printed 431-432)"),
+        "25.349" => (CFR25, "PDF p. 48 (printed 431)"),
         "25.345" => (CFR25, "PDF pp. 47-48 (printed 430-431)"),
         "25.427" | "25.445" => (CFR25, "PDF p. 54 (printed 437)"),
         "25.341" => (CFR25, "PDF p. 45 (printed 428)"),
@@ -110,6 +113,10 @@ mod tests {
         assert!(describe("25.337(b)").unwrap().contains("Part 25"));
         assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));
         assert!(lookup("25.519(b)(1)").unwrap().pages.contains("444"));
+        assert!(lookup("25.361(a)(2)(ii)").unwrap().pages.contains("432"));
+        assert!(lookup("25.362(b)(2)").unwrap().pages.contains("432"));
+        assert!(lookup("25.363(a)").unwrap().pages.contains("433"));
+        assert!(lookup("25.371").unwrap().pages.contains("434"));
         assert!(lookup("25.489").unwrap().pages.contains("440"));
         // 25.341(a)(2)-(6): gust shape, Uds and Fg, read from printed p. 428 (PDF p. 45).
         let g = lookup("25.341(a)").unwrap();

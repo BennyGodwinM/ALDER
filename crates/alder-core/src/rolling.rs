@@ -18,6 +18,11 @@
 //! points A and C+ of the full-load V-n diagram when the aileron span range and `delta` are given; the aileron
 //! deflection and speeds of 23.455 are inputs (23.455 was not read for this module).
 //!
+//! Part 25 rolling manoeuvres, 25.349(a) (PDF p. 48, printed p. 431): conditions for steady rolling
+//! velocities, with an airplane load factor of zero and of two-thirds of the positive manoeuvring factor;
+//! at VA a sudden aileron deflection to the stop, at VC the deflection that gives a roll rate not less than
+//! that of the VA case, at VD the deflection that gives not less than one third of it. See [`manoeuvres`].
+//!
 //! Not modelled: the rolling accelerations of the acrobatic category beyond the 60 % rule.
 
 use crate::contract::{Category, CertBasis, Contract, Issue, Severity};
@@ -154,8 +159,16 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue
                 Issue {
                     severity: Severity::Warning,
                     path: "rolling".into(),
-                    message: "25.349(a) rolling manoeuvres (steady roll rate at VA, VC, VD and the angular acceleration of outboard masses) are not modelled".into(),
-                    action: "Provide them from a roll-manoeuvre analysis; they need aileron effectiveness and roll damping.".into(),
+                    message: if c.aileron.is_some() {
+                        "25.349(a) angular acceleration of outboard masses (engines, weight concentrations; zero roll rate) is not modelled".into()
+                    } else {
+                        "25.349(a) rolling manoeuvres are not computed: no [aileron] data".into()
+                    },
+                    action: if c.aileron.is_some() {
+                        "Check the outboard masses with a roll-acceleration analysis; the steady-roll cases are in the manoeuvre table.".into()
+                    } else {
+                        "Add [aileron] (span, stop deflection, Cl_delta, Cl_p) to compute the steady-roll cases of 25.349(a).".into()
+                    },
                 },
             ]
         } else {
@@ -250,6 +263,205 @@ pub fn aileron_increment(
         return Err(bad("no point A or C+ case found"));
     }
     Ok(out)
+}
+
+/// One steady-roll case of 25.349(a).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RollManoeuvre {
+    pub label: String,
+    /// `25.349(a)(2)`, `(3)` or `(4)`.
+    pub clause: String,
+    /// `VA`, `VC` or `VD`.
+    pub speed_name: String,
+    pub v_eas_ms: f64,
+    /// Load factor: 0 or two-thirds of the positive manoeuvring factor.
+    pub n: f64,
+    pub aileron_deg: f64,
+    /// Steady roll rate, rad/s.
+    pub roll_rate_rad_s: f64,
+    /// Helix angle p b / 2V.
+    pub helix: f64,
+    /// Aileron lift on one wing (N, up on the down-going aileron's wing) and roll-damping lift on that wing (N, down).
+    pub aileron_lift_n: f64,
+    pub damping_lift_n: f64,
+    /// Root shear increment on the wing with the down-going aileron (N); the other wing has the opposite sign.
+    pub root_shear_increment_n: f64,
+    /// Root bending increment: zero, because the steady roll is moment-balanced (N m).
+    pub root_mx_increment_nm: f64,
+    /// Bending increment at the aileron's inboard station (N m, tip-up positive on the down-going aileron's wing).
+    pub bending_increment_at_aileron_nm: f64,
+    /// Root shear and Mx of the symmetric part at this n and V (right wing).
+    pub sym_shear_n: f64,
+    pub sym_mx_nm: f64,
+    /// Totals at the root: wing with the down-going aileron and the opposite wing.
+    pub down_aileron_wing: (f64, f64),
+    pub other_wing: (f64, f64),
+}
+
+/// 25.349(a) steady rolling manoeuvres of a Part 25 contract with `[aileron]` data, at VA, VC and VD,
+/// with load factors 0 and 2/3 of the positive manoeuvring factor.
+///
+/// Roll rate: moment balance `Cl_delta d + Cl_p (p b / 2V) = 0`, so `p = (2V/b) Cl_delta d / |Cl_p|`.
+/// VA: `d` is the stop (or the pilot-limited deflection). VC: the same roll rate (the rule says not less),
+/// so `d_C = d_A VA / VC`. VD: one third of that rate, `d_D = d_A VA / (3 VD)`.
+///
+/// Loads (strip theory, ALDER's reading; the rule states no distribution): the aileron section lift is
+/// `q a_d d c(y)` on the aileron span, with `a_d` fixed by the contract's `Cl_delta`
+/// (`a_d = Cl_delta S b / (2 int c y dy)`); the roll-damping lift is `-kappa q c(y) y` over the whole
+/// semi-span, with `kappa` set so that the two rolling moments cancel (steady roll). The symmetric part at
+/// `n` and `V` is the wing's point A case scaled linearly: lift and inertia terms with `n / n_A`, the
+/// section pitching moment with `(V / V_A)^2` (the tail-load share of the balance is not re-solved).
+pub fn manoeuvres(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
+    use crate::atmosphere::RHO0;
+    let err = |path: &str, m: &str, a: &str| {
+        vec![Issue {
+            severity: Severity::Error,
+            path: path.into(),
+            message: m.into(),
+            action: a.into(),
+        }]
+    };
+    if c.aircraft.cert_basis != CertBasis::Far25 {
+        return Err(err(
+            "aircraft.cert_basis",
+            "the steady-roll cases are implemented for 25.349(a) (far25)",
+            "Use cert_basis = \"far25\".",
+        ));
+    }
+    let Some(a) = &c.aileron else {
+        return Err(err(
+            "aileron",
+            "no [aileron] data",
+            "Add [aileron] (span, stop deflection, Cl_delta, Cl_p) to compute 25.349(a).",
+        ));
+    };
+    let Some(ws) = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == crate::contract::SurfaceKind::Wing)
+    else {
+        return Err(err("surfaces", "no wing", "Add the wing to [[surfaces]]."));
+    };
+    let semi = 0.5 * ws.span_m;
+    let cr = 2.0 * ws.area_m2 / (ws.span_m * (1.0 + ws.taper));
+    let chord = |y: f64| cr * (1.0 - (1.0 - ws.taper) * y / semi);
+    // Trapezoid integral of f over [y0, y1] on 2000 intervals (exact for the linear chord and low powers of y).
+    let integ = |f: &dyn Fn(f64) -> f64, y0: f64, y1: f64| -> f64 {
+        let m = 2000;
+        (0..m)
+            .map(|k| {
+                let (p, q) = (
+                    y0 + (y1 - y0) * k as f64 / m as f64,
+                    y0 + (y1 - y0) * (k + 1) as f64 / m as f64,
+                );
+                0.5 * (f(p) + f(q)) * (q - p)
+            })
+            .sum()
+    };
+    let (ya, yb) = (a.eta_start * semi, a.eta_end * semi);
+    let ic_y = integ(&|y| chord(y) * y, ya, yb);
+    let ic = integ(&|y| chord(y), ya, yb);
+    let icy_all = integ(&|y| chord(y) * y, 0.0, semi);
+    let icy2_all = integ(&|y| chord(y) * y * y, 0.0, semi);
+    let a_d = a.cl_delta_per_rad * ws.area_m2 * ws.span_m / (2.0 * ic_y);
+    let d_stop = a
+        .max_deflection_va_deg
+        .unwrap_or(a.max_deflection_deg)
+        .to_radians();
+    let mut out = Vec::new();
+    for k in wing.cases.iter().filter(|k| k.point == "A") {
+        let va = k.v_eas_ms;
+        let n1 = k.n;
+        let p_a = 2.0 * va / ws.span_m * a.cl_delta_per_rad * d_stop / a.cl_p.abs();
+        let sym = |n: f64, v: f64| -> (f64, f64) {
+            let (mut sh, mut mx) = (0.0, 0.0);
+            for comp in &k.components {
+                let f = if comp.name.starts_with("wing section") {
+                    (v / va).powi(2)
+                } else {
+                    n / n1
+                };
+                sh += f * comp.root.shear_n;
+                mx += f * comp.root.mx_nm;
+            }
+            (sh, mx)
+        };
+        let speeds = [
+            ("VA", "25.349(a)(2)", va, d_stop, p_a),
+            ("VC", "25.349(a)(3)", c.speeds.vc_eas_ms, 0.0, p_a),
+            ("VD", "25.349(a)(4)", c.speeds.vd_eas_ms, 0.0, p_a / 3.0),
+        ];
+        for (name, clause, v, d_given, p) in speeds {
+            let d = if name == "VA" {
+                d_given
+            } else {
+                p * ws.span_m / (2.0 * v) * a.cl_p.abs() / a.cl_delta_per_rad
+            };
+            let helix = p * ws.span_m / (2.0 * v);
+            let q = 0.5 * RHO0 * v * v;
+            let l_a = q * a_d * d * ic;
+            let kappa = 0.5 * a.cl_delta_per_rad * ws.area_m2 * ws.span_m * d / icy2_all;
+            let l_d = kappa * q * icy_all;
+            let m_a = q * a_d * d * ic_y;
+            let m_d = kappa * q * icy2_all;
+            // Bending at the aileron's inboard station: integral of the net lift outboard of it times its arm.
+            let net = |y: f64| {
+                let ail = if y >= ya && y <= yb {
+                    q * a_d * d * chord(y)
+                } else {
+                    0.0
+                };
+                ail - kappa * q * chord(y) * y
+            };
+            let bend = integ(&|y| net(y) * (y - ya), ya, semi);
+            for (nf, nlab) in [(0.0, "n = 0"), (2.0 / 3.0 * n1, "n = 2/3 n_pos")] {
+                let (ss, sm) = sym(nf, v);
+                let dsh = l_a - l_d;
+                out.push(RollManoeuvre {
+                    label: format!("{} / {name}, {nlab}", k.condition),
+                    clause: clause.into(),
+                    speed_name: name.into(),
+                    v_eas_ms: v,
+                    n: nf,
+                    aileron_deg: d.to_degrees(),
+                    roll_rate_rad_s: p,
+                    helix,
+                    aileron_lift_n: l_a,
+                    damping_lift_n: l_d,
+                    root_shear_increment_n: dsh,
+                    root_mx_increment_nm: m_a - m_d,
+                    bending_increment_at_aileron_nm: bend,
+                    sym_shear_n: ss,
+                    sym_mx_nm: sm,
+                    down_aileron_wing: (ss + dsh, sm + (m_a - m_d)),
+                    other_wing: (ss - dsh, sm - (m_a - m_d)),
+                });
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err(err(
+            "wing",
+            "no point A case found",
+            "Check that the V-n diagram has a governing point A.",
+        ));
+    }
+    Ok(out)
+}
+
+pub fn manoeuvres_json(m: &[RollManoeuvre]) -> serde_json::Value {
+    use serde_json::json;
+    json!(m.iter().map(|k| json!({
+        "label": k.label, "clause": k.clause, "speed": k.speed_name, "v_eas_ms": k.v_eas_ms, "n": k.n,
+        "aileron_deg": k.aileron_deg, "roll_rate_rad_s": k.roll_rate_rad_s, "helix_pb_2v": k.helix,
+        "aileron_lift_n": k.aileron_lift_n, "damping_lift_n": k.damping_lift_n,
+        "root_shear_increment_n": k.root_shear_increment_n, "root_mx_increment_nm": k.root_mx_increment_nm,
+        "bending_increment_at_aileron_nm": k.bending_increment_at_aileron_nm,
+        "symmetric_root": {"shear_n": k.sym_shear_n, "mx_nm": k.sym_mx_nm},
+        "down_aileron_wing_root": {"shear_n": k.down_aileron_wing.0, "mx_nm": k.down_aileron_wing.1},
+        "other_wing_root": {"shear_n": k.other_wing.0, "mx_nm": k.other_wing.1},
+        "basis": "estimate: strip-theory distribution, symmetric part scaled linearly from point A",
+    })).collect::<Vec<_>>())
 }
 
 pub fn aileron_json(a: &[AileronCase]) -> serde_json::Value {
