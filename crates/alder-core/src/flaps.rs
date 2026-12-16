@@ -131,6 +131,13 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
     let mut issues = Vec::new();
     let mut diagrams = Vec::new();
     let mut vf_min: f64 = 0.0;
+    let landing_mass_kg = c
+        .mass
+        .conditions
+        .iter()
+        .filter(|k| k.name.to_lowercase().contains("landing"))
+        .map(|k| k.mass_kg)
+        .reduce(f64::max);
     for cond in conditions(c) {
         let ws_pa = cond.mass_kg * G0 / area;
         let vs = (2.0 * ws_pa / (RHO0 * aero.cl_max_clean)).sqrt();
@@ -152,9 +159,11 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
                 "Raise VF or reduce the flap stall speed.",
             ));
         }
-        // 25.335(e)(3): VF not less than 1.6 VS1 (take-off flaps, maximum take-off weight) and
-        // 1.8 VS0 (landing flaps, maximum landing weight). The landing weight is not in the
-        // contract, so the heaviest condition is used: conservative, hence a warning.
+        // 25.335(e)(3) (printed p. 427): VF not less than (i) 1.6 VS1 with take-off flaps at maximum take-off
+        // weight, (ii) 1.8 VS1 with approach flaps at maximum landing weight, (iii) 1.8 VS0 with landing
+        // flaps at maximum landing weight. Maximum landing weight is the heaviest declared condition whose
+        // name contains "landing"; without one the heaviest condition bounds it and a shortfall is a warning.
+        // (ii) needs an approach-flap CLmax, which the contract has not, and is listed as not checked.
         if part25 && diagrams.is_empty() {
             if let Some(cl_to) = aero.cl_max_takeoff {
                 let vs_to = (2.0 * ws_pa / (RHO0 * cl_to)).sqrt();
@@ -167,13 +176,31 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
                     ));
                 }
             }
-            if vf + 1e-9 < 1.8 * vsf {
-                issues.push(issue(
-                    Severity::Warning,
-                    "speeds.vf_eas_ms",
-                    format!("VF {:.1} m/s is below 1.8 VS0 = {:.1} m/s (25.335(e)(3)(ii), (iii)) evaluated at the heaviest condition; the rule applies at maximum landing weight, which is lower", vf, 1.8 * vsf),
-                    "Confirm VF against 1.8 VS0 at the maximum landing weight, or raise VF.",
-                ));
+            match landing_mass_kg {
+                Some(m_land) => {
+                    // 25.335(e)(3)(iii): 1.8 VS0 with the flaps in the landing position at maximum landing weight.
+                    let vs0 = (2.0 * m_land * G0 / area / (RHO0 * cl_land)).sqrt();
+                    if vf + 1e-9 < 1.8 * vs0 {
+                        issues.push(issue(
+                            Severity::Error,
+                            "speeds.vf_eas_ms",
+                            format!("VF {:.1} m/s is below 1.8 VS0 = {:.1} m/s at the maximum landing weight {:.0} kg (25.335(e)(3)(iii))", vf, 1.8 * vs0, m_land),
+                            "Raise VF, or give a higher aero.cl_max_landing if the landing-flap stall speed is lower.",
+                        ));
+                    }
+                }
+                None => {
+                    // The contract has no landing weight: the heaviest condition bounds it from above, so a pass
+                    // there is a pass at landing weight; only a shortfall needs a warning.
+                    if vf + 1e-9 < 1.8 * vsf {
+                        issues.push(issue(
+                            Severity::Warning,
+                            "speeds.vf_eas_ms",
+                            format!("VF {:.1} m/s is below 1.8 VS0 = {:.1} m/s (25.335(e)(3)(iii)) evaluated at the heaviest condition; the rule applies at maximum landing weight, which is not in the contract and is lower", vf, 1.8 * vsf),
+                            "Add a mass.conditions entry whose name contains \"landing\" (maximum landing weight), confirm VF against 1.8 VS0 at that weight, or raise VF.",
+                        ));
+                    }
+                }
             }
         }
         let ws_psf = ws_pa / PA_PER_PSF;
@@ -240,7 +267,7 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
         Severity::Warning,
         "flaps",
         if part25 {
-            "the slipstream and head-on gust conditions of 25.345(b), the en route flap conditions of 25.345(c), the dynamic gust of 25.345(a)(2) are not modelled"
+            "the slipstream and head-on gust conditions of 25.345(b), the en route flap conditions of 25.345(c), the dynamic gust of 25.345(a)(2) are not modelled; of 25.335(e), (e)(1) (VF against the recommended operating speed), (e)(2) (automatic flap devices) and (e)(3)(ii) (1.8 VS1 with approach flaps) are not checked"
         } else {
             "23.345(d): the local flap normal force is q_slip x flap area x CN (needs propulsion.flap_area_in_slipstream_m2 and aero.cn_flap); mechanism and support loads follow from the flap force and are not computed"
         },

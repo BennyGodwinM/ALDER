@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Fixed
+- `alder flaps` (Part 25): the 25.335(e)(3)(iii) check of 1.8 VS0 now uses the maximum landing weight (the heaviest `mass.conditions` entry whose name contains "landing") and reports a shortfall as an error; without one it still evaluates the heaviest condition and warns. The `flaps` warning now lists 25.335(e)(1), (e)(2) and (e)(3)(ii) as not checked. Read from printed p. 427.
 - The technical report no longer cites Part 23 clauses and equations for a Part 25 contract: V-n equations and curve clauses follow the part the V-n engine used.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 

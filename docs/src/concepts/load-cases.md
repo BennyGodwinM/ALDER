@@ -170,7 +170,10 @@ With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed 
 points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),
 and the 1.5 g case at maximum take-off weight. The
 slipstream and en route conditions of 25.345(b) and (c) are not modelled.
-For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too: 1.6 VS1 with take-off flaps (needs `aero.cl_max_takeoff`) is an error, and 1.8 VS0 is a warning evaluated at the heaviest condition because the contract has no maximum landing weight.
+For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
+- (i) 1.6 VS1 with take-off flaps at maximum take-off weight (needs `aero.cl_max_takeoff`; heaviest condition): an error.
+- (iii) 1.8 VS0 with landing flaps at **maximum landing weight**. The contract has no landing-weight field, so ALDER takes the heaviest `mass.conditions` entry whose name contains "landing" (any case) as the maximum landing weight; a shortfall is then an error. Without such an entry the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that tells you to add the landing condition. Declare it in `mass.conditions` (a declared condition that matches none of the conditions built from `mass.items` also draws the usual cross-check warning).
+- Not checked, and listed in the `flaps` warning: (e)(1) (VF sufficiently greater than the recommended operating speed for each flap position), (e)(2) (automatic flap positioning or load-limiting devices) and (e)(3)(ii) (1.8 VS1 with approach flaps, which needs an approach-flap CLmax the contract does not hold).
 
 ## Rolling conditions (14 CFR 23.349)
 
