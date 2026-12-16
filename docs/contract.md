@@ -1,4 +1,4 @@
-# Input contract (v0.7)
+# Input contract (v0.8)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -23,6 +23,7 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 | `[fuselage]` | length, width, height, pressurisation, stations |
 | `[speeds]` | Vs1, Vs0, VA, VB, VC, VD, VF, design altitude, maximum operating altitude |
 | `[rudder]` | optional: rudder stop and pilot-force-limited deflection, side-force slope, static sideslip per deflection, damping ratio (25.351 yaw manoeuvre) |
+| `[aileron]` | optional: aileron span, stop deflection, Cl_delta, Cl_p (25.349(a) rolling manoeuvres) |
 | `[aero]` | CLmax, lift slope, Cm, drag, optional sectional distributions |
 | `[[mass.items]]`, `[[mass.conditions]]` | item masses with positions and inertias; loading conditions |
 | `[[propulsion]]` | engines, rotors: position, mass, power, thrust |
@@ -65,6 +66,10 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.7 (additive)
 
 - `[[propulsion]].prop_polar_inertia_kgm2`, `max_continuous_rpm` and `rotation_sense` (`"clockwise"` or `"counterclockwise"`, seen from behind, the pilot's view): with them `alder engine` gives the gyroscopic moments of 23.371. `alder validate` warns, for each propeller engine (piston, turboprop, electric) of a `far23` contract, about every one that is missing. The polar inertia is that of the propeller plus any part turning with it (refer geared parts to propeller speed); `max_continuous_rpm` is separate from `rpm`, which is the speed at the power rating used for the torque cases.
+
+## Changes in 0.8 (additive)
+
+- `[aileron]` (optional): `eta_start`, `eta_end` (fractions of the semi-span), `max_deflection_deg`, `max_deflection_va_deg` (optional pilot-effort limit at VA), `cl_delta_per_rad` (rolling-moment coefficient per radian, both ailerons, on S x b, including wing flexibility) and `cl_p` (roll damping per unit pb/2V, negative). With it `alder roll` gives the 25.349(a) steady rolling manoeuvres for `far25`. ALDER does not estimate these values.
 
 ## Start a file, get the schema
 

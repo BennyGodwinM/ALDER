@@ -205,8 +205,21 @@ at points A and C+; the deflection is an input because 23.455 gives it by speed 
 
 For Part 25 (`cert_basis = "far25"`) `alder roll` applies the unsymmetrical gust of 25.349(b) (printed page 431, 1 Jan 2017 edition): 100 % of the
 wing airload on one side and 80 % on the other, at the gust points of the V-n diagram. These are the preliminary rigid gust points, so the
-result is flagged as not a 25.341 compliance method. The rolling manoeuvres of 25.349(a) (steady roll rate at VA, VC and VD, and the angular
-acceleration of outboard masses) need aileron effectiveness and roll damping and are not modelled.
+result is flagged as not a 25.341 compliance method. With an `[aileron]` section (contract 0.8) `alder roll` also gives the rolling manoeuvres of 25.349(a) (printed p. 431):
+
+- Load factors zero and two-thirds of the positive manoeuvring factor.
+- VA: sudden aileron deflection to the stop (or `max_deflection_va_deg`, the pilot-effort limit the rule allows).
+- VC: the deflection that gives a roll rate not less than the VA one (ALDER reads "that obtained in paragraph (a)(2)" as the steady rate at VA, so d_C = d_A VA / VC).
+- VD: the deflection for one third of that rate (d_D = d_A VA / 3 VD).
+
+The steady roll rate is the moment balance `Cl_delta d + Cl_p (p b / 2V) = 0`. The loads are estimates: the rule gives no
+distribution, so ALDER uses strip theory. The aileron lift is proportional to the local chord over the aileron span, scaled to the contract's `cl_delta_per_rad`, and the
+roll-damping lift is proportional to chord times span station, scaled so the two rolling moments cancel. The root bending
+increment is therefore zero and the root shear increment and the bending at the aileron's inboard end are reported; the wing with the down-going
+aileron carries the symmetric part plus the increment and the other wing the symmetric part minus it. The symmetric part is the point A case scaled linearly
+(lift and inertia terms with n, the section pitching moment with V squared; the tail balance is not re-solved). The wing's torsional flexibility (25.349(a), 25.301(b)) is in
+the `cl_delta_per_rad` you supply; wing torsion from the aileron is not computed for Part 25. Not modelled: the angular acceleration of
+engines and other weight concentrations outboard of the fuselage (the rule allows zero roll rate for that case), which `alder roll` lists in a warning.
 
 ## Asymmetric masses
 
