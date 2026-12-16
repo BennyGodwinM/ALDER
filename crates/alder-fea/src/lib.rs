@@ -16,6 +16,7 @@
 use alder_core::wing::WingLoads;
 
 pub mod ansys;
+pub mod check;
 pub mod inp;
 pub mod nastran;
 

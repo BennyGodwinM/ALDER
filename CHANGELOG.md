@@ -12,6 +12,7 @@ under **Unreleased**.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.
 
 ### Added
+- `alder_fea::check`: structural verification of the Nastran, CalculiX, Abaqus and ANSYS exports without running any solver (Nastran 80-column, 8/16-character field and continuation-line layout, field types, unique and referenced ids; `.inp` keyword, step, set, material and node references; APDL command syntax, order and load-step numbering; and a round trip of the loads against the model), with negative tests. `docs/fea.md` lists exactly what is and is not verified: only CalculiX has been run in its solver (within 1 %); Nastran, Abaqus and ANSYS files have not.
 - `alder engine` for Part 25 adds the 25.363(a) engine-mount side load at its minimum (1.33 or one third of the condition A factor, printed p. 433); the larger yaw-condition factor of 25.351 is not included and is flagged.
 - `alder engine` for Part 25 turboprops: the 25.361(a)(1) torque cases with the condition A load fractions and the 1.6 propeller-control factor, read from printed p. 432. Turbofans (maximum accelerating torque), 25.362, 25.363 and 25.371 are listed as not modelled. The example `transport_far25.toml` now has two turbofans.
 - `alder roll` for Part 25: the unsymmetrical gust of 25.349(b) (100 % of the wing airload on one side, 80 % on the other) at the gust points, read from printed p. 431. The 25.349(a) roll manoeuvres are listed as not modelled.
