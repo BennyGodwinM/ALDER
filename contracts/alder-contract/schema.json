@@ -532,6 +532,14 @@
     "Propulsor": {
       "additionalProperties": false,
       "properties": {
+        "engine_failure_torque_nm": {
+          "description": "Ultimate torque (N m) of the most critical transient dynamic load from a blade, shaft, bearing or\nbearing-support failure or a bird strike, as determined by dynamic analysis (25.362(a)). It is\ncombined with 1 g flight loads.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "flap_area_in_slipstream_m2": {
           "description": "Flap area washed by this propeller's slipstream (m2); with `aero.cn_flap` it gives the local\nflap load of 23.345(d).",
           "format": "double",
@@ -547,8 +555,24 @@
           "format": "double",
           "type": "number"
         },
+        "max_accelerating_torque_nm": {
+          "description": "Maximum accelerating torque of the engine (N m about its rotor axis, the engine\nmanufacturer's value). 25.361(a)(2)(ii) takes it as the limit torque of a turbine engine other\nthan a turboprop; 25.361(a)(3)(ii) uses it for the maximum acceleration of the engine.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "max_continuous_rpm": {
           "description": "Maximum continuous propeller speed (rpm), the speed 23.371(a) prescribes for the gyroscopic loads.\n`rpm` stays the speed at the power rating used for the torque cases.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_rotor_rpm": {
+          "description": "Maximum rotating speed (rpm) of the rotor in `rotor_polar_inertia_kgm2`, the speed 25.371\nprescribes (maximum rotating speed appropriate to the condition).",
           "format": "double",
           "type": [
             "number",
@@ -600,7 +624,23 @@
           ],
           "description": "Sense of propeller rotation seen from behind (the pilot's view); it fixes the sign of the\ngyroscopic moments."
         },
+        "rotor_polar_inertia_kgm2": {
+          "description": "Polar moment of inertia (kg m2) of the engine's rotating assemblies (fan, compressor, turbine),\neach referred to `max_rotor_rpm`; with it the gyroscopic loads of 25.371 are computed. For a\npropeller engine the propeller goes in `prop_polar_inertia_kgm2`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "rpm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sudden_stop_torque_nm": {
+          "description": "Limit torque (N m) from a sudden maximum engine deceleration due to malfunction or abnormal\ncondition, for example compressor or turbine seizure (25.361(a)(3)(i)); the engine manufacturer's value.",
           "format": "double",
           "type": [
             "number",
@@ -1117,5 +1157,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.7"
+  "x-schema-version": "0.8"
 }

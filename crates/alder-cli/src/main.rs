@@ -915,7 +915,10 @@ fn engine_cmd(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&e.issues);
-    println!("Engine mount loads, limit (condition A n = {:.3})", e.n_a);
+    println!(
+        "Engine mount loads, limit unless the case says ULTIMATE (condition A n = {:.3})",
+        e.n_a
+    );
     println!("\n  engine           case                                          torque N m  vertical N    side N  clause");
     for k in &e.cases {
         println!(
@@ -925,7 +928,7 @@ fn engine_cmd(args: &[String]) -> i32 {
     }
     if !e.gyro.is_empty() {
         println!(
-            "\n  Gyroscopic loads (23.371), moments on the engine mount at maximum continuous rpm"
+            "\n  Gyroscopic loads (23.371 / 25.371), moments on the engine mount at the maximum rotating speed"
         );
         println!("  engine           case                                          q rad/s  r rad/s   n   H kg m2/s  pitch Nm   yaw Nm  resultant  clause");
         for g in &e.gyro {

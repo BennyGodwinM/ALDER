@@ -261,3 +261,147 @@ fn contract_with_gyro_fields_round_trips_through_toml() {
     );
     assert_eq!(back.propulsion[0].prop_polar_inertia_kgm2, Some(4.0));
 }
+
+// ---- Part 25 turbofan torque (25.361), engine failure (25.362), gyroscopic (25.371); printed pp. 432-434 ----
+
+fn turbofan25() -> Contract {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    for p in c.propulsion.iter_mut() {
+        p.max_accelerating_torque_nm = Some(40_000.0);
+        p.sudden_stop_torque_nm = Some(150_000.0);
+        p.engine_failure_torque_nm = Some(200_000.0);
+        p.rotor_polar_inertia_kgm2 = Some(30.0);
+        p.max_rotor_rpm = Some(10_000.0);
+        p.rotation_sense = Some(RotationSense::Clockwise);
+    }
+    c
+}
+
+fn n_a_of(v: &alder_core::vn::VnResult) -> f64 {
+    v.diagrams[0]
+        .points
+        .iter()
+        .find(|p| p.label == "A")
+        .unwrap()
+        .n
+}
+
+/// Hand calculation. Engine mass 2500 kg, W = 2500 x 9.80665 = 24516.625 N.
+/// 25.361(a)(2)(ii): limit torque = maximum accelerating torque = 40 000 N m, with 75 % / 100 % of nA W.
+/// 25.361(a)(3): 1 g (24516.625 N) with 150 000 N m (sudden stop) and 40 000 N m (acceleration).
+/// 25.362(b): 200 000 N m x 1.0 on the mount and pylon, x 1.25 = 250 000 N m on adjacent structure.
+#[test]
+fn part25_turbofan_torque_and_failure_cases_match_hand_calculation() {
+    let c = turbofan25();
+    let v = vn::compute(&c).unwrap();
+    let n_a = n_a_of(&v);
+    let e = engine::compute(&c, &v, None).unwrap();
+    let w = 2500.0 * 9.80665;
+    let find = |clause: &str| {
+        e.cases
+            .iter()
+            .find(|k| k.engine == "engine left" && k.clause == clause)
+            .unwrap_or_else(|| panic!("no case {clause}"))
+    };
+    let k = find("25.361(a)(1)(i), (a)(2)(ii)");
+    assert_eq!(k.torque_nm, 40_000.0);
+    assert!((k.vertical_n - 0.75 * n_a * w).abs() < 1e-6);
+    let k = find("25.361(a)(1)(ii), (a)(2)(ii)");
+    assert_eq!(k.torque_nm, 40_000.0);
+    assert!((k.vertical_n - n_a * w).abs() < 1e-6);
+    let k = find("25.361(a)(3)(i)");
+    assert_eq!(k.torque_nm, 150_000.0);
+    assert!((k.vertical_n - 24516.625).abs() < 1e-9);
+    let k = find("25.361(a)(3)(ii)");
+    assert_eq!(k.torque_nm, 40_000.0);
+    assert!((k.vertical_n - 24516.625).abs() < 1e-9);
+    let k = find("25.362(a), (b)(1)");
+    assert_eq!(k.torque_nm, 200_000.0);
+    assert!(k.label.contains("ULTIMATE"));
+    assert!((k.vertical_n - 24516.625).abs() < 1e-9);
+    assert_eq!(find("25.362(a), (b)(2)").torque_nm, 250_000.0);
+    // No generic "no torque case for turbine engine" warning when the data are given.
+    assert!(!e.issues.iter().any(|i| i.message.starts_with("no ")));
+}
+
+/// 25.371: H = Ir omega = 30 x 2 pi x 10000 / 60 = 10000 pi = 31415.9265 kg m2/s; the pitch manoeuvre
+/// of 25.331(c)(1) to A2 gives a yawing moment H q with q = g (n - 1) / VA (ALDER's estimate).
+#[test]
+fn part25_gyro_uses_rotor_angular_momentum_and_the_pitch_manoeuvre() {
+    let c = turbofan25();
+    let v = vn::compute(&c).unwrap();
+    let a = v.diagrams[0]
+        .points
+        .iter()
+        .find(|p| p.label == "A")
+        .unwrap();
+    let e = engine::compute(&c, &v, None).unwrap();
+    let g = e
+        .gyro
+        .iter()
+        .find(|g| g.engine == "engine left")
+        .expect("turbofan gyro case");
+    assert!(g.clause.starts_with("25.371"));
+    assert!((g.angular_momentum_nms - 10_000.0 * PI).abs() < 1e-6);
+    let q = 9.80665 * (a.n - 1.0) / a.v_eas_ms;
+    assert!((g.pitch_rate_rad_s - q).abs() < 1e-12);
+    assert_eq!(g.yaw_rate_rad_s, 0.0);
+    assert!((g.yawing_moment_nm - 10_000.0 * PI * q).abs() < 1e-6);
+    assert!((g.vertical_n - a.n * 2500.0 * 9.80665).abs() < 1e-6);
+    // Clockwise seen from behind: nose-up pitch gives a negative moment about +z (as in the Part 23 test).
+    assert!((g.yawing_moment_signed_nm.unwrap() + 10_000.0 * PI * q).abs() < 1e-6);
+    assert!(e
+        .issues
+        .iter()
+        .any(|i| i.message.contains("25.371") && i.severity == Severity::Warning));
+}
+
+#[test]
+fn part25_turbofan_without_data_skips_the_cases_and_warns() {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let v = vn::compute(&c).unwrap();
+    // No torque case is possible: nothing but the side load, so compute() succeeds with warnings.
+    let e = engine::compute(&c, &v, None).unwrap();
+    assert!(e.cases.iter().all(|k| k.clause == "25.363(a)"));
+    assert!(e.gyro.is_empty());
+    for what in [
+        "25.361(a)(2)(ii) maximum accelerating torque",
+        "25.361(a)(3)(i) sudden stop",
+        "25.362 engine failure",
+        "25.371 gyroscopic case",
+    ] {
+        assert!(
+            e.issues.iter().any(|i| i.message.contains(what)),
+            "missing warning for {what}"
+        );
+    }
+    // The validator warns for each missing field, and rejects a non-positive value.
+    let issues = alder_core::contract::validate(&c);
+    for f in [
+        "max_accelerating_torque_nm",
+        "sudden_stop_torque_nm",
+        "engine_failure_torque_nm",
+        "rotor_polar_inertia_kgm2",
+        "max_rotor_rpm",
+    ] {
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.severity == Severity::Warning && i.path == format!("propulsion[0].{f}")),
+            "no validator warning for {f}"
+        );
+    }
+    c.propulsion[0].sudden_stop_torque_nm = Some(-1.0);
+    assert!(alder_core::contract::validate(&c)
+        .iter()
+        .any(|i| i.severity == Severity::Error && i.path == "propulsion[0].sudden_stop_torque_nm"));
+}
+
+#[test]
+fn part25_complete_turbofan_data_validates_without_new_warnings() {
+    let c = turbofan25();
+    let issues = alder_core::contract::validate(&c);
+    assert!(!issues.iter().any(|i| i.path.starts_with("propulsion[")));
+}
