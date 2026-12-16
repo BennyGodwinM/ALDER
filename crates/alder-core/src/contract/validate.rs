@@ -407,6 +407,46 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     for (i, p) in c.propulsion.iter().enumerate() {
         v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
         v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");
+        if let Some(x) = p.prop_polar_inertia_kgm2 {
+            v.pos(
+                &format!("propulsion[{i}].prop_polar_inertia_kgm2"),
+                x,
+                "kg m2",
+            );
+        }
+        if let Some(x) = p.max_continuous_rpm {
+            v.pos(&format!("propulsion[{i}].max_continuous_rpm"), x, "rpm");
+        }
+        // 23.371 gyroscopic loads need the propeller inertia, the speed and the sense of rotation.
+        if c.aircraft.cert_basis == CertBasis::Far23 && p.kind.drives_propeller() {
+            for (field, missing, effect) in [
+                (
+                    "prop_polar_inertia_kgm2",
+                    p.prop_polar_inertia_kgm2.is_none(),
+                    "no propeller polar moment of inertia",
+                ),
+                (
+                    "max_continuous_rpm",
+                    p.max_continuous_rpm.is_none(),
+                    "no maximum continuous rpm",
+                ),
+            ] {
+                if missing {
+                    v.warn(
+                        format!("propulsion[{i}].{field}"),
+                        format!("{effect}: the 23.371 gyroscopic load of '{}' is not computed", p.name),
+                        format!("Add {field} to this [[propulsion]] entry (contract 0.7) so `alder engine` can give the gyroscopic moments."),
+                    );
+                }
+            }
+            if p.rotation_sense.is_none() {
+                v.warn(
+                    format!("propulsion[{i}].rotation_sense"),
+                    format!("no sense of rotation: the 23.371 gyroscopic moments of '{}' are given without a sign", p.name),
+                    "Add rotation_sense = \"clockwise\" or \"counterclockwise\" (seen from behind, the pilot's view).",
+                );
+            }
+        }
     }
 
     // Structure.

@@ -923,6 +923,28 @@ fn engine_cmd(args: &[String]) -> i32 {
             k.engine, k.label, k.torque_nm, k.vertical_n, k.side_n, k.clause
         );
     }
+    if !e.gyro.is_empty() {
+        println!(
+            "\n  Gyroscopic loads (23.371), moments on the engine mount at maximum continuous rpm"
+        );
+        println!("  engine           case                                          q rad/s  r rad/s   n   H kg m2/s  pitch Nm   yaw Nm  resultant  clause");
+        for g in &e.gyro {
+            println!(
+                "  {:<16} {:<45}{:>8.3}{:>9.3}{:>6.2}{:>11.1}{:>10.0}{:>9.0}{:>11.0}  {}",
+                g.engine,
+                g.label,
+                g.pitch_rate_rad_s,
+                g.yaw_rate_rad_s,
+                g.load_factor,
+                g.angular_momentum_nms,
+                g.pitching_moment_signed_nm.unwrap_or(g.pitching_moment_nm),
+                g.yawing_moment_signed_nm.unwrap_or(g.yawing_moment_nm),
+                g.resultant_nm,
+                g.clause
+            );
+        }
+        println!("  Moments are signed (nose-up pitch rate, nose-right yaw rate positive; reversing a rate reverses its moment) when the propulsor has rotation_sense, magnitudes otherwise.");
+    }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::engine::to_json(&e)) {
             eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
