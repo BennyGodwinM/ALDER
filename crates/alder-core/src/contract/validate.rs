@@ -453,6 +453,73 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         if let Some(x) = p.max_continuous_rpm {
             v.pos(&format!("propulsion[{i}].max_continuous_rpm"), x, "rpm");
         }
+        for (field, x, unit) in [
+            (
+                "max_accelerating_torque_nm",
+                p.max_accelerating_torque_nm,
+                "N m",
+            ),
+            ("sudden_stop_torque_nm", p.sudden_stop_torque_nm, "N m"),
+            (
+                "engine_failure_torque_nm",
+                p.engine_failure_torque_nm,
+                "N m",
+            ),
+            (
+                "rotor_polar_inertia_kgm2",
+                p.rotor_polar_inertia_kgm2,
+                "kg m2",
+            ),
+            ("max_rotor_rpm", p.max_rotor_rpm, "rpm"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("propulsion[{i}].{field}"), x, unit);
+            }
+        }
+        // Part 25 turbine engines: torque (25.361), failure (25.362) and gyroscopic (25.371) data.
+        if c.aircraft.cert_basis == CertBasis::Far25 && p.kind.is_turbine() {
+            let mut need = vec![
+                (
+                    "sudden_stop_torque_nm",
+                    p.sudden_stop_torque_nm.is_none(),
+                    "the 25.361(a)(3)(i) sudden-stop torque case",
+                ),
+                (
+                    "engine_failure_torque_nm",
+                    p.engine_failure_torque_nm.is_none(),
+                    "the 25.362 engine failure loads",
+                ),
+                (
+                    "rotor_polar_inertia_kgm2",
+                    p.rotor_polar_inertia_kgm2.is_none() && p.prop_polar_inertia_kgm2.is_none(),
+                    "the 25.371 gyroscopic loads (needs this or prop_polar_inertia_kgm2, and the matching rpm)",
+                ),
+                (
+                    "max_rotor_rpm",
+                    p.max_rotor_rpm.is_none() && p.max_continuous_rpm.is_none(),
+                    "the 25.371 gyroscopic loads (needs this or max_continuous_rpm, and the matching inertia)",
+                ),
+            ];
+            if p.kind != PropulsorKind::Turboprop {
+                need.insert(
+                    0,
+                    (
+                        "max_accelerating_torque_nm",
+                        p.max_accelerating_torque_nm.is_none(),
+                        "the 25.361(a)(2)(ii) maximum accelerating torque cases",
+                    ),
+                );
+            }
+            for (field, missing, what) in need {
+                if missing {
+                    v.warn(
+                        format!("propulsion[{i}].{field}"),
+                        format!("not given: ALDER does not compute {what} for '{}'", p.name),
+                        format!("Add {field} to this [[propulsion]] entry (contract 0.8) from the engine manufacturer."),
+                    );
+                }
+            }
+        }
         // 23.371 gyroscopic loads need the propeller inertia, the speed and the sense of rotation.
         if c.aircraft.cert_basis == CertBasis::Far23 && p.kind.drives_propeller() {
             for (field, missing, effect) in [

@@ -412,6 +412,29 @@ pub struct Propulsor {
     /// gyroscopic moments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation_sense: Option<RotationSense>,
+    /// Maximum accelerating torque of the engine (N m about its rotor axis, the engine
+    /// manufacturer's value). 25.361(a)(2)(ii) takes it as the limit torque of a turbine engine other
+    /// than a turboprop; 25.361(a)(3)(ii) uses it for the maximum acceleration of the engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_accelerating_torque_nm: Option<f64>,
+    /// Limit torque (N m) from a sudden maximum engine deceleration due to malfunction or abnormal
+    /// condition, for example compressor or turbine seizure (25.361(a)(3)(i)); the engine manufacturer's value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sudden_stop_torque_nm: Option<f64>,
+    /// Ultimate torque (N m) of the most critical transient dynamic load from a blade, shaft, bearing or
+    /// bearing-support failure or a bird strike, as determined by dynamic analysis (25.362(a)). It is
+    /// combined with 1 g flight loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_failure_torque_nm: Option<f64>,
+    /// Polar moment of inertia (kg m2) of the engine's rotating assemblies (fan, compressor, turbine),
+    /// each referred to `max_rotor_rpm`; with it the gyroscopic loads of 25.371 are computed. For a
+    /// propeller engine the propeller goes in `prop_polar_inertia_kgm2`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotor_polar_inertia_kgm2: Option<f64>,
+    /// Maximum rotating speed (rpm) of the rotor in `rotor_polar_inertia_kgm2`, the speed 25.371
+    /// prescribes (maximum rotating speed appropriate to the condition).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rotor_rpm: Option<f64>,
 }
 
 /// Direction a propeller turns as seen from behind the airplane looking forward (the pilot's view).
@@ -426,6 +449,11 @@ impl PropulsorKind {
     /// True for kinds that drive a propeller (the gyroscopic loads of 23.371 apply to them).
     pub fn drives_propeller(self) -> bool {
         matches!(self, Self::Piston | Self::Turboprop | Self::Electric)
+    }
+
+    /// True for gas-turbine engines (the Part 25 turbine torque and failure cases apply to them).
+    pub fn is_turbine(self) -> bool {
+        matches!(self, Self::Turboprop | Self::Turbofan | Self::Turbojet)
     }
 }
 
