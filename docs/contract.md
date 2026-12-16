@@ -1,4 +1,4 @@
-# Input contract (v0.6)
+# Input contract (v0.7)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -61,6 +61,10 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.6 (additive)
 
 - `[[propulsion]].flap_area_in_slipstream_m2` and `aero.cn_flap`: with them `alder flaps` gives the local flap normal force of 23.345(d), q(slipstream) x area x CN.
+
+## Changes in 0.7 (additive)
+
+- `[[propulsion]].prop_polar_inertia_kgm2`, `max_continuous_rpm` and `rotation_sense` (`"clockwise"` or `"counterclockwise"`, seen from behind, the pilot's view): with them `alder engine` gives the gyroscopic moments of 23.371. `alder validate` warns, for each propeller engine (piston, turboprop, electric) of a `far23` contract, about every one that is missing. The polar inertia is that of the propeller plus any part turning with it (refer geared parts to propeller speed); `max_continuous_rpm` is separate from `rpm`, which is the speed at the power rating used for the torque cases.
 
 ## Start a file, get the schema
 

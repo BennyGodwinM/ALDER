@@ -124,6 +124,10 @@ kind = "piston"
 position_m = [-0.6, -2.2, 0.0]
 mass_kg = 190.0
 power_w = 190000.0
+# 23.371 gyroscopic loads (contract 0.7): propeller polar inertia, maximum continuous rpm, sense seen from behind.
+prop_polar_inertia_kgm2 = 4.2
+max_continuous_rpm = 2575.0
+rotation_sense = "clockwise"
 
 [[propulsion]]
 name = "engine right"
@@ -131,6 +135,9 @@ kind = "piston"
 position_m = [-0.6, 2.2, 0.0]
 mass_kg = 190.0
 power_w = 190000.0
+prop_polar_inertia_kgm2 = 4.2
+max_continuous_rpm = 2575.0
+rotation_sense = "counterclockwise"
 
 # Add [[structure.materials]] with allowable_source (e.g. MMPDS table) before margin checks.
 [structure]

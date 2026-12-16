@@ -76,7 +76,7 @@ fn part25_vf_minimum_25_335e() {
         && i.message.contains("25.335(e)(3)(i)")));
     assert!(r.issues.iter().any(|i| i.path == "speeds.vf_eas_ms"
         && i.severity == Severity::Warning
-        && i.message.contains("25.335(e)(3)(ii)")));
+        && i.message.contains("25.335(e)(3)(iii)")));
     c.speeds.vf_eas_ms = Some(300.0);
     let r = compute(&c).unwrap();
     assert!(!r.issues.iter().any(|i| i.path == "speeds.vf_eas_ms"));
@@ -133,4 +133,65 @@ fn local_flap_force_needs_area_and_cn() {
     let r = compute(&Contract::from_toml_str(&s).unwrap()).unwrap();
     let p = &r.slipstream[0];
     assert!((p.flap_force_n.unwrap() - p.q_slip_pa * 0.9 * 1.1).abs() < 1e-6);
+}
+
+/// Part 25 example with an extra declared condition at a given mass (cg copied from the heaviest one).
+fn far25_with_landing(mass_kg: f64, vf: f64) -> Contract {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    c.speeds.vf_eas_ms = Some(vf);
+    c.mass
+        .conditions
+        .push(alder_core::contract::LoadingCondition {
+            name: "Maximum landing".into(),
+            mass_kg,
+            cg_m: [0.0, 0.0, 0.0],
+            inertia_kgm2: None,
+        });
+    c
+}
+
+#[test]
+fn part25_vf_uses_the_landing_weight_when_the_contract_has_one() {
+    use alder_core::contract::Severity;
+    // Hand check: S = 55 m2, CLmax landing 2.4, rho0 = 1.225. At 16000 kg W/S = 16000 g / 55 = 2853.3 Pa,
+    // VS0 = sqrt(2 * 2853.3 / (1.225 * 2.4)) = 44.06 m/s, 1.8 VS0 = 79.3 m/s.
+    // At the 20000 kg heaviest condition 1.8 VS0 = 88.7 m/s.
+    let hit = |r: &alder_core::flaps::FlapResult, sev: Severity| {
+        r.issues
+            .iter()
+            .any(|i| i.path == "speeds.vf_eas_ms" && i.severity == sev)
+    };
+    // VF 85 m/s: passes at landing weight (79.3), would fail at the heaviest condition (88.7).
+    let r = compute(&far25_with_landing(16000.0, 85.0)).unwrap();
+    assert!(!hit(&r, Severity::Error) && !hit(&r, Severity::Warning));
+    // VF 75 m/s: below 79.3, an error that names the landing weight and the clause, 1.8 VS0 = 79.3.
+    let r = compute(&far25_with_landing(16000.0, 75.0)).unwrap();
+    let e = r
+        .issues
+        .iter()
+        .find(|i| i.path == "speeds.vf_eas_ms" && i.severity == Severity::Error)
+        .expect("error");
+    assert!(e.message.contains("25.335(e)(3)(iii)") && e.message.contains("16000 kg"));
+    assert!(e.message.contains("79.3"), "{}", e.message);
+    // The same 85 m/s without a landing condition is only a warning (heaviest condition, 88.7).
+    let mut c = far25_with_landing(16000.0, 85.0);
+    c.mass.conditions.pop();
+    let r = compute(&c).unwrap();
+    assert!(hit(&r, Severity::Warning) && !hit(&r, Severity::Error));
+    let w = r
+        .issues
+        .iter()
+        .find(|i| i.path == "speeds.vf_eas_ms")
+        .unwrap();
+    assert!(w.message.contains("88.7") && w.action.contains("landing"));
+}
+
+#[test]
+fn part25_flaps_list_the_unchecked_parts_of_25_335e() {
+    let c = far25_with_landing(16000.0, 95.0);
+    let r = compute(&c).unwrap();
+    assert!(r.issues.iter().any(|i| i.path == "flaps"
+        && i.message.contains("(e)(1)")
+        && i.message.contains("(e)(2)")));
 }

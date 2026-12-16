@@ -148,7 +148,27 @@ For Part 25 (`cert_basis = "far25"`) `alder engine` gives the torque cases of 25
 
 Mean torque is `power_w / angular speed` from `power_w` and `rpm`; the contract has one power rating, used
 for both torque cases (conservative). A piston engine needs `--cylinders`; without it ALDER assumes four and warns.
-Gyroscopic loads (23.371), turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled.
+Turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled.
+
+### Gyroscopic loads (23.371)
+
+23.371(a) (printed page 223) requires each engine mount to carry the gyroscopic, inertial and aerodynamic loads at maximum continuous rpm
+under either (1) the conditions of 23.351 and 23.423, or (2) all possible combinations of a yaw velocity of 2.5 rad/s, a pitch velocity of
+1.0 rad/s, a normal load factor of 2.5 and maximum continuous thrust. With `prop_polar_inertia_kgm2` and `max_continuous_rpm` on a piston, turboprop or
+electric propulsor (contract 0.7), `alder engine` prints a gyroscopic table: the propeller angular momentum `H = Ip x 2 pi rpm / 60`, a pitching moment
+`H x yaw rate` and a yawing moment `H x pitch rate` on the mount, their resultant, and the inertia load `n x W` at the engine CG.
+
+| Row | Rates | Source |
+| --- | --- | --- |
+| (a)(2) | pitch 1.0 rad/s, yaw 2.5 rad/s, n = 2.5 | stated in the clause |
+| (a)(1) | pitch `g (n - 1) / VA` at condition A (sea level), yaw 0, n = nA | ALDER's reading, flagged |
+
+23.351 only points to the vertical-surface loads of 23.441 to 23.445, and 23.423 gives pitch angular accelerations, not rates, so the rates behind (a)(1)
+are not in the regulation; 23.441(a) lets the yaw velocity be zero. The (a)(2) row is the one stated by the clause and is larger.
+`rotation_sense` (seen from behind) fixes the sign: for a clockwise propeller a nose-up pitch rate loads the mount with a nose-right yawing moment, and
+reversing a rate reverses its moment. Without it the moments are printed as magnitudes. Not modelled, and listed as a warning: the propeller
+aerodynamic loads and the maximum continuous thrust of 23.371(a), the combined yaw and pitch load factors of 23.371(b) (aerobatic) and the gust
+conditions of 23.371(c) (commuter). Part 25 (25.371) is not modelled. `alder validate` warns when a Part 23 propeller engine lacks any of the three fields.
 
 ## Source checks
 
@@ -170,7 +190,10 @@ With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed 
 points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),
 and the 1.5 g case at maximum take-off weight. The
 slipstream and en route conditions of 25.345(b) and (c) are not modelled.
-For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too: 1.6 VS1 with take-off flaps (needs `aero.cl_max_takeoff`) is an error, and 1.8 VS0 is a warning evaluated at the heaviest condition because the contract has no maximum landing weight.
+For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
+- (i) 1.6 VS1 with take-off flaps at maximum take-off weight (needs `aero.cl_max_takeoff`; heaviest condition): an error.
+- (iii) 1.8 VS0 with landing flaps at **maximum landing weight**. The contract has no landing-weight field, so ALDER takes the heaviest `mass.conditions` entry whose name contains "landing" (any case) as the maximum landing weight; a shortfall is then an error. Without such an entry the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that tells you to add the landing condition. Declare it in `mass.conditions` (a declared condition that matches none of the conditions built from `mass.items` also draws the usual cross-check warning).
+- Not checked, and listed in the `flaps` warning: (e)(1) (VF sufficiently greater than the recommended operating speed for each flap position), (e)(2) (automatic flap positioning or load-limiting devices) and (e)(3)(ii) (1.8 VS1 with approach flaps, which needs an approach-flap CLmax the contract does not hold).
 
 ## Rolling conditions (14 CFR 23.349)
 
@@ -210,7 +233,9 @@ side, braked roll 1.2 W with drag 0.8 of the vertical, and the nose gear gets th
 f = 2.0 and mu = 0.8. The full-load mass stands in for the design landing weight (conservative). Rebound (25.487(b), printed p. 440) is 20 g on each
 leg's unsprung weight (`gear.legs[].unsprung_mass_kg`, schema 0.4); it is skipped with a warning when none is given. Reversed braking (25.507(a): 0.55 of the static vertical, forward, on braked wheels) and
 towing (25.509: F_TOW from the ramp weight, main gear loads 1-4 and auxiliary gear loads 5-9 and 12; the full-load mass stands in for the ramp weight) are
-included (printed pp. 442-443). Pivoting (25.503, Appendix A Figure 8, printed p. 569) is included as ALDER's reading of the figure, which shows static reactions and the inertia torque but no force table: every sliding wheel carries 0.8 of its static vertical perpendicular to the line to the pivot, and the pivot unit balances the horizontal sum. Where a leg has `wheels` of two or more, the deflated-tire cases of 25.511(d) (landing: 60 % of the unit load for one deflated tire, 50 % for two on units of four or more wheels, 100 % vertical in the side-load condition) and 25.511(f) (towing 60 % and 50 %) are added (printed pp. 443-444). Wheel-to-wheel distribution (25.511(b)), taxiing and braking with deflated tires (25.511(e)) and spin-up are not modelled.
+included (printed pp. 442-443). Pivoting (25.503, Appendix A Figure 8, printed p. 569) is included as ALDER's reading of the figure, which shows static reactions and the inertia torque but no force table: every sliding wheel carries 0.8 of its static vertical perpendicular to the line to the pivot, and the pivot unit balances the horizontal sum. Where a leg has `wheels` of two or more, the deflated-tire cases of 25.511(d) (landing: 60 % of the unit load for one deflated tire, 50 % for two on units of four or more wheels, 100 % vertical in the side-load condition) and 25.511(f) (towing 60 % and 50 %) are added (printed pp. 443-444). Braked roll with deflated tires (25.511(e)(2)-(3), printed p. 444) is added for the same units: the vertical factor is 60 % or 50 % of 1.2 but not below 1 g (so 1.0), and the drag on each inflated tire is not less than in the symmetrical distribution (ALDER's reading: unit drag times inflated wheels over wheels). Jacking by the landing gear (25.519(b)(1), printed p. 444, not 25.489) gives each leg, acting singly, 1.33 times its static reaction alone and with a horizontal load of 0.33 times the static reaction aft, forward and lateral; intermediate directions, jacking by other structure (25.519(b)(2)) and tie-down (25.519(c)) are not computed.
+
+Read from the printed pages but with no value to compute: 25.489 (design ramp weight, no wing lift, static struts and tires, which the cases above already use), 25.491 (loads not less than those over the roughest ground expected) and spin-up and springback, which are named only in 25.473(c)(2) as elements of the analysis method. Wheel-to-wheel distribution (25.511(b)) needs tire stiffness and tolerances that the contract does not carry; `ground25::unequal_wheel_loads` gives the (b)(2) split for a two-wheel rigid axle as a library function (a linear-spring reading, not printed text). The 25.511(e)(1) taxiing factors are not modelled.
 
 ## Fuselage loads
 

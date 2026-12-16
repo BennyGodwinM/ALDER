@@ -375,6 +375,33 @@ pub struct Propulsor {
     /// flap load of 23.345(d).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flap_area_in_slipstream_m2: Option<f64>,
+    /// Polar moment of inertia (kg m2) of the propeller, with any other part that turns at propeller
+    /// speed (refer geared parts to propeller speed); the gyroscopic loads of 23.371 need it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prop_polar_inertia_kgm2: Option<f64>,
+    /// Maximum continuous propeller speed (rpm), the speed 23.371(a) prescribes for the gyroscopic loads.
+    /// `rpm` stays the speed at the power rating used for the torque cases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_continuous_rpm: Option<f64>,
+    /// Sense of propeller rotation seen from behind (the pilot's view); it fixes the sign of the
+    /// gyroscopic moments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_sense: Option<RotationSense>,
+}
+
+/// Direction a propeller turns as seen from behind the airplane looking forward (the pilot's view).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RotationSense {
+    Clockwise,
+    Counterclockwise,
+}
+
+impl PropulsorKind {
+    /// True for kinds that drive a propeller (the gyroscopic loads of 23.371 apply to them).
+    pub fn drives_propeller(self) -> bool {
+        matches!(self, Self::Piston | Self::Turboprop | Self::Electric)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
