@@ -1,0 +1,38 @@
+name: FEA solvers
+# Runs the exported decks in open-source solvers (MYSTRAN, CalculiX). Optional: not a required check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ["crates/alder-fea/**", "scripts/verify_*.py", ".github/workflows/fea-solvers.yml"]
+  workflow_dispatch:
+jobs:
+  solvers:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install CalculiX and MYSTRAN
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq calculix-ccx
+          mkdir -p "$RUNNER_TEMP/mys" && cd "$RUNNER_TEMP/mys"
+          pip download mystran==18.0.0.1 --no-deps -d wheel
+          unzip -q wheel/*.whl && chmod +x mystran/_data/bin/mystran
+          echo "MYSTRAN=$RUNNER_TEMP/mys/mystran/_data/bin/mystran" >> "$GITHUB_ENV"
+      - run: cargo build --locked -p alder-cli
+      - name: Generate decks and solve
+        run: |
+          set -e
+          A=target/debug/alder
+          X=examples/light_twin_far23.toml
+          $A loads $X --json "$RUNNER_TEMP/loads.json" > /dev/null
+          for part in wing htail; do
+            $A fea $X --out "$RUNNER_TEMP/$part" --part $part --format nastran,calculix --check-model > /dev/null
+          done
+          $A fea examples/transport_far25.toml --out "$RUNNER_TEMP/fus" --part fuselage --format nastran --check-model > /dev/null
+          python3 scripts/verify_mystran.py "$RUNNER_TEMP/wing/alder_fea_nastran.bdf" "$RUNNER_TEMP/loads.json" --mystran "$MYSTRAN"
+          python3 scripts/verify_mystran.py "$RUNNER_TEMP/htail/alder_fea_nastran.bdf" --mystran "$MYSTRAN"
+          python3 scripts/verify_mystran.py "$RUNNER_TEMP/fus/alder_fea_nastran.bdf" --mystran "$MYSTRAN"
+          python3 scripts/verify_calculix.py "$RUNNER_TEMP/wing/alder_fea_calculix.inp"
+          python3 scripts/verify_calculix.py "$RUNNER_TEMP/wing/alder_fea_calculix.inp" --nlgeom
