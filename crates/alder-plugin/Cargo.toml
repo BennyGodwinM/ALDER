@@ -1,0 +1,17 @@
+[package]
+name = "alder-plugin"
+description = "ALDER plugin system: manifest and data schema, loader, validator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+alder-core = { path = "../alder-core" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+sha2 = "0.10"

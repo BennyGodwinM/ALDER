@@ -1,7 +1,9 @@
 # Plugin system: design
 
-> **Status: design proposal, not yet implemented.** Nothing on this page exists in the `alder`
-> binary yet. It is written so Benny can approve or change it before code is written.
+> **Status: design approved; implementation in progress.** Decisions: unsigned plugins are
+> allowed with a warning (an organisation policy can refuse them); plugins add alongside built-in
+> factors and never override them; WebAssembly compute comes after Tiers 1 and 2.
+> Done: PR 2 (`alder plugin new`, `alder plugin validate`).
 
 ## Why
 

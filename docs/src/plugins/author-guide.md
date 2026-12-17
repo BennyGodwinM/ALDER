@@ -1,8 +1,10 @@
 # Plugin author guide
 
-> **Status: preview of the planned format.** The commands and files below are the design in
-> [Plugin system: design](design.md). They are not implemented yet; the worked example in
-> `examples/plugins/example-spec/` is the reference the validator will be written against. The
+> **Status: partly implemented.** `alder plugin new` and `alder plugin validate` work today
+> (schema, citations, ids, ranges, load case references, test coverage, compatibility, content
+> hash). Not yet: expression evaluation and unit checks, `test`, `pack`, `install`, signing,
+> compute modules, and using plugins in a project run. See [the design](design.md).
+> The worked example in `examples/plugins/example-spec/` passes the validator. The
 > example is **fictional**: the standard "EX-STR-001" and its numbers do not exist.
 
 You do not need to program to write a plugin. If your requirement is a table, a factor or an
