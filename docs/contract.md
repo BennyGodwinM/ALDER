@@ -1,4 +1,4 @@
-# Input contract (v0.13)
+# Input contract (v0.14)
 
 # Input contract (v0.8)
 
@@ -21,6 +21,7 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 |---|---|
 | `[[angular_conditions]]` | optional: designer's pitch and yaw rates and load factor for the gyroscopic loads of 25.371 and 23.371 (0.12) |
 | `[[plugins]]` | optional: company plugins pinned by id, version and hash (0.11) |
+| `[wing_box]` | optional: two-spar wing box (materials, sections) for the preliminary margins of `alder box` (0.14) |
 | `[[flexible]]` | optional: symmetric elastic wing modes per loading condition for the dynamic gust of 25.341(a) (0.13) |
 | `[aircraft]` | name, category, certification basis and amendment, MTOW |
 | `[frame]` | origin and axes |
@@ -96,6 +97,11 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.13 (additive)
 
 - `[[flexible]]` (`source`, optional `condition` and `surface`, `modes[]`): the symmetric free-free elastic modes of the wing for one loading condition from a finite element normal-modes run. Each mode has `name`, `frequency_hz`, optional `damping_ratio` (0.02 assumed, flagged estimated), `generalised_mass_kg` (integral of phi^2 dm, phi dimensionless) and the vertical shape `eta` (span fractions, strictly increasing from the root) and `phi`. With it `alder gust` adds the dynamic discrete gust analysis of 25.341(a) on a modal strip model. See [Load cases](src/concepts/load-cases.md).
+
+## Changes in 0.14 (additive)
+
+- `[wing_box]` (`cap_material`, `skin_material`, `web_material`, optional `surface`, `sections[]`): an idealised two-spar box for the preliminary stress and margin check of `alder box`. Each section gives `eta`, `depth_m`, `width_m`, the upper and lower cap areas, the skin and web thicknesses and optionally `panel_width_m` and `rib_pitch_m`. The materials are names from `[structure].materials`. See [Wing box margins](src/box.md).
+- `structure.materials[]` gained the optional `compressive_yield_pa`, `shear_ultimate_pa` and `shear_yield_pa`.
 
 ## Start a file, get the schema
 

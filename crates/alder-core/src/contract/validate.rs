@@ -637,12 +637,105 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
             v.pos(&format!("{p}.youngs_modulus_pa"), m.youngs_modulus_pa, "Pa");
             v.pos(&format!("{p}.yield_pa"), m.yield_pa, "Pa");
+            for (n, x) in [
+                ("compressive_yield_pa", m.compressive_yield_pa),
+                ("shear_ultimate_pa", m.shear_ultimate_pa),
+                ("shear_yield_pa", m.shear_yield_pa),
+            ] {
+                if let Some(x) = x {
+                    v.pos(&format!("{p}.{n}"), x, "Pa");
+                }
+            }
             if m.ultimate_pa < m.yield_pa {
                 v.err(
                     format!("{p}.ultimate_pa"),
                     "is below yield_pa",
                     "Check the allowables.",
                 );
+            }
+        }
+    }
+
+    // Wing box (preliminary section margins).
+    if let Some(b) = &c.wing_box {
+        let surf = match b.surface.as_deref() {
+            Some(n) => c.surfaces.iter().find(|s| s.name == n),
+            None => c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing),
+        };
+        match surf {
+            None => v.err(
+                "wing_box.surface",
+                match b.surface.as_deref() {
+                    Some(n) => format!("no surface named '{n}'"),
+                    None => "the contract has no wing for the box".to_string(),
+                },
+                "Name one of the surfaces, or add the wing to [[surfaces]].",
+            ),
+            Some(s) if s.kind != SurfaceKind::Wing => v.err(
+                "wing_box.surface",
+                format!("'{}' is not a wing", s.name),
+                "The box check supports wings only.",
+            ),
+            _ => {}
+        }
+        let mats = c
+            .structure
+            .as_ref()
+            .map(|s| &s.materials[..])
+            .unwrap_or(&[]);
+        for (f, name) in [
+            ("cap_material", &b.cap_material),
+            ("skin_material", &b.skin_material),
+            ("web_material", &b.web_material),
+        ] {
+            if !mats.iter().any(|m| &m.name == name) {
+                v.err(
+                    format!("wing_box.{f}"),
+                    format!("no material named '{name}' in [structure].materials"),
+                    "Add the material with its sourced allowables to [[structure.materials]], or fix the name.",
+                );
+            }
+        }
+        if b.sections.is_empty() {
+            v.err(
+                "wing_box.sections",
+                "no sections",
+                "Add at least one [[wing_box.sections]] entry.",
+            );
+        }
+        let mut last = -1.0_f64;
+        for (i, s) in b.sections.iter().enumerate() {
+            let p = format!("wing_box.sections[{i}]");
+            if !(s.eta.is_finite() && (0.0..=1.0).contains(&s.eta) && s.eta > last) {
+                v.err(
+                    format!("{p}.eta"),
+                    format!(
+                        "must lie between 0 and 1 and increase along the list, got {}",
+                        s.eta
+                    ),
+                    "List the sections from the root to the tip with a larger eta each time.",
+                );
+            }
+            last = s.eta;
+            for (n, x, u) in [
+                ("depth_m", s.depth_m, "m"),
+                ("width_m", s.width_m, "m"),
+                ("upper_cap_area_m2", s.upper_cap_area_m2, "m2"),
+                ("lower_cap_area_m2", s.lower_cap_area_m2, "m2"),
+                ("upper_skin_thickness_m", s.upper_skin_thickness_m, "m"),
+                ("lower_skin_thickness_m", s.lower_skin_thickness_m, "m"),
+                ("front_web_thickness_m", s.front_web_thickness_m, "m"),
+                ("rear_web_thickness_m", s.rear_web_thickness_m, "m"),
+            ] {
+                v.pos(&format!("{p}.{n}"), x, u);
+            }
+            for (n, x) in [
+                ("panel_width_m", s.panel_width_m),
+                ("rib_pitch_m", s.rib_pitch_m),
+            ] {
+                if let Some(x) = x {
+                    v.pos(&format!("{p}.{n}"), x, "m");
+                }
             }
         }
     }

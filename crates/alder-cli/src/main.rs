@@ -12,6 +12,7 @@ const USAGE: &str = "Usage:
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
     cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
+  alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing box stresses and margins of safety from the critical-case loads; needs [wing_box])
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
@@ -1401,6 +1402,127 @@ fn fuselage_cmd(args: &[String]) -> i32 {
     }
 }
 
+/// `alder box <contract>`: preliminary wing box section stresses and margins of safety.
+fn box_cmd(args: &[String]) -> i32 {
+    let (args, user_limits) = extract_limits(args);
+    let args = &args[..];
+    let Some(path) = args.first() else {
+        usage_error("box needs a contract file")
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let mut contract = contract;
+    print_issues(&alder_plugin::runtime::apply_factors(
+        &mut contract,
+        std::path::Path::new(path),
+    ));
+    let vn = match compute_vn(&contract, &user_limits, path) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let r = match alder_core::wingbox::compute(&contract, &w) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&vn.issues) + print_issues(&w.issues) + print_issues(&r.issues);
+    println!(
+        "Wing box margins of safety, {} ({} critical cases; ultimate = {} x limit)",
+        r.surface,
+        w.cases.len(),
+        r.ultimate_factor
+    );
+    println!("PRELIMINARY SIZING: idealised two-spar box, textbook methods, user allowables. Not a stress substantiation.");
+    for s in &r.sections {
+        println!(
+            "\nSection eta {:.2} (y {:.2} m): lowest margin {}",
+            s.eta,
+            s.y_m,
+            fmt_ms(s.min_margin)
+        );
+        println!(
+            "  {:<12} {:<32} {:>9} {:>10} {:>10}  governing case",
+            "element", "check", "MS", "applied", "allowable"
+        );
+        for k in &s.checks {
+            println!(
+                "  {:<12} {:<32} {:>9} {:>8.1} MPa {:>6.1} MPa  {}",
+                k.element,
+                k.check,
+                fmt_ms(k.margin),
+                k.applied_pa / 1e6,
+                k.allowable_pa / 1e6,
+                k.case
+            );
+        }
+    }
+    if let Some((s, k)) = r.critical_check() {
+        println!(
+            "\nCritical: {} {} at eta {:.2}, MS {} ({})",
+            k.element,
+            k.check,
+            s.eta,
+            fmt_ms(k.margin),
+            k.case
+        );
+    }
+    println!("\nAssumptions:");
+    for a in &r.assumptions {
+        println!("  - {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::wingbox::to_json(&r)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("\nWrote {out}");
+    }
+    i32::from(errors > 0)
+}
+
+fn fmt_ms(x: f64) -> String {
+    if x.is_finite() {
+        format!("{x:+.2}")
+    } else {
+        "-".to_string()
+    }
+}
+
 fn loads_cmd(args: &[String]) -> i32 {
     let (args, user_limits) = extract_limits(args);
     let args = &args[..];
@@ -1615,6 +1737,7 @@ fn main() {
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("fuselage") => std::process::exit(fuselage_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
+        Some("box") => std::process::exit(box_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
         Some("plugin") => std::process::exit(plugin_cmd(&args[1..])),

@@ -87,7 +87,8 @@ loads are reported **per component**, not only as a total.
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented, unreleased (`alder loads`) |
 | Tail loads (Part 23: 23.421-23.427, 23.443; Part 25: 25.331(a), 25.427(b)), landing and ground loads (23.473-23.499, 25.473-25.499), engine mounts (23.361, 23.363), rolling conditions (23.349(a), aileron torsion 23.349(b)), flaps (23.345), asymmetric wing masses | Implemented, unreleased (`alder tail`, `ground`, `engine`, `roll`, `flaps`; Part 25 discrete gust 25.341(a) on a rigid airplane or with wing elastic modes, quasi-steady: `gust`) |
 | Fuselage shear, bending and torsion by station with per-component breakdown, cabin pressure (23.365(d), 25.365(d)), emergency landing (23.561(b), 25.561) | Implemented, unreleased (`alder fuselage`) |
-| FEA export (`alder fea`): neutral nodal-load model for wing, horizontal tail and fuselage; Nastran BDF, CalculiX, Abaqus, ANSYS APDL | Implemented, unreleased. Checked in open-source solvers (MYSTRAN, CalculiX within 1 %, Code_Aster); Abaqus and ANSYS files are format-checked only. Wing box margin check is planned |
+| FEA export (`alder fea`): neutral nodal-load model for wing, horizontal tail and fuselage; Nastran BDF, CalculiX, Abaqus, ANSYS APDL | Implemented, unreleased. Checked in open-source solvers (MYSTRAN, CalculiX within 1 %, Code_Aster); Abaqus and ANSYS files are format-checked only |
+| Wing box section stresses and margins of safety from the critical-case loads, for a user-defined two-spar box and your allowables, clearly preliminary sizing | Implemented, unreleased (`alder box`, contract 0.14) |
 | Control surface loads, Part 25 vertical tail and dynamic gust loads, MIL clause-by-clause requirements (need the source pages) | Planned (M3) |
 | Detailed weight and balance (AVIDES keeps the basic version) | Planned |
 | Technical report export (`alder report`): PDF, HTML, Markdown, XLSX, CSV, JSON, LaTeX | Implemented, unreleased |
@@ -136,6 +137,7 @@ alder import stokesfoam <export.toml|.json> --into contract.toml -o contract_wit
 # 4. Loads (Part 23 examples; transport_far25.toml for Part 25)
 alder vn examples/light_twin_far23.toml --svg out/
 alder loads examples/light_twin_far23.toml
+alder box examples/light_twin_wing_box.toml   # preliminary wing box margins
 alder tail examples/light_twin_far23.toml
 alder ground examples/light_twin_gear_far23.toml
 alder roll examples/light_twin_far23.toml --aileron 0.6:0.95:15

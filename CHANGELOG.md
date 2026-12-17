@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `alder box`: preliminary wing box section stresses and margins of safety (MS = allowable / applied - 1) from the critical-case shear, bending and torque of `alder loads`, for a user-defined two-spar box (`[wing_box]`, contract 0.14, additive) and the user's material allowables. Checks cap tension and compression strength and yield, skin compression and shear buckling with the compression-shear interaction, and web shear strength, yield and buckling, with the governing case named for each. Textbook methods (thin-walled beam theory, Bredt-Batho torsion, simply supported plate buckling with a Johnson-Euler cutoff), every assumption printed, and labelled preliminary sizing, not a stress substantiation. `structure.materials` gained optional `compressive_yield_pa`, `shear_ultimate_pa` and `shear_yield_pa`; missing ones are defaulted and flagged as estimated. Example `examples/light_twin_wing_box.toml` (synthetic, illustrative allowables).
 - `alder engine`: 14 CFR 25.361(b) auxiliary power unit cases (`kind = "apu"`, 1 g with sudden-deceleration and maximum-acceleration torque), 25.363(a) side load now includes the lateral factor of the 25.351 yaw conditions, 23.371(b) aerobatic combined-rate row (limit load factor, flagged), 23.371(c) commuter gust load factor case, and designer `[[angular_conditions]]` for the 25.371 / 23.371 gyroscopic loads of yaw, roll, gust and landing manoeuvres. Contract 0.12 (additive). Read from printed pp. 223, 432 to 434.
 
 ### Changed
