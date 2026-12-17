@@ -11,3 +11,7 @@ repository = "https://github.com/BennyGodwinM/ALDER"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# The dynamic gust analyses are numerical: keep them fast in debug test runs.
+[profile.dev.package.alder-core]
+opt-level = 1

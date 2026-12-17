@@ -2,6 +2,20 @@ use alder_core::contract::{Contract, SurfaceKind};
 use alder_core::gustlat;
 use alder_core::tail::helmbold_slope;
 
+/// The example with one loading condition (no variable items), to keep the debug run short.
+fn light() -> Contract {
+    let mut c = lateral();
+    for it in c.mass.items.iter_mut() {
+        it.variable = false;
+    }
+    c
+}
+
+fn cached() -> &'static gustlat::LatResult {
+    static R: std::sync::OnceLock<gustlat::LatResult> = std::sync::OnceLock::new();
+    R.get_or_init(|| gustlat::compute(&light()).unwrap())
+}
+
 fn lateral() -> Contract {
     Contract::from_toml_str(include_str!(
         "../../../examples/transport_far25_lateral.toml"
@@ -10,12 +24,12 @@ fn lateral() -> Contract {
 }
 
 #[test]
-fn lateral_example_gives_five_quantities_at_b_c_d_for_every_condition() {
-    let r = gustlat::compute(&lateral()).unwrap();
+fn lateral_example_gives_eight_quantities_at_b_c_d_for_every_condition() {
+    let r = cached();
     assert!(r.unsteady);
-    assert_eq!(r.rows.len(), 12);
+    assert_eq!(r.rows.len(), 3);
     for w in &r.rows {
-        assert_eq!(w.channels.len(), 5);
+        assert_eq!(w.channels.len(), 8);
         assert!(
             (w.izz_kgm2 - 520_000.0).abs() < 1e-9,
             "directional.izz_kgm2 is used"
@@ -38,19 +52,15 @@ fn fin_shear_is_near_the_hand_calculated_quasi_static_gust_load() {
     // At VC and sea level: F = q S a_eff Uds/V = rho0 V S a_eff Uds / 2 (EAS), for the fin with the
     // Helmbold slope, the dynamic pressure ratio and the sidewash factor of the example. The dynamic
     // analysis (rigid sway and yaw, lag, delay) must be within 25 % of it.
-    let c = lateral();
+    let c = light();
     let fin = c
         .surfaces
         .iter()
         .find(|s| s.kind == SurfaceKind::Vtail)
         .unwrap();
     let a_eff = helmbold_slope(fin.span_m * fin.span_m / fin.area_m2) * 0.95 * 0.85;
-    let r = gustlat::compute(&c).unwrap();
-    let row = r
-        .rows
-        .iter()
-        .find(|w| w.condition == "full load" && w.label == "C")
-        .unwrap();
+    let r = cached();
+    let row = r.rows.iter().find(|w| w.label == "C").unwrap();
     let sh = row
         .channels
         .iter()
@@ -74,10 +84,49 @@ fn missing_vertical_tail_is_an_error_with_an_action() {
 
 #[test]
 fn quasi_steady_run_reports_itself_and_json_lists_every_channel() {
-    let r = gustlat::compute_quasi_steady(&lateral()).unwrap();
+    let r = gustlat::compute_quasi_steady(&light()).unwrap();
     assert!(!r.unsteady);
     let j: serde_json::Value = serde_json::from_str(&gustlat::to_json(&r)).unwrap();
-    assert_eq!(j["rows"].as_array().unwrap().len(), 12);
-    assert_eq!(j["rows"][0]["channels"].as_array().unwrap().len(), 5);
+    assert_eq!(j["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(j["rows"][0]["channels"].as_array().unwrap().len(), 8);
     assert_eq!(j["unsteady"], false);
+}
+
+#[test]
+fn multi_axis_combines_the_separately_tuned_wing_root_increments_with_the_factor_0_85() {
+    let r = gustlat::compute_multi_axis(&light(), true).unwrap();
+    // B, C and D of the one condition, wing root shear and bending
+    assert_eq!(r.multi_axis.len(), 6);
+    for m in &r.multi_axis {
+        assert!(m.vertical > 0.0 && m.lateral > 0.0);
+        let want = 0.85 * (m.vertical * m.vertical + m.lateral * m.lateral).sqrt();
+        assert!((m.combined - want).abs() < 1e-9 * want, "{}", m.quantity);
+        // the result is the lateral row's own wing root increment
+        let row = r
+            .rows
+            .iter()
+            .find(|w| w.condition == m.condition && w.label == m.label)
+            .unwrap();
+        let ch = row
+            .channels
+            .iter()
+            .find(|c| c.result.name == m.quantity)
+            .unwrap();
+        assert_eq!(ch.result.peak(), m.lateral);
+    }
+    assert!(r.assumptions.iter().any(|a| a.contains("25.341(c)")));
+}
+
+#[test]
+fn antisymmetric_modes_are_left_out_of_the_vertical_gust_and_used_in_the_lateral_one() {
+    let c = light();
+    let v = alder_core::gust25::compute(&c).unwrap();
+    assert!(v
+        .dynamic
+        .iter()
+        .all(|d| d.source.contains("placeholder modes")));
+    let l = cached();
+    assert!(l.rows.iter().all(
+        |w| w.modes_source.contains("antisymmetric") && w.modes_source.contains("fin bending")
+    ));
 }

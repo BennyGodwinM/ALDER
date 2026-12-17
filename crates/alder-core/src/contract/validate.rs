@@ -824,6 +824,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     if let Some(d) = &c.directional {
         for (n, x, u) in [
             ("izz_kgm2", d.izz_kgm2, "kg m2"),
+            ("ixx_kgm2", d.ixx_kgm2, "kg m2"),
             (
                 "fin_dynamic_pressure_ratio",
                 d.fin_dynamic_pressure_ratio,
@@ -877,11 +878,26 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             );
         }
         if let Some(sf) = surf {
-            if sf.kind != SurfaceKind::Wing {
+            let antisym = m.symmetry == ModeSymmetry::Antisymmetric;
+            let ok = sf.kind == SurfaceKind::Wing || (antisym && sf.kind == SurfaceKind::Vtail);
+            if !ok {
                 v.err(
                     format!("{p}.surface"),
-                    format!("'{}' is not a wing; only wing modes are supported", sf.name),
-                    "Tabulate the modes on the wing surface.",
+                    format!(
+                        "'{}' is not a wing{}; only wing modes{} are supported",
+                        sf.name,
+                        if antisym { " or vertical tail" } else { "" },
+                        if antisym {
+                            " and vertical tail modes"
+                        } else {
+                            ""
+                        }
+                    ),
+                    if antisym {
+                        "Tabulate antisymmetric modes on the wing or the vertical tail surface."
+                    } else {
+                        "Tabulate the modes on the wing surface."
+                    },
                 );
             }
         }

@@ -71,9 +71,14 @@ impl Planform {
 
 /// Interpolate a tabulated mode shape at the strip mid-points; flat beyond the ends.
 pub fn shape_at_strips(eta_tab: &[f64], phi_tab: &[f64]) -> Vec<f64> {
-    (0..STRIPS)
+    shape_at(eta_tab, phi_tab, STRIPS)
+}
+
+/// As [`shape_at_strips`] for `n` equal strips.
+pub fn shape_at(eta_tab: &[f64], phi_tab: &[f64], n: usize) -> Vec<f64> {
+    (0..n)
         .map(|k| {
-            let e = (k as f64 + 0.5) / STRIPS as f64;
+            let e = (k as f64 + 0.5) / n as f64;
             if e <= eta_tab[0] {
                 return phi_tab[0];
             }
@@ -234,9 +239,19 @@ pub struct GenStrip {
     pub width_m: f64,
     pub chord_m: f64,
     pub shape: Vec<f64>,
+    /// Coefficient of each coordinate's velocity in the flow velocity normal to the strip when that is
+    /// not the displacement `shape` (for example the dihedral effect, where a lateral velocity gives the
+    /// wing strip a vertical relative flow but no vertical displacement). `None`: the same as `shape`.
+    pub wash_shape: Option<Vec<f64>>,
     pub angle: Vec<f64>,
     /// Structural mass carried by the strip (kg) for inertia relief; 0 for none.
     pub mass_kg: f64,
+}
+
+impl GenStrip {
+    fn wash(&self) -> &[f64] {
+        self.wash_shape.as_deref().unwrap_or(&self.shape)
+    }
 }
 
 /// A lifting surface: strips with one lift-curve slope, one gust arrival time and one gust gain.
@@ -335,7 +350,7 @@ pub fn build_general(inp: &GenInputs) -> Model {
         let mut wv = vec![None; n];
         let mut wp = vec![None; n];
         for l in 0..n {
-            if g.strips.iter().any(|s| s.shape[l] != 0.0) {
+            if g.strips.iter().any(|s| s.wash()[l] != 0.0) {
                 wv[l] = Some([nx, nx + 1]);
                 nx += 2;
             }
@@ -375,11 +390,11 @@ pub fn build_general(inp: &GenInputs) -> Model {
             let ang = |i: usize| s.angle.get(i).copied().unwrap_or(0.0);
             if let Some(lg) = &lags[gi] {
                 for i in 0..n {
-                    l.c[n + i] += -kappa * s.chord_m * (1.0 - a_w_sum) * s.shape[i];
+                    l.c[n + i] += -kappa * s.chord_m * (1.0 - a_w_sum) * s.wash()[i];
                     l.c[i] += -kappa * s.chord_m * (1.0 - a_w_sum) * v * ang(i);
                     if let Some(js) = lg.wv[i] {
                         for (j, (aw, _)) in WAGNER.iter().enumerate() {
-                            l.c[js[j]] += kappa * s.chord_m * aw * s.shape[i];
+                            l.c[js[j]] += kappa * s.chord_m * aw * s.wash()[i];
                         }
                     }
                     if let Some(js) = lg.wp[i] {
@@ -396,7 +411,7 @@ pub fn build_general(inp: &GenInputs) -> Model {
                 }
             } else {
                 for i in 0..n {
-                    l.c[n + i] += -kappa * s.chord_m * s.shape[i];
+                    l.c[n + i] += -kappa * s.chord_m * s.wash()[i];
                     l.c[i] += -kappa * s.chord_m * v * ang(i);
                 }
                 l.d[input_of[gi]] = kappa * s.chord_m * g.gust_gain;
@@ -564,6 +579,7 @@ pub fn build(inp: &DynInputs) -> Model {
                 width_m: w,
                 chord_m: chord[k],
                 shape,
+                wash_shape: None,
                 angle: Vec::new(),
                 mass_kg: inp.wing_mass_per_strip_kg.as_ref().map_or(0.0, |m| m[k]),
             }
@@ -657,13 +673,17 @@ fn expm(m: &[f64], d: usize) -> Vec<f64> {
         result[i * d + i] = 1.0;
         term[i * d + i] = 1.0;
     }
-    for k in 1..=20 {
+    for k in 1..=24 {
         term = matmul(&term, &ms, d);
         for x in term.iter_mut() {
             *x /= k as f64;
         }
         for (r, t) in result.iter_mut().zip(term.iter()) {
             *r += t;
+        }
+        // The terms shrink at least geometrically once k exceeds the scaled norm (<= 0.5).
+        if k >= 3 && term.iter().all(|t| t.abs() < 1e-17) {
+            break;
         }
     }
     for _ in 0..s {

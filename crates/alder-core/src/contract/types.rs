@@ -70,6 +70,15 @@ pub struct Directional {
     /// their own inertia.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub izz_kgm2: Option<f64>,
+    /// Roll moment of inertia about the CG (kg m2) for every loading condition. Absent: summed from the mass
+    /// items as for `izz_kgm2`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ixx_kgm2: Option<f64>,
+    /// Effective dihedral angle of the wing for the lateral gust (degrees): the angle that gives the wing
+    /// pair the rolling moment of the sideslip (dihedral, sweep and wing-body effects together). Absent: the wing
+    /// `dihedral_deg`, which leaves out the sweep and wing-body effects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wing_effective_dihedral_deg: Option<f64>,
     /// Dynamic pressure at the vertical tail over the free-stream value. Absent: 1.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fin_dynamic_pressure_ratio: Option<f64>,
@@ -719,7 +728,21 @@ pub struct FlexibleModel {
     /// Surface the mode shapes are tabulated on; absent means the (first) wing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<String>,
+    /// `symmetric` (default): the vertical-gust modes of the wing. `antisymmetric`: the modes of the lateral
+    /// gust analysis (`alder gust --lateral`): wing modes antisymmetric about the plane of symmetry (the shape is
+    /// the vertical displacement of the right wing, the left wing moves the opposite way), or, when `surface`
+    /// is the vertical tail, its lateral bending modes (the shape is the lateral displacement along the height).
+    #[serde(default)]
+    pub symmetry: ModeSymmetry,
     pub modes: Vec<ElasticMode>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ModeSymmetry {
+    #[default]
+    Symmetric,
+    Antisymmetric,
 }
 
 /// One symmetric elastic mode: frequency, damping, generalised mass and the vertical shape along the
