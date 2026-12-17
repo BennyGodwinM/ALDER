@@ -1,6 +1,6 @@
 # SYNTHETIC EXAMPLE. Every number is a placeholder chosen to be self-consistent, not taken from
 # AVIDES or a real aircraft. All provenance entries say "estimated". Replace with an AVIDES export.
-schema_version = "0.15"
+schema_version = "0.16"
 
 [aircraft]
 name = "Example light twin"
@@ -175,6 +175,8 @@ front_web_thickness_m = 3.0e-3
 rear_web_thickness_m = 2.5e-3
 panel_width_m = 0.09
 rib_pitch_m = 0.30
+upper_stiffener = { corners = 3, form = "extruded", area_m2 = 1.9e-4, thickness_m = 1.4e-3 }
+lower_stiffener = { corners = 3, form = "extruded", area_m2 = 1.9e-4, thickness_m = 1.4e-3 }
 
 [[wing_box.sections]]
 eta = 0.25
@@ -188,6 +190,8 @@ front_web_thickness_m = 2.5e-3
 rear_web_thickness_m = 2.3e-3
 panel_width_m = 0.08
 rib_pitch_m = 0.30
+upper_stiffener = { corners = 3, form = "extruded", area_m2 = 1.6e-4, thickness_m = 1.3e-3 }
+lower_stiffener = { corners = 3, form = "extruded", area_m2 = 1.6e-4, thickness_m = 1.3e-3 }
 
 [[wing_box.sections]]
 eta = 0.5
@@ -201,6 +205,8 @@ front_web_thickness_m = 2.0e-3
 rear_web_thickness_m = 1.6e-3
 panel_width_m = 0.07
 rib_pitch_m = 0.30
+upper_stiffener = { corners = 2, form = "extruded", area_m2 = 1.2e-4, thickness_m = 1.4e-3 }
+lower_stiffener = { corners = 2, form = "extruded", area_m2 = 1.2e-4, thickness_m = 1.4e-3 }
 
 [[wing_box.sections]]
 eta = 0.75
@@ -214,6 +220,8 @@ front_web_thickness_m = 1.6e-3
 rear_web_thickness_m = 1.3e-3
 panel_width_m = 0.07
 rib_pitch_m = 0.30
+upper_stiffener = { corners = 1, form = "extruded", area_m2 = 0.8e-4, thickness_m = 1.2e-3 }
+lower_stiffener = { corners = 1, form = "extruded", area_m2 = 0.8e-4, thickness_m = 1.2e-3 }
 
 [[provenance]]
 covers = "all"
