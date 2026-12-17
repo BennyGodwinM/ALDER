@@ -19,6 +19,7 @@ pub mod plot;
 pub mod rolling;
 pub mod tail;
 pub mod tail25;
+pub mod turbulence;
 pub mod units;
 pub mod update;
 pub mod verification;
