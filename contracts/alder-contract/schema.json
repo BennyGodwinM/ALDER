@@ -351,6 +351,53 @@
       ],
       "type": "object"
     },
+    "Directional": {
+      "additionalProperties": false,
+      "description": "Directional (lateral) data for the lateral gust analysis of 25.341. Every field is optional; a missing\none is replaced by the stated default and the result says so.",
+      "properties": {
+        "body_cn_beta_per_rad": {
+          "description": "Destabilising yaw-moment slope of the airplane without its vertical tail, `dCn/dbeta` per radian on the\nwing reference area and span (positive = destabilising). Together with the side-force slope it fixes\nwhere the body force acts. Absent: the body force acts at the CG.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "body_side_force_per_rad": {
+          "description": "Side-force slope of the airplane without its vertical tail (fuselage, nacelles, wing), `dCY/dbeta`\nmagnitude per radian on the wing reference area. Absent: no side force from the body.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fin_dynamic_pressure_ratio": {
+          "description": "Dynamic pressure at the vertical tail over the free-stream value. Absent: 1.0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fin_sidewash_factor": {
+          "description": "Sidewash factor `1 - d(sigma)/d(beta)` that reduces the sideslip the vertical tail sees (fuselage and\nwing sidewash). Absent: 1.0 (no reduction, conservative for the tail load).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "izz_kgm2": {
+          "description": "Yaw moment of inertia about the CG (kg m2) for every loading condition. Absent: ALDER sums the\nmass items (point masses plus any own inertia), which under-estimates it unless the items carry\ntheir own inertia.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ElasticMode": {
       "additionalProperties": false,
       "description": "One symmetric elastic mode: frequency, damping, generalised mass and the vertical shape along the\nsemi-span of the surface (the same on both sides). The shape is dimensionless (displacement per\nunit modal coordinate, which is in metres) and the generalised mass is `integral phi^2 dm`, so the\ntwo must use the same scaling. Rigid-body content must be removed: `integral phi dm = 0`.",
@@ -1599,6 +1646,17 @@
       },
       "type": "array"
     },
+    "directional": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Directional"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Data for the lateral (directional) gust analysis of `alder gust --lateral`: yaw inertia and the\naerodynamic factors of the vertical tail and body that the planform data do not give."
+    },
     "flexible": {
       "description": "Structural modes for the dynamic gust analysis of 25.341; without them `alder gust` treats the\nairplane as rigid. One entry per loading condition (or one without `condition` for all).",
       "items": {
@@ -1713,5 +1771,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.16"
+  "x-schema-version": "0.17"
 }

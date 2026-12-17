@@ -110,23 +110,27 @@ pub struct DynInputs {
 pub const WAGNER: [(f64, f64); 2] = [(0.165, 0.0455), (0.335, 0.3)];
 pub const KUESSNER: [(f64, f64); 2] = [(0.5, 0.13), (0.5, 1.0)];
 
-/// A linear output `y = c . x + d U`.
+/// A linear output `y = c . x + sum_m d_m U_m`, `U_m` the gust input `m` (the gust at the reference
+/// point for `m = 0`, delayed copies of it for the others).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Output {
     pub name: &'static str,
     pub unit: &'static str,
     c: Vec<f64>,
-    d: f64,
+    d: Vec<f64>,
 }
 
-/// State-space model `x' = A x + b U`, `x = [q, q', lag states]`.
+/// State-space model `x' = A x + sum_m b_m U_m`, `x = [q, q', lag states]`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
-    /// Number of generalised coordinates (1 + elastic modes).
+    /// Number of generalised coordinates.
     pub n: usize,
     nx: usize,
     a: Vec<f64>,
-    b: Vec<f64>,
+    /// One column per gust input.
+    b: Vec<Vec<f64>>,
+    /// Delay (s) of each gust input relative to the reference point; input 0 has none.
+    delays: Vec<f64>,
     pub outputs: Vec<Output>,
     /// Natural frequencies of the elastic modes (Hz), for step selection.
     pub freqs_hz: Vec<f64>,
@@ -138,27 +142,38 @@ impl Model {
     fn nx(&self) -> usize {
         self.nx
     }
+    /// Set the delay of gust input `m` (tests only).
+    #[cfg(test)]
+    pub(crate) fn set_delay_for_test(&mut self, m: usize, tau: f64) {
+        self.delays[m] = tau;
+    }
+    /// Longest gust delay (s).
+    pub fn max_delay(&self) -> f64 {
+        self.delays.iter().cloned().fold(0.0, f64::max)
+    }
 }
 
-/// A linear functional of the state and the gust input.
+/// A linear functional of the state and the gust inputs.
 #[derive(Clone, Debug)]
 struct Lin {
     c: Vec<f64>,
-    d: f64,
+    d: Vec<f64>,
 }
 
 impl Lin {
-    fn zero(nx: usize) -> Lin {
+    fn zero(nx: usize, nin: usize) -> Lin {
         Lin {
             c: vec![0.0; nx],
-            d: 0.0,
+            d: vec![0.0; nin],
         }
     }
     fn add_scaled(&mut self, o: &Lin, f: f64) {
         for (x, y) in self.c.iter_mut().zip(o.c.iter()) {
             *x += f * y;
         }
-        self.d += f * o.d;
+        for (x, y) in self.d.iter_mut().zip(o.d.iter()) {
+            *x += f * y;
+        }
     }
 }
 
@@ -197,103 +212,231 @@ fn invert(m: &[f64], n: usize) -> Vec<f64> {
     inv
 }
 
-/// Build the state-space model.
+// ---- general strip model ---------------------------------------------------------------------
+
+/// A generalised coordinate of the general model (rigid body or elastic mode).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenCoord {
+    /// Generalised mass (kg for a translation, kg m2 for a rotation).
+    pub mass: f64,
+    /// Natural frequency (Hz); 0 for a rigid-body coordinate.
+    pub freq_hz: f64,
+    /// Critical damping ratio.
+    pub zeta: f64,
+}
+
+/// One strip of a lifting surface. Its force acts along the surface normal; `shape` is the normal
+/// displacement of the strip per unit of each generalised coordinate, `angle` the angle of attack (rad) it
+/// gives the strip per unit of each coordinate (a rotation of the whole airplane; empty means none).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenStrip {
+    /// Width of the strip, both sides together when the surface is a pair (m).
+    pub width_m: f64,
+    pub chord_m: f64,
+    pub shape: Vec<f64>,
+    pub angle: Vec<f64>,
+    /// Structural mass carried by the strip (kg) for inertia relief; 0 for none.
+    pub mass_kg: f64,
+}
+
+/// A lifting surface: strips with one lift-curve slope, one gust arrival time and one gust gain.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenGroup {
+    /// Lift-curve slope per radian of the surface.
+    pub a_per_rad: f64,
+    /// Normal gust velocity at the surface per unit gust velocity at the reference point.
+    pub gust_gain: f64,
+    /// Time the gust reaches the surface after it reaches the reference point (s); negative when earlier.
+    pub delay_s: f64,
+    /// Indicial lift growth and apparent mass instead of quasi-steady lift.
+    pub unsteady: bool,
+    pub strips: Vec<GenStrip>,
+}
+
+/// What an output sums.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GenOutKind {
+    /// `scale` times the acceleration of coordinate `coord`.
+    CoordAcc { coord: usize, scale: f64 },
+    /// `sum_k lift_w[k] F_k + mass_w[k] (-m_k a_k)` over the strips of a group: `F_k` the strip force
+    /// (lift per unit span times width), `a_k` the strip acceleration.
+    Strips {
+        group: usize,
+        lift_w: Vec<f64>,
+        mass_w: Vec<f64>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenOutput {
+    pub name: &'static str,
+    pub unit: &'static str,
+    pub kind: GenOutKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenInputs {
+    pub rho_kgm3: f64,
+    pub v_tas_ms: f64,
+    pub coords: Vec<GenCoord>,
+    pub groups: Vec<GenGroup>,
+    pub outputs: Vec<GenOutput>,
+}
+
+/// Build the state-space model of strips on generalised coordinates.
 ///
-/// Quasi-steady: strip lift `kappa c (U - z')`. Unsteady: the circulatory lift of a strip is
-/// `kappa c [ Ku(t) + Wa(t) ]` with `Ku = -sum A_j wg_j` (Kuessner lag of the gust, `wg_j' = -beta_j (wg_j + U)`)
-/// and `Wa = -(1 - sum A_j) z' + sum A_j sum_l phi_l w_jl` (Wagner lag of the plunge velocity,
-/// `w_jl' = -beta_j (w_jl + q_l')`), with `beta = eps V / b_ref` and `b_ref` the semi mean aerodynamic
-/// chord for every strip; plus the apparent mass force `-pi rho b^2 z''`.
-pub fn build(inp: &DynInputs) -> Model {
-    let n = 1 + inp.modes.len();
-    let p = &inp.planform;
-    let kappa = 0.5 * inp.rho_kgm3 * inp.v_tas_ms * inp.a_per_rad;
-    let dy = 0.5 * p.span_m / STRIPS as f64;
-    let w = 2.0 * dy;
-    let eta = p.eta();
-    let chord: Vec<f64> = eta.iter().map(|&e| p.chord(e)).collect();
-    let ypos: Vec<f64> = eta.iter().map(|&e| e * 0.5 * p.span_m).collect();
-    let mut shape: Vec<Vec<f64>> = vec![vec![1.0; STRIPS]];
-    shape.extend(inp.modes.iter().map(|m| m.phi.clone()));
-    let mass: Vec<f64> = std::iter::once(inp.mass_kg)
-        .chain(inp.modes.iter().map(|m| m.generalised_mass_kg))
+/// For strip `k` the wash is `W = g U_in - z' - V alpha`, `z' = sum_l shape_l q_l'`, `alpha = sum_l angle_l q_l`.
+/// Quasi-steady lift per unit span `kappa c W`, `kappa = rho V a / 2`. Unsteady: `kappa c [ Ku + Wa ]` with
+/// `Ku = -sum A_j wg_j` (Kuessner lag of the gust, `wg_j' = -beta_j (wg_j + g U_in)`) and
+/// `Wa = -(1 - sum A_j) (z' + V alpha) + sum A_j (sum_l shape_l wv_jl + sum_l angle_l wp_jl)` (Wagner lag,
+/// `wv_jl' = -beta_j (wv_jl + q_l')`, `wp_jl' = -beta_j (wp_jl + V q_l)`), `beta = eps V / b_ref`, `b_ref` the
+/// semi mean aerodynamic chord of the surface; plus the apparent mass force `-pi rho b^2 (z'' + V alpha')`.
+pub fn build_general(inp: &GenInputs) -> Model {
+    let n = inp.coords.len();
+    let v = inp.v_tas_ms;
+    let rho = inp.rho_kgm3;
+    // Gust inputs: one per distinct delay, input 0 the undelayed one.
+    let mut delays = vec![0.0];
+    let input_of: Vec<usize> = inp
+        .groups
+        .iter()
+        .map(
+            |g| match delays.iter().position(|d| (d - g.delay_s).abs() < 1e-9) {
+                Some(i) => i,
+                None => {
+                    delays.push(g.delay_s);
+                    delays.len() - 1
+                }
+            },
+        )
         .collect();
-    let omega: Vec<f64> = std::iter::once(0.0)
-        .chain(inp.modes.iter().map(|m| 2.0 * PI * m.frequency_hz))
-        .collect();
-    let zeta: Vec<f64> = std::iter::once(0.0)
-        .chain(inp.modes.iter().map(|m| m.damping_ratio))
-        .collect();
-    // State layout: q (n), q' (n), then when unsteady the Wagner lags w_jl at 2n + 2 l + j and the
-    // Kuessner lags wg_j at 4n + j.
-    let unsteady = inp.unsteady;
-    let nx = if unsteady { 4 * n + 2 } else { 2 * n };
-    let col_q = |i: usize| i;
-    let col_qd = |i: usize| n + i;
-    let col_ww = |j: usize, l: usize| 2 * n + 2 * l + j;
-    let col_wg = |j: usize| 4 * n + j;
-    // Semi mean aerodynamic chord (c^2 weighted).
-    let b_ref = {
-        let num: f64 = chord.iter().map(|c| c * c).sum();
-        let den: f64 = chord.iter().sum();
-        0.5 * num / den
-    };
-    let beta = |eps: f64| eps * inp.v_tas_ms / b_ref;
-    // Circulatory strip lift (per unit span, up) as a functional.
-    let lift_circ: Vec<Lin> = (0..STRIPS)
-        .map(|k| {
-            let mut l = Lin::zero(nx);
-            if unsteady {
-                let one_minus: f64 = 1.0 - WAGNER.iter().map(|x| x.0).sum::<f64>();
-                for (lq, sh) in shape.iter().enumerate() {
-                    l.c[col_qd(lq)] += -kappa * chord[k] * one_minus * sh[k];
-                    for (j, (aw, _)) in WAGNER.iter().enumerate() {
-                        l.c[col_ww(j, lq)] += kappa * chord[k] * aw * sh[k];
+    let nin = delays.len();
+    // State layout: q (n), q' (n), then the lag states of each unsteady group.
+    let mut nx = 2 * n;
+    struct Lags {
+        wv: Vec<Option<[usize; 2]>>,
+        wp: Vec<Option<[usize; 2]>>,
+        wg: [usize; 2],
+        beta: [f64; 2],
+        beta_g: [f64; 2],
+    }
+    let mut lags: Vec<Option<Lags>> = Vec::new();
+    let mut slowest: f64 = 0.0;
+    for g in &inp.groups {
+        if !g.unsteady {
+            lags.push(None);
+            continue;
+        }
+        let num: f64 = g.strips.iter().map(|s| s.chord_m * s.chord_m).sum();
+        let den: f64 = g.strips.iter().map(|s| s.chord_m).sum();
+        let b_ref = 0.5 * num / den;
+        let beta = [WAGNER[0].1 * v / b_ref, WAGNER[1].1 * v / b_ref];
+        let beta_g = [KUESSNER[0].1 * v / b_ref, KUESSNER[1].1 * v / b_ref];
+        let mut wv = vec![None; n];
+        let mut wp = vec![None; n];
+        for l in 0..n {
+            if g.strips.iter().any(|s| s.shape[l] != 0.0) {
+                wv[l] = Some([nx, nx + 1]);
+                nx += 2;
+            }
+            if g.strips
+                .iter()
+                .any(|s| s.angle.get(l).is_some_and(|x| *x != 0.0))
+            {
+                wp[l] = Some([nx, nx + 1]);
+                nx += 2;
+            }
+        }
+        let wg = [nx, nx + 1];
+        nx += 2;
+        slowest = if slowest == 0.0 {
+            beta[0].min(beta[1]).min(beta_g[0])
+        } else {
+            slowest.min(beta[0].min(beta[1]).min(beta_g[0]))
+        };
+        lags.push(Some(Lags {
+            wv,
+            wp,
+            wg,
+            beta,
+            beta_g,
+        }));
+    }
+    let a_w_sum: f64 = WAGNER.iter().map(|x| x.0).sum();
+    // Circulatory strip lift per unit span (along the normal) as a functional, plus the apparent
+    // mass term of the angle rate.
+    let lin = || Lin::zero(nx, nin);
+    let mut lift_circ: Vec<Vec<Lin>> = Vec::new();
+    for (gi, g) in inp.groups.iter().enumerate() {
+        let kappa = 0.5 * rho * v * g.a_per_rad;
+        let mut per = Vec::new();
+        for s in &g.strips {
+            let mut l = lin();
+            let ang = |i: usize| s.angle.get(i).copied().unwrap_or(0.0);
+            if let Some(lg) = &lags[gi] {
+                for i in 0..n {
+                    l.c[n + i] += -kappa * s.chord_m * (1.0 - a_w_sum) * s.shape[i];
+                    l.c[i] += -kappa * s.chord_m * (1.0 - a_w_sum) * v * ang(i);
+                    if let Some(js) = lg.wv[i] {
+                        for (j, (aw, _)) in WAGNER.iter().enumerate() {
+                            l.c[js[j]] += kappa * s.chord_m * aw * s.shape[i];
+                        }
                     }
+                    if let Some(js) = lg.wp[i] {
+                        for (j, (aw, _)) in WAGNER.iter().enumerate() {
+                            l.c[js[j]] += kappa * s.chord_m * aw * ang(i);
+                        }
+                    }
+                    // apparent mass of the angle rate, -pi rho b^2 V alpha'
+                    let b = 0.5 * s.chord_m;
+                    l.c[n + i] += -PI * rho * b * b * v * ang(i);
                 }
                 for (j, (ak, _)) in KUESSNER.iter().enumerate() {
-                    l.c[col_wg(j)] += -kappa * chord[k] * ak;
+                    l.c[lg.wg[j]] += -kappa * s.chord_m * ak;
                 }
             } else {
-                for (lq, sh) in shape.iter().enumerate() {
-                    l.c[col_qd(lq)] += -kappa * chord[k] * sh[k];
+                for i in 0..n {
+                    l.c[n + i] += -kappa * s.chord_m * s.shape[i];
+                    l.c[i] += -kappa * s.chord_m * v * ang(i);
                 }
-                l.d = kappa * chord[k];
+                l.d[input_of[gi]] = kappa * s.chord_m * g.gust_gain;
             }
-            l
-        })
-        .collect();
-    // Generalised circulatory forces and the mass matrix (with apparent mass when unsteady).
-    let mut mf = vec![0.0; n * n];
-    for i in 0..n {
-        mf[i * n + i] = mass[i];
+            per.push(l);
+        }
+        lift_circ.push(per);
     }
-    if unsteady {
-        for i in 0..n {
-            for j in 0..n {
-                mf[i * n + j] += (0..STRIPS)
-                    .map(|k| {
-                        let b = 0.5 * chord[k];
-                        w * PI * inp.rho_kgm3 * b * b * shape[i][k] * shape[j][k]
-                    })
-                    .sum::<f64>();
+    // Mass matrix (with the apparent mass of the unsteady surfaces).
+    let mut mf = vec![0.0; n * n];
+    for (i, c) in inp.coords.iter().enumerate() {
+        mf[i * n + i] = c.mass;
+    }
+    for g in inp.groups.iter().filter(|g| g.unsteady) {
+        for s in &g.strips {
+            let b = 0.5 * s.chord_m;
+            let m_add = s.width_m * PI * rho * b * b;
+            for i in 0..n {
+                for j in 0..n {
+                    mf[i * n + j] += m_add * s.shape[i] * s.shape[j];
+                }
             }
         }
     }
     let mfi = invert(&mf, n);
-    // rhs_i = -K_i q_i - C_i q_i' + Q_i
-    let mut rhs: Vec<Lin> = (0..n).map(|_| Lin::zero(nx)).collect();
+    let mut rhs: Vec<Lin> = (0..n).map(|_| lin()).collect();
     for (i, r) in rhs.iter_mut().enumerate() {
-        r.c[col_q(i)] += -mass[i] * omega[i] * omega[i];
-        r.c[col_qd(i)] += -2.0 * zeta[i] * omega[i] * mass[i];
-        for (k, l) in lift_circ.iter().enumerate() {
-            r.add_scaled(l, w * shape[i][k]);
+        let c = &inp.coords[i];
+        let om = 2.0 * PI * c.freq_hz;
+        r.c[i] += -c.mass * om * om;
+        r.c[n + i] += -2.0 * c.zeta * om * c.mass;
+        for (g, per) in inp.groups.iter().zip(lift_circ.iter()) {
+            for (s, l) in g.strips.iter().zip(per.iter()) {
+                r.add_scaled(l, s.width_m * s.shape[i]);
+            }
         }
     }
-    // q'' = Mf^-1 rhs
     let acc: Vec<Lin> = (0..n)
         .map(|i| {
-            let mut l = Lin::zero(nx);
+            let mut l = lin();
             for (j, r) in rhs.iter().enumerate() {
                 l.add_scaled(r, mfi[i * n + j]);
             }
@@ -301,75 +444,88 @@ pub fn build(inp: &DynInputs) -> Model {
         })
         .collect();
     let mut a = vec![0.0; nx * nx];
-    let mut b = vec![0.0; nx];
+    let mut b = vec![vec![0.0; nx]; nin];
     for i in 0..n {
-        a[col_q(i) * nx + col_qd(i)] = 1.0;
-        let r = col_qd(i) * nx;
+        a[i * nx + n + i] = 1.0;
+        let r = (n + i) * nx;
         a[r..r + nx].copy_from_slice(&acc[i].c);
-        b[col_qd(i)] = acc[i].d;
+        for (m, col) in b.iter_mut().enumerate() {
+            col[n + i] = acc[i].d[m];
+        }
     }
-    let mut slowest = 0.0;
-    if unsteady {
+    for (gi, g) in inp.groups.iter().enumerate() {
+        let Some(lg) = &lags[gi] else { continue };
         for l in 0..n {
-            for (j, (_, eps)) in WAGNER.iter().enumerate() {
-                let be = beta(*eps);
-                let r = col_ww(j, l) * nx;
-                a[r + col_ww(j, l)] = -be;
-                a[r + col_qd(l)] = -be;
+            if let Some(js) = lg.wv[l] {
+                for j in 0..2 {
+                    let r = js[j] * nx;
+                    a[r + js[j]] = -lg.beta[j];
+                    a[r + n + l] = -lg.beta[j];
+                }
+            }
+            if let Some(js) = lg.wp[l] {
+                for j in 0..2 {
+                    let r = js[j] * nx;
+                    a[r + js[j]] = -lg.beta[j];
+                    a[r + l] = -lg.beta[j] * v;
+                }
             }
         }
-        for (j, (_, eps)) in KUESSNER.iter().enumerate() {
-            let be = beta(*eps);
-            let r = col_wg(j) * nx;
-            a[r + col_wg(j)] = -be;
-            b[col_wg(j)] = -be;
+        for j in 0..2 {
+            let r = lg.wg[j] * nx;
+            a[r + lg.wg[j]] = -lg.beta_g[j];
+            b[input_of[gi]][lg.wg[j]] = -lg.beta_g[j] * g.gust_gain;
         }
-        slowest = beta(WAGNER[0].1.min(WAGNER[1].1).min(KUESSNER[0].1));
     }
-    // Strip accelerations z_k'' and strip lift including the apparent mass force.
-    let strip_acc = |k: usize| -> Lin {
-        let mut l = Lin::zero(nx);
+    // Strip accelerations and total strip forces.
+    let strip_acc = |s: &GenStrip| -> Lin {
+        let mut l = lin();
         for (j, aj) in acc.iter().enumerate() {
-            l.add_scaled(aj, shape[j][k]);
+            l.add_scaled(aj, s.shape[j]);
         }
         l
     };
-    let strip_lift = |k: usize| -> Lin {
-        let mut l = lift_circ[k].clone();
-        if unsteady {
-            let bk = 0.5 * chord[k];
-            l.add_scaled(&strip_acc(k), -PI * inp.rho_kgm3 * bk * bk);
+    let strip_force = |gi: usize, k: usize| -> Lin {
+        let g = &inp.groups[gi];
+        let s = &g.strips[k];
+        let mut l = lift_circ[gi][k].clone();
+        if g.unsteady {
+            let bk = 0.5 * s.chord_m;
+            l.add_scaled(&strip_acc(s), -PI * rho * bk * bk);
+        }
+        for x in l.c.iter_mut() {
+            *x *= s.width_m;
+        }
+        for x in l.d.iter_mut() {
+            *x *= s.width_m;
         }
         l
     };
     let mut outputs = Vec::new();
-    outputs.push(Output {
-        name: "n_cg",
-        unit: "g",
-        c: acc[0].c.iter().map(|x| x / G0).collect(),
-        d: acc[0].d / G0,
-    });
-    if let Some(mk) = &inp.wing_mass_per_strip_kg {
-        let mut sh = Lin::zero(nx);
-        let mut bd = Lin::zero(nx);
-        for k in 0..STRIPS {
-            let mut f = Lin::zero(nx);
-            f.add_scaled(&strip_lift(k), 0.5 * w);
-            f.add_scaled(&strip_acc(k), -mk[k]);
-            sh.add_scaled(&f, 1.0);
-            bd.add_scaled(&f, ypos[k]);
+    for o in &inp.outputs {
+        let mut tot = lin();
+        match &o.kind {
+            GenOutKind::CoordAcc { coord, scale } => tot.add_scaled(&acc[*coord], *scale),
+            GenOutKind::Strips {
+                group,
+                lift_w,
+                mass_w,
+            } => {
+                for (k, s) in inp.groups[*group].strips.iter().enumerate() {
+                    if lift_w[k] != 0.0 {
+                        tot.add_scaled(&strip_force(*group, k), lift_w[k]);
+                    }
+                    if mass_w[k] != 0.0 && s.mass_kg != 0.0 {
+                        tot.add_scaled(&strip_acc(s), -s.mass_kg * mass_w[k]);
+                    }
+                }
+            }
         }
         outputs.push(Output {
-            name: "root_shear",
-            unit: "N",
-            c: sh.c,
-            d: sh.d,
-        });
-        outputs.push(Output {
-            name: "root_bending",
-            unit: "N m",
-            c: bd.c,
-            d: bd.d,
+            name: o.name,
+            unit: o.unit,
+            c: tot.c,
+            d: tot.d,
         });
     }
     Model {
@@ -377,10 +533,93 @@ pub fn build(inp: &DynInputs) -> Model {
         nx,
         a,
         b,
+        delays,
         outputs,
-        freqs_hz: inp.modes.iter().map(|m| m.frequency_hz).collect(),
+        freqs_hz: inp
+            .coords
+            .iter()
+            .map(|c| c.freq_hz)
+            .filter(|f| *f > 0.0)
+            .collect(),
         slowest_lag_rate: slowest,
     }
+}
+
+/// Build the model of the symmetric wing: rigid heave plus the symmetric elastic modes.
+///
+/// The strips are the 40 equal-width strips of the trapezoidal planform, on both wings together; the
+/// lift of a strip is quasi-steady or indicial (see [`build_general`]), the gust acts on all strips at once.
+pub fn build(inp: &DynInputs) -> Model {
+    let p = &inp.planform;
+    let w = p.span_m / STRIPS as f64;
+    let eta = p.eta();
+    let chord: Vec<f64> = eta.iter().map(|&e| p.chord(e)).collect();
+    let ypos: Vec<f64> = eta.iter().map(|&e| e * 0.5 * p.span_m).collect();
+    // The whole-airplane lift-curve slope is spread in proportion to chord, so the strips add up to S a.
+    let strips: Vec<GenStrip> = (0..STRIPS)
+        .map(|k| {
+            let mut shape = vec![1.0];
+            shape.extend(inp.modes.iter().map(|m| m.phi[k]));
+            GenStrip {
+                width_m: w,
+                chord_m: chord[k],
+                shape,
+                angle: Vec::new(),
+                mass_kg: inp.wing_mass_per_strip_kg.as_ref().map_or(0.0, |m| m[k]),
+            }
+        })
+        .collect();
+    let mut coords = vec![GenCoord {
+        mass: inp.mass_kg,
+        freq_hz: 0.0,
+        zeta: 0.0,
+    }];
+    coords.extend(inp.modes.iter().map(|m| GenCoord {
+        mass: m.generalised_mass_kg,
+        freq_hz: m.frequency_hz,
+        zeta: m.damping_ratio,
+    }));
+    let mut outputs = vec![GenOutput {
+        name: "n_cg",
+        unit: "g",
+        kind: GenOutKind::CoordAcc {
+            coord: 0,
+            scale: 1.0 / G0,
+        },
+    }];
+    if inp.wing_mass_per_strip_kg.is_some() {
+        outputs.push(GenOutput {
+            name: "root_shear",
+            unit: "N",
+            kind: GenOutKind::Strips {
+                group: 0,
+                lift_w: vec![0.5; STRIPS],
+                mass_w: vec![1.0; STRIPS],
+            },
+        });
+        outputs.push(GenOutput {
+            name: "root_bending",
+            unit: "N m",
+            kind: GenOutKind::Strips {
+                group: 0,
+                lift_w: ypos.iter().map(|y| 0.5 * y).collect(),
+                mass_w: ypos.clone(),
+            },
+        });
+    }
+    build_general(&GenInputs {
+        rho_kgm3: inp.rho_kgm3,
+        v_tas_ms: inp.v_tas_ms,
+        coords,
+        groups: vec![GenGroup {
+            a_per_rad: inp.a_per_rad,
+            gust_gain: 1.0,
+            delay_s: 0.0,
+            unsteady: inp.unsteady,
+            strips,
+        }],
+        outputs,
+    })
 }
 
 // ---- small dense linear algebra --------------------------------------------------------------
@@ -450,7 +689,8 @@ pub fn gust_u(uds: f64, v: f64, h_m: f64, t: f64) -> f64 {
 }
 
 /// Response of the model to the gust of gradient `h_ft`. `uds_ms` is the design velocity in m/s
-/// (true airspeed). Time stepping covers the gust and then a ringing allowance.
+/// (true airspeed). Time stepping covers the gust, the longest delay of a gust input and then a
+/// ringing allowance.
 pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
     let h = ft_to_m(h_ft);
     let t_gust = 2.0 * h / v_tas_ms;
@@ -470,42 +710,53 @@ pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
     if model.slowest_lag_rate > 0.0 {
         ring = ring.max(5.0 / model.slowest_lag_rate);
     }
-    let t_end = t_gust + ring;
+    let t_end = t_gust + model.max_delay() + ring;
     let steps = ((t_end / dt).ceil() as usize).clamp(1, 200_000);
     let dt = t_end / steps as f64;
     let nx = model.nx();
-    let d = nx + 2;
-    // Augmented system [x; u; r] with u' = r (constant over the step).
+    let nin = model.b.len();
+    let d = nx + 2 * nin;
+    // Augmented system [x; u_m, r_m ...] with u_m' = r_m (constant over the step).
     let mut m = vec![0.0; d * d];
     for i in 0..nx {
         for j in 0..nx {
             m[i * d + j] = model.a[i * nx + j] * dt;
         }
-        m[i * d + nx] = model.b[i] * dt;
+        for (k, col) in model.b.iter().enumerate() {
+            m[i * d + nx + 2 * k] = col[i] * dt;
+        }
     }
-    m[nx * d + nx + 1] = dt;
+    for k in 0..nin {
+        m[(nx + 2 * k) * d + nx + 2 * k + 1] = dt;
+    }
     let e = expm(&m, d);
     let no = model.outputs.len();
     let mut x = vec![0.0; nx];
     let mut mx = vec![f64::MIN; no];
     let mut mn = vec![f64::MAX; no];
+    let mut u1 = vec![0.0; nin];
     for k in 0..steps {
         let t0 = k as f64 * dt;
-        let u0 = gust_u(uds_ms, v_tas_ms, h, t0);
-        let u1 = gust_u(uds_ms, v_tas_ms, h, t0 + dt);
-        let r = (u1 - u0) / dt;
         let mut xn = vec![0.0; nx];
+        for (m_in, delay) in model.delays.iter().enumerate() {
+            let u0 = gust_u(uds_ms, v_tas_ms, h, t0 - delay);
+            u1[m_in] = gust_u(uds_ms, v_tas_ms, h, t0 + dt - delay);
+            let r = (u1[m_in] - u0) / dt;
+            for i in 0..nx {
+                xn[i] += e[i * d + nx + 2 * m_in] * u0 + e[i * d + nx + 2 * m_in + 1] * r;
+            }
+        }
         for i in 0..nx {
-            let mut s = e[i * d + nx] * u0 + e[i * d + nx + 1] * r;
+            let mut s = 0.0;
             for j in 0..nx {
                 s += e[i * d + j] * x[j];
             }
-            xn[i] = s;
+            xn[i] += s;
         }
         x = xn;
-        let u = u1;
         for (o, out) in model.outputs.iter().enumerate() {
-            let y: f64 = out.c.iter().zip(x.iter()).map(|(c, x)| c * x).sum::<f64>() + out.d * u;
+            let y: f64 = out.c.iter().zip(x.iter()).map(|(c, x)| c * x).sum::<f64>()
+                + out.d.iter().zip(u1.iter()).map(|(d, u)| d * u).sum::<f64>();
             mx[o] = mx[o].max(y);
             mn[o] = mn[o].min(y);
         }
@@ -524,11 +775,12 @@ pub fn gain_squared(model: &Model, omega: f64) -> Vec<f64> {
 }
 
 /// Complex frequency response `(re, im)` of every output to a unit sinusoidal gust of angular
-/// frequency `omega` (rad/s): `c (i omega I - A)^-1 b + d`.
+/// frequency `omega` (rad/s): `c (i omega I - A)^-1 b + d`, a delayed input `m` entering with
+/// `exp(-i omega tau_m)`.
 pub fn response(model: &Model, omega: f64) -> Vec<(f64, f64)> {
     let nx = model.nx();
     let d = 2 * nx;
-    // [[-A, -w I], [w I, -A]] [xr; xi] = [b; 0]
+    // [[-A, -w I], [w I, -A]] [xr; xi] = [rr; ri]
     let mut m = vec![0.0; d * d];
     let mut rhs = vec![0.0; d];
     for i in 0..nx {
@@ -538,7 +790,10 @@ pub fn response(model: &Model, omega: f64) -> Vec<(f64, f64)> {
         }
         m[i * d + nx + i] = -omega;
         m[(nx + i) * d + i] = omega;
-        rhs[i] = model.b[i];
+        for (col, tau) in model.b.iter().zip(model.delays.iter()) {
+            rhs[i] += col[i] * (omega * tau).cos();
+            rhs[nx + i] -= col[i] * (omega * tau).sin();
+        }
     }
     // Gaussian elimination with partial pivoting.
     for col in 0..d {
@@ -574,13 +829,23 @@ pub fn response(model: &Model, omega: f64) -> Vec<(f64, f64)> {
         .outputs
         .iter()
         .map(|o| {
+            let (mut fr, mut fi) = (0.0, 0.0);
+            for (dm, tau) in o.d.iter().zip(model.delays.iter()) {
+                fr += dm * (omega * tau).cos();
+                fi -= dm * (omega * tau).sin();
+            }
             let re: f64 =
                 o.c.iter()
                     .zip(x[..nx].iter())
                     .map(|(c, x)| c * x)
                     .sum::<f64>()
-                    + o.d;
-            let im: f64 = o.c.iter().zip(x[nx..].iter()).map(|(c, x)| c * x).sum();
+                    + fr;
+            let im: f64 =
+                o.c.iter()
+                    .zip(x[nx..].iter())
+                    .map(|(c, x)| c * x)
+                    .sum::<f64>()
+                    + fi;
             (re, im)
         })
         .collect()

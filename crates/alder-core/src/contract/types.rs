@@ -51,9 +51,41 @@ pub struct Contract {
     /// airplane as rigid. One entry per loading condition (or one without `condition` for all).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flexible: Vec<FlexibleModel>,
+    /// Data for the lateral (directional) gust analysis of `alder gust --lateral`: yaw inertia and the
+    /// aerodynamic factors of the vertical tail and body that the planform data do not give.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directional: Option<Directional>,
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+}
+
+/// Directional (lateral) data for the lateral gust analysis of 25.341. Every field is optional; a missing
+/// one is replaced by the stated default and the result says so.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Directional {
+    /// Yaw moment of inertia about the CG (kg m2) for every loading condition. Absent: ALDER sums the
+    /// mass items (point masses plus any own inertia), which under-estimates it unless the items carry
+    /// their own inertia.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub izz_kgm2: Option<f64>,
+    /// Dynamic pressure at the vertical tail over the free-stream value. Absent: 1.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fin_dynamic_pressure_ratio: Option<f64>,
+    /// Sidewash factor `1 - d(sigma)/d(beta)` that reduces the sideslip the vertical tail sees (fuselage and
+    /// wing sidewash). Absent: 1.0 (no reduction, conservative for the tail load).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fin_sidewash_factor: Option<f64>,
+    /// Side-force slope of the airplane without its vertical tail (fuselage, nacelles, wing), `dCY/dbeta`
+    /// magnitude per radian on the wing reference area. Absent: no side force from the body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_side_force_per_rad: Option<f64>,
+    /// Destabilising yaw-moment slope of the airplane without its vertical tail, `dCn/dbeta` per radian on the
+    /// wing reference area and span (positive = destabilising). Together with the side-force slope it fixes
+    /// where the body force acts. Absent: the body force acts at the CG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_cn_beta_per_rad: Option<f64>,
 }
 
 /// One gyroscopic condition: the airframe angular velocities and load factor of a manoeuvre, for the

@@ -549,41 +549,13 @@ fn dynamic_rows(
     rows
 }
 
-pub fn compute(c: &Contract) -> Result<GustResult, Vec<Issue>> {
-    compute_inner(c, false, true)
-}
-
-/// As [`compute`] with quasi-steady strip lift instead of the indicial (unsteady) lift growth.
-pub fn compute_quasi_steady(c: &Contract) -> Result<GustResult, Vec<Issue>> {
-    compute_inner(c, false, false)
-}
-
-/// As [`compute`], but also builds the dynamic cases for a rigid airplane when the contract has no
-/// modes and the point halfway between VC and VD (used by the continuous turbulence analysis).
-pub(crate) fn compute_with_cases(c: &Contract, unsteady: bool) -> Result<GustResult, Vec<Issue>> {
-    compute_inner(c, true, unsteady)
-}
-
-fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustResult, Vec<Issue>> {
-    // The V-n diagram supplies the speeds (VB, VC, VD) and the preliminary points to compare with.
-    let vn = crate::vn25::compute(c)?;
-    let aero = c.aero.as_ref().expect("vn25 checked aero");
-    let s_m2: f64 = c
-        .surfaces
-        .iter()
-        .filter(|s| s.kind == SurfaceKind::Wing)
-        .map(|s| s.area_m2)
-        .sum();
-    let mut issues = vec![warn(
-        "gust",
-        "the closed-form rows are a rigid-body heave response to the 25.341(a) 1-cosine gust; the dynamic rows (when the contract has [[flexible]]) add elastic modes and, by default, two-dimensional indicial unsteady lift, but structural flexibility is only partly modelled (wing only); three-dimensional unsteady aerodynamics, tail and pitch effects and (in this command) continuous turbulence (25.341(b)) are not modelled, so neither is a 25.341 means of compliance",
-        "Run the dynamic analysis of 25.341 with the flexible model before certification; use these values to size and to check that model.",
-    )];
-    let mut assumptions = vec![
-        "Gust: 25.341(a)(2) 1-cosine, (a)(3) H from 30 to 350 ft in 1 ft steps, (a)(4) Uds = Uref Fg (H/350)^(1/6), (a)(5) Uref (0.5 Uref at VD), (a)(6) Fg.".to_string(),
-        "Response: one rigid heave degree of freedom, dw/dt = k (U - w), k = rho V S a/(2 m), quasi-steady lift with the whole-airplane lift-curve slope, constant speed, no pitch, no lift lag. Not modelled: structural flexibility (25.341(a)(1)), unsteady aerodynamics, tail loads, continuous turbulence (25.341(b)), lateral gusts, system non-linearities (25.341(a)(7)).".to_string(),
-        "Evaluated at sea level, the design altitude and the maximum operating altitude; the largest increment governs. The down-gust is the mirror image (1 - dn).".to_string(),
-    ];
+/// Maximum operating altitude (m, ft) and the sea-level flight profile alleviation factor `Fg` of
+/// 25.341(a)(6); `Fg = 1` (conservative) when the landing or zero fuel mass is missing.
+pub(crate) fn flight_profile(
+    c: &Contract,
+    issues: &mut Vec<Issue>,
+    assumptions: &mut Vec<String>,
+) -> (f64, f64, f64) {
     // Zmo, R1, R2 for Fg.
     let zmo_m = match c.speeds.max_operating_altitude_m {
         Some(h) => h,
@@ -634,6 +606,45 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
             1.0
         }
     };
+    (zmo_m, zmo_ft, fg0)
+}
+
+pub fn compute(c: &Contract) -> Result<GustResult, Vec<Issue>> {
+    compute_inner(c, false, true)
+}
+
+/// As [`compute`] with quasi-steady strip lift instead of the indicial (unsteady) lift growth.
+pub fn compute_quasi_steady(c: &Contract) -> Result<GustResult, Vec<Issue>> {
+    compute_inner(c, false, false)
+}
+
+/// As [`compute`], but also builds the dynamic cases for a rigid airplane when the contract has no
+/// modes and the point halfway between VC and VD (used by the continuous turbulence analysis).
+pub(crate) fn compute_with_cases(c: &Contract, unsteady: bool) -> Result<GustResult, Vec<Issue>> {
+    compute_inner(c, true, unsteady)
+}
+
+fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustResult, Vec<Issue>> {
+    // The V-n diagram supplies the speeds (VB, VC, VD) and the preliminary points to compare with.
+    let vn = crate::vn25::compute(c)?;
+    let aero = c.aero.as_ref().expect("vn25 checked aero");
+    let s_m2: f64 = c
+        .surfaces
+        .iter()
+        .filter(|s| s.kind == SurfaceKind::Wing)
+        .map(|s| s.area_m2)
+        .sum();
+    let mut issues = vec![warn(
+        "gust",
+        "the closed-form rows are a rigid-body heave response to the 25.341(a) 1-cosine gust; the dynamic rows (when the contract has [[flexible]]) add elastic modes and, by default, two-dimensional indicial unsteady lift, but structural flexibility is only partly modelled (wing only); three-dimensional unsteady aerodynamics, tail and pitch effects and (in this command) continuous turbulence (25.341(b)) are not modelled, so neither is a 25.341 means of compliance",
+        "Run the dynamic analysis of 25.341 with the flexible model before certification; use these values to size and to check that model.",
+    )];
+    let mut assumptions = vec![
+        "Gust: 25.341(a)(2) 1-cosine, (a)(3) H from 30 to 350 ft in 1 ft steps, (a)(4) Uds = Uref Fg (H/350)^(1/6), (a)(5) Uref (0.5 Uref at VD), (a)(6) Fg.".to_string(),
+        "Response: one rigid heave degree of freedom, dw/dt = k (U - w), k = rho V S a/(2 m), quasi-steady lift with the whole-airplane lift-curve slope, constant speed, no pitch, no lift lag. Not modelled: structural flexibility (25.341(a)(1)), unsteady aerodynamics, tail loads, continuous turbulence (25.341(b)), lateral gusts, system non-linearities (25.341(a)(7)).".to_string(),
+        "Evaluated at sea level, the design altitude and the maximum operating altitude; the largest increment governs. The down-gust is the mirror image (1 - dn).".to_string(),
+    ];
+    let (zmo_m, zmo_ft, fg0) = flight_profile(c, &mut issues, &mut assumptions);
     let a = aero.cl_alpha_per_rad;
     let mut alts = vec![0.0, c.speeds.design_altitude_m, zmo_m];
     alts.dedup_by(|x, y| (*x - *y).abs() < 1.0);

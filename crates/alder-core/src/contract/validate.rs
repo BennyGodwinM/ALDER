@@ -820,6 +820,37 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         }
     }
 
+    // Directional data (lateral gust analysis).
+    if let Some(d) = &c.directional {
+        for (n, x, u) in [
+            ("izz_kgm2", d.izz_kgm2, "kg m2"),
+            (
+                "fin_dynamic_pressure_ratio",
+                d.fin_dynamic_pressure_ratio,
+                "(ratio)",
+            ),
+            ("fin_sidewash_factor", d.fin_sidewash_factor, "(factor)"),
+            (
+                "body_side_force_per_rad",
+                d.body_side_force_per_rad,
+                "per rad",
+            ),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("directional.{n}"), x, u);
+            }
+        }
+        if let Some(x) = d.body_cn_beta_per_rad {
+            if !x.is_finite() {
+                v.err(
+                    "directional.body_cn_beta_per_rad",
+                    "must be a finite number",
+                    "Give the destabilising yaw-moment slope per radian, positive for a destabilising body.",
+                );
+            }
+        }
+    }
+
     // Flexible modes (25.341 dynamic analysis).
     for (i, m) in c.flexible.iter().enumerate() {
         let p = format!("flexible[{i}]");
