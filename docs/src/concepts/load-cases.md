@@ -125,8 +125,37 @@ are skipped with a warning.
 **Still not a 25.341 compliance method.** The model is quasi-steady (no lift lag, so unsteady
 aerodynamics, required by 25.341(a)(1), are missing), wing-only (no tail, rigid pitch, fuselage
 flexibility or antisymmetric modes) and has no gust penetration delay along the wing or stability
-augmentation (25.341(a)(7)). Continuous turbulence (25.341(b)) is not computed yet. Use it to see how
+augmentation (25.341(a)(7)). Continuous turbulence is in the next section. Use it to see how
 much the flexibility of the wing changes the loads and to check a full aeroelastic model.
+
+### Continuous turbulence, 25.341(b): `alder turbulence`
+
+    alder turbulence examples/transport_far25_flexible.toml --discrete --json out/turbulence.json
+
+Uses the same modal strip model (with `[[flexible]]` modes, or the rigid airplane without them) in
+the frequency domain, with the equations of 25.341(b) as printed on pp. 428-429 of the 1 Jan 2017 edition:
+
+| Item | Clause |
+| --- | --- |
+| `P_L = P_L-1g +/- U_sigma A_bar` | (b)(1) |
+| `A_bar = sqrt( integral_0^inf abs(H(Omega))^2 Phi(Omega) dOmega )`, `Phi(Omega) = L/pi (1 + 8/3 (1.339 Omega L)^2) / (1 + (1.339 Omega L)^2)^(11/6)`, `L = 2500 ft`, `Omega` in rad/ft | (b)(2) |
+| `U_sigma = U_sigma_ref Fg` from VB to VC, with `U_sigma_ref` 90 ft/s TAS at sea level falling linearly to 79 ft/s at 24,000 ft and constant above; half of it at VD; linear in between | (b)(3) |
+| positive and negative incremental loads | (b)(3)(iv) |
+
+`H(Omega)` is the frequency response of the load to the turbulence velocity, evaluated at
+`omega = Omega V` (true airspeed `V`); the integral is done by the trapezoid rule on a logarithmic grid
+with a dense band around each elastic frequency. ALDER reports, for VB, VC, the point halfway between
+VC and VD (`CD`, `U_sigma` 0.75 of the VC value) and VD, at the governing altitude: `U_sigma`, `A_bar` per
+ft/s, the limit increment `U_sigma A_bar` for the load factor at the CG and the root shear and bending
+of one wing, the same without the elastic modes and their ratio. With `--discrete` the limit
+increment of the discrete gust (tuned gradient, same model) is shown next to it and the larger
+criterion is marked as governing. Add the increment to the 1 g load as for the discrete gust.
+
+Checks: `Phi` integrates to 1; the heave frequency response equals the analytic filter
+`|a/g|^2 = (k/g)^2 w^2/(k^2 + w^2)`; `A_bar` of the rigid airplane matches an independent Simpson
+quadrature of that filter to 0.2 %. **Same limits as the discrete gust:** quasi-steady, wing-only, no
+tail, pitch, lateral turbulence or system non-linearities (25.341(b)(4), (5)), so it is not a 25.341(b)
+means of compliance.
 
 ### What is not covered yet
 
