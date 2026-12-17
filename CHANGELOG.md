@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Changed
+- User guide and roadmap page restyled to match AVIDES: OLED black dark theme (now the default), Paper light theme, one blue accent, Inter and JetBrains Mono, hairline borders. Colours follow the AVIDES design system tokens.
+
 ### Fixed
 - `alder fea --part htail`: the load share that falls on the fixed root node was left out, so the support reaction was about 6 % below the stated semi-span load. Found by solving the Nastran deck in MYSTRAN. The nodal loads now add up to the stated load.
 - `alder flaps` (Part 25): the 25.335(e)(3)(iii) check of 1.8 VS0 now uses the maximum landing weight (the heaviest `mass.conditions` entry whose name contains "landing") and reports a shortfall as an error; without one it still evaluates the heaviest condition and warns. The `flaps` warning now lists 25.335(e)(1), (e)(2) and (e)(3)(ii) as not checked. Read from printed p. 427.
