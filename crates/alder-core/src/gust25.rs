@@ -261,6 +261,10 @@ fn landing_condition_mass(c: &Contract) -> Option<f64> {
         .fold(None, |a: Option<f64>, m| Some(a.map_or(m, |x| x.max(m))))
 }
 
+/// Critical damping ratio assumed when a mode has none: AC 25.341-1 (12/12/14) 7.3 accepts 0.03 structural
+/// damping, i.e. 1.5 percent equivalent critical viscous damping.
+pub const DEFAULT_DAMPING: f64 = 0.015;
+
 /// Modes for `condition`: the entry named for it, else the one without a condition.
 fn modes_for<'a>(c: &'a Contract, condition: &str) -> Option<&'a crate::contract::FlexibleModel> {
     c.flexible
@@ -337,6 +341,8 @@ pub(crate) struct DynSetup<'a> {
     pub mid_cd: bool,
     /// Analyse a rigid airplane when the contract has no modes for a condition.
     pub rigid_if_no_modes: bool,
+    /// Indicial lift growth and apparent mass (see `gustdyn`), else quasi-steady lift.
+    pub unsteady: bool,
 }
 
 /// Build the dynamic cases (one per condition and speed point).
@@ -383,7 +389,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                     .map(|m| ModeData {
                         name: m.name.clone(),
                         frequency_hz: m.frequency_hz,
-                        damping_ratio: m.damping_ratio.unwrap_or(0.02),
+                        damping_ratio: m.damping_ratio.unwrap_or(DEFAULT_DAMPING),
                         generalised_mass_kg: m.generalised_mass_kg,
                         phi: gustdyn::shape_at_strips(&m.eta, &m.phi),
                     })
@@ -431,6 +437,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                             v_tas_ms: v_tas,
                             wing_mass_per_strip_kg: wm.clone(),
                             modes: modes.clone(),
+                            unsteady: st.unsteady,
                         },
                     }
                 })
@@ -449,26 +456,41 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
 }
 
 /// Notes shared by the dynamic analyses.
-pub(crate) fn dynamic_notes(c: &Contract, assumptions: &mut Vec<String>) {
-    assumptions.push("Dynamic analysis: modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, quasi-steady strip lift with the whole-airplane lift-curve slope spread in proportion to chord, gust applied simultaneously along the span, constant speed. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
-    assumptions.push("Dynamic analysis NOT modelled: unsteady aerodynamics (lift lag), gust penetration delay along the wing and the tail, rigid pitch, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341(a)(1) and (b) require unsteady aerodynamics and all significant degrees of freedom, so this is a quasi-steady wing-only analysis, not a compliance method.".into());
+pub(crate) fn dynamic_notes(c: &Contract, unsteady: bool, assumptions: &mut Vec<String>) {
+    if unsteady {
+        assumptions.push("Dynamic analysis: modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, gust applied simultaneously along the span, constant speed. Unsteady aerodynamics by indicial functions (AC 25.341-1 para 7.4.2): the plunge velocity builds lift with the Wagner function and the gust with the Kuessner function, both as R. T. Jones' two-exponential approximations in semichords travelled, with the lag rates taken at the semi mean aerodynamic chord for every strip, and the apparent mass pi rho b^2 per unit span. These are two-dimensional functions scaled to the whole-airplane lift-curve slope (no aspect ratio, sweep or Mach number effect on the lag) and stand in for the three-dimensional unsteady panel method the AC prefers. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
+        assumptions.push("Dynamic analysis NOT modelled: three-dimensional unsteady aerodynamics, gust penetration delay along the wing and to the tail, rigid pitch, tail, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341 requires all significant degrees of freedom, so this is a wing-only analysis, not a compliance method.".into());
+    } else {
+        assumptions.push("Dynamic analysis (quasi-steady): modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, quasi-steady strip lift with the whole-airplane lift-curve slope spread in proportion to chord, gust applied simultaneously along the span, constant speed. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
+        assumptions.push("Dynamic analysis NOT modelled (quasi-steady run): unsteady aerodynamics (lift lag), gust penetration delay along the wing and to the tail, rigid pitch, tail, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341(a)(1) and (b) require unsteady aerodynamics and all significant degrees of freedom, so this is not a compliance method.".into());
+    }
     if c.flexible
         .iter()
         .any(|m| m.modes.iter().any(|k| k.damping_ratio.is_none()))
     {
-        assumptions.push(
-            "Mode damping not given for some modes: 0.02 of critical assumed (estimated).".into(),
-        );
+        assumptions.push("Mode damping not given for some modes: 0.015 of critical assumed (AC 25.341-1 para 7.3: structural damping 0.03, i.e. 1.5 percent equivalent viscous; estimated).".into());
     }
 }
 
 /// Dynamic gust rows of already built cases (for `alder turbulence`).
 pub(crate) fn dynamic_rows_for(c: &Contract, cases: &[DynCase]) -> Vec<DynRow> {
-    dynamic_rows(c, cases, &mut Vec::new())
+    dynamic_rows(
+        c,
+        cases,
+        cases
+            .first()
+            .is_some_and(|k| k.altitudes[0].inputs.unsteady),
+        &mut Vec::new(),
+    )
 }
 
 /// Dynamic gust rows for every condition and speed point when the contract has `[[flexible]]`.
-fn dynamic_rows(c: &Contract, cases: &[DynCase], assumptions: &mut Vec<String>) -> Vec<DynRow> {
+fn dynamic_rows(
+    c: &Contract,
+    cases: &[DynCase],
+    unsteady: bool,
+    assumptions: &mut Vec<String>,
+) -> Vec<DynRow> {
     let mut rows = Vec::new();
     for case in cases.iter().filter(|k| k.label != "CD") {
         let mut best: Vec<Option<DynChannel>> = Vec::new();
@@ -522,22 +544,27 @@ fn dynamic_rows(c: &Contract, cases: &[DynCase], assumptions: &mut Vec<String>) 
     }
     if !rows.is_empty() {
         assumptions.push("Gradient distance scanned from 30 to 350 ft for each load quantity (5 ft steps, then 1 ft around the maximum); evaluated at sea level, the design altitude and Zmo.".into());
-        dynamic_notes(c, assumptions);
+        dynamic_notes(c, unsteady, assumptions);
     }
     rows
 }
 
 pub fn compute(c: &Contract) -> Result<GustResult, Vec<Issue>> {
-    compute_inner(c, false)
+    compute_inner(c, false, true)
+}
+
+/// As [`compute`] with quasi-steady strip lift instead of the indicial (unsteady) lift growth.
+pub fn compute_quasi_steady(c: &Contract) -> Result<GustResult, Vec<Issue>> {
+    compute_inner(c, false, false)
 }
 
 /// As [`compute`], but also builds the dynamic cases for a rigid airplane when the contract has no
 /// modes and the point halfway between VC and VD (used by the continuous turbulence analysis).
-pub(crate) fn compute_with_cases(c: &Contract) -> Result<GustResult, Vec<Issue>> {
-    compute_inner(c, true)
+pub(crate) fn compute_with_cases(c: &Contract, unsteady: bool) -> Result<GustResult, Vec<Issue>> {
+    compute_inner(c, true, unsteady)
 }
 
-fn compute_inner(c: &Contract, keep_cases: bool) -> Result<GustResult, Vec<Issue>> {
+fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustResult, Vec<Issue>> {
     // The V-n diagram supplies the speeds (VB, VC, VD) and the preliminary points to compare with.
     let vn = crate::vn25::compute(c)?;
     let aero = c.aero.as_ref().expect("vn25 checked aero");
@@ -549,7 +576,7 @@ fn compute_inner(c: &Contract, keep_cases: bool) -> Result<GustResult, Vec<Issue
         .sum();
     let mut issues = vec![warn(
         "gust",
-        "the closed-form rows are a rigid-body heave response to the 25.341(a) 1-cosine gust; the dynamic rows (when the contract has [[flexible]]) add elastic modes, but structural flexibility is then only partly modelled (quasi-steady, wing-only); unsteady aerodynamics, tail and pitch effects and continuous turbulence (25.341(b)) are not modelled, so neither is a 25.341 means of compliance",
+        "the closed-form rows are a rigid-body heave response to the 25.341(a) 1-cosine gust; the dynamic rows (when the contract has [[flexible]]) add elastic modes and, by default, two-dimensional indicial unsteady lift, but structural flexibility is only partly modelled (wing only); three-dimensional unsteady aerodynamics, tail and pitch effects and (in this command) continuous turbulence (25.341(b)) are not modelled, so neither is a 25.341 means of compliance",
         "Run the dynamic analysis of 25.341 with the flexible model before certification; use these values to size and to check that model.",
     )];
     let mut assumptions = vec![
@@ -670,13 +697,14 @@ fn compute_inner(c: &Contract, keep_cases: bool) -> Result<GustResult, Vec<Issue
             zmo_ft,
             mid_cd: keep_cases,
             rigid_if_no_modes: keep_cases,
+            unsteady,
         };
         dyn_cases(c, &st, &mut issues)
     };
     let dynamic = if c.flexible.is_empty() {
         Vec::new()
     } else {
-        dynamic_rows(c, &cases, &mut assumptions)
+        dynamic_rows(c, &cases, unsteady, &mut assumptions)
     };
     Ok(GustResult {
         clause_set: CLAUSE_SET.to_string(),
@@ -699,7 +727,7 @@ pub fn to_json(r: &GustResult) -> String {
         "dynamic": r.dynamic.iter().map(|d| json!({
             "condition": d.condition, "mass_kg": d.mass_kg, "point": d.label,
             "v_eas_ms": d.v_eas_ms, "modes_source": d.source,
-            "clause": "25.341(a)(1)-(4), quasi-steady modal strip model",
+            "clause": "25.341(a)(1)-(4), modal strip model",
             "channels": d.channels.iter().map(|ch| json!({
                 "quantity": ch.flexible.name, "unit": ch.flexible.unit,
                 "altitude_m": ch.altitude_m, "uref_fps": ch.uref_fps, "fg": ch.fg,

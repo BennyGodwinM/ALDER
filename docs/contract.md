@@ -95,7 +95,7 @@ or unreadable, 2 bad invocation.
 
 ## Changes in 0.13 (additive)
 
-- `[[flexible]]` (`source`, optional `condition` and `surface`, `modes[]`): the symmetric free-free elastic modes of the wing for one loading condition from a finite element normal-modes run. Each mode has `name`, `frequency_hz`, optional `damping_ratio` (0.02 assumed, flagged estimated), `generalised_mass_kg` (integral of phi^2 dm, phi dimensionless) and the vertical shape `eta` (span fractions, strictly increasing from the root) and `phi`. With it `alder gust` adds the dynamic discrete gust analysis of 25.341(a) on a modal strip model. See [Load cases](src/concepts/load-cases.md).
+- `[[flexible]]` (`source`, optional `condition` and `surface`, `modes[]`): the symmetric free-free elastic modes of the wing for one loading condition from a finite element normal-modes run. Each mode has `name`, `frequency_hz`, optional `damping_ratio` (0.015 assumed, per AC 25.341-1 para 7.3, flagged estimated), `generalised_mass_kg` (integral of phi^2 dm, phi dimensionless) and the vertical shape `eta` (span fractions, strictly increasing from the root) and `phi`. With it `alder gust` adds the dynamic discrete gust analysis of 25.341(a) on a modal strip model. See [Load cases](src/concepts/load-cases.md).
 
 ## Start a file, get the schema
 

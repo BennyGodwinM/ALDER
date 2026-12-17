@@ -10,7 +10,7 @@ fn flexible() -> Contract {
 
 #[test]
 fn flexible_example_gives_turbulence_rows_with_u_sigma_by_speed_point() {
-    let r = turbulence::compute(&flexible(), false).unwrap();
+    let r = turbulence::compute(&flexible(), false, true).unwrap();
     // 4 conditions x B, C, CD, D, with load factor, root shear and root bending.
     assert_eq!(r.rows.len(), 16);
     for w in &r.rows {
@@ -40,7 +40,7 @@ fn flexible_example_gives_turbulence_rows_with_u_sigma_by_speed_point() {
 
 #[test]
 fn discrete_comparison_fills_the_b_c_d_points_only() {
-    let r = turbulence::compute(&flexible(), true).unwrap();
+    let r = turbulence::compute(&flexible(), true, true).unwrap();
     for w in &r.rows {
         let has = w.discrete_limit_increment.iter().all(|d| d.is_some());
         assert_eq!(has, w.label != "CD", "{}", w.label);
@@ -51,7 +51,7 @@ fn discrete_comparison_fills_the_b_c_d_points_only() {
 fn a_rigid_contract_without_modes_still_gives_the_load_factor() {
     let c =
         Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
-    let r = turbulence::compute(&c, false).unwrap();
+    let r = turbulence::compute(&c, false, true).unwrap();
     assert_eq!(r.rows.len(), 16);
     // No spanwise wing items: load factor only, and a warning says so.
     assert!(r.rows.iter().all(|w| w.channels.len() == 1));

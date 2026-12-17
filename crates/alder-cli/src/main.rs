@@ -15,8 +15,8 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
-  alder turbulence <contract.toml|.json> [--discrete] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
-  alder gust <contract.toml|.json> [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]])
+  alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
+  alder gust <contract.toml|.json> [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]])
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -764,6 +764,8 @@ fn turbulence_cmd(args: &[String]) -> i32 {
     };
     let mut json_out = None;
     let mut discrete = false;
+    let mut quasi_steady = false;
+    let mut correlated = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -776,6 +778,8 @@ fn turbulence_cmd(args: &[String]) -> i32 {
                 i += 1;
             }
             "--discrete" => discrete = true,
+            "--quasi-steady" => quasi_steady = true,
+            "--correlated" => correlated = true,
             other => usage_error(&format!("unknown argument '{other}'")),
         }
         i += 1;
@@ -794,7 +798,7 @@ fn turbulence_cmd(args: &[String]) -> i32 {
         eprintln!("Error: alder turbulence applies to cert_basis = \"far25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" in the contract.");
         return 1;
     }
-    let r = match alder_core::turbulence::compute(&contract, discrete) {
+    let r = match alder_core::turbulence::compute(&contract, discrete, !quasi_steady) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -847,6 +851,26 @@ fn turbulence_cmd(args: &[String]) -> i32 {
             );
         }
     }
+    if correlated {
+        println!("\nCorrelated (equiprobable) load sets, AC 25.341-1 para 6.3.2.3: loads that go with each quantity at its limit");
+        for w in &r.rows {
+            for ch in &w.channels {
+                let set: Vec<String> = w
+                    .channels
+                    .iter()
+                    .zip(ch.correlated.iter())
+                    .map(|(c, v)| format!("{} {:.4e} {}", c.name, v, c.unit))
+                    .collect();
+                println!(
+                    "  [{}] {:<3} {:<12} at limit -> {}",
+                    w.condition,
+                    w.label,
+                    ch.name,
+                    set.join(", ")
+                );
+            }
+        }
+    }
     println!();
     for a in &r.assumptions {
         println!("note: {a}");
@@ -870,6 +894,7 @@ fn gust_cmd(args: &[String]) -> i32 {
         usage_error("gust needs a contract file")
     };
     let mut json_out = None;
+    let mut quasi_steady = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -878,11 +903,13 @@ fn gust_cmd(args: &[String]) -> i32 {
                     args.get(i + 1)
                         .unwrap_or_else(|| usage_error("--json needs a path"))
                         .clone(),
-                )
+                );
+                i += 1;
             }
+            "--quasi-steady" => quasi_steady = true,
             other => usage_error(&format!("unknown argument '{other}'")),
         }
-        i += 2;
+        i += 1;
     }
     let contract = match load_contract(path) {
         Ok(c) => c,
@@ -898,7 +925,11 @@ fn gust_cmd(args: &[String]) -> i32 {
         eprintln!("Error: alder gust applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
         return 1;
     }
-    let r = match alder_core::gust25::compute(&contract) {
+    let r = match if quasi_steady {
+        alder_core::gust25::compute_quasi_steady(&contract)
+    } else {
+        alder_core::gust25::compute(&contract)
+    } {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
