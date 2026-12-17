@@ -387,8 +387,24 @@
             "null"
           ]
         },
+        "ixx_kgm2": {
+          "description": "Roll moment of inertia about the CG (kg m2) for every loading condition. Absent: summed from the mass\nitems as for `izz_kgm2`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "izz_kgm2": {
           "description": "Yaw moment of inertia about the CG (kg m2) for every loading condition. Absent: ALDER sums the\nmass items (point masses plus any own inertia), which under-estimates it unless the items carry\ntheir own inertia.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wing_effective_dihedral_deg": {
+          "description": "Effective dihedral angle of the wing for the lateral gust (degrees): the angle that gives the wing\npair the rolling moment of the sideslip (dihedral, sweep and wing-body effects together). Absent: the wing\n`dihedral_deg`, which leaves out the sweep and wing-body effects.",
           "format": "double",
           "type": [
             "number",
@@ -474,6 +490,11 @@
             "string",
             "null"
           ]
+        },
+        "symmetry": {
+          "$ref": "#/$defs/ModeSymmetry",
+          "default": "symmetric",
+          "description": "`symmetric` (default): the vertical-gust modes of the wing. `antisymmetric`: the modes of the lateral\ngust analysis (`alder gust --lateral`): wing modes antisymmetric about the plane of symmetry (the shape is\nthe vertical displacement of the right wing, the left wing moves the opposite way), or, when `surface`\nis the vertical tail, its lateral bending modes (the shape is the lateral displacement along the height)."
         }
       },
       "required": [
@@ -839,6 +860,13 @@
         "allowable_source"
       ],
       "type": "object"
+    },
+    "ModeSymmetry": {
+      "enum": [
+        "symmetric",
+        "antisymmetric"
+      ],
+      "type": "string"
     },
     "Origin": {
       "oneOf": [
@@ -1771,5 +1799,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.17"
+  "x-schema-version": "0.18"
 }

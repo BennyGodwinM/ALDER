@@ -1,6 +1,6 @@
 # Draft contract written by `alder import avides`. Review every value; fill the gaps listed by
 # the importer in a supplement file and import again, then run `alder validate`.
-schema_version = "0.17"
+schema_version = "0.18"
 propulsion = []
 
 [aircraft]
