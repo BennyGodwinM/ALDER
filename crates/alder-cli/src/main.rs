@@ -15,7 +15,7 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
-  alder gust <contract.toml|.json> [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave response)
+  alder gust <contract.toml|.json> [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]])
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -825,6 +825,36 @@ fn gust_cmd(args: &[String]) -> i32 {
             w.n_down,
             w.n_up_preliminary
         );
+    }
+    if !r.dynamic.is_empty() {
+        println!("\nDynamic response, modal strip model (increments over 1 g; the down gust is the mirror image):");
+        let mut last = String::new();
+        for d in &r.dynamic {
+            if d.condition != last {
+                println!(
+                    "\n[{}] {:.0} kg, modes: {}",
+                    d.condition, d.mass_kg, d.source
+                );
+                println!("  pt  V_EAS  quantity        alt m   H ft   Uds ft/s  flexible        rigid H ft   rigid           ratio");
+                last = d.condition.clone();
+            }
+            for ch in &d.channels {
+                println!(
+                    "  {:<3} {:>5.1}  {:<12} {:>6.0} {:>6.1} {:>9.2} {:>10.4e} {} {:>6.1} {:>12.4e} {:>8.3}",
+                    d.label,
+                    d.v_eas_ms,
+                    ch.flexible.name,
+                    ch.altitude_m,
+                    ch.flexible.h_ft,
+                    ch.flexible.uds_fps,
+                    ch.flexible.peak(),
+                    ch.flexible.unit,
+                    ch.rigid.h_ft,
+                    ch.rigid.peak(),
+                    ch.flexible.peak() / ch.rigid.peak()
+                );
+            }
+        }
     }
     println!();
     for a in &r.assumptions {

@@ -35,6 +35,10 @@ pub struct Contract {
     /// Plugins used by this project, pinned by version (and optionally content hash).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PluginRef>,
+    /// Structural modes for the dynamic gust analysis of 25.341; without them `alder gust` treats the
+    /// airplane as rigid. One entry per loading condition (or one without `condition` for all).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flexible: Vec<FlexibleModel>,
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
@@ -575,4 +579,41 @@ pub struct Provenance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_file_sha256: Option<String>,
     pub basis: Basis,
+}
+
+/// Free-free symmetric structural modes of the airplane for one loading condition, from a finite
+/// element normal-modes run (e.g. Nastran SOL 103). The rigid heave mode is added by ALDER.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlexibleModel {
+    /// Where the modes come from (tool, model name and revision); written into every result.
+    pub source: String,
+    /// Name of the loading condition the modes were computed for (a `mass.conditions` name or one of
+    /// the conditions ALDER builds from `mass.items`). Absent: the modes are used for every condition,
+    /// which is only right when the mass distribution does not change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    /// Surface the mode shapes are tabulated on; absent means the (first) wing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
+    pub modes: Vec<ElasticMode>,
+}
+
+/// One symmetric elastic mode: frequency, damping, generalised mass and the vertical shape along the
+/// semi-span of the surface (the same on both sides). The shape is dimensionless (displacement per
+/// unit modal coordinate, which is in metres) and the generalised mass is `integral phi^2 dm`, so the
+/// two must use the same scaling. Rigid-body content must be removed: `integral phi dm = 0`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ElasticMode {
+    pub name: String,
+    pub frequency_hz: f64,
+    /// Critical damping ratio; absent means 0.02, flagged as an estimate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damping_ratio: Option<f64>,
+    pub generalised_mass_kg: f64,
+    /// Span stations as fraction of semi-span, 0 at root, 1 at tip; strictly increasing.
+    pub eta: Vec<f64>,
+    /// Dimensionless vertical mode shape at `eta`.
+    pub phi: Vec<f64>,
 }

@@ -73,3 +73,74 @@ fn validation_rejects_weights_above_mtow() {
         .iter()
         .any(|i| i.severity == Severity::Error));
 }
+
+fn flexible_example() -> Contract {
+    Contract::from_toml_str(include_str!(
+        "../../../examples/transport_far25_flexible.toml"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn flexible_example_validates_and_gives_dynamic_rows() {
+    let c = flexible_example();
+    assert!(validate(&c).iter().all(|i| i.severity != Severity::Error));
+    let r = gust25::compute(&c).unwrap();
+    // 4 conditions x B, C, D, each with load factor, root shear and root bending.
+    assert_eq!(r.dynamic.len(), 12);
+    for d in &r.dynamic {
+        assert_eq!(d.channels.len(), 3);
+        for ch in &d.channels {
+            assert!((30.0..=350.0).contains(&ch.flexible.h_ft));
+            assert!(ch.flexible.peak() > 0.0 && ch.rigid.peak() > 0.0);
+        }
+        // The strip-model rigid reference is the closed-form heave response of the same airplane.
+        let closed = r
+            .rows
+            .iter()
+            .find(|w| w.condition == d.condition && w.label == d.label)
+            .unwrap();
+        let n = &d.channels[0];
+        assert_eq!(n.flexible.name, "n_cg");
+        let rel = (n.rigid.peak() - closed.response.dn).abs() / closed.response.dn;
+        assert!(rel < 1e-3, "{} {} {rel}", d.condition, d.label);
+        // The elastic modes add to the wing root loads.
+        assert!(d.channels[2].flexible.peak() > d.channels[2].rigid.peak());
+    }
+    assert!(r
+        .assumptions
+        .iter()
+        .any(|a| a.contains("modal strip model")));
+}
+
+#[test]
+fn flexible_modes_without_wing_masses_warn_and_skip_root_loads() {
+    let s = include_str!("../../../examples/transport_far25_flexible.toml").replace(
+        "spanwise = { surface = \"wing\", eta_start = 0.0, eta_end = 0.95 }\n",
+        "",
+    );
+    let c = Contract::from_toml_str(&s).unwrap();
+    let r = gust25::compute(&c).unwrap();
+    assert!(r.dynamic.iter().all(|d| d.channels.len() == 1));
+    assert!(r
+        .issues
+        .iter()
+        .any(|i| i.path == "mass.items" && i.message.contains("spanwise")));
+}
+
+#[test]
+fn bad_modes_are_rejected_with_a_path() {
+    let s = include_str!("../../../examples/transport_far25_flexible.toml").replace(
+        "phi = [0.0, 0.06, 0.25, 0.56, 1.0]",
+        "phi = [0.0, 0.06, 0.25]",
+    );
+    let c = Contract::from_toml_str(&s).unwrap();
+    let errs: Vec<_> = validate(&c)
+        .into_iter()
+        .filter(|i| i.severity == Severity::Error)
+        .collect();
+    assert!(
+        errs.iter().any(|i| i.path == "flexible[0].modes[0].eta"),
+        "{errs:?}"
+    );
+}
