@@ -455,6 +455,14 @@ fn contents_page(pb: &mut Pb, r: &Report, pages: &[(String, usize)]) {
     }
 }
 
+/// True when the headings starting at `i` are followed directly by a figure.
+fn figure_follows(blocks: &[Block], i: usize) -> bool {
+    blocks[i + 1..]
+        .iter()
+        .find(|b| !matches!(b, Block::Heading { .. }))
+        .is_some_and(|b| matches!(b, Block::Figure { .. }))
+}
+
 fn layout(r: &Report, pages: &[(String, usize)]) -> Pb {
     let mut pb = Pb {
         doc: Doc::new(&r.cover.title),
@@ -465,7 +473,13 @@ fn layout(r: &Report, pages: &[(String, usize)]) -> Pb {
     contents_page(&mut pb, r, pages);
     for (i, b) in r.blocks.iter().enumerate() {
         match b {
-            Block::Heading { level: 2, text } => pb.heading2(text),
+            Block::Heading { level: 2, text } => {
+                // keep a section heading with the figure that follows it
+                if figure_follows(&r.blocks, i) {
+                    pb.ensure(290.0);
+                }
+                pb.heading2(text)
+            }
             Block::Heading { text, .. } => {
                 // keep a sub-heading with the figure that follows it
                 if matches!(r.blocks.get(i + 1), Some(Block::Figure { .. })) {
