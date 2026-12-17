@@ -800,6 +800,23 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                     v.pos(&format!("{p}.{n}"), x, "m");
                 }
             }
+            for (n, st) in [
+                ("upper_stiffener", &s.upper_stiffener),
+                ("lower_stiffener", &s.lower_stiffener),
+            ] {
+                if let Some(st) = st {
+                    let q = format!("{p}.{n}");
+                    if st.corners == 0 {
+                        v.err(
+                            format!("{q}.corners"),
+                            "must be 1 or more",
+                            "Count the corners of the stringer cross-section (1 = angle, 2 = Z or channel, 3 or more = hat and lipped shapes).",
+                        );
+                    }
+                    v.pos(&format!("{q}.area_m2"), st.area_m2, "m2");
+                    v.pos(&format!("{q}.thickness_m"), st.thickness_m, "m");
+                }
+            }
         }
     }
 

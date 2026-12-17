@@ -1,4 +1,4 @@
-# Input contract (v0.15)
+# Input contract (v0.16)
 
 # Input contract (v0.8)
 
@@ -107,6 +107,10 @@ or unreadable, 2 bad invocation.
 
 - `[wing_box]` (`cap_material`, `skin_material`, `web_material`, optional `surface`, `sections[]`): an idealised two-spar box for the preliminary stress and margin check of `alder box`. Each section gives `eta`, `depth_m`, `width_m`, the upper and lower cap areas, the skin and web thicknesses and optionally `panel_width_m` and `rib_pitch_m`. The materials are names from `[structure].materials`. See [Wing box margins](src/box.md).
 - `structure.materials[]` gained the optional `compressive_yield_pa`, `shear_ultimate_pa` and `shear_yield_pa`.
+
+## Changes in 0.16 (additive)
+
+- `wing_box.sections[].upper_stiffener` and `lower_stiffener` (`corners`, `form` = `extruded` or `formed`, `area_m2` of one stringer, `thickness_m`): the stringers of the skins for the crippling check of `alder box` (Gerard's formulas, NACA TN 3784). See [Wing box margins](src/box.md).
 
 ## Start a file, get the schema
 

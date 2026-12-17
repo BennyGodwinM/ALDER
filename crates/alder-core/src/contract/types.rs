@@ -753,4 +753,34 @@ pub struct WingBoxSection {
     /// Rib pitch, m: panel length for skin buckling and web panel length for shear buckling. Default `width_m`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rib_pitch_m: Option<f64>,
+    /// Stiffener (stringer) of the upper skin, for the crippling check. Optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upper_stiffener: Option<Stiffener>,
+    /// Stiffener (stringer) of the lower skin, for the crippling check. Optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lower_stiffener: Option<Stiffener>,
+}
+
+/// Manufacturing form of a stiffener, which selects the empirical crippling coefficient.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StiffenerForm {
+    Extruded,
+    Formed,
+}
+
+/// One stringer cross-section for the crippling check of `alder box` (Gerard's generalised crippling
+/// formulas, NACA TN 3784). The stringer is made of the box's cap material and is taken to carry the
+/// same compressive stress as the cap.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Stiffener {
+    /// Number of corners in the cross-section: 1 = angle or similar, 2 = Z, channel or J,
+    /// 3 or more = hat, lipped sections and other multicorner shapes.
+    pub corners: u32,
+    pub form: StiffenerForm,
+    /// Cross-section area of ONE stringer (without effective skin), m2.
+    pub area_m2: f64,
+    /// Thickness of the stringer material, m (constant thickness assumed).
+    pub thickness_m: f64,
 }
