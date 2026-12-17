@@ -9,6 +9,7 @@
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [Plugin system](plugins/design.md)
   - [Plugin author guide](plugins/author-guide.md)
+- [FEA export](fea.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)
