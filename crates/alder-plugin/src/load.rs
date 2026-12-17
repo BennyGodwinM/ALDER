@@ -17,6 +17,8 @@ pub struct Plugin {
     pub loadcases: Vec<LoadCase>,
     pub checks: Vec<Check>,
     pub tests: Vec<Test>,
+    /// Contents of `plugin.sig`, if present. Not part of the hash.
+    pub signature: Option<crate::sign::Sig>,
     /// SHA-256 over the manifest and every listed file (path and bytes), hex.
     pub sha256: String,
     /// Problems found while reading, as (path, message, action).
@@ -139,6 +141,16 @@ pub fn load_dir(dir: &Path) -> Plugin {
                 .tests
                 .extend(v.test)),
             _ => {}
+        }
+    }
+    if let Ok(t) = std::fs::read_to_string(dir.join("plugin.sig")) {
+        match toml::from_str(&t) {
+            Ok(sig) => pl.signature = Some(sig),
+            Err(e) => pl.read_errors.push((
+                "plugin.sig".into(),
+                e.message().to_string(),
+                "Delete the file or sign the plugin again with 'alder plugin pack --key'.".into(),
+            )),
         }
     }
     pl.sha256 = hasher

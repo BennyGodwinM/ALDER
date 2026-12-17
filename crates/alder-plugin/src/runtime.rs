@@ -48,7 +48,7 @@ pub fn search_dirs(contract_path: &Path) -> Vec<PathBuf> {
 
 /// Load the plugin `r` from the first folder that holds that id and version; it must validate
 /// without errors and match the pinned hash if one is given.
-pub fn find(r: &PluginRef, dirs: &[PathBuf]) -> Result<Plugin, Vec<Issue>> {
+pub fn find(r: &PluginRef, dirs: &[PathBuf]) -> Result<(Plugin, crate::sign::Trust), Vec<Issue>> {
     let path = format!("plugins[{}]", r.id);
     for d in dirs {
         let Ok(rd) = std::fs::read_dir(d) else {
@@ -79,11 +79,32 @@ pub fn find(r: &PluginRef, dirs: &[PathBuf]) -> Result<Plugin, Vec<Issue>> {
                     ));
                 }
             }
-            return if issues.is_empty() {
-                Ok(pl)
-            } else {
-                Err(issues)
-            };
+            if issues.is_empty() {
+                let store = crate::sign::load_store()
+                    .map_err(|m| vec![err(&path, m, "Fix or remove the trust store.")])?;
+                let t = crate::sign::trust(&pl, &store);
+                match &t {
+                    crate::sign::Trust::Invalid(why) => issues.push(err(
+                        &path,
+                        format!("invalid signature: {why}"),
+                        "Do not use this plugin. Get it again from its author.",
+                    )),
+                    crate::sign::Trust::SignedTrusted { .. } => {}
+                    _ if store.require_signed => issues.push(err(
+                        &path,
+                        format!(
+                            "the trust policy requires a plugin signed by a trusted key, but this one is {}",
+                            t.label()
+                        ),
+                        "Get a signed version from the author, or add the signer's key to your trust store.",
+                    )),
+                    _ => {}
+                }
+                if issues.is_empty() {
+                    return Ok((pl, t));
+                }
+            }
+            return Err(issues);
         }
     }
     Err(vec![err(
@@ -142,6 +163,8 @@ pub struct PluginUse {
     pub cite: String,
     pub source_documents: Vec<String>,
     pub license: String,
+    /// Signature status, e.g. `signed by X (trusted)` or `unsigned`.
+    pub trust: String,
     pub loadcases: Vec<crate::model::LoadCase>,
     pub factors: Vec<crate::model::Factor>,
     /// Checks evaluated for this run: (id, clause, result, message). `None` result = not evaluated.
@@ -202,7 +225,7 @@ pub fn vn_limits(
                 "Add [[plugins]] to the contract.",
             )]
         })?;
-    let pl = find(r, &dirs)?;
+    let (pl, trust) = find(r, &dirs)?;
     let env_id = match (&r.envelope, pl.envelopes.as_slice()) {
         (Some(id), _) => id.clone(),
         (None, [only]) => only.id.clone(),
@@ -306,6 +329,7 @@ pub fn vn_limits(
                 .map(|m| m.provenance.source_documents.clone())
                 .unwrap_or_default(),
             license: m.license.clone(),
+            trust: trust.label(),
             loadcases: pl.loadcases.clone(),
             factors: pl.factors.clone(),
             checks,
@@ -323,7 +347,7 @@ impl PluginUse {
             standard: self.standard.clone(),
             source_documents: self.source_documents.clone(),
             license: self.license.clone(),
-            trust: "unsigned".into(),
+            trust: self.trust.clone(),
         }
     }
 }
@@ -385,6 +409,14 @@ pub fn label(r: &mut VnResult, u: &PluginUse) {
         format!("envelope declared by {tag}; not verified by ALDER and not a regulatory compliance result"),
         "Check the plugin against its source document.",
     ));
+    if !u.trust.ends_with("(trusted)") {
+        r.issues.push(issue(
+            Severity::Warning,
+            "plugins",
+            format!("{tag} is {}: its author is not verified", u.trust),
+            "Ask the author for a package signed with a key you trust, or review the plugin yourself.",
+        ));
+    }
     for (id, clause, res, msg) in &u.checks {
         match res {
             Some(true) => {}
@@ -445,7 +477,7 @@ pub fn apply_factors(c: &mut Contract, contract_path: &Path) -> Vec<Issue> {
     else {
         return Vec::new();
     };
-    let Ok(pl) = find(r, &search_dirs(contract_path)) else {
+    let Ok((pl, _)) = find(r, &search_dirs(contract_path)) else {
         return Vec::new(); // vn reports the problem
     };
     let Some((f, src)) = ultimate_factor(&pl) else {
