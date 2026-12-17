@@ -2,8 +2,9 @@
 
 > **Status: partly implemented.** `alder plugin new` and `alder plugin validate` work today
 > (schema, citations, ids, ranges, load case references, expression parsing and unit checks,
-> golden tests evaluated, compatibility, content hash). Not yet: `pack`, `install`, signing,
-> compute modules, and using plugins in a project run. See [the design](design.md).
+> golden tests evaluated, compatibility, content hash), and `alder vn` / `alder loads` use a
+> plugin envelope (`cert_basis = "plugin"`). Not yet: load cases, factors, `pack`, `install`,
+> signing, compute modules, report section. See [the design](design.md).
 > The worked example in `examples/plugins/example-spec/` passes the validator. The
 > example is **fictional**: the standard "EX-STR-001" and its numbers do not exist.
 
@@ -57,8 +58,9 @@ Numbers, optionally with a unit in brackets (`50[ft/s]`), `+ - * / ^`, `< <= > >
 `and or not`, `min(a,b) max(a,b) abs sqrt`, `if(cond, a, b)` and
 `interp(x, x0, y0, x1, y1, ...)` (piecewise linear, flat outside the table, x increasing).
 Names are the plugin's parameters and these aircraft inputs: `mtow_kg`, `wing_area_m2`,
-`wing_span_m`, `vc_eas_ms`, `vd_eas_ms`, `vs1_eas_ms`, `n_pos_limit`, `n_neg_limit`,
-`cl_max_clean`, `cl_alpha_per_rad`. Units known: `m km ft in kg lb slug s N lbf Pa psf kt deg rad 1`
+`wing_span_m`, `vc_eas_ms`, `vd_eas_ms`, `vs1_eas_ms` (at maximum take-off mass, from the
+clean maximum lift coefficient), `cl_max_clean`, `cl_alpha_per_rad`. An input the contract cannot
+supply (for example `vs1_eas_ms` without `[aero]`) is reported when an expression needs it. Units known: `m km ft in kg lb slug s N lbf Pa psf kt deg rad 1`
 and products such as `m/s`, `kg*m/s^2`, `m^2`.
 
 Every name has a unit and the validator checks it: you cannot add kilograms to metres per
@@ -81,6 +83,25 @@ Every check needs one passing and one failing case in `tests/` (see the example)
 
 Share the file inside your company. To install: `alder plugin install <file>`, or import it in
 the plugin manager on desktop, iPad, or web. Sign it with `--key` so colleagues see who made it.
+
+## 8b. Use it in a project
+
+In the contract, set `cert_basis = "plugin"` and pin the plugin:
+
+```toml
+[[plugins]]
+id = "com.mycompany.str-001"
+version = "1.0.0"
+sha256 = "..."          # optional, printed by 'alder plugin validate'
+envelope = "manoeuvre-gust"
+[plugins.params]
+n_pos = 6.0              # override within the plugin's allowed range
+```
+
+`alder vn` and `alder loads` then use the plugin's envelope. See
+`examples/plugin_light_twin.toml`. ALDER looks for the plugin in `<contract folder>/plugins`,
+then in the folders of `ALDER_PLUGIN_PATH`, then `~/.alder/plugins`. A plugin that does not
+validate, or whose hash differs from the pin, is refused. Plugin checks that fail are errors.
 
 ## 9. Versioning
 

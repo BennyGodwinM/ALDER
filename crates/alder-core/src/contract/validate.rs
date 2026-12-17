@@ -128,7 +128,30 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
     }
-    if c.aircraft.cert_basis != CertBasis::None
+    if c.aircraft.cert_basis == CertBasis::Plugin && c.plugins.is_empty() {
+        v.err(
+            "plugins",
+            "cert_basis \"plugin\" needs at least one [[plugins]] entry",
+            "Add [[plugins]] with the plugin id, version and envelope.",
+        );
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for (k, p) in c.plugins.iter().enumerate() {
+        if p.id.trim().is_empty() || p.version.trim().is_empty() {
+            v.err(
+                format!("plugins[{k}]"),
+                "id and version are required",
+                "Give the plugin id and its exact version.",
+            );
+        } else if !seen.insert(p.id.as_str()) {
+            v.err(
+                format!("plugins[{k}].id"),
+                format!("plugin '{}' is listed twice", p.id),
+                "List each plugin once.",
+            );
+        }
+    }
+    if !matches!(c.aircraft.cert_basis, CertBasis::None | CertBasis::Plugin)
         && c.aircraft
             .cert_amendment
             .as_deref()

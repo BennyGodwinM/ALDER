@@ -1,0 +1,87 @@
+use alder_core::contract::{Contract, Severity};
+use alder_plugin::runtime::compute_vn;
+use std::path::PathBuf;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples")
+}
+
+fn contract() -> (Contract, PathBuf) {
+    let p = root().join("plugin_light_twin.toml");
+    let c = Contract::from_toml_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    (c, p)
+}
+
+fn errors(i: &[alder_core::contract::Issue]) -> Vec<&alder_core::contract::Issue> {
+    i.iter().filter(|x| x.severity == Severity::Error).collect()
+}
+
+#[test]
+fn plugin_envelope_drives_vn_and_is_labelled() {
+    let (c, p) = contract();
+    assert!(errors(&alder_core::contract::validate(&c)).is_empty());
+    let r = compute_vn(&c, &p).unwrap();
+    assert_eq!((r.n_pos, r.n_neg), (3.8, -2.5));
+    assert!(r.clause_set.starts_with("plugin com.example.str-001 1.0.0"));
+    assert!(r.diagrams[0]
+        .points
+        .iter()
+        .all(|p| p.clause.starts_with("plugin ")));
+    assert!(r.assumptions[0].contains("not been verified by ALDER"));
+    assert!(errors(&r.issues).is_empty(), "{:?}", r.issues);
+    // The plugin's own citation text is never mistaken for a page-checked clause.
+    assert!(alder_core::verification::lookup(&r.diagrams[0].points[0].clause).is_none());
+}
+
+#[test]
+fn parameter_override_changes_the_envelope_and_can_fail_a_check() {
+    let (mut c, p) = contract();
+    c.plugins[0].params.insert("n_pos".into(), 6.0);
+    let r = compute_vn(&c, &p).unwrap();
+    assert_eq!(r.n_pos, 6.0);
+    let e = errors(&r.issues);
+    assert_eq!(e.len(), 1);
+    assert!(
+        e[0].message.contains("VC must be at least 1.25"),
+        "{}",
+        e[0].message
+    );
+}
+
+#[test]
+fn bad_overrides_pins_and_missing_plugins_are_errors() {
+    let (mut c, p) = contract();
+    c.plugins[0].params.insert("n_pos".into(), 12.0);
+    let e = compute_vn(&c, &p).unwrap_err();
+    assert!(e[0].message.contains("outside the allowed range"));
+
+    let (mut c, p) = contract();
+    c.plugins[0].params.insert("bogus".into(), 1.0);
+    assert!(compute_vn(&c, &p).unwrap_err()[0]
+        .message
+        .contains("no such parameter"));
+
+    let (mut c, p) = contract();
+    c.plugins[0].sha256 = Some("00".repeat(32));
+    assert!(compute_vn(&c, &p).unwrap_err()[0].message.contains("pins"));
+
+    let (mut c, p) = contract();
+    c.plugins[0].version = "9.9.9".into();
+    assert!(compute_vn(&c, &p).unwrap_err()[0]
+        .message
+        .contains("was not found"));
+
+    let (mut c, p) = contract();
+    let good = alder_plugin::load_dir(&root().join("plugins/example-spec")).sha256;
+    c.plugins[0].sha256 = Some(good.to_uppercase());
+    assert!(compute_vn(&c, &p).is_ok());
+}
+
+#[test]
+fn contract_validation_requires_a_plugin_entry() {
+    let (mut c, _) = contract();
+    c.plugins.clear();
+    assert!(errors(&alder_core::contract::validate(&c))
+        .iter()
+        .any(|i| i.path == "plugins"));
+}

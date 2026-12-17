@@ -1,6 +1,4 @@
-# Input contract (v0.10)
-
-## Changes in 0.10 (additive)
+# Input contract (v0.11)
 
 # Input contract (v0.8)
 
@@ -21,6 +19,7 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 
 | Section | Content |
 |---|---|
+| `[[plugins]]` | optional: company plugins pinned by id, version and hash (0.11) |
 | `[aircraft]` | name, category, certification basis and amendment, MTOW |
 | `[frame]` | origin and axes |
 | `[[surfaces]]` | wing, tails, canard: area, span, taper, sweep, position, elastic axis |
@@ -82,6 +81,10 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.10 (additive)
 
 - `aircraft.max_landing_mass_kg` and `aircraft.max_zero_fuel_mass_kg` (kg, each above 0 and not above `mtow_kg`): with them and `speeds.max_operating_altitude_m`, `alder gust` computes the flight profile alleviation factor Fg of 14 CFR 25.341(a)(6). Without them ALDER warns and uses Fg = 1 (the maximum landing mass may also come from a `mass.conditions` entry whose name contains "landing").
+
+## Changes in 0.11 (additive)
+
+- `aircraft.cert_basis = "plugin"` and `[[plugins]]`: each entry gives a plugin `id` and exact `version`, optionally the content `sha256` to pin, the `envelope` id to use for V-n, and `params` (overrides of the plugin's parameters, in each parameter's own unit, within its range). `alder vn` and `alder loads` then take the limit load factors and gust velocities from the plugin's envelope, label every point with the plugin, its version and clause citation, and report failed plugin checks as errors. The plugin is searched in `<contract folder>/plugins`, the folders in `ALDER_PLUGIN_PATH`, then `~/.alder/plugins`. `cert_amendment` is not required for `plugin`. See [Plugin system](src/plugins/design.md).
 
 ## Start a file, get the schema
 

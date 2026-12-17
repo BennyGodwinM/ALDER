@@ -13,15 +13,13 @@ use crate::PLUGIN_API;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Aircraft inputs an expression may use, with their units. Values come from the contract.
-pub const INPUTS: [(&str, &str); 10] = [
+pub const INPUTS: [(&str, &str); 8] = [
     ("mtow_kg", "kg"),
     ("wing_area_m2", "m^2"),
     ("wing_span_m", "m"),
     ("vc_eas_ms", "m/s"),
     ("vd_eas_ms", "m/s"),
     ("vs1_eas_ms", "m/s"),
-    ("n_pos_limit", "1"),
-    ("n_neg_limit", "1"),
     ("cl_max_clean", "1"),
     ("cl_alpha_per_rad", "1"),
 ];

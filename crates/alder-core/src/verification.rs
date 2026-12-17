@@ -48,6 +48,11 @@ fn first_section(clause: &str) -> Option<&str> {
 
 /// The recorded check for the first section named in `clause`, if there is one.
 pub fn lookup(clause: &str) -> Option<Verification> {
+    // Plugin-declared clauses are never page-checked by ALDER, whatever section numbers their
+    // citation text happens to contain.
+    if clause.trim_start().starts_with("plugin ") {
+        return None;
+    }
     let (document, pages) = match first_section(clause)? {
         "23.333" | "23.335" | "23.337" | "23.341" | "23.345" => {
             (CFR23, "PDF pp. 44-45 (printed 220-221)")
@@ -124,5 +129,6 @@ mod tests {
             g.document.contains("Part 25") && g.pages.contains("428") && g.pages.contains("45")
         );
         assert!(lookup("O. Schrenk, NACA TM 948").is_none());
+        assert!(lookup("plugin com.x.y 1.0.0 clause 4.1: tailoring of 23.337(a)").is_none());
     }
 }

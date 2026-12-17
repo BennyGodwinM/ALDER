@@ -6,6 +6,7 @@
 pub mod expr;
 pub mod load;
 pub mod model;
+pub mod runtime;
 pub mod scaffold;
 pub mod units;
 pub mod validate;
