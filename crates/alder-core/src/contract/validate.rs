@@ -887,7 +887,11 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                         "'{}' is not a wing{}; only wing modes{} are supported",
                         sf.name,
                         if antisym { " or vertical tail" } else { "" },
-                        if antisym { " and vertical tail modes" } else { "" }
+                        if antisym {
+                            " and vertical tail modes"
+                        } else {
+                            ""
+                        }
                     ),
                     if antisym {
                         "Tabulate antisymmetric modes on the wing or the vertical tail surface."

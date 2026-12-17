@@ -931,7 +931,7 @@ fn gust_lateral_cmd(
     let errors = print_issues(&r.issues);
     println!("{}", r.clause_set);
     println!(
-        "Fg at sea level {:.4} (Zmo {:.0} m); lateral gust on the vertical tail, sway and yaw model ({})",
+        "Fg at sea level {:.4} (Zmo {:.0} m); lateral gust on the vertical tail and wing, sway, yaw and roll model ({})",
         r.fg_sea_level,
         r.zmo_m,
         if r.unsteady {
@@ -973,7 +973,14 @@ fn gust_lateral_cmd(
         for m in &r.multi_axis {
             println!(
                 "  {:<16} {:<3} {:>5.1}  {:<17} {:>10.4e} {:>14.4e} {:>14.4e} {}",
-                m.condition, m.label, m.v_eas_ms, m.quantity, m.vertical, m.lateral, m.combined, m.unit
+                m.condition,
+                m.label,
+                m.v_eas_ms,
+                m.quantity,
+                m.vertical,
+                m.lateral,
+                m.combined,
+                m.unit
             );
         }
     }

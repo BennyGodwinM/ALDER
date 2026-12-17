@@ -673,13 +673,17 @@ fn expm(m: &[f64], d: usize) -> Vec<f64> {
         result[i * d + i] = 1.0;
         term[i * d + i] = 1.0;
     }
-    for k in 1..=20 {
+    for k in 1..=24 {
         term = matmul(&term, &ms, d);
         for x in term.iter_mut() {
             *x /= k as f64;
         }
         for (r, t) in result.iter_mut().zip(term.iter()) {
             *r += t;
+        }
+        // The terms shrink at least geometrically once k exceeds the scaled norm (<= 0.5).
+        if k >= 3 && term.iter().all(|t| t.abs() < 1e-17) {
+            break;
         }
     }
     for _ in 0..s {

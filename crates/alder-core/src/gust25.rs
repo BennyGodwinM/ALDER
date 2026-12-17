@@ -273,7 +273,12 @@ fn modes_for<'a>(c: &'a Contract, condition: &str) -> Option<&'a crate::contract
         .iter()
         .filter(sym)
         .find(|m| m.condition.as_deref() == Some(condition))
-        .or_else(|| c.flexible.iter().filter(sym).find(|m| m.condition.is_none()))
+        .or_else(|| {
+            c.flexible
+                .iter()
+                .filter(sym)
+                .find(|m| m.condition.is_none())
+        })
 }
 
 /// Mass of the spanwise-distributed wing items at each strip, one wing (kg).

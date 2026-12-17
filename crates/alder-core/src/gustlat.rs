@@ -30,8 +30,8 @@ use crate::atmosphere::isa;
 use crate::contract::{Contract, Issue, SurfaceKind};
 use crate::gust25::{fg_at, flight_profile, uds_fps};
 use crate::gustdyn::{
-    self, GenCoord, GenGroup, GenInputs, GenOutKind, GenOutput, GenStrip, ModeData, Model, Planform,
-    KUESSNER, WAGNER,
+    self, GenCoord, GenGroup, GenInputs, GenOutKind, GenOutput, GenStrip, ModeData, Model,
+    Planform, KUESSNER, WAGNER,
 };
 use crate::loading::{conditions, Condition};
 use crate::tail::{helmbold_slope, inertias};
@@ -39,7 +39,7 @@ use crate::units::*;
 use crate::vn::{err, warn, PointKind};
 use crate::vn25::uref_fps;
 
-pub const CLAUSE_SET: &str = "14 CFR 25.341(a) lateral discrete gust (14 CFR edition of 1 Jan 2017): 1-cosine gust on a airplane in sway, yaw and roll with the vertical tail and wing loaded by indicial unsteady lift; preliminary, not a 25.341 compliance method";
+pub const CLAUSE_SET: &str = "14 CFR 25.341(a) lateral discrete gust (14 CFR edition of 1 Jan 2017): 1-cosine gust on an airplane in sway, yaw and roll with the vertical tail and wing loaded by indicial unsteady lift; preliminary, not a 25.341 compliance method";
 
 /// Strips along the height of the vertical tail.
 pub const FIN_STRIPS: usize = 10;
@@ -781,7 +781,12 @@ fn compute_with(c: &Contract, unsteady: bool, multi_axis: bool) -> Result<LatRes
             };
             for (vname, lname, quantity, unit) in [
                 ("root_shear", "wing_root_shear", "wing_root_shear", "N"),
-                ("root_bending", "wing_root_bending", "wing_root_bending", "N m"),
+                (
+                    "root_bending",
+                    "wing_root_bending",
+                    "wing_root_bending",
+                    "N m",
+                ),
             ] {
                 let v = vr.channels.iter().find(|ch| ch.flexible.name == vname);
                 let l = lr.channels.iter().find(|ch| ch.result.name == lname);
@@ -801,7 +806,7 @@ fn compute_with(c: &Contract, unsteady: bool, multi_axis: bool) -> Result<LatRes
             }
         }
         let wing_engines = c.propulsion.iter().any(|p| p.position_m[1].abs() >= 1.0);
-        assumptions.push(format!("Multi-axis gust, 25.341(c) and AC 25.341-1 para 6.2.4.2: the separately tuned vertical and lateral limit increments of the wing root loads (the vertical one from `alder gust`'s model of the same wing, rigid or with the symmetric modes) are combined as 0.85 sqrt(L_V^2 + L_L^2) and added to the 1 g load. Each is taken at its own governing altitude and gradient, as the AC allows. 25.341(c) applies to the engine mounts, pylons and wing supporting structure of airplanes with wing-mounted engines; {}. The round-the-clock gust of para 6.2.3 (a single gust at any angle, with the same gradient and start for both components) is not computed.", if wing_engines { "this contract has engines off the centreline" } else { "no engine is more than 1 m off the centreline in this contract, so the combination is shown for information" }));
+        assumptions.push(format!("Multi-axis gust, 25.341(c) and AC 25.341-1 para 6.2.4.2: the separately tuned vertical and lateral limit increments of the wing root loads (the vertical one from `alder gust`'s model of the same wing, rigid or with the symmetric modes) are combined as 0.85 sqrt(L_V^2 + L_L^2) and added to the 1 g load. Each is taken at its own governing altitude and gradient, as the AC allows. 25.341(c) applies to the engine mounts, pylons and wing supporting structure of airplanes with wing-mounted engines; {}. The vertical gust of 25.341(a) is analysed separately and may govern, because 0.85 sqrt(L_V^2 + L_L^2) can be smaller than L_V. The round-the-clock gust of para 6.2.3 (a single gust at any angle, with the same gradient and start for both components) is not computed.", if wing_engines { "this contract has engines off the centreline" } else { "no engine is more than 1 m off the centreline in this contract, so the combination is shown for information" }));
     }
     Ok(LatResult {
         multi_axis: multi,
@@ -1122,7 +1127,8 @@ mod tests {
     }
 
     #[test]
-    fn a_stiff_antisymmetric_wing_mode_approaches_the_rigid_roll_response_and_a_soft_one_does_not() {
+    fn a_stiff_antisymmetric_wing_mode_approaches_the_rigid_roll_response_and_a_soft_one_does_not()
+    {
         let strips = gustdyn::STRIPS;
         let phi: Vec<f64> = (0..strips)
             .map(|k| {
