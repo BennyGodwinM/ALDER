@@ -93,9 +93,34 @@ pub fn shape_at(eta_tab: &[f64], phi_tab: &[f64], n: usize) -> Vec<f64> {
         .collect()
 }
 
+/// Rigid pitch and the horizontal tail added to the symmetric model. The wing strips and the tail strips see
+/// the pitch angle `theta` (nose up) as an angle of attack and the pitch rate as a vertical velocity at their
+/// distance behind the CG; the tail sees the gust later than the wing (the time to fly the distance between
+/// them) reduced by the downwash `d(epsilon)/d(alpha)` of the wing, which is quasi-steady (no downwash lag).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PitchTail {
+    pub iyy_kgm2: f64,
+    /// Distance of each wing strip's aerodynamic centre aft of the CG (m), `STRIPS` values.
+    pub wing_arm_m: Vec<f64>,
+    /// Aerodynamic centre of the wing aft of the CG (m), the gust reference point.
+    pub wing_ac_arm_m: f64,
+    pub tail: Planform,
+    /// Distance of the tail root leading edge aft of the CG (m) and the leading edge sweep (rad).
+    pub tail_root_le_arm_m: f64,
+    pub tail_sweep_le_rad: f64,
+    /// Tail lift-curve slope per radian with the dynamic pressure ratio included.
+    pub tail_a_per_rad: f64,
+    pub downwash_gradient: f64,
+}
+
+/// Strips over the semi-span of the horizontal tail.
+pub const TAIL_STRIPS: usize = 10;
+
 /// Airplane and flight condition for the dynamic model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DynInputs {
+    /// Rigid pitch and the horizontal tail; `None`: heave and the wing only.
+    pub pitch: Option<PitchTail>,
     pub mass_kg: f64,
     pub planform: Planform,
     pub a_per_rad: f64,
@@ -570,17 +595,32 @@ pub fn build(inp: &DynInputs) -> Model {
     let eta = p.eta();
     let chord: Vec<f64> = eta.iter().map(|&e| p.chord(e)).collect();
     let ypos: Vec<f64> = eta.iter().map(|&e| e * 0.5 * p.span_m).collect();
+    // Coordinates: heave, then the pitch angle when there is one, then the elastic modes.
+    let off = if inp.pitch.is_some() { 1 } else { 0 };
+    let nc = 1 + off + inp.modes.len();
     // The whole-airplane lift-curve slope is spread in proportion to chord, so the strips add up to S a.
     let strips: Vec<GenStrip> = (0..STRIPS)
         .map(|k| {
-            let mut shape = vec![1.0];
-            shape.extend(inp.modes.iter().map(|m| m.phi[k]));
+            let mut shape = vec![0.0; nc];
+            let mut angle = vec![0.0; nc];
+            shape[0] = 1.0;
+            if let Some(pt) = &inp.pitch {
+                shape[1] = -pt.wing_arm_m[k];
+                angle[1] = -1.0;
+            }
+            for (j, m) in inp.modes.iter().enumerate() {
+                shape[1 + off + j] = m.phi[k];
+            }
             GenStrip {
                 width_m: w,
                 chord_m: chord[k],
                 shape,
                 wash_shape: None,
-                angle: Vec::new(),
+                angle: if inp.pitch.is_some() {
+                    angle
+                } else {
+                    Vec::new()
+                },
                 mass_kg: inp.wing_mass_per_strip_kg.as_ref().map_or(0.0, |m| m[k]),
             }
         })
@@ -590,6 +630,13 @@ pub fn build(inp: &DynInputs) -> Model {
         freq_hz: 0.0,
         zeta: 0.0,
     }];
+    if let Some(pt) = &inp.pitch {
+        coords.push(GenCoord {
+            mass: pt.iyy_kgm2,
+            freq_hz: 0.0,
+            zeta: 0.0,
+        });
+    }
     coords.extend(inp.modes.iter().map(|m| GenCoord {
         mass: m.generalised_mass_kg,
         freq_hz: m.frequency_hz,
@@ -623,17 +670,86 @@ pub fn build(inp: &DynInputs) -> Model {
             },
         });
     }
+    let mut groups = vec![GenGroup {
+        a_per_rad: inp.a_per_rad,
+        gust_gain: 1.0,
+        delay_s: 0.0,
+        unsteady: inp.unsteady,
+        strips,
+    }];
+    if let Some(pt) = &inp.pitch {
+        let tp = &pt.tail;
+        let e = pt.downwash_gradient;
+        let n = TAIL_STRIPS;
+        let teta: Vec<f64> = (0..n).map(|k| (k as f64 + 0.5) / n as f64).collect();
+        let tchord: Vec<f64> = teta.iter().map(|&x| tp.chord(x)).collect();
+        let ty: Vec<f64> = teta.iter().map(|&x| x * 0.5 * tp.span_m).collect();
+        let arm: Vec<f64> = (0..n)
+            .map(|k| pt.tail_root_le_arm_m + ty[k] * pt.tail_sweep_le_rad.tan() + 0.25 * tchord[k])
+            .collect();
+        let tstrips: Vec<GenStrip> = (0..n)
+            .map(|k| {
+                let mut shape = vec![0.0; nc];
+                let mut wash = vec![0.0; nc];
+                let mut angle = vec![0.0; nc];
+                shape[0] = 1.0;
+                shape[1] = -arm[k];
+                // the wing's downwash is quasi-steady: the tail sees (1 - e) of the heave and angle terms
+                wash[0] = 1.0 - e;
+                wash[1] = -arm[k];
+                angle[1] = -(1.0 - e);
+                GenStrip {
+                    width_m: tp.span_m / n as f64,
+                    chord_m: tchord[k],
+                    shape,
+                    wash_shape: Some(wash),
+                    angle,
+                    mass_kg: 0.0,
+                }
+            })
+            .collect();
+        // the tail meets the gust after it has passed the wing's aerodynamic centre
+        let delay =
+            ((arm.iter().sum::<f64>() / n as f64) - pt.wing_ac_arm_m).max(0.0) / inp.v_tas_ms;
+        groups.push(GenGroup {
+            a_per_rad: pt.tail_a_per_rad,
+            gust_gain: 1.0 - e,
+            delay_s: if inp.unsteady { delay } else { 0.0 },
+            unsteady: inp.unsteady,
+            strips: tstrips,
+        });
+        outputs.push(GenOutput {
+            name: "pitch_accel",
+            unit: "rad/s2",
+            kind: GenOutKind::CoordAcc {
+                coord: 1,
+                scale: 1.0,
+            },
+        });
+        outputs.push(GenOutput {
+            name: "tail_load",
+            unit: "N",
+            kind: GenOutKind::Strips {
+                group: 1,
+                lift_w: vec![1.0; n],
+                mass_w: vec![0.0; n],
+            },
+        });
+        outputs.push(GenOutput {
+            name: "tail_bending",
+            unit: "N m",
+            kind: GenOutKind::Strips {
+                group: 1,
+                lift_w: ty.iter().map(|y| 0.5 * y).collect(),
+                mass_w: vec![0.0; n],
+            },
+        });
+    }
     build_general(&GenInputs {
         rho_kgm3: inp.rho_kgm3,
         v_tas_ms: inp.v_tas_ms,
         coords,
-        groups: vec![GenGroup {
-            a_per_rad: inp.a_per_rad,
-            gust_gain: 1.0,
-            delay_s: 0.0,
-            unsteady: inp.unsteady,
-            strips,
-        }],
+        groups,
         outputs,
     })
 }
@@ -957,6 +1073,7 @@ mod tests {
 
     fn base(modes: Vec<ModeData>, with_mass: bool) -> DynInputs {
         DynInputs {
+            pitch: None,
             mass_kg: 20_000.0,
             planform: Planform {
                 area_m2: 55.0,
@@ -1260,5 +1377,81 @@ mod tests {
         let k = STRIPS / 4; // eta 0.2625: 0.0 + (0.1625/0.4) * 2.0
         close(s[k], 0.8125, 1e-12);
         close(s[STRIPS - 1], 2.0, 1e-12);
+    }
+
+    #[test]
+    fn heave_pitch_and_tail_agree_with_a_direct_rk4_of_the_strip_forces() {
+        // Independent check (quasi-steady, so the gust is everywhere at once): heave and pitch of the rigid
+        // airplane, rectangular wing 1 m ahead of the CG, rectangular tail 11 m behind it with 35 % downwash (statically stable).
+        let (a_w_arm, a_t_arm, e) = (-1.0, 11.0, 0.35);
+        let (iyy, a_tail) = (600_000.0, 5.0);
+        let tail = Planform {
+            area_m2: 20.0,
+            span_m: 10.0,
+            taper: 1.0,
+        };
+        let mut inp = base(Vec::new(), false);
+        let c_t = tail.area_m2 / tail.span_m;
+        inp.pitch = Some(PitchTail {
+            iyy_kgm2: iyy,
+            wing_arm_m: vec![a_w_arm; STRIPS],
+            wing_ac_arm_m: a_w_arm,
+            tail: tail.clone(),
+            tail_root_le_arm_m: a_t_arm - 0.25 * c_t,
+            tail_sweep_le_rad: 0.0,
+            tail_a_per_rad: a_tail,
+            downwash_gradient: e,
+        });
+        let model = build(&inp);
+        let (h_ft, uds, v) = (70.0, 9.0, inp.v_tas_ms);
+        let pk = respond(&model, uds, v, h_ft);
+        let h = ft_to_m(h_ft);
+        let rho = inp.rho_kgm3;
+        let kw = 0.5 * rho * v * inp.a_per_rad * inp.planform.area_m2;
+        let kt = 0.5 * rho * v * a_tail * tail.area_m2;
+        let f = |t: f64, x: [f64; 4]| -> ([f64; 4], [f64; 3]) {
+            let u = gust_u(uds, v, h, t);
+            let fw = kw * (u - x[2] + a_w_arm * x[3] + v * x[1]);
+            let ft = kt * ((1.0 - e) * (u - x[2] + v * x[1]) + a_t_arm * x[3]);
+            let az = (fw + ft) / inp.mass_kg;
+            let ath = (fw * (-a_w_arm) + ft * (-a_t_arm)) / iyy;
+            ([x[2], x[3], az, ath], [az / G0, ath, ft])
+        };
+        let t_end = 2.0 * h / v + 12.0;
+        let n = 100_000;
+        let dt = t_end / n as f64;
+        let mut x = [0.0; 4];
+        let (mut bmax, mut bmin) = ([f64::MIN; 3], [f64::MAX; 3]);
+        for i in 0..n {
+            let t = i as f64 * dt;
+            let k1 = f(t, x).0;
+            let xs = |k: &[f64; 4], s: f64| {
+                let mut y = x;
+                for j in 0..4 {
+                    y[j] += s * k[j];
+                }
+                y
+            };
+            let k2 = f(t + dt / 2.0, xs(&k1, dt / 2.0)).0;
+            let k3 = f(t + dt / 2.0, xs(&k2, dt / 2.0)).0;
+            let k4 = f(t + dt, xs(&k3, dt)).0;
+            for j in 0..4 {
+                x[j] += dt / 6.0 * (k1[j] + 2.0 * k2[j] + 2.0 * k3[j] + k4[j]);
+            }
+            let o = f(t + dt, x).1;
+            for j in 0..3 {
+                bmax[j] = bmax[j].max(o[j]);
+                bmin[j] = bmin[j].min(o[j]);
+            }
+        }
+        let idx = |name: &str| model.outputs.iter().position(|o| o.name == name).unwrap();
+        for (j, name) in ["n_cg", "pitch_accel", "tail_load"].iter().enumerate() {
+            let scale = bmax[j].abs().max(bmin[j].abs());
+            close(pk.max[idx(name)], bmax[j], 4e-3 * scale);
+            close(pk.min[idx(name)], bmin[j], 4e-3 * scale);
+        }
+        // and the pitch and tail change the heave response (the test is not degenerate)
+        let heave_only = respond(&build(&base(Vec::new(), false)), uds, v, h_ft).max[0];
+        assert!((pk.max[0] - heave_only).abs() > 1e-3 * heave_only);
     }
 }

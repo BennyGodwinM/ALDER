@@ -353,11 +353,106 @@ pub(crate) struct DynSetup<'a> {
     pub unsteady: bool,
 }
 
+/// Rigid pitch and the horizontal tail for one loading condition from `[longitudinal]`, or `None` (with a
+/// reason in `issues`) when the data do not allow it.
+fn pitch_tail(
+    c: &Contract,
+    lg: &crate::contract::Longitudinal,
+    cond: &crate::loading::Condition,
+    wing: &crate::contract::Surface,
+    a_wing: f64,
+    issues: &mut Vec<Issue>,
+    warned_iyy: &mut bool,
+) -> Option<gustdyn::PitchTail> {
+    use crate::tail::{helmbold_slope, inertias, x_ac_horizontal};
+    let ht = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail)?;
+    let x_cg = cond.cg_m[0];
+    let ar_w = wing.span_m * wing.span_m / wing.area_m2;
+    let e = lg
+        .downwash_gradient
+        .unwrap_or_else(|| (2.0 * a_wing / (std::f64::consts::PI * ar_w)).min(0.9));
+    let a_t = lg
+        .htail_lift_slope_per_rad
+        .unwrap_or_else(|| helmbold_slope(ht.span_m * ht.span_m / ht.area_m2))
+        * lg.htail_dynamic_pressure_ratio.unwrap_or(1.0);
+    let x_t = x_ac_horizontal(ht).0;
+    let x_w = x_ac_horizontal(wing).0;
+    if x_t <= x_cg {
+        issues.push(err(
+            "surfaces",
+            format!(
+                "the horizontal tail is not aft of the CG in '{}'; its pitch and tail coupling is skipped",
+                cond.name
+            ),
+            "Check the horizontal tail position and the mass CG; x points aft.",
+        ));
+        return None;
+    }
+    // Neutral point of the wing and tail (the body is left out): the model needs positive static stability.
+    let k_t = a_t * (1.0 - e) * ht.area_m2 / (a_wing * wing.area_m2);
+    let x_np = (x_w + k_t * x_t) / (1.0 + k_t);
+    if x_cg >= x_np {
+        issues.push(err(
+            "longitudinal",
+            format!(
+                "in '{}' the CG (x = {x_cg:.2} m) is at or behind the neutral point of the wing and tail (x = {x_np:.2} m): the airplane is statically unstable in this model and the pitch dynamics would diverge; the pitch and tail coupling is skipped",
+                cond.name
+            ),
+            "Check the CG and the tail size, or give the horizontal tail lift-curve slope and downwash gradient.",
+        ));
+        return None;
+    }
+    let iyy = match lg.iyy_kgm2 {
+        Some(x) => x,
+        None => {
+            if !*warned_iyy {
+                *warned_iyy = true;
+                issues.push(warn(
+                    "longitudinal.iyy_kgm2",
+                    "not given: the pitch inertia is summed from the mass items (point masses plus any own inertia), which under-estimates it unless the items carry their own inertia",
+                    "Give longitudinal.iyy_kgm2 from the mass properties model.",
+                ));
+            }
+            inertias(c, cond).0
+        }
+    };
+    let pf = Planform {
+        area_m2: wing.area_m2,
+        span_m: wing.span_m,
+        taper: wing.taper,
+    };
+    let wing_arm: Vec<f64> = pf
+        .eta()
+        .iter()
+        .map(|&eta| {
+            wing.root_le_m[0]
+                + eta * 0.5 * wing.span_m * wing.sweep_le_deg.to_radians().tan()
+                + 0.25 * pf.chord(eta)
+                - x_cg
+        })
+        .collect();
+    Some(gustdyn::PitchTail {
+        iyy_kgm2: iyy,
+        wing_arm_m: wing_arm,
+        wing_ac_arm_m: x_w - x_cg,
+        tail: Planform {
+            area_m2: ht.area_m2,
+            span_m: ht.span_m,
+            taper: ht.taper,
+        },
+        tail_root_le_arm_m: ht.root_le_m[0] - x_cg,
+        tail_sweep_le_rad: ht.sweep_le_deg.to_radians(),
+        tail_a_per_rad: a_t,
+        downwash_gradient: e,
+    })
+}
+
 /// Build the dynamic cases (one per condition and speed point).
 pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) -> Vec<DynCase> {
     let mut out = Vec::new();
     let aero = c.aero.as_ref().expect("vn25 checked aero");
     let mut warned_mass = false;
+    let mut warned_iyy = false;
     for (diag, cond) in st.vn.diagrams.iter().zip(st.conds.iter()) {
         let fm = modes_for(c, &cond.name);
         if fm.is_none() && !st.rigid_if_no_modes {
@@ -407,6 +502,17 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
         let source = fm
             .map(|f| f.source.clone())
             .unwrap_or_else(|| "none (rigid airplane)".to_string());
+        let pitch = c.longitudinal.as_ref().and_then(|lg| {
+            pitch_tail(
+                c,
+                lg,
+                cond,
+                wing,
+                aero.cl_alpha_per_rad,
+                issues,
+                &mut warned_iyy,
+            )
+        });
         let find = |prefix: &str| {
             diag.points
                 .iter()
@@ -438,6 +544,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                         sigma,
                         v_tas_ms: v_tas,
                         inputs: DynInputs {
+                            pitch: pitch.clone(),
                             mass_kg: cond.mass_kg,
                             planform: pf.clone(),
                             a_per_rad: aero.cl_alpha_per_rad,
@@ -467,10 +574,14 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
 pub(crate) fn dynamic_notes(c: &Contract, unsteady: bool, assumptions: &mut Vec<String>) {
     if unsteady {
         assumptions.push("Dynamic analysis: modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, gust applied simultaneously along the span, constant speed. Unsteady aerodynamics by indicial functions (AC 25.341-1 para 7.4.2): the plunge velocity builds lift with the Wagner function and the gust with the Kuessner function, both as R. T. Jones' two-exponential approximations in semichords travelled, with the lag rates taken at the semi mean aerodynamic chord for every strip, and the apparent mass pi rho b^2 per unit span. These are two-dimensional functions scaled to the whole-airplane lift-curve slope (no aspect ratio, sweep or Mach number effect on the lag) and stand in for the three-dimensional unsteady panel method the AC prefers. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
-        assumptions.push("Dynamic analysis NOT modelled: three-dimensional unsteady aerodynamics, gust penetration delay along the wing and to the tail, rigid pitch, tail, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341 requires all significant degrees of freedom, so this is a wing-only analysis, not a compliance method.".into());
+        if c.longitudinal.is_some() {
+            assumptions.push("Pitch and tail (`[longitudinal]`): rigid pitch about the CG (inertia from `longitudinal.iyy_kgm2` or the mass items) and the horizontal tail in 10 strips with the same indicial lift; the pitch angle and rate act on the wing and tail strips at their distance from the CG, the tail meets the gust after the wing's aerodynamic centre (AC 25.341-1 para 7.4.3) and sees the wing's downwash as a quasi-steady fraction `d(epsilon)/d(alpha)` of the heave and angle terms (no downwash lag, default `2a/(pi AR)` of the wing, flagged). The airplane must be statically stable on the wing and tail alone (body moments left out); an unstable condition is skipped with an error. Extra outputs: pitch acceleration, the net tail load and the bending moment at one tail root. Dynamic analysis NOT modelled: three-dimensional unsteady aerodynamics, downwash lag, the fuselage pitching moment and flexibility, tail flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341 requires all significant degrees of freedom, so this is not a compliance method.".into());
+        } else {
+            assumptions.push("Dynamic analysis NOT modelled: three-dimensional unsteady aerodynamics, gust penetration delay along the wing and to the tail, rigid pitch, tail, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing (add `[longitudinal]` for pitch and the horizontal tail). 25.341 requires all significant degrees of freedom, so this is a wing-only analysis, not a compliance method.".into());
+        }
     } else {
         assumptions.push("Dynamic analysis (quasi-steady): modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, quasi-steady strip lift with the whole-airplane lift-curve slope spread in proportion to chord, gust applied simultaneously along the span, constant speed. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
-        assumptions.push("Dynamic analysis NOT modelled (quasi-steady run): unsteady aerodynamics (lift lag), gust penetration delay along the wing and to the tail, rigid pitch, tail, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341(a)(1) and (b) require unsteady aerodynamics and all significant degrees of freedom, so this is not a compliance method.".into());
+        assumptions.push(format!("Dynamic analysis NOT modelled (quasi-steady run): unsteady aerodynamics (lift lag), gust penetration delay along the wing and to the tail, {}fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341(a)(1) and (b) require unsteady aerodynamics and all significant degrees of freedom, so this is not a compliance method.", if c.longitudinal.is_some() { "(rigid pitch and the horizontal tail of `[longitudinal]` are included, with a quasi-steady downwash,) " } else { "rigid pitch, tail, " }));
     }
     if c.flexible
         .iter()

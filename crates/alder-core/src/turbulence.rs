@@ -341,6 +341,7 @@ mod tests {
 
     fn rigid_inputs() -> DynInputs {
         DynInputs {
+            pitch: None,
             mass_kg: 20_000.0,
             planform: Planform {
                 area_m2: 55.0,

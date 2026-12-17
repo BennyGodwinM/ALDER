@@ -55,9 +55,34 @@ pub struct Contract {
     /// aerodynamic factors of the vertical tail and body that the planform data do not give.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directional: Option<Directional>,
+    /// Pitch and horizontal tail data for the vertical gust analysis. Its presence (an empty table is enough)
+    /// adds the rigid pitch degree of freedom and the horizontal tail to the dynamic model of `alder gust` and
+    /// `alder turbulence`; without it the model is heave and the wing only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub longitudinal: Option<Longitudinal>,
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+}
+
+/// Longitudinal data for the pitch and tail coupling of the vertical gust analysis. Every field is optional; a
+/// missing one is replaced by the stated default and the result says so.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Longitudinal {
+    /// Pitch moment of inertia about the CG (kg m2) for every loading condition. Absent: summed from the mass
+    /// items (point masses plus any own inertia), which under-estimates it unless the items carry their own inertia.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iyy_kgm2: Option<f64>,
+    /// Dynamic pressure at the horizontal tail over the free-stream value. Absent: 1.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub htail_dynamic_pressure_ratio: Option<f64>,
+    /// Downwash gradient `d(epsilon)/d(alpha)` at the horizontal tail. Absent: `2 a / (pi AR)` of the wing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downwash_gradient: Option<f64>,
+    /// Horizontal tail lift-curve slope per radian. Absent: the Helmbold estimate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub htail_lift_slope_per_rad: Option<f64>,
 }
 
 /// Directional (lateral) data for the lateral gust analysis of 25.341. Every field is optional; a missing

@@ -820,6 +820,43 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         }
     }
 
+    // Longitudinal data (pitch and tail coupling of the vertical gust).
+    if let Some(l) = &c.longitudinal {
+        for (n, x, u) in [
+            ("iyy_kgm2", l.iyy_kgm2, "kg m2"),
+            (
+                "htail_dynamic_pressure_ratio",
+                l.htail_dynamic_pressure_ratio,
+                "(ratio)",
+            ),
+            (
+                "htail_lift_slope_per_rad",
+                l.htail_lift_slope_per_rad,
+                "per rad",
+            ),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("longitudinal.{n}"), x, u);
+            }
+        }
+        if let Some(x) = l.downwash_gradient {
+            if !(x.is_finite() && (0.0..1.0).contains(&x)) {
+                v.err(
+                    "longitudinal.downwash_gradient",
+                    format!("must be between 0 and 1, got {x}"),
+                    "Give d(epsilon)/d(alpha) at the horizontal tail, usually 0.3 to 0.6.",
+                );
+            }
+        }
+        if !c.surfaces.iter().any(|s| s.kind == SurfaceKind::Htail) {
+            v.err(
+                "longitudinal",
+                "present but the contract has no horizontal tail",
+                "Add the horizontal tail ([[surfaces]] with kind = \"htail\") or remove [longitudinal].",
+            );
+        }
+    }
+
     // Directional data (lateral gust analysis).
     if let Some(d) = &c.directional {
         for (n, x, u) in [
