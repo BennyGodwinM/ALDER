@@ -108,3 +108,102 @@ fn report_names_the_plugin_and_does_not_claim_verification() {
     assert!(text.contains("have not been verified by ALDER"));
     assert!(!text.contains("checked against the rendered printed page"));
 }
+
+/// A copy of the example project in a temp folder, with `edit(file, text)` applied to each
+/// plugin data file (path relative to the plugin folder).
+fn staged(tag: &str, edit: impl Fn(&str, String) -> String) -> (Contract, PathBuf) {
+    let d = std::env::temp_dir().join(format!("alder-rt-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let pdir = d.join("plugins/example-spec");
+    for f in [
+        "plugin.toml",
+        "data/standard.toml",
+        "data/parameters.toml",
+        "data/factors.toml",
+        "data/envelope.toml",
+        "data/loadcases.toml",
+        "data/checks.toml",
+        "tests/golden.toml",
+    ] {
+        let t = std::fs::read_to_string(root().join("plugins/example-spec").join(f)).unwrap();
+        let dest = pdir.join(f);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::write(dest, edit(f, t)).unwrap();
+    }
+    let (c, p) = contract();
+    let cp = d.join("plugin_light_twin.toml");
+    std::fs::copy(p, &cp).unwrap();
+    (c, cp)
+}
+
+#[test]
+fn plugin_load_case_forces_its_point_into_the_critical_set() {
+    let (c, p) = staged("lc", |f, t| {
+        if f == "data/loadcases.toml" {
+            t.replace("manoeuvre-gust:A", "manoeuvre-gust:C+")
+        } else {
+            t
+        }
+    });
+    let r = compute_vn(&c, &p).unwrap();
+    let pt = r.diagrams[0]
+        .points
+        .iter()
+        .find(|p| p.label == "C+")
+        .unwrap();
+    assert!(pt.governs, "plugin case must be critical");
+    assert!(pt
+        .description
+        .contains("Symmetric pull-up at VA (pullup-va)"));
+    assert!(pt
+        .clause
+        .contains("clause 4.1: EX-STR-001 rev A, section 4.1"));
+    // The wing loads then include that case.
+    let w = alder_core::wing::compute(&c, &r).unwrap();
+    assert!(w.cases.iter().any(|k| k.label.ends_with("/ C+")));
+    std::fs::remove_dir_all(p.parent().unwrap()).ok();
+
+    let (c, p) = staged("lc2", |f, t| {
+        if f == "data/loadcases.toml" {
+            t.replace("manoeuvre-gust:A", "manoeuvre-gust:Z")
+        } else {
+            t
+        }
+    });
+    // an unknown point is already refused by `alder plugin validate`? only its form is checked,
+    // so the run warns instead of failing
+    let r = compute_vn(&c, &p).unwrap();
+    assert!(r.issues.iter().any(|i| i.message.contains("does not have")));
+    std::fs::remove_dir_all(p.parent().unwrap()).ok();
+}
+
+#[test]
+fn plugin_ultimate_factor_applies_unless_the_contract_sets_its_own() {
+    let (mut c, p) = staged("fac", |f, t| {
+        if f == "data/factors.toml" {
+            t.replace("value = 1.5", "value = 1.25")
+        } else {
+            t
+        }
+    });
+    let issues = alder_plugin::runtime::apply_factors(&mut c, &p);
+    assert_eq!(c.structure.as_ref().unwrap().ultimate_factor, 1.25);
+    assert!(issues[0]
+        .message
+        .contains("comes from plugin com.example.str-001"));
+    let r = compute_vn(&c, &p).unwrap();
+    assert_eq!(
+        alder_core::wing::compute(&c, &r).unwrap().ultimate_factor,
+        1.25
+    );
+
+    let (mut c2, _) = staged("fac2", |_, t| t);
+    c2.structure = Some(alder_core::contract::Structure {
+        ultimate_factor: 2.0,
+        materials: vec![],
+    });
+    let issues = alder_plugin::runtime::apply_factors(&mut c2, &p);
+    assert_eq!(c2.structure.unwrap().ultimate_factor, 2.0);
+    assert!(issues[0].message.contains("overrides"));
+    std::fs::remove_dir_all(p.parent().unwrap()).ok();
+}

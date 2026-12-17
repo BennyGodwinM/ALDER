@@ -4,8 +4,8 @@
 > (schema, citations, ids, ranges, load case references, expression parsing and unit checks,
 > golden tests evaluated, compatibility, content hash), and `alder vn` / `alder loads` use a
 > plugin envelope (`cert_basis = "plugin"`). Reports carry a "Plugins used" table (id, version, hash, source documents, trust, licence)
-> and the not-verified statement. `alder plugin test`, `pack` and `install` work. Not yet: plugin load cases, factors, signing,
-> compute modules. See [the design](design.md).
+> and the not-verified statement. `alder plugin test`, `pack` and `install` work. Plugin load cases and the `ultimate` factor take effect in runs. Not yet: other factors,
+> signing, compute modules. See [the design](design.md).
 > The worked example in `examples/plugins/example-spec/` passes the validator. The
 > example is **fictional**: the standard "EX-STR-001" and its numbers do not exist.
 
@@ -39,6 +39,12 @@ override is recorded in the report.
 * **Load cases:** a name, the envelope point or condition, and which outputs to compute
   (`wing_root`, `tail`, `fuselage`, `ground`, `engine`, `roll`, `flaps`). ALDER computes the
   loads; the plugin only chooses and labels the cases.
+
+Two things take effect in a run today. A load case names an envelope point (`envelope.<id>:<point>`,
+points A, D, G, F, E, C+, C-, D+, D-): that point is forced into the critical cases, with the case
+name and citation. A factor with id `ultimate` becomes the ultimate factor on limit loads, unless
+the contract sets its own `[structure].ultimate_factor` different from the 1.5 default (the
+contract wins, with a warning). Other factors are recorded but not yet applied.
 
 ## 5. Add checks
 
