@@ -267,14 +267,17 @@ pub const DEFAULT_DAMPING: f64 = 0.015;
 
 /// Modes for `condition`: the entry named for it, else the one without a condition.
 fn modes_for<'a>(c: &'a Contract, condition: &str) -> Option<&'a crate::contract::FlexibleModel> {
+    use crate::contract::ModeSymmetry;
+    let sym = |m: &&crate::contract::FlexibleModel| m.symmetry == ModeSymmetry::Symmetric;
     c.flexible
         .iter()
+        .filter(sym)
         .find(|m| m.condition.as_deref() == Some(condition))
-        .or_else(|| c.flexible.iter().find(|m| m.condition.is_none()))
+        .or_else(|| c.flexible.iter().filter(sym).find(|m| m.condition.is_none()))
 }
 
 /// Mass of the spanwise-distributed wing items at each strip, one wing (kg).
-fn wing_mass_per_strip(
+pub(crate) fn wing_mass_per_strip(
     c: &Contract,
     item_indices: &[usize],
     wing: &crate::contract::Surface,
@@ -697,7 +700,11 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
             rows.extend(best);
         }
     }
-    let cases = if c.flexible.is_empty() && !keep_cases {
+    let has_modes = c
+        .flexible
+        .iter()
+        .any(|m| m.symmetry == crate::contract::ModeSymmetry::Symmetric);
+    let cases = if !has_modes && !keep_cases {
         Vec::new()
     } else {
         let st = DynSetup {
@@ -712,7 +719,7 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
         };
         dyn_cases(c, &st, &mut issues)
     };
-    let dynamic = if c.flexible.is_empty() {
+    let dynamic = if !has_modes {
         Vec::new()
     } else {
         dynamic_rows(c, &cases, unsteady, &mut assumptions)

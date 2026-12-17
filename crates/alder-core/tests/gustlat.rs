@@ -10,12 +10,12 @@ fn lateral() -> Contract {
 }
 
 #[test]
-fn lateral_example_gives_five_quantities_at_b_c_d_for_every_condition() {
+fn lateral_example_gives_eight_quantities_at_b_c_d_for_every_condition() {
     let r = gustlat::compute(&lateral()).unwrap();
     assert!(r.unsteady);
     assert_eq!(r.rows.len(), 12);
     for w in &r.rows {
-        assert_eq!(w.channels.len(), 5);
+        assert_eq!(w.channels.len(), 8);
         assert!(
             (w.izz_kgm2 - 520_000.0).abs() < 1e-9,
             "directional.izz_kgm2 is used"
@@ -78,6 +78,6 @@ fn quasi_steady_run_reports_itself_and_json_lists_every_channel() {
     assert!(!r.unsteady);
     let j: serde_json::Value = serde_json::from_str(&gustlat::to_json(&r)).unwrap();
     assert_eq!(j["rows"].as_array().unwrap().len(), 12);
-    assert_eq!(j["rows"][0]["channels"].as_array().unwrap().len(), 5);
+    assert_eq!(j["rows"][0]["channels"].as_array().unwrap().len(), 8);
     assert_eq!(j["unsteady"], false);
 }
