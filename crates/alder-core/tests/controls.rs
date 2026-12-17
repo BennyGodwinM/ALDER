@@ -189,3 +189,170 @@ fn json_round_trips_the_numbers() {
     );
     assert!(v["not_modelled"].as_array().unwrap().len() >= 5);
 }
+
+// ---- Appendix A to Part 23 (A23.11) ----
+
+use alder_core::contract::{Category, ControlSurface};
+use alder_core::controls::{appendix_a_misfits, average_loading_psf};
+
+const PSF: f64 = 4.448_221_615_260_5 / (0.3048 * 0.3048);
+
+/// The example twin turned into a single-engine airplane that meets A23.1.
+fn single() -> Contract {
+    let mut c = twin();
+    c.propulsion.truncate(1);
+    for s in &mut c.surfaces {
+        match s.name.as_str() {
+            "wing" => s.span_m = 10.5, // AR 6.5
+            "htail" => s.span_m = 3.6, // AR 3.6, mean chord 1.0 m
+            "vtail" => {
+                s.area_m2 = 1.6; // 9.4 % of the wing
+                s.span_m = 1.6; // AR 1.6
+            }
+            _ => {}
+        }
+    }
+    c.control_surfaces.push(ControlSurface {
+        name: "flap".into(),
+        kind: ControlKind::Flap,
+        parent: "wing".into(),
+        area_m2: 1.2,
+        mean_chord_m: 0.3,
+        count: 2,
+        mass_kg: None,
+        cn: None,
+    });
+    c
+}
+
+#[test]
+fn figure_a5_and_a6_formulas_and_floor() {
+    // Figure A5: vertical tail, sqrt branch below 47 and linear above, 3.66 sqrt(47) = 0.534 x 47.
+    assert!(
+        (average_loading_psf(ControlKind::Rudder, true, 30.0, None) - 3.66 * 30f64.sqrt()).abs()
+            < 1e-12
+    );
+    assert!(
+        (average_loading_psf(ControlKind::Rudder, true, 80.0, None) - 0.534 * 80.0).abs() < 1e-12
+    );
+    assert!((3.66 * 47f64.sqrt() - 0.534 * 47.0).abs() < 0.02);
+    // Horizontal tail 4.8 + 0.534 x.
+    assert!(
+        (average_loading_psf(ControlKind::Elevator, false, 80.0, None) - (4.8 + 0.534 * 80.0))
+            .abs()
+            < 1e-12
+    );
+    // Figure A6: aileron .466 x, flap .64 x (Cn/1.6), tab .78 x (Cn/.80).
+    assert!((average_loading_psf(ControlKind::Aileron, false, 100.0, None) - 46.6).abs() < 1e-12);
+    assert!((average_loading_psf(ControlKind::Flap, false, 100.0, None) - 64.0).abs() < 1e-12);
+    assert!((average_loading_psf(ControlKind::Flap, false, 100.0, Some(1.2)) - 48.0).abs() < 1e-12);
+    assert!((average_loading_psf(ControlKind::Tab, false, 100.0, None) - 78.0).abs() < 1e-12);
+    // The graphs stop at 12 lb/ft2.
+    assert_eq!(
+        average_loading_psf(ControlKind::Aileron, false, 10.0, None),
+        12.0
+    );
+}
+
+#[test]
+fn twin_does_not_meet_a23_1_and_says_why() {
+    let c = twin();
+    let why = appendix_a_misfits(&c);
+    assert!(why.iter().any(|w| w.contains("single engine")));
+    assert!(why.iter().any(|w| w.contains("wing aspect ratio")));
+    let r = compute(&c).unwrap();
+    assert!(r.appendix_a.is_none());
+    assert!(r.appendix_a_note.unwrap().contains("does not apply"));
+    // Part 25 has no Appendix A.
+    assert!(compute(&transport()).unwrap().appendix_a_note.is_none());
+}
+
+#[test]
+fn elevator_loads_follow_the_parabolic_and_figure_a7_distributions() {
+    let c = single();
+    assert!(
+        appendix_a_misfits(&c).is_empty(),
+        "{:?}",
+        appendix_a_misfits(&c)
+    );
+    let r = compute(&c).unwrap();
+    let a = r.appendix_a.as_ref().unwrap();
+    assert_eq!(a.n1, 3.8);
+    let ws = 2000.0 * 9.80665 / 17.0 / PSF;
+    assert!((a.ws_psf - ws).abs() < 1e-9);
+    let x = 3.8 * ws;
+    let w = (4.8 + 0.534 * x) * PSF; // Pa
+    let (s, cf, e) = (0.55, 0.30, 0.30);
+    let rows: Vec<_> = a.cases.iter().filter(|k| k.surface == "elevator").collect();
+    assert_eq!(rows.len(), 3);
+    let par = rows.iter().find(|k| k.case.contains("parabolic")).unwrap();
+    assert!((par.force_n - w * s).abs() < 1e-6);
+    assert!((par.hinge_moment_nm.unwrap() - w * s * cf / 4.0).abs() < 1e-6);
+    // d' = 0: P2 = 2 w (E - 1); load P2 S/2, hinge moment P2 S cf / 6.
+    let a0 = rows.iter().find(|k| k.case.contains("d' = 0.0")).unwrap();
+    let p2 = 2.0 * w * (e - 1.0);
+    assert!((a0.force_n - p2 * s / 2.0).abs() < 1e-6);
+    assert!((a0.hinge_moment_nm.unwrap() - p2 * s * cf / 6.0).abs() < 1e-6);
+    let a5 = rows.iter().find(|k| k.case.contains("d' = 0.5")).unwrap();
+    assert!((a5.force_n - 2.0 * w * (0.8) * s / 2.0).abs() < 1e-6);
+    // The parabolic and Figure A7 distributions put the load centre where they should: the
+    // parabolic one a quarter chord aft of the hinge.
+    assert!((par.hinge_moment_nm.unwrap() / par.force_n - cf / 4.0).abs() < 1e-12);
+}
+
+#[test]
+fn figure_a7_distribution_is_consistent_with_its_own_equations() {
+    // Numerical check of P1 and P2: pressure P1 at the leading edge, P2 at the elevator leading edge,
+    // zero at the trailing edge integrates to w c and has its centre at d' c (unit chord, w = 1).
+    for &(e, d) in &[(0.3, 0.25), (0.4, 0.1), (0.25, 0.5), (0.35, 0.0)] {
+        let p1 = 2.0 * (2.0 - e - 3.0 * d) / (1.0 - e);
+        let p2 = 2.0 * (3.0 * d + e - 1.0);
+        let n = 20_000;
+        let (mut f, mut m) = (0.0, 0.0);
+        for i in 0..n {
+            let x = (i as f64 + 0.5) / n as f64;
+            let p = if x < 1.0 - e {
+                p1 + (p2 - p1) * x / (1.0 - e)
+            } else {
+                p2 * (1.0 - x) / e
+            };
+            f += p / n as f64;
+            m += p * x / n as f64;
+        }
+        assert!((f - 1.0).abs() < 1e-6, "force {f}");
+        assert!((m / f - d).abs() < 1e-6, "centre {}", m / f);
+    }
+}
+
+#[test]
+fn rudder_aileron_flap_use_the_right_curves_and_acrobatic_adds_the_unsymmetrical_case() {
+    let mut c = single();
+    let r = compute(&c).unwrap();
+    let a = r.appendix_a.as_ref().unwrap();
+    let x = 3.8 * a.ws_psf;
+    let rud = a.cases.iter().find(|k| k.surface == "rudder").unwrap();
+    assert!((rud.w_bar_pa - 0.534 * x * PSF).abs() < 1e-6); // x > 47: linear branch
+    let ail = a.cases.iter().find(|k| k.surface == "aileron").unwrap();
+    assert!((ail.force_n - 0.466 * x * PSF * 0.55).abs() < 1e-6);
+    assert!(ail.hinge_moment_nm.is_none());
+    let flap = a.cases.iter().find(|k| k.surface == "flap").unwrap();
+    assert!((flap.force_n - 0.64 * x * PSF * 1.2).abs() < 1e-6);
+    // Utility category: n1 = 4.4.
+    c.aircraft.category = Category::GaUtility;
+    assert_eq!(compute(&c).unwrap().appendix_a.unwrap().n1, 4.4);
+    // Acrobatic: n1 = 6.0 and the 50 percent other-side elevator case (A23.11(c)(2)).
+    c.aircraft.category = Category::GaAerobatic;
+    let a = compute(&c).unwrap().appendix_a.unwrap();
+    assert_eq!(a.n1, 6.0);
+    let un = a
+        .cases
+        .iter()
+        .find(|k| k.case.contains("acrobatic unsymmetrical"))
+        .unwrap();
+    let par = a
+        .cases
+        .iter()
+        .find(|k| k.surface == "elevator" && k.case.contains("parabolic"))
+        .unwrap();
+    assert!((un.force_n - 0.5 * par.force_n).abs() < 1e-9);
+}
