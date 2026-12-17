@@ -797,7 +797,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                 ),
                 None => v.warn(
                     format!("{q}.damping_ratio"),
-                    "absent: 0.02 is assumed",
+                    "absent: 0.015 of critical is assumed (AC 25.341-1 para 7.3)",
                     "Give the measured or analysed critical damping ratio; the assumed value is flagged estimated in results.",
                 ),
                 _ => {}

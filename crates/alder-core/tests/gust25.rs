@@ -85,7 +85,7 @@ fn flexible_example() -> Contract {
 fn flexible_example_validates_and_gives_dynamic_rows() {
     let c = flexible_example();
     assert!(validate(&c).iter().all(|i| i.severity != Severity::Error));
-    let r = gust25::compute(&c).unwrap();
+    let r = gust25::compute_quasi_steady(&c).unwrap();
     // 4 conditions x B, C, D, each with load factor, root shear and root bending.
     assert_eq!(r.dynamic.len(), 12);
     for d in &r.dynamic {

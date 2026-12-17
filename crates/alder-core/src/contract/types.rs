@@ -650,7 +650,7 @@ pub struct FlexibleModel {
 pub struct ElasticMode {
     pub name: String,
     pub frequency_hz: f64,
-    /// Critical damping ratio; absent means 0.02, flagged as an estimate.
+    /// Critical damping ratio; absent means 0.015 (AC 25.341-1 para 7.3: structural damping 0.03), flagged as an estimate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damping_ratio: Option<f64>,
     pub generalised_mass_kg: f64,
