@@ -1,0 +1,515 @@
+//! Discrete gust of 14 CFR 25.341(a) on a rigid airplane (heave only).
+//!
+//! Source: 14 CFR Part 25, 1 Jan 2017 edition, printed p. 428 (govinfo PDF p. 45), read from the
+//! rendered page: the 1-cosine shape `U = Uds/2 [1 - cos(pi s/H)]` for `0 <= s <= 2H` (a)(2), a
+//! sufficient number of gradient distances `H` from 30 to 350 ft (a)(3), the design gust velocity
+//! `Uds = Uref Fg (H/350)^(1/6)` (a)(4), Uref (a)(5) (this is `vn25::uref_fps`) and the flight
+//! profile alleviation factor `Fg = 0.5 (Fgz + Fgm)` (a)(6) with `Fgz = 1 - Zmo/250000`,
+//! `Fgm = sqrt(R2 tan(pi R1/4))`, `R1` = maximum landing weight / maximum take-off weight, `R2` =
+//! maximum zero fuel weight / maximum take-off weight, `Zmo` the maximum operating altitude in ft.
+//! `Fg` increases linearly from its sea level value to 1.0 at `Zmo`.
+//!
+//! What is computed. The airplane is one rigid body free to heave (plunge) at constant speed `V`.
+//! The gust gives an angle of attack `(U - w)/V`, `w` being the airplane's upward velocity, and the
+//! lift increment is `q S a (U - w)/V` with the whole-airplane lift-curve slope `a`. So
+//! `dw/dt = k (U - w)` with `k = rho V S a / (2 m)` and the load factor increment is
+//! `dn = k (U - w)/g`. With `tau = (pi V/H) t`, `q = k H/(pi V) = rho S a H/(2 pi m)` and zero initial
+//! heave velocity the solution is
+//!
+//! `dn(tau) = (k Uds / 2g) (q sin tau - cos tau + exp(-q tau)) / (q^2 + 1)`,
+//!
+//! and the peak over `0 <= tau <= 2 pi` is `dn = dn_QS r(q)`, where `dn_QS = rho0 V_EAS a Uds /
+//! (2 W/S)` is the quasi-static value and `r(q)` the largest value of
+//! `(q sin tau - cos tau + exp(-q tau)) / (2 (q^2 + 1))`. `r -> 1` for a heavy airplane or a short
+//! gradient (q -> 0) and `r < 1` otherwise: this is the alleviation that the Part 23 `Kg` formula
+//! stands for. The gradient distance that gives the largest `dn` is found by scanning 30 to 350 ft.
+//!
+//! What is NOT computed: structural flexibility and elastic modes (25.341(a)(1) requires "all
+//! significant structural degrees of freedom including rigid body motions"), unsteady
+//! aerodynamics (lift lag, downwash at the tail, pitching motion), tail loads, continuous
+//! turbulence (25.341(b)), lateral gusts and stability augmentation (25.341(a)(7)). The result is
+//! therefore a rigid-body heave check, not a 25.341 means of compliance, and every result says so.
+
+use crate::atmosphere::isa;
+use crate::contract::{Contract, Issue, SurfaceKind};
+use crate::loading::conditions;
+use crate::units::*;
+use crate::vn::{err, warn, PointKind};
+use crate::vn25::uref_fps;
+
+pub const CLAUSE_SET: &str = "14 CFR 25.341(a) (14 CFR edition of 1 Jan 2017): 1-cosine discrete gust on a rigid airplane in heave; flexibility not modelled, not a full 25.341 compliance method";
+
+/// Gradient distance limits (ft), 25.341(a)(3).
+pub const H_MIN_FT: f64 = 30.0;
+pub const H_MAX_FT: f64 = 350.0;
+
+/// `Fgz = 1 - Zmo/250000`, Zmo in ft, 25.341(a)(6).
+pub fn fgz(zmo_ft: f64) -> f64 {
+    1.0 - zmo_ft / 250_000.0
+}
+
+/// `Fgm = sqrt(R2 tan(pi R1 / 4))`, 25.341(a)(6).
+pub fn fgm(r1: f64, r2: f64) -> f64 {
+    (r2 * (std::f64::consts::PI * r1 / 4.0).tan()).sqrt()
+}
+
+/// Flight profile alleviation factor at sea level, `0.5 (Fgz + Fgm)`, 25.341(a)(6).
+pub fn fg_sea_level(zmo_ft: f64, r1: f64, r2: f64) -> f64 {
+    0.5 * (fgz(zmo_ft) + fgm(r1, r2))
+}
+
+/// `Fg` at altitude: linear from the sea level value to 1.0 at Zmo (25.341(a)(6)); 1.0 above Zmo.
+pub fn fg_at(fg0: f64, alt_ft: f64, zmo_ft: f64) -> f64 {
+    if zmo_ft <= 0.0 {
+        return 1.0;
+    }
+    let f = (alt_ft / zmo_ft).clamp(0.0, 1.0);
+    fg0 + (1.0 - fg0) * f
+}
+
+/// Design gust velocity (ft/s EAS), 25.341(a)(4): `Uref Fg (H/350)^(1/6)`.
+pub fn uds_fps(uref: f64, fg: f64, h_ft: f64) -> f64 {
+    uref * fg * (h_ft / 350.0).powf(1.0 / 6.0)
+}
+
+/// Heave response shape `(q sin tau - cos tau + exp(-q tau)) / (2 (q^2 + 1))`; the load factor
+/// increment is this times the quasi-static value `k Uds / g`.
+fn shape(q: f64, tau: f64) -> f64 {
+    (q * tau.sin() - tau.cos() + (-q * tau).exp()) / (2.0 * (q * q + 1.0))
+}
+
+/// Peak of the response shape over the gust, `0 <= tau <= 2 pi`: `(r, tau at the peak)`.
+pub fn plunge_ratio(q: f64) -> (f64, f64) {
+    let n = 2000;
+    let two_pi = 2.0 * std::f64::consts::PI;
+    let step = two_pi / n as f64;
+    let (mut best_i, mut best) = (0, f64::MIN);
+    for i in 0..=n {
+        let v = shape(q, i as f64 * step);
+        if v > best {
+            best = v;
+            best_i = i;
+        }
+    }
+    // Golden-section refinement inside the bracketing samples.
+    let mut lo = ((best_i as f64 - 1.0) * step).max(0.0);
+    let mut hi = ((best_i as f64 + 1.0) * step).min(two_pi);
+    let phi = (5f64.sqrt() - 1.0) / 2.0;
+    for _ in 0..60 {
+        let a = hi - phi * (hi - lo);
+        let b = lo + phi * (hi - lo);
+        if shape(q, a) < shape(q, b) {
+            lo = a;
+        } else {
+            hi = b;
+        }
+    }
+    let tau = 0.5 * (lo + hi);
+    let r = shape(q, tau);
+    if r >= best {
+        (r, tau)
+    } else {
+        (best, best_i as f64 * step)
+    }
+}
+
+/// Airplane and flight condition for one gust evaluation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GustCase {
+    pub mass_kg: f64,
+    pub wing_area_m2: f64,
+    /// Whole-airplane lift-curve slope (per rad).
+    pub a_per_rad: f64,
+    pub v_eas_ms: f64,
+    pub altitude_m: f64,
+    /// Reference gust velocity for the speed (ft/s EAS), halved at VD by the caller.
+    pub uref_fps: f64,
+    pub fg: f64,
+}
+
+/// Response to the gust of one gradient distance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GustResponse {
+    pub h_ft: f64,
+    pub uds_fps: f64,
+    /// `q = rho S a H / (2 pi m)`.
+    pub q: f64,
+    /// Peak response over the quasi-static value.
+    pub ratio: f64,
+    /// Quasi-static increment `rho0 V a Uds / (2 W/S)`.
+    pub dn_quasi_static: f64,
+    /// Peak load factor increment of the heave response.
+    pub dn: f64,
+}
+
+/// Peak heave response to the 1-cosine gust of gradient distance `h_ft`.
+pub fn response_at_gradient(c: &GustCase, h_ft: f64) -> GustResponse {
+    let rho = isa(c.altitude_m).density_kgm3;
+    let uds = uds_fps(c.uref_fps, c.fg, h_ft);
+    let q = rho * c.wing_area_m2 * c.a_per_rad * ft_to_m(h_ft)
+        / (2.0 * std::f64::consts::PI * c.mass_kg);
+    let (ratio, _) = plunge_ratio(q);
+    let ws_pa = c.mass_kg * G0 / c.wing_area_m2;
+    let dn_qs = crate::atmosphere::RHO0 * c.v_eas_ms * c.a_per_rad * ft_to_m(uds) / (2.0 * ws_pa);
+    GustResponse {
+        h_ft,
+        uds_fps: uds,
+        q,
+        ratio,
+        dn_quasi_static: dn_qs,
+        dn: dn_qs * ratio,
+    }
+}
+
+/// Critical gradient distance: the largest increment over `H` from 30 to 350 ft (1 ft steps, then
+/// refined between the neighbouring samples).
+pub fn critical_gradient(c: &GustCase) -> GustResponse {
+    let mut best = response_at_gradient(c, H_MIN_FT);
+    for i in 1..=(H_MAX_FT - H_MIN_FT) as usize {
+        let r = response_at_gradient(c, H_MIN_FT + i as f64);
+        if r.dn > best.dn {
+            best = r;
+        }
+    }
+    let mut lo = (best.h_ft - 1.0).max(H_MIN_FT);
+    let mut hi = (best.h_ft + 1.0).min(H_MAX_FT);
+    let phi = (5f64.sqrt() - 1.0) / 2.0;
+    for _ in 0..40 {
+        let a = hi - phi * (hi - lo);
+        let b = lo + phi * (hi - lo);
+        if response_at_gradient(c, a).dn < response_at_gradient(c, b).dn {
+            lo = a;
+        } else {
+            hi = b;
+        }
+    }
+    let r = response_at_gradient(c, 0.5 * (lo + hi));
+    if r.dn >= best.dn {
+        r
+    } else {
+        best
+    }
+}
+
+/// One governing result: condition, speed point and the altitude that gave the largest increment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GustRow {
+    pub condition: String,
+    pub mass_kg: f64,
+    /// "B", "C" or "D" (the speed points of the V-n diagram).
+    pub label: String,
+    pub v_eas_ms: f64,
+    pub altitude_m: f64,
+    pub uref_fps: f64,
+    pub fg: f64,
+    pub response: GustResponse,
+    /// Up-gust load factor `1 + dn`, and the down-gust `1 - dn`.
+    pub n_up: f64,
+    pub n_down: f64,
+    /// Load factor of the same point in the preliminary quasi-static estimate of `alder vn`
+    /// (Fg = 1, Part 23 `Kg`), for comparison.
+    pub n_up_preliminary: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GustResult {
+    pub clause_set: String,
+    /// `Fg` at sea level; 1.0 when the data for it are missing.
+    pub fg_sea_level: f64,
+    pub zmo_m: f64,
+    pub rows: Vec<GustRow>,
+    pub assumptions: Vec<String>,
+    pub issues: Vec<Issue>,
+}
+
+/// Heaviest `mass.conditions` entry whose name contains "landing" (kg), if any.
+fn landing_condition_mass(c: &Contract) -> Option<f64> {
+    c.mass
+        .conditions
+        .iter()
+        .filter(|k| k.name.to_lowercase().contains("landing"))
+        .map(|k| k.mass_kg)
+        .fold(None, |a: Option<f64>, m| Some(a.map_or(m, |x| x.max(m))))
+}
+
+pub fn compute(c: &Contract) -> Result<GustResult, Vec<Issue>> {
+    // The V-n diagram supplies the speeds (VB, VC, VD) and the preliminary points to compare with.
+    let vn = crate::vn25::compute(c)?;
+    let aero = c.aero.as_ref().expect("vn25 checked aero");
+    let s_m2: f64 = c
+        .surfaces
+        .iter()
+        .filter(|s| s.kind == SurfaceKind::Wing)
+        .map(|s| s.area_m2)
+        .sum();
+    let mut issues = vec![warn(
+        "gust",
+        "this is a rigid-body heave response to the 25.341(a) 1-cosine gust; structural flexibility, unsteady aerodynamics, tail and pitch effects and continuous turbulence (25.341(b)) are not modelled, so it is not a 25.341 means of compliance",
+        "Run the dynamic analysis of 25.341 with the flexible model before certification; use these values to size and to check that model.",
+    )];
+    let mut assumptions = vec![
+        "Gust: 25.341(a)(2) 1-cosine, (a)(3) H from 30 to 350 ft in 1 ft steps, (a)(4) Uds = Uref Fg (H/350)^(1/6), (a)(5) Uref (0.5 Uref at VD), (a)(6) Fg.".to_string(),
+        "Response: one rigid heave degree of freedom, dw/dt = k (U - w), k = rho V S a/(2 m), quasi-steady lift with the whole-airplane lift-curve slope, constant speed, no pitch, no lift lag. Not modelled: structural flexibility (25.341(a)(1)), unsteady aerodynamics, tail loads, continuous turbulence (25.341(b)), lateral gusts, system non-linearities (25.341(a)(7)).".to_string(),
+        "Evaluated at sea level, the design altitude and the maximum operating altitude; the largest increment governs. The down-gust is the mirror image (1 - dn).".to_string(),
+    ];
+    // Zmo, R1, R2 for Fg.
+    let zmo_m = match c.speeds.max_operating_altitude_m {
+        Some(h) => h,
+        None => {
+            issues.push(warn(
+                "speeds.max_operating_altitude_m",
+                "missing; the design cruise altitude stands in for Zmo in Fg (25.341(a)(6))",
+                "Give the maximum operating altitude of 25.1527.",
+            ));
+            c.speeds.design_altitude_m
+        }
+    };
+    let zmo_ft = m_to_ft(zmo_m.max(0.0));
+    let mtow = c.aircraft.mtow_kg;
+    let mlw = c
+        .aircraft
+        .max_landing_mass_kg
+        .or_else(|| landing_condition_mass(c));
+    if c.aircraft.max_landing_mass_kg.is_none() && mlw.is_some() {
+        assumptions.push("Maximum landing weight taken from the heaviest mass.conditions entry whose name contains \"landing\" (set aircraft.max_landing_mass_kg).".into());
+    }
+    let mzfw = c.aircraft.max_zero_fuel_mass_kg;
+    let fg0 = match (mlw, mzfw) {
+        (Some(l), Some(z)) => {
+            let (r1, r2) = (l / mtow, z / mtow);
+            let f = fg_sea_level(zmo_ft, r1, r2);
+            assumptions.push(format!(
+                "Fg = 0.5 (Fgz + Fgm) = {f:.4} at sea level (Zmo {zmo_ft:.0} ft, R1 = {r1:.4}, R2 = {r2:.4}), rising linearly to 1.0 at Zmo."
+            ));
+            f
+        }
+        _ => {
+            let mut missing = Vec::new();
+            if mlw.is_none() {
+                missing.push("aircraft.max_landing_mass_kg");
+            }
+            if mzfw.is_none() {
+                missing.push("aircraft.max_zero_fuel_mass_kg");
+            }
+            issues.push(warn(
+                &missing.join(", "),
+                "missing; Fg of 25.341(a)(6) cannot be computed, so Fg = 1.0 is used (it is an upper bound: Fgz, R1 and R2 do not exceed 1, so the result is conservative)",
+                "Give the maximum landing mass and the maximum zero fuel mass (contract 0.8).",
+            ));
+            assumptions.push(
+                "Fg = 1.0 (maximum landing and zero fuel weights not given); conservative.".into(),
+            );
+            1.0
+        }
+    };
+    let a = aero.cl_alpha_per_rad;
+    let mut alts = vec![0.0, c.speeds.design_altitude_m, zmo_m];
+    alts.dedup_by(|x, y| (*x - *y).abs() < 1.0);
+    let conds = conditions(c);
+    let mut rows = Vec::new();
+    for (diag, cond) in vn.diagrams.iter().zip(conds.iter()) {
+        for (label, prefix, scale) in [("B", "B+", 1.0), ("C", "C+", 1.0), ("D", "D+", 0.5)] {
+            let Some(p) = diag
+                .points
+                .iter()
+                .find(|p| p.label == prefix && p.kind == PointKind::Gust)
+            else {
+                issues.push(err(
+                    "vn",
+                    format!("no gust point {prefix} in the V-n diagram"),
+                    "Report this as a bug.",
+                ));
+                continue;
+            };
+            let mut best: Option<GustRow> = None;
+            for &h in &alts {
+                let uref = uref_fps(m_to_ft(h)) * scale;
+                let fg = fg_at(fg0, m_to_ft(h), zmo_ft);
+                let case = GustCase {
+                    mass_kg: cond.mass_kg,
+                    wing_area_m2: s_m2,
+                    a_per_rad: a,
+                    v_eas_ms: p.v_eas_ms,
+                    altitude_m: h,
+                    uref_fps: uref,
+                    fg,
+                };
+                let r = critical_gradient(&case);
+                if best.as_ref().is_none_or(|b| r.dn > b.response.dn) {
+                    best = Some(GustRow {
+                        condition: cond.name.clone(),
+                        mass_kg: cond.mass_kg,
+                        label: label.into(),
+                        v_eas_ms: p.v_eas_ms,
+                        altitude_m: h,
+                        uref_fps: uref,
+                        fg,
+                        response: r,
+                        n_up: 1.0 + r.dn,
+                        n_down: 1.0 - r.dn,
+                        n_up_preliminary: p.n,
+                    });
+                }
+            }
+            rows.extend(best);
+        }
+    }
+    Ok(GustResult {
+        clause_set: CLAUSE_SET.to_string(),
+        fg_sea_level: fg0,
+        zmo_m,
+        rows,
+        assumptions,
+        issues,
+    })
+}
+
+pub fn to_json(r: &GustResult) -> String {
+    use crate::contract::Severity;
+    use serde_json::json;
+    let v = json!({
+        "clause_set": r.clause_set, "fg_sea_level": r.fg_sea_level, "zmo_m": r.zmo_m,
+        "assumptions": r.assumptions,
+        "issues": r.issues.iter().map(|i| json!({
+            "severity": if i.severity == Severity::Error {"error"} else {"warning"},
+            "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),
+        "rows": r.rows.iter().map(|w| json!({
+            "condition": w.condition, "mass_kg": w.mass_kg, "point": w.label,
+            "v_eas_ms": w.v_eas_ms, "altitude_m": w.altitude_m, "uref_fps": w.uref_fps,
+            "fg": w.fg, "critical_h_ft": w.response.h_ft, "uds_fps": w.response.uds_fps,
+            "q": w.response.q, "response_ratio": w.response.ratio,
+            "dn_quasi_static": w.response.dn_quasi_static, "dn": w.response.dn,
+            "n_up": w.n_up, "n_down": w.n_down, "n_up_preliminary": w.n_up_preliminary,
+            "clause": "25.341(a)",
+        })).collect::<Vec<_>>(),
+    });
+    serde_json::to_string_pretty(&v).expect("json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f64, b: f64, tol: f64) {
+        assert!((a - b).abs() <= tol, "{a} vs {b} (tol {tol})");
+    }
+
+    #[test]
+    fn fg_by_hand_25_341_a_6() {
+        // Zmo 41,000 ft, R1 = 17000/20000 = 0.85, R2 = 15000/20000 = 0.75.
+        // Fgz = 1 - 41000/250000 = 0.836. Fgm = sqrt(0.75 tan(0.85 pi/4)); 0.85 pi/4 = 0.667588 rad,
+        // tan = 0.619091/0.785317 = 0.78833, x 0.75 = 0.59125, sqrt = 0.76893.
+        // Fg = 0.5 (0.836 + 0.76893) = 0.80247.
+        close(fgz(41_000.0), 0.836, 1e-12);
+        close(fgm(0.85, 0.75), 0.76893, 2e-5);
+        close(fg_sea_level(41_000.0, 0.85, 0.75), 0.80247, 2e-5);
+        // R1 = R2 = 1: tan(pi/4) = 1, Fgm = 1.
+        close(fgm(1.0, 1.0), 1.0, 1e-12);
+        close(fg_sea_level(0.0, 1.0, 1.0), 1.0, 1e-12);
+    }
+
+    #[test]
+    fn fg_rises_linearly_to_one_at_zmo() {
+        let fg0 = 0.80247;
+        close(fg_at(fg0, 0.0, 41_000.0), fg0, 1e-12);
+        close(fg_at(fg0, 20_500.0, 41_000.0), 0.5 * (fg0 + 1.0), 1e-12);
+        close(fg_at(fg0, 41_000.0, 41_000.0), 1.0, 1e-12);
+        close(fg_at(fg0, 50_000.0, 41_000.0), 1.0, 1e-12);
+    }
+
+    #[test]
+    fn design_gust_velocity_25_341_a_4() {
+        // H = 350 ft: factor 1, Uds = Uref Fg = 56 x 0.8 = 44.8 ft/s.
+        close(uds_fps(56.0, 0.8, 350.0), 44.8, 1e-12);
+        // H = 30 ft: (30/350)^(1/6) = exp(ln(0.0857143)/6) = exp(-2.456736/6) = exp(-0.409456) = 0.66401.
+        close(uds_fps(56.0, 1.0, 30.0), 56.0 * 0.66401, 1e-3);
+        // H = 175 ft: 0.5^(1/6) = 0.890899.
+        close(uds_fps(50.0, 1.0, 175.0), 50.0 * 0.890_899, 1e-3);
+    }
+
+    #[test]
+    fn plunge_ratio_by_hand() {
+        // q = 0: dn/dn_QS = (1 - cos tau)/2, peak 1 at tau = pi.
+        let (r, tau) = plunge_ratio(0.0);
+        close(r, 1.0, 1e-9);
+        close(tau, std::f64::consts::PI, 1e-3);
+        // q = 1: shape = (sin tau - cos tau + e^-tau)/4 and the peak solves cos tau + sin tau = e^-tau,
+        // tau = 2.285; there sin = 0.7556, cos = -0.6550, e^-tau = 0.10177, so r = 0.7562 / 2 = 0.3781.
+        let (r, tau) = plunge_ratio(1.0);
+        close(tau, 2.285, 2e-3);
+        close(r, 0.3781, 5e-4);
+        // Large q (light airplane, long gust): the response follows the gust and the increment is small.
+        assert!(plunge_ratio(10.0).0 < 0.06);
+    }
+
+    #[test]
+    fn heavy_airplane_matches_the_quasi_static_value_at_350_ft() {
+        // A very heavy airplane: q ~ 0, so dn = rho0 V a Uds / (2 W/S) with Uds largest at H = 350 ft.
+        // m = 1e7 kg, S = 55, a = 5, V = 150 m/s: W/S = 1e7 x 9.80665/55 = 1.78303e6 Pa.
+        // Uds = 56 x 1 x 1 = 56 ft/s = 17.0688 m/s. dn = 1.225 x 150 x 5 x 17.0688/(2 x 1.78303e6) = 4.3976e-3 (the response ratio at q = 1.6e-4 is 0.999).
+        let case = GustCase {
+            mass_kg: 1.0e7,
+            wing_area_m2: 55.0,
+            a_per_rad: 5.0,
+            v_eas_ms: 150.0,
+            altitude_m: 0.0,
+            uref_fps: 56.0,
+            fg: 1.0,
+        };
+        let r = critical_gradient(&case);
+        close(r.h_ft, 350.0, 1e-6);
+        close(r.uds_fps, 56.0, 1e-9);
+        close(r.dn_quasi_static, 4.3976e-3, 1e-6);
+        close(r.dn, 4.3976e-3, 5e-6);
+        close(r.ratio, 1.0, 1e-3);
+    }
+
+    #[test]
+    fn single_gradient_by_hand() {
+        // m = 20000 kg, S = 55 m2, a = 5.2, V = 150 m/s EAS, sea level (rho = 1.225), Uref 56, Fg 0.8, H = 100 ft.
+        // H = 30.48 m: q = 1.225 x 55 x 5.2 x 30.48/(2 pi x 20000) = 10679.0/125663.7 = 0.084979.
+        // Uds = 56 x 0.8 x (100/350)^(1/6) = 44.8 x 0.81163 = 36.358 ft/s = 11.0819 m/s.
+        // W/S = 20000 x 9.80665/55 = 3566.07 Pa; dn_QS = 1.225 x 150 x 5.2 x 11.0819/(2 x 3566.07) = 1.4847.
+        // r(q): the peak of (q sin t - cos t + e^(-q t))/(2 (q^2+1)) solves q cos t + sin t = q e^(-q t),
+        // t = 2.991 rad; there sin = 0.1499, cos = -0.9887, e^(-q t) = 0.77555, so
+        // r = (0.01274 + 0.9887 + 0.77555)/(2 x 1.007222) = 0.88213; dn = 1.4847 x 0.88213 = 1.3097.
+        let case = GustCase {
+            mass_kg: 20_000.0,
+            wing_area_m2: 55.0,
+            a_per_rad: 5.2,
+            v_eas_ms: 150.0,
+            altitude_m: 0.0,
+            uref_fps: 56.0,
+            fg: 0.8,
+        };
+        let r = response_at_gradient(&case, 100.0);
+        close(r.q, 0.084979, 2e-5);
+        close(r.uds_fps, 36.358, 2e-3);
+        close(r.dn_quasi_static, 1.4847, 2e-3);
+        close(r.ratio, 0.88213, 2e-4);
+        close(r.dn, 1.3097, 5e-4);
+    }
+
+    #[test]
+    fn critical_gradient_is_the_maximum_over_the_range() {
+        let case = GustCase {
+            mass_kg: 8000.0,
+            wing_area_m2: 40.0,
+            a_per_rad: 5.5,
+            v_eas_ms: 140.0,
+            altitude_m: 3000.0,
+            uref_fps: uref_fps(m_to_ft(3000.0)),
+            fg: 0.85,
+        };
+        let crit = critical_gradient(&case);
+        assert!(
+            crit.h_ft > H_MIN_FT && crit.h_ft < H_MAX_FT,
+            "{}",
+            crit.h_ft
+        );
+        for i in 0..=3200 {
+            let h = H_MIN_FT + i as f64 * 0.1;
+            assert!(response_at_gradient(&case, h).dn <= crit.dn + 1e-9, "H {h}");
+        }
+    }
+}

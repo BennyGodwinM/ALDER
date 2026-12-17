@@ -10,6 +10,22 @@ pub struct ToolVersion {
     pub version: String,
 }
 
+/// A plugin whose requirements a run used. Plugin content is declared by its author and is not
+/// verified by ALDER.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PluginRecord {
+    pub id: String,
+    pub version: String,
+    /// Content hash (hex SHA-256) of the plugin as loaded.
+    pub sha256: String,
+    /// Standard(s) the plugin declares, e.g. `EX-STR-001 rev A`.
+    pub standard: String,
+    pub source_documents: Vec<String>,
+    pub license: String,
+    /// `unsigned` until plugin signing exists.
+    pub trust: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ResultRecord {
     /// Stable id, e.g. "vn.maneuver.pos".
@@ -30,6 +46,8 @@ pub struct RunManifest {
     /// SHA-256 (hex) of the exact input bytes.
     pub inputs_sha256: String,
     pub tools: Vec<ToolVersion>,
+    #[serde(default)]
+    pub plugins: Vec<PluginRecord>,
     pub results: Vec<ResultRecord>,
 }
 
@@ -46,6 +64,7 @@ impl RunManifest {
             schema_version: schema_version.to_string(),
             inputs_sha256: sha256_hex(input_bytes),
             tools: Vec::new(),
+            plugins: Vec::new(),
             results: Vec::new(),
         }
     }

@@ -20,6 +20,9 @@ pub struct Contract {
     /// Rudder data for 25.351; without it the yaw manoeuvre is reported as not computed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rudder: Option<Rudder>,
+    /// Aileron data for the 25.349(a) rolling manoeuvres; without it they are reported as not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aileron: Option<Aileron>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aero: Option<Aero>,
     pub mass: Mass,
@@ -29,9 +32,32 @@ pub struct Contract {
     pub gear: Option<Gear>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<Structure>,
+    /// Plugins used by this project, pinned by version (and optionally content hash).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<PluginRef>,
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+}
+
+/// A plugin pinned by this project. `cert_basis = "plugin"` takes its limits from the plugin's
+/// envelope.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginRef {
+    /// Reverse-DNS plugin id, e.g. `com.example.str-001`.
+    pub id: String,
+    /// Exact plugin version.
+    pub version: String,
+    /// Content hash (hex SHA-256 as printed by `alder plugin validate`); when present it must match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Id of the plugin envelope to use for the V-n diagram.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<String>,
+    /// Overrides of the plugin's parameters (in each parameter's own unit), within its range.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub params: std::collections::BTreeMap<String, f64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -60,6 +86,8 @@ pub enum CertBasis {
     /// No regulation: user-defined load factors and speeds.
     #[default]
     None,
+    /// Requirements from a company plugin named in `[[plugins]]` (see the plugin design docs).
+    Plugin,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -79,6 +107,16 @@ pub struct Aircraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lift_system: Option<String>,
     pub mtow_kg: f64,
+    /// Maximum landing weight as a mass (kg). 14 CFR 25.341(a)(6) needs it for the flight profile
+    /// alleviation factor (R1 = maximum landing weight / maximum take-off weight). When absent
+    /// `alder gust` takes the heaviest `mass.conditions` entry whose name contains "landing", else
+    /// uses Fg = 1 and says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_landing_mass_kg: Option<f64>,
+    /// Maximum zero fuel weight as a mass (kg), for R2 of 14 CFR 25.341(a)(6). When absent
+    /// `alder gust` uses Fg = 1 and says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_zero_fuel_mass_kg: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -236,6 +274,28 @@ pub struct Rudder {
     pub yaw_damping_ratio: Option<f64>,
 }
 
+/// Aileron and roll data for the rolling manoeuvres of 14 CFR 25.349(a). Every value is the
+/// designer's: ALDER does not estimate aileron effectiveness or roll damping.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Aileron {
+    /// Inboard end of the aileron as a fraction of the wing semi-span.
+    pub eta_start: f64,
+    /// Outboard end of the aileron as a fraction of the wing semi-span.
+    pub eta_end: f64,
+    /// Aileron deflection at the control stops (degrees, positive magnitude, each aileron).
+    pub max_deflection_deg: f64,
+    /// Deflection reachable at VA with the pilot force limit (degrees); at most the stop. When absent
+    /// the stop is used ("except as the deflections may be limited by pilot effort", 25.349(a)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_deflection_va_deg: Option<f64>,
+    /// Rolling-moment coefficient per radian of aileron deflection (both ailerons together, on wing
+    /// area times span), positive magnitude, including the wing's torsional flexibility (25.349(a)).
+    pub cl_delta_per_rad: f64,
+    /// Roll-damping derivative: rolling-moment coefficient per unit `p b / 2V` (negative).
+    pub cl_p: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Aero {
@@ -375,6 +435,61 @@ pub struct Propulsor {
     /// flap load of 23.345(d).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flap_area_in_slipstream_m2: Option<f64>,
+    /// Polar moment of inertia (kg m2) of the propeller, with any other part that turns at propeller
+    /// speed (refer geared parts to propeller speed); the gyroscopic loads of 23.371 need it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prop_polar_inertia_kgm2: Option<f64>,
+    /// Maximum continuous propeller speed (rpm), the speed 23.371(a) prescribes for the gyroscopic loads.
+    /// `rpm` stays the speed at the power rating used for the torque cases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_continuous_rpm: Option<f64>,
+    /// Sense of propeller rotation seen from behind (the pilot's view); it fixes the sign of the
+    /// gyroscopic moments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_sense: Option<RotationSense>,
+    /// Maximum accelerating torque of the engine (N m about its rotor axis, the engine
+    /// manufacturer's value). 25.361(a)(2)(ii) takes it as the limit torque of a turbine engine other
+    /// than a turboprop; 25.361(a)(3)(ii) uses it for the maximum acceleration of the engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_accelerating_torque_nm: Option<f64>,
+    /// Limit torque (N m) from a sudden maximum engine deceleration due to malfunction or abnormal
+    /// condition, for example compressor or turbine seizure (25.361(a)(3)(i)); the engine manufacturer's value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sudden_stop_torque_nm: Option<f64>,
+    /// Ultimate torque (N m) of the most critical transient dynamic load from a blade, shaft, bearing or
+    /// bearing-support failure or a bird strike, as determined by dynamic analysis (25.362(a)). It is
+    /// combined with 1 g flight loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_failure_torque_nm: Option<f64>,
+    /// Polar moment of inertia (kg m2) of the engine's rotating assemblies (fan, compressor, turbine),
+    /// each referred to `max_rotor_rpm`; with it the gyroscopic loads of 25.371 are computed. For a
+    /// propeller engine the propeller goes in `prop_polar_inertia_kgm2`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotor_polar_inertia_kgm2: Option<f64>,
+    /// Maximum rotating speed (rpm) of the rotor in `rotor_polar_inertia_kgm2`, the speed 25.371
+    /// prescribes (maximum rotating speed appropriate to the condition).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rotor_rpm: Option<f64>,
+}
+
+/// Direction a propeller turns as seen from behind the airplane looking forward (the pilot's view).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RotationSense {
+    Clockwise,
+    Counterclockwise,
+}
+
+impl PropulsorKind {
+    /// True for kinds that drive a propeller (the gyroscopic loads of 23.371 apply to them).
+    pub fn drives_propeller(self) -> bool {
+        matches!(self, Self::Piston | Self::Turboprop | Self::Electric)
+    }
+
+    /// True for gas-turbine engines (the Part 25 turbine torque and failure cases apply to them).
+    pub fn is_turbine(self) -> bool {
+        matches!(self, Self::Turboprop | Self::Turbofan | Self::Turbojet)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

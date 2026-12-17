@@ -1,0 +1,148 @@
+# SYNTHETIC EXAMPLE. Every number is a placeholder chosen to be self-consistent, not taken from
+# AVIDES or a real aircraft. All provenance entries say "estimated". Replace with an AVIDES export.
+schema_version = "0.2"
+
+# Light twin with its requirements taken from the fictional plugin in examples/plugins/example-spec.
+# The plugin is found in examples/plugins/ (next to this file). Numbers are illustrative.
+[[plugins]]
+id = "com.example.str-001"
+version = "1.0.0"
+envelope = "manoeuvre-gust"
+[plugins.params]
+n_pos = 3.8
+
+[aircraft]
+name = "Example light twin"
+category = "ga_normal"
+cert_basis = "plugin"
+layout = "conventional"
+mtow_kg = 2000.0
+
+[frame]
+origin = "wing_root_leading_edge"
+axes = "x_aft_y_right_z_up"
+
+[[surfaces]]
+name = "wing"
+kind = "wing"
+area_m2 = 17.0
+span_m = 12.0
+taper = 0.5
+sweep_le_deg = 2.0
+dihedral_deg = 3.0
+root_le_m = [0.0, 0.0, 0.0]
+elastic_axis_frac = 0.4
+airfoil = "NACA 2412"
+thickness_ratio = 0.12
+# cm_ac not given: ALDER estimates it from "NACA 2412" and flags the result as estimated.
+
+[[surfaces]]
+name = "htail"
+kind = "htail"
+area_m2 = 3.6
+span_m = 4.0
+taper = 0.6
+sweep_le_deg = 5.0
+root_le_m = [5.6, 0.0, 0.6]
+
+[[surfaces]]
+name = "vtail"
+kind = "vtail"
+area_m2 = 2.0
+span_m = 1.8
+taper = 0.55
+sweep_le_deg = 15.0
+root_le_m = [5.2, 0.0, 0.5]
+
+[speeds]
+vs1_eas_ms = 35.4
+vs0_eas_ms = 30.0
+va_eas_ms = 69.0
+vc_eas_ms = 90.0
+vd_eas_ms = 125.0
+design_altitude_m = 3000.0
+
+[aero]
+cl_max_clean = 1.5
+cl_max_neg = 1.0
+cl_alpha_per_rad = 5.0
+
+[[mass.items]]
+name = "wing structure"
+group = "structure"
+mass_kg = 240.0
+position_m = [0.8, 0.0, 0.0]
+spanwise = { surface = "wing", eta_start = 0.0, eta_end = 1.0 }
+
+[[mass.items]]
+name = "fuselage and tail structure"
+group = "structure"
+mass_kg = 330.0
+position_m = [2.0, 0.0, 0.2]
+
+[[mass.items]]
+name = "engine left"
+group = "propulsion"
+mass_kg = 190.0
+position_m = [-0.8, -2.2, 0.0]
+
+[[mass.items]]
+name = "engine right"
+group = "propulsion"
+mass_kg = 190.0
+position_m = [-0.8, 2.2, 0.0]
+
+[[mass.items]]
+name = "systems and equipment"
+group = "systems"
+mass_kg = 270.0
+position_m = [0.5, 0.0, 0.3]
+
+[[mass.items]]
+name = "fuel"
+group = "fuel"
+mass_kg = 220.0
+position_m = [0.7, 0.0, 0.0]
+spanwise = { surface = "wing", eta_start = 0.15, eta_end = 0.65 }
+variable = true
+
+[[mass.items]]
+name = "payload"
+group = "payload"
+mass_kg = 560.0
+position_m = [0.5, 0.0, 0.3]
+variable = true
+
+[[mass.conditions]]
+name = "mtow"
+mass_kg = 2000.0
+cg_m = [0.5585, 0.0, 0.1575]
+
+[[propulsion]]
+name = "engine left"
+kind = "piston"
+position_m = [-0.8, -2.2, 0.0]
+mass_kg = 190.0
+power_w = 190000.0
+prop_polar_inertia_kgm2 = 4.2
+max_continuous_rpm = 2575.0
+rotation_sense = "clockwise"
+
+[[propulsion]]
+name = "engine right"
+kind = "piston"
+position_m = [-0.8, 2.2, 0.0]
+mass_kg = 190.0
+power_w = 190000.0
+prop_polar_inertia_kgm2 = 4.2
+max_continuous_rpm = 2575.0
+rotation_sense = "counterclockwise"
+
+[structure]
+ultimate_factor = 1.5
+
+[[provenance]]
+covers = "all"
+tool = "hand-written synthetic example"
+tool_version = "0"
+basis = "estimated"

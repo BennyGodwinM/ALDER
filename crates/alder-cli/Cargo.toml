@@ -15,6 +15,7 @@ path = "src/main.rs"
 alder-core = { path = "../alder-core" }
 alder-report = { path = "../alder-report" }
 alder-fea = { path = "../alder-fea" }
+alder-plugin = { path = "../alder-plugin" }
 serde_json = "1"
 
 [lints]

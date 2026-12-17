@@ -1,4 +1,6 @@
-# Input contract (v0.6)
+# Input contract (v0.11)
+
+# Input contract (v0.8)
 
 ALDER reads one file, the **contract**, in TOML or JSON. You can write it by hand; AVIDES and
 StokesFOAM importers are optional and produce the same file. See `examples/light_twin_far23.toml`
@@ -17,12 +19,14 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 
 | Section | Content |
 |---|---|
+| `[[plugins]]` | optional: company plugins pinned by id, version and hash (0.11) |
 | `[aircraft]` | name, category, certification basis and amendment, MTOW |
 | `[frame]` | origin and axes |
 | `[[surfaces]]` | wing, tails, canard: area, span, taper, sweep, position, elastic axis |
 | `[fuselage]` | length, width, height, pressurisation, stations |
 | `[speeds]` | Vs1, Vs0, VA, VB, VC, VD, VF, design altitude, maximum operating altitude |
 | `[rudder]` | optional: rudder stop and pilot-force-limited deflection, side-force slope, static sideslip per deflection, damping ratio (25.351 yaw manoeuvre) |
+| `[aileron]` | optional: aileron span, stop deflection, Cl_delta, Cl_p (25.349(a) rolling manoeuvres) |
 | `[aero]` | CLmax, lift slope, Cm, drag, optional sectional distributions |
 | `[[mass.items]]`, `[[mass.conditions]]` | item masses with positions and inertias; loading conditions |
 | `[[propulsion]]` | engines, rotors: position, mass, power, thrust |
@@ -61,6 +65,26 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.6 (additive)
 
 - `[[propulsion]].flap_area_in_slipstream_m2` and `aero.cn_flap`: with them `alder flaps` gives the local flap normal force of 23.345(d), q(slipstream) x area x CN.
+
+## Changes in 0.7 (additive)
+
+- `[[propulsion]].prop_polar_inertia_kgm2`, `max_continuous_rpm` and `rotation_sense` (`"clockwise"` or `"counterclockwise"`, seen from behind, the pilot's view): with them `alder engine` gives the gyroscopic moments of 23.371. `alder validate` warns, for each propeller engine (piston, turboprop, electric) of a `far23` contract, about every one that is missing. The polar inertia is that of the propeller plus any part turning with it (refer geared parts to propeller speed); `max_continuous_rpm` is separate from `rpm`, which is the speed at the power rating used for the torque cases.
+
+## Changes in 0.8 (additive)
+
+- `[aileron]` (optional): `eta_start`, `eta_end` (fractions of the semi-span), `max_deflection_deg`, `max_deflection_va_deg` (optional pilot-effort limit at VA), `cl_delta_per_rad` (rolling-moment coefficient per radian, both ailerons, on S x b, including wing flexibility) and `cl_p` (roll damping per unit pb/2V, negative). With it `alder roll` gives the 25.349(a) steady rolling manoeuvres for `far25`. ALDER does not estimate these values.
+
+## Changes in 0.9 (additive)
+
+- `[[propulsion]]` engine data from the manufacturer, all optional and positive when given: `max_accelerating_torque_nm` (25.361(a)(2)(ii) limit torque of a turbine engine other than a turboprop, and 25.361(a)(3)(ii)), `sudden_stop_torque_nm` (limit torque of a sudden maximum engine deceleration, 25.361(a)(3)(i)), `engine_failure_torque_nm` (ultimate torque of the most critical transient from a blade, shaft, bearing or bearing-support failure or a bird strike, from dynamic analysis, 25.362), and `rotor_polar_inertia_kgm2` with `max_rotor_rpm` (rotating assemblies referred to that speed, for the gyroscopic loads of 25.371; `rotation_sense` fixes the sign). A propeller engine also uses `prop_polar_inertia_kgm2` and `max_continuous_rpm` (the two terms add, assumed to turn the same way). `alder validate` warns, for each turbine engine of a `far25` contract, about every field it needs and lacks (`max_accelerating_torque_nm` not for turboprops).
+
+## Changes in 0.10 (additive)
+
+- `aircraft.max_landing_mass_kg` and `aircraft.max_zero_fuel_mass_kg` (kg, each above 0 and not above `mtow_kg`): with them and `speeds.max_operating_altitude_m`, `alder gust` computes the flight profile alleviation factor Fg of 14 CFR 25.341(a)(6). Without them ALDER warns and uses Fg = 1 (the maximum landing mass may also come from a `mass.conditions` entry whose name contains "landing").
+
+## Changes in 0.11 (additive)
+
+- `aircraft.cert_basis = "plugin"` and `[[plugins]]`: each entry gives a plugin `id` and exact `version`, optionally the content `sha256` to pin, the `envelope` id to use for V-n, and `params` (overrides of the plugin's parameters, in each parameter's own unit, within its range). `alder vn` and `alder loads` then take the limit load factors and gust velocities from the plugin's envelope, label every point with the plugin, its version and clause citation, and report failed plugin checks as errors. The plugin is searched in `<contract folder>/plugins`, the folders in `ALDER_PLUGIN_PATH`, then `~/.alder/plugins`. `cert_amendment` is not required for `plugin`. See [Plugin system](src/plugins/design.md).
 
 ## Start a file, get the schema
 

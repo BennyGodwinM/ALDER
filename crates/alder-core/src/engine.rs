@@ -10,12 +10,38 @@
 //! * 23.363: side load factor of at least 1.33, or one third of the condition A load factor, whichever is larger,
 //!   independent of other flight conditions.
 //!
-//! Not modelled: gyroscopic loads (23.371 needs the propeller polar inertia, which the contract
-//! does not carry), turbine malfunction torques (23.361(b)), engine failure (23.367), pressurised
-//! cabin and rear lift truss. Condition A is the governing point A of the full-load V-n diagram;
+//! * 23.371(a): gyroscopic, inertial and aerodynamic loads at maximum continuous rpm, under either
+//!   (1) the conditions of 23.351 and 23.423 or (2) all possible combinations of a yaw velocity of
+//!   2.5 rad/s, a pitch velocity of 1.0 rad/s, a normal load factor of 2.5 and maximum continuous thrust
+//!   (printed p. 223). The gyroscopic moment is the cross product of the angular velocity of the
+//!   airframe and the propeller angular momentum (polar inertia times angular speed): a pitch rate
+//!   gives a yawing moment and a yaw rate a pitching moment, each of size `Ip * omega * rate`.
+//!   Needs the contract 0.7 fields `prop_polar_inertia_kgm2`, `max_continuous_rpm` (and `rotation_sense`
+//!   for the sign).
+//!
+//! Part 25 (1 Jan 2017 edition, Amdt 25-141, printed pp. 432-434; page images read for this module):
+//! * 25.361(a)(1)(i), (ii): limit engine torque with 75 % (takeoff) or 100 % (maximum continuous) of the
+//!   condition A limit loads; (a)(2)(i) turboprop = mean torque x 1.25; (a)(2)(ii) other turbine engines =
+//!   the maximum accelerating torque (contract `max_accelerating_torque_nm`).
+//! * 25.361(a)(3): 1 g level flight loads with the limit torque of (i) sudden maximum engine deceleration
+//!   (`sudden_stop_torque_nm`) and (ii) the maximum acceleration of the engine (`max_accelerating_torque_nm`).
+//!   (The printed 1 Jan 2017 text has no (b) or (c) for engines: 25.361(b) is the auxiliary power unit.)
+//! * 25.362: ultimate loading condition of 1 g flight loads with the transient dynamic loads of a blade,
+//!   shaft, bearing or support failure or a bird strike (`engine_failure_torque_nm`, from dynamic analysis),
+//!   multiplied by 1.0 on engine mounts and pylons and 1.25 on adjacent supporting airframe structure.
+//! * 25.371: loads, including gyroscopic loads, from the conditions of 25.331, 25.341, 25.349, 25.351,
+//!   25.473, 25.479 and 25.481 with the engine at the maximum rotating speed appropriate to the condition;
+//!   the 25.331(c)(1) pitch manoeuvre is carried to point A2 of 25.333(b). The section prints no angular
+//!   velocity, so only the pitch manoeuvre rate is estimated (see `gyro_cases`).
+//!
+//! Not modelled: the propeller aerodynamic loads and maximum continuous thrust of 23.371, the
+//! aerobatic combined-rate and commuter gust additions of 23.371(b), (c), turbine malfunction
+//! torques (23.361(b)), engine failure (23.367), pressurised cabin and rear lift truss. Condition A is the governing point A of the full-load V-n diagram;
 //! the contract carries only one power rating, so it is used for both torque conditions (conservative).
 
-use crate::contract::{CertBasis, Contract, Issue, PropulsorKind, Severity};
+use crate::contract::{
+    Category, CertBasis, Contract, Issue, Propulsor, PropulsorKind, RotationSense, Severity,
+};
 use crate::units::G0;
 use crate::vn::VnResult;
 use std::f64::consts::PI;
@@ -33,10 +59,58 @@ pub struct EngineCase {
     pub side_n: f64,
 }
 
+/// One gyroscopic condition of 23.371 for one engine, limit loads on the engine mount.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GyroCase {
+    pub engine: String,
+    pub label: String,
+    pub clause: String,
+    /// Nose-up pitch velocity, rad/s (the magnitude is used; the largest load takes either sign).
+    pub pitch_rate_rad_s: f64,
+    /// Yaw velocity magnitude, rad/s.
+    pub yaw_rate_rad_s: f64,
+    /// Normal load factor applied to the engine mass.
+    pub load_factor: f64,
+    /// Vertical inertia load at the engine CG, N (n times the engine weight).
+    pub vertical_n: f64,
+    /// Propeller angular momentum `Ip * omega`, kg m2/s.
+    pub angular_momentum_nms: f64,
+    /// Magnitude of the pitching moment caused by the yaw velocity, N m.
+    pub pitching_moment_nm: f64,
+    /// Magnitude of the yawing moment caused by the pitch velocity, N m.
+    pub yawing_moment_nm: f64,
+    /// Square root of the sum of the squares of the two moments, N m.
+    pub resultant_nm: f64,
+    /// Signed moment on the mount about the body y axis (right; positive nose-up) for a nose-right yaw
+    /// velocity; `None` without `rotation_sense`. A nose-left yaw velocity reverses it.
+    pub pitching_moment_signed_nm: Option<f64>,
+    /// Signed moment on the mount about the body z axis (up; positive nose-left) for a nose-up pitch
+    /// velocity; `None` without `rotation_sense`. A nose-down pitch velocity reverses it.
+    pub yawing_moment_signed_nm: Option<f64>,
+}
+
+/// Gyroscopic moments on the engine mount for a propeller of polar inertia `ip` (kg m2) turning at
+/// `rpm`, with a pitch rate `q` (nose-up positive) and a yaw rate `r` (nose-right positive), both in
+/// rad/s. Body axes x aft, y right, z up. Returns (moment about y, moment about z) in N m, the
+/// moment the propeller exerts on the mount: `-(w x H)` with `H = s * Ip * Omega` along the x axis,
+/// `s = -1` for clockwise seen from behind (the angular momentum vector points forward) and `+1`
+/// for counterclockwise.
+pub fn gyro_signed_moments(ip: f64, rpm: f64, sense: RotationSense, q: f64, r: f64) -> (f64, f64) {
+    let hx = match sense {
+        RotationSense::Clockwise => -1.0,
+        RotationSense::Counterclockwise => 1.0,
+    } * ip
+        * (2.0 * PI * rpm / 60.0);
+    // w = (0, q, -r); w x H = (0, w_z Hx, -w_y Hx); the mount feels the reaction.
+    // `+ 0.0` turns a negative zero into zero.
+    (r * hx + 0.0, q * hx + 0.0)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct EngineLoads {
     pub n_a: f64,
     pub cases: Vec<EngineCase>,
+    pub gyro: Vec<GyroCase>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
 }
@@ -84,17 +158,39 @@ pub fn compute(
         issue(
             Severity::Warning,
             "propulsion",
-            "25.361(a)(3) malfunction/acceleration torques, 25.362 engine failure loads, the yaw-condition lateral factor of 25.363(a) (only its 1.33 / nA/3 minimum is applied) and 25.371 gyroscopic loads are not modelled",
-            "These need engine and propeller data the contract does not carry yet (25.362 was not read for this module).",
+            "Part 25: the yaw-condition lateral factor of 25.363(a) (only its 1.33 / nA/3 minimum is applied), the 25.362 transient loads other than torque, the 25.371 yaw, roll, gust and landing-condition gyroscopic loads (25.341, 25.349, 25.351, 25.473, 25.479, 25.481: no angular velocities printed) and the engine-mount loads of 25.361(b) auxiliary power units are not modelled",
+            "Take the transient loads of 25.362 and the angular velocities from your dynamic analysis; gyroscopic moment = H x angular velocity, H is in the gyroscopic table.",
         )
     } else {
         issue(
             Severity::Warning,
             "propulsion",
-            "gyroscopic loads (23.371), turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled",
-            "These need the propeller polar inertia and engine data the contract does not carry yet.",
+            "turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled",
+            "These need engine data the contract does not carry yet.",
         )
     }];
+    if !part25 {
+        let extra = match c.aircraft.category {
+            Category::GaAerobatic => {
+                "; the aerobatic combined yaw and pitch velocity loads of 23.371(b) are not modelled"
+            }
+            Category::Commuter => "; the gust conditions of 23.371(c) are not modelled",
+            _ => "",
+        };
+        issues.push(issue(
+            Severity::Warning,
+            "propulsion",
+            format!("23.371 gyroscopic moments only: the propeller aerodynamic loads and the maximum continuous thrust of 23.371(a) are not modelled{extra}"),
+            "Add the propeller normal force and thrust loads from the propeller manufacturer to the engine mount design.",
+        ));
+    }
+    // Speed of condition A (sea level, so TAS = EAS) for the pull-up pitch rate of 23.371(a)(1).
+    let v_a = vn
+        .diagrams
+        .first()
+        .and_then(|d| d.points.iter().find(|p| p.label == "A"))
+        .map(|p| p.v_eas_ms);
+    let mut gyro = Vec::new();
     let mut cases = Vec::new();
     for e in &c.propulsion {
         let m = e.mass_kg;
@@ -113,6 +209,12 @@ pub fn compute(
             vertical_n: 0.0,
             side_n: (n_a / 3.0).max(1.33) * w,
         });
+        if (!part25 && e.kind.drives_propeller()) || (part25 && gyro_applies25(e)) {
+            gyro_cases(e, part25, n_a, v_a, &mut gyro, &mut issues);
+        }
+        if part25 && e.kind.is_turbine() {
+            turbine_cases25(e, n_a, &mut cases, &mut issues);
+        }
         let torque_factor = match e.kind {
             PropulsorKind::Turboprop => Some(1.25),
             PropulsorKind::Piston if part25 => {
@@ -124,15 +226,8 @@ pub fn compute(
                 ));
                 None
             }
-            PropulsorKind::Turbofan | PropulsorKind::Turbojet if part25 => {
-                issues.push(issue(
-                    Severity::Warning,
-                    "propulsion",
-                    format!("no torque case for turbine engine '{}': 25.361(a)(2)(ii) takes the maximum accelerating torque, which the contract does not carry", e.name),
-                    "Add the engine's maximum accelerating torque (not in the contract yet).",
-                ));
-                None
-            }
+            // Maximum accelerating torque cases are added by `turbine_cases25`.
+            PropulsorKind::Turbofan | PropulsorKind::Turbojet if part25 => None,
             PropulsorKind::Piston => {
                 let cyl = cylinders.unwrap_or_else(|| {
                     issues.push(issue(
@@ -151,6 +246,9 @@ pub fn compute(
             _ => None,
         };
         let (Some(f), Some(p), Some(rpm)) = (torque_factor, e.power_w, e.rpm) else {
+            if part25 && e.kind.is_turbine() && e.kind != PropulsorKind::Turboprop {
+                continue;
+            }
             issues.push(issue(
                 Severity::Warning,
                 "propulsion",
@@ -228,19 +326,285 @@ pub fn compute(
     Ok(EngineLoads {
         n_a,
         cases,
+        gyro,
         assumptions: vec![
             "Mean torque = power / angular speed from power_w and rpm; the contract has one power rating, used for takeoff and maximum continuous (conservative).".to_string(),
             "Engine inertia loads act at the engine CG with the engine mass from the contract.".to_string(),
             "Loads are limit loads.".to_string(),
+            "Gyroscopic moment = polar inertia x angular speed at maximum continuous rpm x pitch or yaw rate; the moment on the mount is that of the propeller reacting the airframe rotation. Pitch rate nose-up positive, yaw rate nose-right positive, body axes x aft, y right, z up.".to_string(),
         ],
         issues,
     })
+}
+
+/// True when a Part 25 engine has something that turns: a propeller or an engine rotor.
+fn gyro_applies25(e: &Propulsor) -> bool {
+    e.kind.drives_propeller() || e.kind.is_turbine()
+}
+
+/// Angular momentum `H` (kg m2/s) of the rotating parts of one engine at maximum rotating speed, with
+/// the names of the contract fields that are missing. Part 23: propeller only. Part 25: propeller (if
+/// both fields are given) plus engine rotor (if both are given), assumed to turn the same way.
+fn angular_momentum(e: &Propulsor, part25: bool) -> (Option<f64>, Vec<&'static str>) {
+    let mut missing = Vec::new();
+    let mut h = None;
+    let mut add = |x: f64| h = Some(h.unwrap_or(0.0) + x);
+    if e.kind.drives_propeller() {
+        match (e.prop_polar_inertia_kgm2, e.max_continuous_rpm) {
+            (Some(ip), Some(rpm)) => add(ip * 2.0 * PI * rpm / 60.0),
+            (a, b) => {
+                if a.is_none() {
+                    missing.push("prop_polar_inertia_kgm2");
+                }
+                if b.is_none() {
+                    missing.push("max_continuous_rpm");
+                }
+            }
+        }
+    }
+    if part25 {
+        match (e.rotor_polar_inertia_kgm2, e.max_rotor_rpm) {
+            (Some(ir), Some(rpm)) => {
+                add(ir * 2.0 * PI * rpm / 60.0);
+            }
+            (a, b) => {
+                // The rotor term is optional for an engine that drives a propeller.
+                if !e.kind.drives_propeller() {
+                    if a.is_none() {
+                        missing.push("rotor_polar_inertia_kgm2");
+                    }
+                    if b.is_none() {
+                        missing.push("max_rotor_rpm");
+                    }
+                }
+            }
+        }
+    }
+    (h, missing)
+}
+
+/// The gyroscopic conditions for one engine (23.371(a) for Part 23, 25.371 for Part 25). Without the
+/// inertia and rpm nothing is computed and a warning says why.
+fn gyro_cases(
+    e: &Propulsor,
+    part25: bool,
+    n_a: f64,
+    v_a: Option<f64>,
+    out: &mut Vec<GyroCase>,
+    issues: &mut Vec<Issue>,
+) {
+    let sec = if part25 { "25.371" } else { "23.371" };
+    let (h, missing) = angular_momentum(e, part25);
+    let Some(h) = h else {
+        issues.push(issue(
+            Severity::Warning,
+            "propulsion",
+            format!(
+                "no {sec} gyroscopic case for '{}': needs {}",
+                e.name,
+                missing.join(" and ")
+            ),
+            if part25 {
+                "Add them to the propulsor (contract 0.8)."
+            } else {
+                "Add both to the propulsor (contract 0.7)."
+            },
+        ));
+        return;
+    };
+    if !missing.is_empty() {
+        issues.push(issue(
+            Severity::Warning,
+            "propulsion",
+            format!(
+                "{sec} gyroscopic case for '{}' is incomplete: {} not given, so that part is not included",
+                e.name,
+                missing.join(" and ")
+            ),
+            "Add them to the propulsor (contract 0.8).",
+        ));
+    }
+    let w = e.mass_kg * G0;
+    // (label, clause, pitch rate, yaw rate, load factor)
+    let mut conds: Vec<(&str, &str, f64, f64, f64)> = Vec::new();
+    if !part25 {
+        conds.push((
+            "yaw 2.5 rad/s, pitch 1.0 rad/s, n = 2.5",
+            "23.371(a)(2)",
+            1.0,
+            2.5,
+            2.5,
+        ));
+    }
+    if let Some(v) = v_a.filter(|v| *v > 0.0) {
+        if part25 {
+            // 25.371 sends the pitch manoeuvre of 25.331(c)(1) to point A2 of 25.333(b); the dynamic
+            // manoeuvre rate is not printed. ALDER's reading: steady pull-up rate g (n - 1) / VA, with
+            // A2 at ALDER's VA = VS1 sqrt(n1), i.e. at point A (flagged; it is lower than the peak rate
+            // of the prescribed control input).
+            conds.push((
+                "pitch manoeuvre to A2, rate g(n-1)/VA (estimate)",
+                "25.371, 25.331(c)(1)",
+                G0 * (n_a - 1.0) / v,
+                0.0,
+                n_a,
+            ));
+            let msg = "25.371 / 25.331(c)(1): the pitch velocity is the steady pull-up rate g (n - 1) / VA at point A (= A2 here, sea level) and the yaw velocity is taken as zero; 25.371 prints no angular velocities and the 25.331(c)(1) manoeuvre peak rate is higher";
+            if !issues.iter().any(|i| i.message == msg) {
+                issues.push(issue(
+                    Severity::Warning,
+                    "propulsion",
+                    msg,
+                    "Use H x (the pitch, yaw and roll rates of your manoeuvre simulation) for the final gyroscopic loads.",
+                ));
+            }
+        } else {
+            // 23.371(a)(1) points to 23.351 and 23.423. 23.423 gives pitch accelerations, not rates, and
+            // 23.441(a) lets the yaw velocity be zero, so the rate is ALDER's reading: the steady pull-up
+            // rate at condition A, q = g (n - 1) / V (flagged).
+            conds.insert(
+                0,
+                (
+                    "pull-up at condition A, rate g(n-1)/VA (estimate)",
+                    "23.371(a)(1)",
+                    G0 * (n_a - 1.0) / v,
+                    0.0,
+                    n_a,
+                ),
+            );
+            let msg = "23.371(a)(1): 23.351 and 23.423 do not state angular velocities; the pitch velocity is the steady pull-up rate g (n - 1) / VA at condition A (sea level) and the yaw velocity is taken as zero (23.441(a))";
+            if !issues.iter().any(|i| i.message == msg) {
+                issues.push(issue(
+                    Severity::Warning,
+                    "propulsion",
+                    msg,
+                    "Use the 23.371(a)(2) rows unless the certification basis agrees a rate; they are larger.",
+                ));
+            }
+        }
+    }
+    for (label, clause, q, r, n) in conds {
+        let signed = e
+            .rotation_sense
+            // H already includes the speed: use a unit angular speed (1 rad/s = 60 / (2 pi) rpm).
+            .map(|s| gyro_signed_moments(h, 60.0 / (2.0 * PI), s, q, r));
+        out.push(GyroCase {
+            engine: e.name.clone(),
+            label: label.into(),
+            clause: clause.into(),
+            pitch_rate_rad_s: q,
+            yaw_rate_rad_s: r,
+            load_factor: n,
+            vertical_n: n * w,
+            angular_momentum_nms: h,
+            pitching_moment_nm: h * r,
+            yawing_moment_nm: h * q,
+            resultant_nm: h * (q * q + r * r).sqrt(),
+            pitching_moment_signed_nm: signed.map(|m| m.0),
+            yawing_moment_signed_nm: signed.map(|m| m.1),
+        });
+    }
+}
+
+/// Part 25 turbine engine cases that need manufacturer torque data: 25.361(a)(1) for turbofans and
+/// turbojets (maximum accelerating torque), 25.361(a)(3) and 25.362. Missing data skips the case
+/// with a warning (the validator warns too).
+fn turbine_cases25(e: &Propulsor, n_a: f64, cases: &mut Vec<EngineCase>, issues: &mut Vec<Issue>) {
+    let w = e.mass_kg * G0;
+    let mut add = |label: &str, clause: &str, torque: f64, vertical: f64| {
+        cases.push(EngineCase {
+            engine: e.name.clone(),
+            label: label.into(),
+            clause: clause.into(),
+            torque_nm: torque,
+            vertical_n: vertical,
+            side_n: 0.0,
+        })
+    };
+    let skip = |issues: &mut Vec<Issue>, what: &str, field: &str| {
+        issues.push(issue(
+            Severity::Warning,
+            "propulsion",
+            format!("no {what} case for '{}': {field} not given", e.name),
+            format!("Add {field} to the propulsor (contract 0.8), from the engine manufacturer."),
+        ));
+    };
+    if e.kind != PropulsorKind::Turboprop {
+        if let Some(t) = e.max_accelerating_torque_nm {
+            // The contract carries one value; it is used for the takeoff and the maximum continuous case.
+            add(
+                "maximum accelerating torque with 75% of condition A",
+                "25.361(a)(1)(i), (a)(2)(ii)",
+                t,
+                0.75 * n_a * w,
+            );
+            add(
+                "maximum accelerating torque with condition A",
+                "25.361(a)(1)(ii), (a)(2)(ii)",
+                t,
+                n_a * w,
+            );
+        } else {
+            skip(
+                issues,
+                "25.361(a)(2)(ii) maximum accelerating torque",
+                "max_accelerating_torque_nm",
+            );
+        }
+    }
+    match e.sudden_stop_torque_nm {
+        Some(t) => add(
+            "sudden maximum engine deceleration, 1 g",
+            "25.361(a)(3)(i)",
+            t,
+            w,
+        ),
+        None => skip(
+            issues,
+            "25.361(a)(3)(i) sudden stop",
+            "sudden_stop_torque_nm",
+        ),
+    }
+    if let Some(t) = e.max_accelerating_torque_nm {
+        add(
+            "maximum acceleration of the engine, 1 g",
+            "25.361(a)(3)(ii)",
+            t,
+            w,
+        );
+    }
+    match e.engine_failure_torque_nm {
+        Some(t) => {
+            add(
+                "ULTIMATE: engine failure transient on mount and pylon (x1.0), 1 g",
+                "25.362(a), (b)(1)",
+                t,
+                w,
+            );
+            add(
+                "ULTIMATE: engine failure transient on adjacent airframe (x1.25), 1 g",
+                "25.362(a), (b)(2)",
+                1.25 * t,
+                w,
+            );
+        }
+        None => skip(issues, "25.362 engine failure", "engine_failure_torque_nm"),
+    }
 }
 
 pub fn to_json(e: &EngineLoads) -> String {
     use serde_json::json;
     let v = json!({
         "n_a": e.n_a, "assumptions": e.assumptions,
+        "gyro": e.gyro.iter().map(|g| json!({
+            "engine": g.engine, "label": g.label, "clause": g.clause,
+            "pitch_rate_rad_s": g.pitch_rate_rad_s, "yaw_rate_rad_s": g.yaw_rate_rad_s,
+            "load_factor": g.load_factor, "vertical_n": g.vertical_n,
+            "angular_momentum_nms": g.angular_momentum_nms,
+            "pitching_moment_nm": g.pitching_moment_nm, "yawing_moment_nm": g.yawing_moment_nm,
+            "resultant_nm": g.resultant_nm,
+            "pitching_moment_signed_nm": g.pitching_moment_signed_nm,
+            "yawing_moment_signed_nm": g.yawing_moment_signed_nm})).collect::<Vec<_>>(),
         "issues": e.issues.iter().map(|i| json!({
             "severity": if i.severity == Severity::Error {"error"} else {"warning"},
             "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),

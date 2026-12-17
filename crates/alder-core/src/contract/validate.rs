@@ -105,7 +105,53 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         );
     }
     v.pos("aircraft.mtow_kg", c.aircraft.mtow_kg, "kg");
-    if c.aircraft.cert_basis != CertBasis::None
+    for (path, x) in [
+        (
+            "aircraft.max_landing_mass_kg",
+            c.aircraft.max_landing_mass_kg,
+        ),
+        (
+            "aircraft.max_zero_fuel_mass_kg",
+            c.aircraft.max_zero_fuel_mass_kg,
+        ),
+    ] {
+        if let Some(x) = x {
+            if !(x.is_finite() && x > 0.0 && x <= c.aircraft.mtow_kg) {
+                v.err(
+                    path,
+                    format!(
+                        "must be greater than 0 and not above mtow_kg ({} kg), got {x}",
+                        c.aircraft.mtow_kg
+                    ),
+                    format!("Give {path} in kg, at most the maximum take-off mass."),
+                );
+            }
+        }
+    }
+    if c.aircraft.cert_basis == CertBasis::Plugin && c.plugins.is_empty() {
+        v.err(
+            "plugins",
+            "cert_basis \"plugin\" needs at least one [[plugins]] entry",
+            "Add [[plugins]] with the plugin id, version and envelope.",
+        );
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for (k, p) in c.plugins.iter().enumerate() {
+        if p.id.trim().is_empty() || p.version.trim().is_empty() {
+            v.err(
+                format!("plugins[{k}]"),
+                "id and version are required",
+                "Give the plugin id and its exact version.",
+            );
+        } else if !seen.insert(p.id.as_str()) {
+            v.err(
+                format!("plugins[{k}].id"),
+                format!("plugin '{}' is listed twice", p.id),
+                "List each plugin once.",
+            );
+        }
+    }
+    if !matches!(c.aircraft.cert_basis, CertBasis::None | CertBasis::Plugin)
         && c.aircraft
             .cert_amendment
             .as_deref()
@@ -275,6 +321,42 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+    if let Some(a) = &c.aileron {
+        if !(a.eta_start.is_finite()
+            && a.eta_end.is_finite()
+            && 0.0 <= a.eta_start
+            && a.eta_start < a.eta_end
+            && a.eta_end <= 1.0)
+        {
+            v.err(
+                "aileron.eta_start",
+                "the aileron span must satisfy 0 <= eta_start < eta_end <= 1",
+                "Give the aileron ends as fractions of the semi-span.",
+            );
+        }
+        v.pos(
+            "aileron.max_deflection_deg",
+            a.max_deflection_deg,
+            "degrees",
+        );
+        v.pos("aileron.cl_delta_per_rad", a.cl_delta_per_rad, "per radian");
+        if !(a.cl_p.is_finite() && a.cl_p < 0.0) {
+            v.err(
+                "aileron.cl_p",
+                "the roll-damping derivative must be negative",
+                "Give Cl_p (per unit pb/2V), a negative number such as -0.5.",
+            );
+        }
+        if let Some(d) = a.max_deflection_va_deg {
+            if !(d > 0.0 && d <= a.max_deflection_deg) {
+                v.err(
+                    "aileron.max_deflection_va_deg",
+                    "must be positive and at most the stop deflection",
+                    "Give the pilot-force-limited deflection in degrees, not above aileron.max_deflection_deg.",
+                );
+            }
+        }
+    }
     if s.vs1_eas_ms > 150.0 || s.vd_eas_ms > 500.0 {
         v.warn(
             "speeds",
@@ -407,6 +489,113 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     for (i, p) in c.propulsion.iter().enumerate() {
         v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
         v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");
+        if let Some(x) = p.prop_polar_inertia_kgm2 {
+            v.pos(
+                &format!("propulsion[{i}].prop_polar_inertia_kgm2"),
+                x,
+                "kg m2",
+            );
+        }
+        if let Some(x) = p.max_continuous_rpm {
+            v.pos(&format!("propulsion[{i}].max_continuous_rpm"), x, "rpm");
+        }
+        for (field, x, unit) in [
+            (
+                "max_accelerating_torque_nm",
+                p.max_accelerating_torque_nm,
+                "N m",
+            ),
+            ("sudden_stop_torque_nm", p.sudden_stop_torque_nm, "N m"),
+            (
+                "engine_failure_torque_nm",
+                p.engine_failure_torque_nm,
+                "N m",
+            ),
+            (
+                "rotor_polar_inertia_kgm2",
+                p.rotor_polar_inertia_kgm2,
+                "kg m2",
+            ),
+            ("max_rotor_rpm", p.max_rotor_rpm, "rpm"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("propulsion[{i}].{field}"), x, unit);
+            }
+        }
+        // Part 25 turbine engines: torque (25.361), failure (25.362) and gyroscopic (25.371) data.
+        if c.aircraft.cert_basis == CertBasis::Far25 && p.kind.is_turbine() {
+            let mut need = vec![
+                (
+                    "sudden_stop_torque_nm",
+                    p.sudden_stop_torque_nm.is_none(),
+                    "the 25.361(a)(3)(i) sudden-stop torque case",
+                ),
+                (
+                    "engine_failure_torque_nm",
+                    p.engine_failure_torque_nm.is_none(),
+                    "the 25.362 engine failure loads",
+                ),
+                (
+                    "rotor_polar_inertia_kgm2",
+                    p.rotor_polar_inertia_kgm2.is_none() && p.prop_polar_inertia_kgm2.is_none(),
+                    "the 25.371 gyroscopic loads (needs this or prop_polar_inertia_kgm2, and the matching rpm)",
+                ),
+                (
+                    "max_rotor_rpm",
+                    p.max_rotor_rpm.is_none() && p.max_continuous_rpm.is_none(),
+                    "the 25.371 gyroscopic loads (needs this or max_continuous_rpm, and the matching inertia)",
+                ),
+            ];
+            if p.kind != PropulsorKind::Turboprop {
+                need.insert(
+                    0,
+                    (
+                        "max_accelerating_torque_nm",
+                        p.max_accelerating_torque_nm.is_none(),
+                        "the 25.361(a)(2)(ii) maximum accelerating torque cases",
+                    ),
+                );
+            }
+            for (field, missing, what) in need {
+                if missing {
+                    v.warn(
+                        format!("propulsion[{i}].{field}"),
+                        format!("not given: ALDER does not compute {what} for '{}'", p.name),
+                        format!("Add {field} to this [[propulsion]] entry (contract 0.8) from the engine manufacturer."),
+                    );
+                }
+            }
+        }
+        // 23.371 gyroscopic loads need the propeller inertia, the speed and the sense of rotation.
+        if c.aircraft.cert_basis == CertBasis::Far23 && p.kind.drives_propeller() {
+            for (field, missing, effect) in [
+                (
+                    "prop_polar_inertia_kgm2",
+                    p.prop_polar_inertia_kgm2.is_none(),
+                    "no propeller polar moment of inertia",
+                ),
+                (
+                    "max_continuous_rpm",
+                    p.max_continuous_rpm.is_none(),
+                    "no maximum continuous rpm",
+                ),
+            ] {
+                if missing {
+                    v.warn(
+                        format!("propulsion[{i}].{field}"),
+                        format!("{effect}: the 23.371 gyroscopic load of '{}' is not computed", p.name),
+                        format!("Add {field} to this [[propulsion]] entry (contract 0.7) so `alder engine` can give the gyroscopic moments."),
+                    );
+                }
+            }
+            if p.rotation_sense.is_none() {
+                v.warn(
+                    format!("propulsion[{i}].rotation_sense"),
+                    format!("no sense of rotation: the 23.371 gyroscopic moments of '{}' are given without a sign", p.name),
+                    "Add rotation_sense = \"clockwise\" or \"counterclockwise\" (seen from behind, the pilot's view).",
+                );
+            }
+        }
     }
 
     // Structure.

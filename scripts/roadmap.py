@@ -76,15 +76,15 @@ total = [r for r in rows if r[0] == "i"]; done = [r for r in total if r[5] == "c
 page = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ALDER roadmap</title><link rel="icon" href="../favicon.svg"><meta http-equiv="refresh" content="3600">
 <style>
-:root{{--bg:#fff;--fg:#1b1b1b;--mut:#6b7280;--grid:#e5e7eb;--band:#f3f4f6;--blue:#338ced;--green:#28a046;--open:#c9d6e8;--card:#f8fafc}}
-@media(prefers-color-scheme:dark){{:root{{--bg:#0a0a0a;--fg:#e8e8e8;--mut:#9ca3af;--grid:#262626;--band:#161616;--open:#2b3b52;--card:#111}}}}
-body{{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}}
+:root{{--bg:#f3f5f8;--fg:#11151b;--mut:#56606e;--grid:#d8dee7;--band:#eef3fc;--blue:#1f5fd6;--green:#12804f;--open:#c9d6e8;--card:#fff}}
+@media(prefers-color-scheme:dark){{:root{{--bg:#000;--fg:#ececec;--mut:#8c8c8c;--grid:#262626;--band:#0a0a0a;--blue:#5a9cf8;--green:#4ac28a;--open:#1f3a66;--card:#121212}}}}
+body{{margin:0;font:14px/1.5 Inter,system-ui,sans-serif;background:var(--bg);color:var(--fg)}}
 header,main{{max-width:1200px;margin:auto;padding:0 20px}} header{{display:flex;align-items:center;gap:16px;padding-top:20px}}
 header img{{height:34px}} nav{{margin-left:auto}} nav a{{margin-left:16px}} a{{color:var(--blue)}}
 h1{{font-size:26px;margin:20px 0 4px}} .sub{{color:var(--mut);margin:0 0 16px}}
 .stats{{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}} .stat{{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:8px 14px}}
 .stat b{{font-size:20px;display:block}} .scroll{{overflow-x:auto;border:1px solid var(--grid);border-radius:8px}}
-svg{{display:block;font:12px system-ui,sans-serif}} .grid{{stroke:var(--grid)}} .grid.month{{stroke:var(--mut)}}
+svg{{display:block;font:12px Inter,system-ui,sans-serif}} .grid{{stroke:var(--grid)}} .grid.month{{stroke:var(--mut)}}
 .axis{{fill:var(--mut)}} .axis.small{{font-size:10px}} .band{{fill:var(--band)}} .lbl{{fill:var(--fg)}} .mlbl{{font-weight:700}}
 .bar.ms{{fill:var(--open)}} .bar.prog{{fill:var(--blue)}} .bar.done{{fill:var(--green)}} .bar.open{{fill:var(--open)}}
 .today{{stroke:#e76624;stroke-width:2;stroke-dasharray:4 3}} .todaylbl{{fill:#e76624;font-size:11px}}

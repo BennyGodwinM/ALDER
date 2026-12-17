@@ -9,6 +9,8 @@ cert_basis = "far25"
 cert_amendment = "Amdt 25-141"
 layout = "conventional"
 mtow_kg = 20000.0
+max_landing_mass_kg = 17000.0
+max_zero_fuel_mass_kg = 15000.0
 
 [frame]
 origin = "wing_root_leading_edge"
@@ -62,6 +64,15 @@ deflection_vc_deg = 12.0
 cl_delta_per_rad = 1.1
 sideslip_per_deflection = 0.25
 yaw_damping_ratio = 0.1
+
+# 25.349(a) rolling manoeuvres: designer's aileron and roll-damping data (SYNTHETIC values, contract 0.8)
+[aileron]
+eta_start = 0.60
+eta_end = 0.95
+max_deflection_deg = 20.0
+max_deflection_va_deg = 15.0
+cl_delta_per_rad = 0.14
+cl_p = -0.45
 
 [aero]
 cl_max_landing = 2.4

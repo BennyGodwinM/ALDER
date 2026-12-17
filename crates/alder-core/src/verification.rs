@@ -48,12 +48,18 @@ fn first_section(clause: &str) -> Option<&str> {
 
 /// The recorded check for the first section named in `clause`, if there is one.
 pub fn lookup(clause: &str) -> Option<Verification> {
+    // Plugin-declared clauses are never page-checked by ALDER, whatever section numbers their
+    // citation text happens to contain.
+    if clause.trim_start().starts_with("plugin ") {
+        return None;
+    }
     let (document, pages) = match first_section(clause)? {
         "23.333" | "23.335" | "23.337" | "23.341" | "23.345" => {
             (CFR23, "PDF pp. 44-45 (printed 220-221)")
         }
         "23.347" | "23.349" => (CFR23, "PDF p. 45 (printed 221)"),
         "23.361" | "23.363" | "23.365" => (CFR23, "PDF p. 46 (printed 222)"),
+        "23.371" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.561" => (CFR23, "PDF p. 62 (printed 238)"),
         "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
         "23.441" | "23.443" => (CFR23, "PDF pp. 51-53 (printed 227-229)"),
@@ -63,16 +69,21 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.473" | "25.479" | "25.481" | "25.483" | "25.485" => {
             (CFR25, "PDF pp. 55-57 (printed 438-440)")
         }
-        "25.487" | "25.493" | "25.495" | "25.497" | "25.499" => {
+        "25.487" | "25.489" | "25.491" | "25.493" | "25.495" | "25.497" | "25.499" => {
             (CFR25, "PDF pp. 57-58 (printed 440-441)")
         }
         "25.503" | "25.507" | "25.509" | "25.511" => (CFR25, "PDF pp. 59-61 (printed 442-444)"),
-        "25.365" => (CFR25, "PDF p. 50 (printed 433)"),
+        "25.519" => (CFR25, "PDF p. 61 (printed 444)"),
+        "25.361" | "25.362" => (CFR25, "PDF p. 49 (printed 432)"),
+        "25.363" | "25.365" => (CFR25, "PDF p. 50 (printed 433)"),
+        "25.371" => (CFR25, "PDF p. 51 (printed 434)"),
         "25.561" => (CFR25, "PDF p. 65 (printed 448)"),
         "25.351" => (CFR25, "PDF pp. 48-49 (printed 431-432)"),
+        "25.349" => (CFR25, "PDF p. 48 (printed 431)"),
         "25.345" => (CFR25, "PDF pp. 47-48 (printed 430-431)"),
         "25.427" | "25.445" => (CFR25, "PDF p. 54 (printed 437)"),
-        "25.331" | "25.333" | "25.335" | "25.337" | "25.341" => (CFR25, "PDF pp. 42-46"),
+        "25.341" => (CFR25, "PDF p. 45 (printed 428)"),
+        "25.331" | "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
     };
     Some(Verification {
@@ -105,6 +116,19 @@ mod tests {
             v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-13"
         );
         assert!(describe("25.337(b)").unwrap().contains("Part 25"));
+        assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));
+        assert!(lookup("25.519(b)(1)").unwrap().pages.contains("444"));
+        assert!(lookup("25.361(a)(2)(ii)").unwrap().pages.contains("432"));
+        assert!(lookup("25.362(b)(2)").unwrap().pages.contains("432"));
+        assert!(lookup("25.363(a)").unwrap().pages.contains("433"));
+        assert!(lookup("25.371").unwrap().pages.contains("434"));
+        assert!(lookup("25.489").unwrap().pages.contains("440"));
+        // 25.341(a)(2)-(6): gust shape, Uds and Fg, read from printed p. 428 (PDF p. 45).
+        let g = lookup("25.341(a)").unwrap();
+        assert!(
+            g.document.contains("Part 25") && g.pages.contains("428") && g.pages.contains("45")
+        );
         assert!(lookup("O. Schrenk, NACA TM 948").is_none());
+        assert!(lookup("plugin com.x.y 1.0.0 clause 4.1: tailoring of 23.337(a)").is_none());
     }
 }

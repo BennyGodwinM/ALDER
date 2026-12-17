@@ -15,6 +15,7 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
+  alder gust <contract.toml|.json> [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave response)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -164,12 +165,17 @@ fn extract_limits(args: &[String]) -> (Vec<String>, Option<alder_core::vn_user::
     (rest, lim)
 }
 
-/// V-n for a contract: Part 23 or 25 by `cert_basis`, or the user-defined limits for `none`.
+/// V-n for a contract: Part 23 or 25 by `cert_basis`, the user-defined limits for `none`, or the
+/// pinned plugin's envelope for `plugin` (plugins are searched relative to `contract_path`).
 fn compute_vn(
     c: &alder_core::contract::Contract,
     lim: &Option<alder_core::vn_user::UserLimits>,
+    contract_path: &str,
 ) -> Result<alder_core::vn::VnResult, Vec<alder_core::contract::Issue>> {
     match (c.aircraft.cert_basis, lim) {
+        (alder_core::contract::CertBasis::Plugin, _) => {
+            alder_plugin::runtime::compute_vn(c, std::path::Path::new(contract_path))
+        }
         (alder_core::contract::CertBasis::None, Some(l)) => alder_core::vn_user::compute(c, l),
         (alder_core::contract::CertBasis::None, None) => Err(vec![alder_core::contract::Issue {
             severity: alder_core::contract::Severity::Error,
@@ -221,7 +227,7 @@ fn vn_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let result = match compute_vn(&contract, &user_limits) {
+    let result = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -494,10 +500,25 @@ fn report_cmd(args: &[String]) -> i32 {
         },
     };
     let mut manifest = RunManifest::new(&bytes, SCHEMA_VERSION);
+    let mut contract = contract;
+    print_issues_to_stderr(&alder_plugin::runtime::apply_factors(
+        &mut contract,
+        std::path::Path::new(path),
+    ));
     let mut loads = loads.unwrap_or_default();
     // Without V-n results of its own, the report computes the V-n envelope (alder vn).
     if loads.vn.is_empty() && loads.cases.is_empty() {
-        match alder_core::vn::compute(&contract) {
+        let vn = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Plugin {
+            alder_plugin::runtime::compute_vn_with_use(&contract, std::path::Path::new(path)).map(
+                |(r, used)| {
+                    manifest.plugins.push(used.record());
+                    r
+                },
+            )
+        } else {
+            alder_core::vn::compute(&contract)
+        };
+        match vn {
             Ok(r) => {
                 let est = contract.provenance.iter().any(|p| {
                     matches!(
@@ -736,6 +757,93 @@ fn flaps_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn gust_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("gust needs a contract file")
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
+        eprintln!("Error: alder gust applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
+        return 1;
+    }
+    let r = match alder_core::gust25::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!("{}", r.clause_set);
+    println!(
+        "Fg at sea level {:.4} (Zmo {:.0} m); Fg rises linearly to 1.0 at Zmo",
+        r.fg_sea_level, r.zmo_m
+    );
+    let mut last = String::new();
+    for w in &r.rows {
+        if w.condition != last {
+            println!("\n[{}] {:.0} kg", w.condition, w.mass_kg);
+            println!("  pt  V_EAS m/s  alt m   Uref  Fg     H ft   Uds ft/s  dn quasi-static  dn rigid   n up    n down  n prelim (vn)");
+            last = w.condition.clone();
+        }
+        println!(
+            "  {:<3} {:>8.1} {:>6.0} {:>6.1} {:>6.3} {:>6.1} {:>9.2} {:>15.3} {:>10.3} {:>7.3} {:>8.3} {:>10.3}",
+            w.label,
+            w.v_eas_ms,
+            w.altitude_m,
+            w.uref_fps,
+            w.fg,
+            w.response.h_ft,
+            w.response.uds_fps,
+            w.response.dn_quasi_static,
+            w.response.dn,
+            w.n_up,
+            w.n_down,
+            w.n_up_preliminary
+        );
+    }
+    println!();
+    for a in &r.assumptions {
+        println!("note: {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = std::fs::write(&out, alder_core::gust25::to_json(&r)) {
+            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn roll_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("roll needs a contract file")
@@ -807,7 +915,7 @@ fn roll_cmd(args: &[String]) -> i32 {
     println!(
         "Unsymmetrical (rolling) wing loads, limit, {}",
         if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
-            "25.349(b)"
+            "25.349(b) unsymmetrical gust"
         } else {
             "23.349(a)"
         }
@@ -823,6 +931,38 @@ fn roll_cmd(args: &[String]) -> i32 {
             k.net_rolling_moment_nm / 1000.0,
             k.net_shear_n / 1000.0
         );
+    }
+    let mut man_json = None;
+    if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25
+        && contract.aileron.is_some()
+    {
+        match alder_core::rolling::manoeuvres(&contract, &w) {
+            Ok(m) => {
+                println!("\n25.349(a) steady rolling manoeuvres, limit (ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A)");
+                println!("  case                                   V m/s   n    aileron deg  p deg/s  shear incr kN   bend incr kNm  down-wing root kN / kNm   other-wing root kN / kNm");
+                for k in &m {
+                    println!(
+                        "  {:<38}{:>6.1}{:>6.2}{:>11.2}{:>9.2}{:>14.2}{:>15.1}{:>14.1} /{:>8.1}{:>13.1} /{:>8.1}",
+                        k.label,
+                        k.v_eas_ms,
+                        k.n,
+                        k.aileron_deg,
+                        k.roll_rate_rad_s.to_degrees(),
+                        k.root_shear_increment_n / 1000.0,
+                        k.bending_increment_at_aileron_nm / 1000.0,
+                        k.down_aileron_wing.0 / 1000.0,
+                        k.down_aileron_wing.1 / 1000.0,
+                        k.other_wing.0 / 1000.0,
+                        k.other_wing.1 / 1000.0
+                    );
+                }
+                man_json = Some(alder_core::rolling::manoeuvres_json(&m));
+            }
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        }
     }
     let mut ail_json = None;
     if let Some((e0, e1, d)) = aileron {
@@ -845,9 +985,14 @@ fn roll_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         let mut text = alder_core::rolling::to_json(&r);
-        if let Some(a) = ail_json {
+        if ail_json.is_some() || man_json.is_some() {
             let mut v: serde_json::Value = serde_json::from_str(&text).expect("json");
-            v["aileron_23_349_b"] = a;
+            if let Some(a) = ail_json {
+                v["aileron_23_349_b"] = a;
+            }
+            if let Some(m) = man_json {
+                v["manoeuvres_25_349_a"] = m;
+            }
             text = serde_json::to_string_pretty(&v).expect("json");
         }
         if let Err(err) = std::fs::write(&out, text) {
@@ -915,13 +1060,38 @@ fn engine_cmd(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&e.issues);
-    println!("Engine mount loads, limit (condition A n = {:.3})", e.n_a);
+    println!(
+        "Engine mount loads, limit unless the case says ULTIMATE (condition A n = {:.3})",
+        e.n_a
+    );
     println!("\n  engine           case                                          torque N m  vertical N    side N  clause");
     for k in &e.cases {
         println!(
             "  {:<16} {:<45}{:>10.0}{:>12.0}{:>10.0}  {}",
             k.engine, k.label, k.torque_nm, k.vertical_n, k.side_n, k.clause
         );
+    }
+    if !e.gyro.is_empty() {
+        println!(
+            "\n  Gyroscopic loads (23.371 / 25.371), moments on the engine mount at the maximum rotating speed"
+        );
+        println!("  engine           case                                          q rad/s  r rad/s   n   H kg m2/s  pitch Nm   yaw Nm  resultant  clause");
+        for g in &e.gyro {
+            println!(
+                "  {:<16} {:<45}{:>8.3}{:>9.3}{:>6.2}{:>11.1}{:>10.0}{:>9.0}{:>11.0}  {}",
+                g.engine,
+                g.label,
+                g.pitch_rate_rad_s,
+                g.yaw_rate_rad_s,
+                g.load_factor,
+                g.angular_momentum_nms,
+                g.pitching_moment_signed_nm.unwrap_or(g.pitching_moment_nm),
+                g.yawing_moment_signed_nm.unwrap_or(g.yawing_moment_nm),
+                g.resultant_nm,
+                g.clause
+            );
+        }
+        println!("  Moments are signed (nose-up pitch rate, nose-right yaw rate positive; reversing a rate reverses its moment) when the propulsor has rotation_sense, magnitudes otherwise.");
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::engine::to_json(&e)) {
@@ -1240,7 +1410,12 @@ fn loads_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let vn = match compute_vn(&contract, &user_limits) {
+    let mut contract = contract;
+    print_issues(&alder_plugin::runtime::apply_factors(
+        &mut contract,
+        std::path::Path::new(path),
+    ));
+    let vn = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -1403,6 +1578,7 @@ fn main() {
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("flaps") => std::process::exit(flaps_cmd(&args[1..])),
+        Some("gust") => std::process::exit(gust_cmd(&args[1..])),
         Some("roll") => std::process::exit(roll_cmd(&args[1..])),
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
@@ -1411,10 +1587,231 @@ fn main() {
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
+        Some("plugin") => std::process::exit(plugin_cmd(&args[1..])),
         Some("import") => std::process::exit(import_cmd(&args[1..])),
         Some("report") => std::process::exit(report_cmd(&args[1..])),
         Some("fea") => std::process::exit(fea_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
+    }
+}
+
+/// `alder plugin new|validate|test|pack|install`.
+fn plugin_cmd(args: &[String]) -> i32 {
+    use alder_plugin::{load_dir, scaffold::scaffold, validate, Severity};
+    match args.first().map(String::as_str) {
+        Some("new") => {
+            let Some(id) = args.get(1) else {
+                usage_error("plugin new needs an id such as com.mycompany.str-001")
+            };
+            let dir = match args.get(2).map(String::as_str) {
+                Some("--dir") => args
+                    .get(3)
+                    .unwrap_or_else(|| usage_error("--dir needs a folder"))
+                    .clone(),
+                Some(x) => usage_error(&format!("unknown argument '{x}'")),
+                None => id.clone(),
+            };
+            match scaffold(std::path::Path::new(&dir), id) {
+                Ok(()) => {
+                    eprintln!("Created plugin folder '{dir}'. Run 'alder plugin validate {dir}'.");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Some("validate") => {
+            let Some(dir) = args.get(1) else {
+                usage_error("plugin validate needs a plugin folder")
+            };
+            let pl = load_dir(std::path::Path::new(dir));
+            let issues = validate(&pl);
+            let mut errors = 0;
+            for i in &issues {
+                let tag = if i.severity == Severity::Error {
+                    errors += 1;
+                    "error"
+                } else {
+                    "warning"
+                };
+                eprintln!("{tag}: {}: {}. {}", i.path, i.message, i.action);
+            }
+            if errors > 0 {
+                eprintln!(
+                    "Plugin has {errors} error(s). Fix them and run 'alder plugin validate' again."
+                );
+                return 1;
+            }
+            if let Some(m) = &pl.manifest {
+                println!("{} {} sha256 {}", m.plugin.id, m.plugin.version, pl.sha256);
+                match alder_plugin::sign::load_store() {
+                    Ok(store) => {
+                        eprintln!("Trust: {}", alder_plugin::sign::trust(&pl, &store).label())
+                    }
+                    Err(e) => eprintln!("warning: {e}"),
+                }
+            }
+            0
+        }
+        Some("keygen") => {
+            let Some(name) = args.get(1) else {
+                usage_error("plugin keygen needs a name for the key files")
+            };
+            let (sk, pk) = alder_plugin::sign::keygen();
+            let (kf, pf) = (format!("{name}.key"), format!("{name}.pub"));
+            if std::path::Path::new(&kf).exists() || std::path::Path::new(&pf).exists() {
+                eprintln!("Error: '{kf}' or '{pf}' already exists. Choose another name.");
+                return 1;
+            }
+            let write = |f: &str, t: &str| std::fs::write(f, format!("{t}\n"));
+            if let Err(e) = write(&kf, &sk).and_then(|_| write(&pf, &pk)) {
+                eprintln!("Error: cannot write the key files: {e}. Choose a writable folder.");
+                return 1;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&kf, std::fs::Permissions::from_mode(0o600));
+            }
+            eprintln!("Wrote {kf} (SECRET: keep it private, never share or commit it) and {pf} (public: give it to colleagues).");
+            eprintln!("Colleagues trust your plugins by adding to ~/.alder/trusted_keys.toml:\n[[key]]\nname = \"{name}\"\npublic_key = \"{pk}\"");
+            0
+        }
+        Some("test") => {
+            let Some(dir) = args.get(1) else {
+                usage_error("plugin test needs a plugin folder")
+            };
+            let pl = load_dir(std::path::Path::new(dir));
+            if let Some((p, m, a)) = pl.read_errors.first() {
+                eprintln!("Error: {p}: {m}. {a}");
+                return 1;
+            }
+            let results = alder_plugin::validate::test_results(&pl);
+            if results.is_empty() {
+                eprintln!("Error: the plugin has no golden tests. Add [[test]] entries in tests/.");
+                return 1;
+            }
+            let mut failed = 0;
+            for r in &results {
+                let ok = r.passed();
+                failed += usize::from(!ok);
+                let got = match &r.got {
+                    Ok(true) => "pass".to_string(),
+                    Ok(false) => "fail".to_string(),
+                    Err(e) => format!("error: {e}"),
+                };
+                println!(
+                    "{} check {} expects {}, got {got}",
+                    if ok { "ok  " } else { "FAIL" },
+                    r.check,
+                    r.expect
+                );
+            }
+            println!(
+                "{} of {} golden tests passed",
+                results.len() - failed,
+                results.len()
+            );
+            i32::from(failed > 0)
+        }
+        Some("pack") => {
+            let Some(dir) = args.get(1) else {
+                usage_error("plugin pack needs a plugin folder")
+            };
+            let (mut out, mut key, mut signer) = (".".to_string(), None, None);
+            let mut k = 2;
+            while k < args.len() {
+                let v = args
+                    .get(k + 1)
+                    .unwrap_or_else(|| usage_error(&format!("{} needs a value", args[k])))
+                    .clone();
+                match args[k].as_str() {
+                    "--out" => out = v,
+                    "--key" => key = Some(v),
+                    "--signer" => signer = Some(v),
+                    x => usage_error(&format!("unknown argument '{x}'")),
+                }
+                k += 2;
+            }
+            let secret = match &key {
+                Some(f) => match std::fs::read_to_string(f) {
+                    Ok(t) => Some(t),
+                    Err(e) => {
+                        eprintln!("Error: cannot read key '{f}': {e}. Create one with 'alder plugin keygen'.");
+                        return 1;
+                    }
+                },
+                None => None,
+            };
+            if secret.is_some() != signer.is_some() {
+                usage_error("signing needs both --key <secret key file> and --signer <your name>")
+            }
+            let signing = secret.as_deref().zip(signer.as_deref());
+            match alder_plugin::package::pack(
+                std::path::Path::new(dir),
+                std::path::Path::new(&out),
+                signing,
+            ) {
+                Ok((file, info)) => {
+                    println!("{}", file.display());
+                    eprintln!(
+                        "Packed {} {} ({} files). Content sha256 {} (pin it as 'sha256' in [[plugins]]).",
+                        info.id,
+                        info.version,
+                        info.files.len(),
+                        info.sha256
+                    );
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Some("install") => {
+            let Some(file) = args.get(1) else {
+                usage_error("plugin install needs a .alderplugin file")
+            };
+            let to = match args.get(2).map(String::as_str) {
+                Some("--to") => args
+                    .get(3)
+                    .unwrap_or_else(|| usage_error("--to needs a folder"))
+                    .clone(),
+                Some(x) => usage_error(&format!("unknown argument '{x}'")),
+                None => {
+                    match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+                        Some(h) => std::path::Path::new(&h)
+                            .join(".alder")
+                            .join("plugins")
+                            .display()
+                            .to_string(),
+                        None => usage_error("cannot find your home folder; pass --to <folder>"),
+                    }
+                }
+            };
+            match alder_plugin::package::install(
+                std::path::Path::new(file),
+                std::path::Path::new(&to),
+            ) {
+                Ok((dest, info)) => {
+                    println!("{}", dest.display());
+                    eprintln!(
+                        "Installed {} {} (content sha256 {}).",
+                        info.id, info.version, info.sha256
+                    );
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Some(x) => usage_error(&format!("unknown plugin command '{x}'")),
+        None => usage_error("plugin needs a command: new, validate, test, pack, install or keygen"),
     }
 }
 
@@ -1510,10 +1907,6 @@ fn fea_cmd(args: &[String]) -> i32 {
         }
     };
     let model = if part == "htail" {
-        if check {
-            eprintln!("Error: --check-model is only available for the wing. Remove it or use --part wing.");
-            return 2;
-        }
         match alder_core::tail::compute(&contract, &vn, &w) {
             Ok(t) => alder_fea::from_tail(&contract, &t, w.ultimate_factor, &opts),
             Err(issues) => {
@@ -1522,10 +1915,6 @@ fn fea_cmd(args: &[String]) -> i32 {
             }
         }
     } else if part == "fuselage" {
-        if check {
-            eprintln!("Error: --check-model is only available for the wing. Remove it or use --part wing.");
-            return 2;
-        }
         let t = alder_core::tail::compute(&contract, &vn, &w).ok();
         match alder_core::fuselage::compute(&contract, &w, t.as_ref()) {
             Ok(f) => alder_fea::from_fuselage(&f, &opts),
@@ -1602,9 +1991,9 @@ fn write_fea_for_report(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let verification = match f.format {
-            alder_fea::Format::CalculixInp => "statically equivalent to the wing loads (tested); the card syntax was run in CalculiX 2.21 with --check-model; this file itself was not run",
-            alder_fea::Format::NastranBdf => "statically equivalent to the wing loads (tested); not run in a Nastran-family solver",
-            _ => "statically equivalent to the wing loads (tested); not run in this solver",
+            alder_fea::Format::CalculixInp => "statically equivalent to the wing loads (tested); the --check-model deck was run in CalculiX 2.21 (tip deflection within 1 % of the closed form) and Code_Aster 18.1.8 (linear); this file itself was not run",
+            alder_fea::Format::NastranBdf => "statically equivalent to the wing loads (tested); the --check-model deck was run in MYSTRAN 18.0.0 and its root reactions matched alder loads; not run in MSC or NX Nastran",
+            _ => "statically equivalent to the wing loads (tested); Abaqus keywords read without error by CalculiX only; not run in Abaqus or ANSYS",
         };
         recs.push(alder_core::manifest::ResultRecord {
             id: format!("fea.{}", f.format.id()),

@@ -1,0 +1,8 @@
+[[test]]
+check = "vc-margin"
+inputs = { vc_eas_ms = 75.0, vs1_eas_ms = 25.0, n_pos = 5.5 }
+expect = "pass"
+[[test]]
+check = "vc-margin"
+inputs = { vc_eas_ms = 70.0, vs1_eas_ms = 25.0, n_pos = 5.5 }
+expect = "fail"

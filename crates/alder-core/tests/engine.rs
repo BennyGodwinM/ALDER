@@ -100,3 +100,308 @@ fn part25_turboprop_torque_follows_25_361() {
     );
     assert!(side.side_n > 0.0);
 }
+
+// ---- 23.371 gyroscopic loads (printed p. 223) ----
+
+use alder_core::contract::{RotationSense, Severity};
+
+fn gyro_contract(sense: Option<RotationSense>) -> Contract {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/light_twin_far23.toml")).unwrap();
+    for p in c.propulsion.iter_mut() {
+        p.prop_polar_inertia_kgm2 = Some(4.0);
+        p.max_continuous_rpm = Some(2400.0);
+        p.rotation_sense = sense;
+    }
+    c
+}
+
+/// Hand calculation, 23.371(a)(2): Ip = 4 kg m2 at 2400 rpm gives omega = 2 pi 2400/60 = 80 pi
+/// = 251.3274 rad/s and H = Ip omega = 320 pi = 1005.3096 kg m2/s. Pitch 1.0 rad/s gives a yawing moment
+/// H x 1.0 = 1005.31 N m; yaw 2.5 rad/s gives a pitching moment H x 2.5 = 2513.27 N m (= 800 pi);
+/// resultant H sqrt(1 + 6.25) = 2706.8 N m. The inertia load is 2.5 x 190 kg x 9.80665 = 4658.159 N.
+#[test]
+fn gyro_a2_matches_hand_calculation() {
+    let c = gyro_contract(Some(RotationSense::Clockwise));
+    let v = vn::compute(&c).unwrap();
+    let e = engine::compute(&c, &v, Some(6)).unwrap();
+    let g = e
+        .gyro
+        .iter()
+        .find(|g| g.engine == "engine left" && g.clause == "23.371(a)(2)")
+        .unwrap();
+    assert!((g.angular_momentum_nms - 1005.3096).abs() < 1e-3);
+    assert_eq!(
+        (g.pitch_rate_rad_s, g.yaw_rate_rad_s, g.load_factor),
+        (1.0, 2.5, 2.5)
+    );
+    assert!((g.yawing_moment_nm - 1005.3096).abs() < 1e-3);
+    assert!((g.pitching_moment_nm - 2513.2741).abs() < 1e-3);
+    assert!((g.resultant_nm - 2706.8).abs() < 0.1);
+    assert!((g.vertical_n - 4658.15875).abs() < 1e-3);
+    // Clockwise seen from behind: H points forward, so the mount feels a nose-right yawing moment
+    // (negative about +z) for a nose-up pitch and a nose-down pitching moment for a nose-right yaw.
+    assert!((g.yawing_moment_signed_nm.unwrap() + 1005.3096).abs() < 1e-3);
+    assert!((g.pitching_moment_signed_nm.unwrap() + 2513.2741).abs() < 1e-3);
+}
+
+#[test]
+fn counterclockwise_reverses_the_signs() {
+    let c = gyro_contract(Some(RotationSense::Counterclockwise));
+    let v = vn::compute(&c).unwrap();
+    let e = engine::compute(&c, &v, Some(6)).unwrap();
+    let g = e.gyro.iter().find(|g| g.clause == "23.371(a)(2)").unwrap();
+    assert!((g.yawing_moment_signed_nm.unwrap() - 1005.3096).abs() < 1e-3);
+    assert!((g.pitching_moment_signed_nm.unwrap() - 2513.2741).abs() < 1e-3);
+}
+
+/// 23.371(a)(1): ALDER's reading, pitch rate q = g (n - 1) / VA at condition A, yaw rate zero.
+#[test]
+fn gyro_a1_uses_the_pull_up_rate_at_condition_a() {
+    let c = gyro_contract(Some(RotationSense::Clockwise));
+    let v = vn::compute(&c).unwrap();
+    let a = v.diagrams[0]
+        .points
+        .iter()
+        .find(|p| p.label == "A")
+        .unwrap();
+    let e = engine::compute(&c, &v, Some(6)).unwrap();
+    let g = e.gyro.iter().find(|g| g.clause == "23.371(a)(1)").unwrap();
+    let q = 9.80665 * (a.n - 1.0) / a.v_eas_ms;
+    assert!((g.pitch_rate_rad_s - q).abs() < 1e-12);
+    assert_eq!(g.yaw_rate_rad_s, 0.0);
+    assert!((g.yawing_moment_nm - 320.0 * PI * q).abs() < 1e-6);
+    assert_eq!(g.pitching_moment_nm, 0.0);
+    assert!((g.vertical_n - a.n * 190.0 * 9.80665).abs() < 1e-6);
+    // The pull-up rate is far below the 1.0 rad/s of (a)(2).
+    assert!(q < 1.0);
+    assert!(e
+        .issues
+        .iter()
+        .any(|i| i.message.contains("23.371(a)(1)") && i.severity == Severity::Warning));
+}
+
+#[test]
+fn gyro_without_inertia_or_rpm_is_not_computed_and_warns() {
+    let mut c = gyro_contract(Some(RotationSense::Clockwise));
+    c.propulsion[0].prop_polar_inertia_kgm2 = None;
+    c.propulsion[1].max_continuous_rpm = None;
+    let v = vn::compute(&c).unwrap();
+    let e = engine::compute(&c, &v, Some(6)).unwrap();
+    assert!(e.gyro.is_empty());
+    let n = e
+        .issues
+        .iter()
+        .filter(|i| i.message.starts_with("no 23.371 gyroscopic case"))
+        .count();
+    assert_eq!(n, 2);
+}
+
+#[test]
+fn gyro_without_rotation_sense_gives_magnitudes_only() {
+    let c = gyro_contract(None);
+    let v = vn::compute(&c).unwrap();
+    let e = engine::compute(&c, &v, Some(6)).unwrap();
+    let g = e.gyro.iter().find(|g| g.clause == "23.371(a)(2)").unwrap();
+    assert!(g.pitching_moment_signed_nm.is_none() && g.yawing_moment_signed_nm.is_none());
+    assert!((g.pitching_moment_nm - 2513.2741).abs() < 1e-3);
+    assert!(engine::to_json(&e).contains("\"gyro\""));
+}
+
+#[test]
+fn validator_warns_when_gyro_data_is_absent_for_part23_propellers() {
+    use alder_core::contract::validate;
+    let mut c = gyro_contract(Some(RotationSense::Clockwise));
+    let warn = |c: &Contract, field: &str| {
+        validate(c)
+            .iter()
+            .any(|i| i.severity == Severity::Warning && i.path == format!("propulsion[0].{field}"))
+    };
+    assert!(!warn(&c, "prop_polar_inertia_kgm2") && !warn(&c, "rotation_sense"));
+    c.propulsion[0].prop_polar_inertia_kgm2 = None;
+    c.propulsion[0].max_continuous_rpm = None;
+    c.propulsion[0].rotation_sense = None;
+    for f in [
+        "prop_polar_inertia_kgm2",
+        "max_continuous_rpm",
+        "rotation_sense",
+    ] {
+        assert!(warn(&c, f), "{f}");
+    }
+    // Not a propeller: no warning. Not Part 23: no warning.
+    c.propulsion[0].kind = alder_core::contract::PropulsorKind::Turbofan;
+    assert!(!warn(&c, "prop_polar_inertia_kgm2"));
+    c.propulsion[0].kind = alder_core::contract::PropulsorKind::Piston;
+    c.aircraft.cert_basis = alder_core::contract::CertBasis::None;
+    assert!(!warn(&c, "prop_polar_inertia_kgm2"));
+}
+
+#[test]
+fn validator_rejects_non_positive_gyro_data() {
+    use alder_core::contract::validate;
+    let mut c = gyro_contract(Some(RotationSense::Clockwise));
+    c.propulsion[0].prop_polar_inertia_kgm2 = Some(-1.0);
+    c.propulsion[1].max_continuous_rpm = Some(0.0);
+    let errs: Vec<_> = validate(&c)
+        .into_iter()
+        .filter(|i| i.severity == Severity::Error)
+        .map(|i| i.path)
+        .collect();
+    assert!(errs.contains(&"propulsion[0].prop_polar_inertia_kgm2".to_string()));
+    assert!(errs.contains(&"propulsion[1].max_continuous_rpm".to_string()));
+}
+
+#[test]
+fn contract_with_gyro_fields_round_trips_through_toml() {
+    let c = gyro_contract(Some(RotationSense::Counterclockwise));
+    let back = Contract::from_toml_str(&c.to_toml_string()).unwrap();
+    assert_eq!(
+        back.propulsion[1].rotation_sense,
+        Some(RotationSense::Counterclockwise)
+    );
+    assert_eq!(back.propulsion[0].prop_polar_inertia_kgm2, Some(4.0));
+}
+
+// ---- Part 25 turbofan torque (25.361), engine failure (25.362), gyroscopic (25.371); printed pp. 432-434 ----
+
+fn turbofan25() -> Contract {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    for p in c.propulsion.iter_mut() {
+        p.max_accelerating_torque_nm = Some(40_000.0);
+        p.sudden_stop_torque_nm = Some(150_000.0);
+        p.engine_failure_torque_nm = Some(200_000.0);
+        p.rotor_polar_inertia_kgm2 = Some(30.0);
+        p.max_rotor_rpm = Some(10_000.0);
+        p.rotation_sense = Some(RotationSense::Clockwise);
+    }
+    c
+}
+
+fn n_a_of(v: &alder_core::vn::VnResult) -> f64 {
+    v.diagrams[0]
+        .points
+        .iter()
+        .find(|p| p.label == "A")
+        .unwrap()
+        .n
+}
+
+/// Hand calculation. Engine mass 2500 kg, W = 2500 x 9.80665 = 24516.625 N.
+/// 25.361(a)(2)(ii): limit torque = maximum accelerating torque = 40 000 N m, with 75 % / 100 % of nA W.
+/// 25.361(a)(3): 1 g (24516.625 N) with 150 000 N m (sudden stop) and 40 000 N m (acceleration).
+/// 25.362(b): 200 000 N m x 1.0 on the mount and pylon, x 1.25 = 250 000 N m on adjacent structure.
+#[test]
+fn part25_turbofan_torque_and_failure_cases_match_hand_calculation() {
+    let c = turbofan25();
+    let v = vn::compute(&c).unwrap();
+    let n_a = n_a_of(&v);
+    let e = engine::compute(&c, &v, None).unwrap();
+    let w = 2500.0 * 9.80665;
+    let find = |clause: &str| {
+        e.cases
+            .iter()
+            .find(|k| k.engine == "engine left" && k.clause == clause)
+            .unwrap_or_else(|| panic!("no case {clause}"))
+    };
+    let k = find("25.361(a)(1)(i), (a)(2)(ii)");
+    assert_eq!(k.torque_nm, 40_000.0);
+    assert!((k.vertical_n - 0.75 * n_a * w).abs() < 1e-6);
+    let k = find("25.361(a)(1)(ii), (a)(2)(ii)");
+    assert_eq!(k.torque_nm, 40_000.0);
+    assert!((k.vertical_n - n_a * w).abs() < 1e-6);
+    let k = find("25.361(a)(3)(i)");
+    assert_eq!(k.torque_nm, 150_000.0);
+    assert!((k.vertical_n - 24516.625).abs() < 1e-9);
+    let k = find("25.361(a)(3)(ii)");
+    assert_eq!(k.torque_nm, 40_000.0);
+    assert!((k.vertical_n - 24516.625).abs() < 1e-9);
+    let k = find("25.362(a), (b)(1)");
+    assert_eq!(k.torque_nm, 200_000.0);
+    assert!(k.label.contains("ULTIMATE"));
+    assert!((k.vertical_n - 24516.625).abs() < 1e-9);
+    assert_eq!(find("25.362(a), (b)(2)").torque_nm, 250_000.0);
+    // No generic "no torque case for turbine engine" warning when the data are given.
+    assert!(!e.issues.iter().any(|i| i.message.starts_with("no ")));
+}
+
+/// 25.371: H = Ir omega = 30 x 2 pi x 10000 / 60 = 10000 pi = 31415.9265 kg m2/s; the pitch manoeuvre
+/// of 25.331(c)(1) to A2 gives a yawing moment H q with q = g (n - 1) / VA (ALDER's estimate).
+#[test]
+fn part25_gyro_uses_rotor_angular_momentum_and_the_pitch_manoeuvre() {
+    let c = turbofan25();
+    let v = vn::compute(&c).unwrap();
+    let a = v.diagrams[0]
+        .points
+        .iter()
+        .find(|p| p.label == "A")
+        .unwrap();
+    let e = engine::compute(&c, &v, None).unwrap();
+    let g = e
+        .gyro
+        .iter()
+        .find(|g| g.engine == "engine left")
+        .expect("turbofan gyro case");
+    assert!(g.clause.starts_with("25.371"));
+    assert!((g.angular_momentum_nms - 10_000.0 * PI).abs() < 1e-6);
+    let q = 9.80665 * (a.n - 1.0) / a.v_eas_ms;
+    assert!((g.pitch_rate_rad_s - q).abs() < 1e-12);
+    assert_eq!(g.yaw_rate_rad_s, 0.0);
+    assert!((g.yawing_moment_nm - 10_000.0 * PI * q).abs() < 1e-6);
+    assert!((g.vertical_n - a.n * 2500.0 * 9.80665).abs() < 1e-6);
+    // Clockwise seen from behind: nose-up pitch gives a negative moment about +z (as in the Part 23 test).
+    assert!((g.yawing_moment_signed_nm.unwrap() + 10_000.0 * PI * q).abs() < 1e-6);
+    assert!(e
+        .issues
+        .iter()
+        .any(|i| i.message.contains("25.371") && i.severity == Severity::Warning));
+}
+
+#[test]
+fn part25_turbofan_without_data_skips_the_cases_and_warns() {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let v = vn::compute(&c).unwrap();
+    // No torque case is possible: nothing but the side load, so compute() succeeds with warnings.
+    let e = engine::compute(&c, &v, None).unwrap();
+    assert!(e.cases.iter().all(|k| k.clause == "25.363(a)"));
+    assert!(e.gyro.is_empty());
+    for what in [
+        "25.361(a)(2)(ii) maximum accelerating torque",
+        "25.361(a)(3)(i) sudden stop",
+        "25.362 engine failure",
+        "25.371 gyroscopic case",
+    ] {
+        assert!(
+            e.issues.iter().any(|i| i.message.contains(what)),
+            "missing warning for {what}"
+        );
+    }
+    // The validator warns for each missing field, and rejects a non-positive value.
+    let issues = alder_core::contract::validate(&c);
+    for f in [
+        "max_accelerating_torque_nm",
+        "sudden_stop_torque_nm",
+        "engine_failure_torque_nm",
+        "rotor_polar_inertia_kgm2",
+        "max_rotor_rpm",
+    ] {
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.severity == Severity::Warning && i.path == format!("propulsion[0].{f}")),
+            "no validator warning for {f}"
+        );
+    }
+    c.propulsion[0].sudden_stop_torque_nm = Some(-1.0);
+    assert!(alder_core::contract::validate(&c)
+        .iter()
+        .any(|i| i.severity == Severity::Error && i.path == "propulsion[0].sudden_stop_torque_nm"));
+}
+
+#[test]
+fn part25_complete_turbofan_data_validates_without_new_warnings() {
+    let c = turbofan25();
+    let issues = alder_core::contract::validate(&c);
+    assert!(!issues.iter().any(|i| i.path.starts_with("propulsion[")));
+}

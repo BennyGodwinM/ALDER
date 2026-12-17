@@ -7,6 +7,8 @@
   - [Data contract](concepts/data-contract.md)
   - [Load cases and clause citations](concepts/load-cases.md)
   - [Run manifest and traceability](concepts/run-manifest.md)
+- [Plugin system](plugins/design.md)
+  - [Plugin author guide](plugins/author-guide.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)
