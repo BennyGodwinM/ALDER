@@ -405,11 +405,11 @@ mod tests {
         let mut inp = rigid_inputs();
         inp.wing_mass_per_strip_kg = Some(vec![3000.0 / STRIPS as f64; STRIPS]);
         let (a, rho) = a_bar_and_correlation(&build(&inp), 150.0);
-        for i in 0..3 {
-            close(rho[i][i], 1.0, 1e-9);
-            for j in 0..3 {
-                close(rho[i][j], rho[j][i], 1e-9);
-                close(rho[i][j], 1.0, 1e-6);
+        for (i, row) in rho.iter().enumerate() {
+            close(row[i], 1.0, 1e-9);
+            for (j, r) in row.iter().enumerate() {
+                close(*r, rho[j][i], 1e-9);
+                close(*r, 1.0, 1e-6);
             }
         }
         assert_eq!(a, a_bar(&build(&inp), 150.0));
