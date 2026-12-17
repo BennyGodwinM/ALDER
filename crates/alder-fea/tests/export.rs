@@ -182,7 +182,12 @@ fn tail_stick_carries_the_semi_span_load_with_the_chord_weighted_moment() {
             ybar
         );
         let applied: f64 = s.loads.iter().map(|l| l.fz_n).sum();
-        assert!(applied.abs() <= s.root_shear_n.abs() + 1e-9);
+        // The root node's share is on the fixed node, so the nodal loads add up to the stated semi-span load.
+        assert!(
+            (applied - s.root_shear_n).abs() <= 1e-9 * s.root_shear_n.abs().max(1.0),
+            "{applied} vs {}",
+            s.root_shear_n
+        );
     }
     assert!(nastran::write(&m, &nastran::NastranOptions::default()).contains("FORCE*"));
 }

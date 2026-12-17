@@ -2,7 +2,9 @@
 """Run the ALDER CalculiX check deck through ccx and compare tip deflections with the closed-form
 cantilever solution for the same nodal loads (Euler-Bernoulli, constant EI).
 
-usage: verify_calculix.py <alder_fea_calculix.inp made with --check-model> [--ccx ccx]
+usage: verify_calculix.py <alder_fea_calculix.inp made with --check-model> [--nlgeom]  (ccx on the PATH)
+--nlgeom reruns every step with geometric nonlinearity (*STEP, NLGEOM, 20 increments): the tip result must stay within
+the tolerance of the linear closed form (stiffening of a few percent at most for these loads).
 Needs CalculiX (`ccx`) on the PATH. Not part of CI. Exits 1 on a mismatch above 5 %.
 For a swept stick the beam axis is not y, so use a case with negligible sweep or accept the
 reported difference.
@@ -11,8 +13,10 @@ import re, subprocess, sys, shutil, tempfile, os
 
 E, I = 7.0e10, 0.1**4 / 12.0  # as written by `--check-model`
 
-def main(path):
+def main(path, nlgeom=False):
     text = open(path).read()
+    if nlgeom:
+        text = text.replace("\n*STEP\n*STATIC\n", "\n*STEP, NLGEOM, INC=100\n*STATIC\n0.05, 1.0\n")
     nodes = {}
     sec = None
     for line in text.splitlines():
@@ -24,7 +28,7 @@ def main(path):
     ids = sorted(nodes, key=lambda i: nodes[i][1])
     root, tip = ids[0], ids[-1]
     L = nodes[tip][1] - nodes[root][1]
-    steps = re.split(r"\n\*STEP\n", text)[1:]
+    steps = re.split(r"\n\*STEP[^\n]*\n", text)[1:]
     # add node displacement output
     work = tempfile.mkdtemp()
     deck = text.replace("*NODE PRINT, NSET=ALDERROOT\nRF\n", "*NODE PRINT, NSET=ALDERTIP\nU\n")
@@ -32,7 +36,12 @@ def main(path):
     open(os.path.join(work, "job.inp"), "w").write(deck)
     subprocess.run(["ccx", "job"], cwd=work, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     dat = open(os.path.join(work, "job.dat")).read()
-    uz = [float(m.group(1)) for m in re.finditer(rf"^\s*{tip}\s+\S+\s+\S+\s+(\S+)\s*$", dat, re.M)]
+    blocks = re.split(r"displacements \(vx,vy,vz\) for set ALDERTIP and time\s+(\S+)", dat)
+    last = {}  # step number -> tip uz at the last increment of that step (time is cumulative: step k ends at k)
+    for t, body in zip(blocks[1::2], blocks[2::2]):
+        m = re.search(rf"^\s*{tip}\s+\S+\s+\S+\s+(\S+)\s*$", body, re.M)
+        if m: last[min(int(float(t) - 1e-9), len(steps) - 1)] = float(m.group(1))
+    uz = [last[k] for k in sorted(last)]
     bad = 0
     for s, got in zip(steps, uz):
         want = 0.0
@@ -47,4 +56,4 @@ def main(path):
     shutil.rmtree(work)
     sys.exit(1 if bad else 0)
 
-main(sys.argv[1])
+main(sys.argv[1], '--nlgeom' in sys.argv)

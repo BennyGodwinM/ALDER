@@ -402,7 +402,8 @@ pub fn from_tail(
             fz[i] += f * (1.0 - outer);
             fz[i + 1] += f * outer;
         }
-        let loads: Vec<NodalLoad> = (1..=m)
+        // The root node's share goes on the fixed node too, so the support reaction is the full semi-span load.
+        let loads: Vec<NodalLoad> = (0..=m)
             .filter(|&i| fz[i] != 0.0)
             .map(|i| NodalLoad {
                 node: i,
@@ -434,7 +435,7 @@ pub fn from_tail(
     }
     let notes = vec![
         format!("Loads are {} loads{}.", o.level.name(), if o.level == Level::Ultimate { format!(" (limit times the ultimate factor {ultimate_factor})") } else { String::new() }),
-        "Cantilever stick along the right horizontal-tail semi-span on the quarter-chord line; the root node is the fixed support and carries no load (its share is the root reaction).".into(),
+        "Cantilever stick along the right horizontal-tail semi-span on the quarter-chord line; the root node is the fixed support; the small load share that falls on it goes straight into the reaction.".into(),
         "Each case's semi-span load (half the total tail load, or the loaded side of an unsymmetrical case) is spread in proportion to the local chord; torsion about the elastic axis and chordwise pressure are not applied. Outboard-fin cases are not exported.".into(),
     ];
     Ok(NodalLoadModel {

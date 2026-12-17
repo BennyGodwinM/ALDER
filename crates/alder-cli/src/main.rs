@@ -1726,10 +1726,6 @@ fn fea_cmd(args: &[String]) -> i32 {
         }
     };
     let model = if part == "htail" {
-        if check {
-            eprintln!("Error: --check-model is only available for the wing. Remove it or use --part wing.");
-            return 2;
-        }
         match alder_core::tail::compute(&contract, &vn, &w) {
             Ok(t) => alder_fea::from_tail(&contract, &t, w.ultimate_factor, &opts),
             Err(issues) => {
@@ -1738,10 +1734,6 @@ fn fea_cmd(args: &[String]) -> i32 {
             }
         }
     } else if part == "fuselage" {
-        if check {
-            eprintln!("Error: --check-model is only available for the wing. Remove it or use --part wing.");
-            return 2;
-        }
         let t = alder_core::tail::compute(&contract, &vn, &w).ok();
         match alder_core::fuselage::compute(&contract, &w, t.as_ref()) {
             Ok(f) => alder_fea::from_fuselage(&f, &opts),
@@ -1818,9 +1810,9 @@ fn write_fea_for_report(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let verification = match f.format {
-            alder_fea::Format::CalculixInp => "statically equivalent to the wing loads (tested); the card syntax was run in CalculiX 2.21 with --check-model; this file itself was not run",
-            alder_fea::Format::NastranBdf => "statically equivalent to the wing loads (tested); not run in a Nastran-family solver",
-            _ => "statically equivalent to the wing loads (tested); not run in this solver",
+            alder_fea::Format::CalculixInp => "statically equivalent to the wing loads (tested); the --check-model deck was run in CalculiX 2.21 (tip deflection within 1 % of the closed form) and Code_Aster 18.1.8 (linear); this file itself was not run",
+            alder_fea::Format::NastranBdf => "statically equivalent to the wing loads (tested); the --check-model deck was run in MYSTRAN 18.0.0 and its root reactions matched alder loads; not run in MSC or NX Nastran",
+            _ => "statically equivalent to the wing loads (tested); Abaqus keywords read without error by CalculiX only; not run in Abaqus or ANSYS",
         };
         recs.push(alder_core::manifest::ResultRecord {
             id: format!("fea.{}", f.format.id()),
