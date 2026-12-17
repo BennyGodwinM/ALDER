@@ -500,6 +500,11 @@ fn report_cmd(args: &[String]) -> i32 {
         },
     };
     let mut manifest = RunManifest::new(&bytes, SCHEMA_VERSION);
+    let mut contract = contract;
+    print_issues_to_stderr(&alder_plugin::runtime::apply_factors(
+        &mut contract,
+        std::path::Path::new(path),
+    ));
     let mut loads = loads.unwrap_or_default();
     // Without V-n results of its own, the report computes the V-n envelope (alder vn).
     if loads.vn.is_empty() && loads.cases.is_empty() {
@@ -1405,6 +1410,11 @@ fn loads_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
+    let mut contract = contract;
+    print_issues(&alder_plugin::runtime::apply_factors(
+        &mut contract,
+        std::path::Path::new(path),
+    ));
     let vn = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {

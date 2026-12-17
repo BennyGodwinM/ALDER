@@ -142,6 +142,8 @@ pub struct PluginUse {
     pub cite: String,
     pub source_documents: Vec<String>,
     pub license: String,
+    pub loadcases: Vec<crate::model::LoadCase>,
+    pub factors: Vec<crate::model::Factor>,
     /// Checks evaluated for this run: (id, clause, result, message). `None` result = not evaluated.
     pub checks: Vec<(String, String, Option<bool>, String)>,
 }
@@ -304,6 +306,8 @@ pub fn vn_limits(
                 .map(|m| m.provenance.source_documents.clone())
                 .unwrap_or_default(),
             license: m.license.clone(),
+            loadcases: pl.loadcases.clone(),
+            factors: pl.factors.clone(),
             checks,
         },
     ))
@@ -342,6 +346,39 @@ pub fn label(r: &mut VnResult, u: &PluginUse) {
         ),
     );
     r.issues.clear();
+    // Plugin load cases: they name envelope points the plugin requires, with their own label and
+    // citation. Those points are forced into the critical set.
+    for lc in &u.loadcases {
+        let Some(label) = lc
+            .point
+            .strip_prefix("envelope.")
+            .and_then(|r| r.split_once(':'))
+            .filter(|(e, _)| *e == u.envelope)
+            .map(|(_, l)| l)
+        else {
+            continue;
+        };
+        let mut hit = false;
+        for d in &mut r.diagrams {
+            for p in d.points.iter_mut().filter(|p| p.label == label) {
+                hit = true;
+                p.description = format!("{} ({})", lc.name, lc.id);
+                p.clause = format!("{tag} clause {}: {}", lc.clause, lc.cite);
+                p.governs = true;
+            }
+        }
+        if !hit {
+            r.issues.push(issue(
+                Severity::Warning,
+                format!("plugin.{}.loadcase.{}", u.id, lc.id),
+                format!(
+                    "{tag} load case '{}' names point '{label}', which the envelope does not have",
+                    lc.id
+                ),
+                "Use one of the points A, D, G, F, E, C+, C-, D+, D-.",
+            ));
+        }
+    }
     r.issues.push(issue(
         Severity::Warning,
         "plugins",
@@ -381,4 +418,67 @@ pub fn compute_vn_with_use(
     let mut r = alder_core::vn_user::compute(c, &lim)?;
     label(&mut r, &used);
     Ok((r, used))
+}
+
+/// The plugin's ultimate factor (factor id `ultimate`), if it declares one.
+pub fn ultimate_factor(pl: &Plugin) -> Option<(f64, String)> {
+    pl.factors
+        .iter()
+        .find(|f| f.id == "ultimate")
+        .map(|f| (f.value, format!("clause {}: {}", f.clause, f.cite)))
+}
+
+/// For `cert_basis = "plugin"`, use the plugin's `ultimate` factor as the ultimate factor on
+/// limit loads, unless the contract sets its own `[structure].ultimate_factor` (an explicit
+/// value other than the 1.5 default wins, with a warning). A contract value equal to the 1.5
+/// default cannot be told apart from "not set".
+pub fn apply_factors(c: &mut Contract, contract_path: &Path) -> Vec<Issue> {
+    use alder_core::contract::Structure;
+    if c.aircraft.cert_basis != alder_core::contract::CertBasis::Plugin {
+        return Vec::new();
+    }
+    let Some(r) = c
+        .plugins
+        .iter()
+        .find(|r| r.envelope.is_some())
+        .or(c.plugins.first())
+    else {
+        return Vec::new();
+    };
+    let Ok(pl) = find(r, &search_dirs(contract_path)) else {
+        return Vec::new(); // vn reports the problem
+    };
+    let Some((f, src)) = ultimate_factor(&pl) else {
+        return Vec::new();
+    };
+    let id = format!("plugin {} {}", r.id, r.version);
+    match &mut c.structure {
+        Some(s)
+            if (s.ultimate_factor - 1.5).abs() > 1e-12 && (s.ultimate_factor - f).abs() > 1e-12 =>
+        {
+            vec![issue(
+                Severity::Warning,
+                "structure.ultimate_factor",
+                format!("the contract sets {}, which overrides the {f} declared by {id}", s.ultimate_factor),
+                "Remove [structure].ultimate_factor to use the plugin's factor, or keep it knowingly.",
+            )]
+        }
+        other => {
+            match other {
+                Some(s) => s.ultimate_factor = f,
+                None => {
+                    *other = Some(Structure {
+                        ultimate_factor: f,
+                        materials: Vec::new(),
+                    })
+                }
+            }
+            vec![issue(
+                Severity::Warning,
+                "structure.ultimate_factor",
+                format!("ultimate factor {f} comes from {id}, {src}; declared by the plugin author, not verified by ALDER"),
+                "Check it against the plugin's source document.",
+            )]
+        }
+    }
 }
