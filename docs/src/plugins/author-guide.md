@@ -4,8 +4,7 @@
 > (schema, citations, ids, ranges, load case references, expression parsing and unit checks,
 > golden tests evaluated, compatibility, content hash), and `alder vn` / `alder loads` use a
 > plugin envelope (`cert_basis = "plugin"`). Reports carry a "Plugins used" table (id, version, hash, source documents, trust, licence)
-> and the not-verified statement. `alder plugin test`, `pack` and `install` work. Plugin load cases and the `ultimate` factor take effect in runs. Signing and trust work. Not yet: other factors,
-> compute modules. See [the design](design.md).
+> and the not-verified statement. `alder plugin test`, `pack` and `install` work. Plugin load cases and the `ultimate` factor take effect in runs. Every factor is available to checks as `factor_<id>`, and reports list each factor and check with what the run did with it. Signing and trust work. Not yet: compute modules. See [the design](design.md).
 > The worked example in `examples/plugins/example-spec/` passes the validator. The
 > example is **fictional**: the standard "EX-STR-001" and its numbers do not exist.
 
@@ -44,7 +43,18 @@ Two things take effect in a run today. A load case names an envelope point (`env
 points A, D, G, F, E, C+, C-, D+, D-): that point is forced into the critical cases, with the case
 name and citation. A factor with id `ultimate` becomes the ultimate factor on limit loads, unless
 the contract sets its own `[structure].ultimate_factor` different from the 1.5 default (the
-contract wins, with a warning). Other factors are recorded but not yet applied.
+contract wins, with a warning). It must be 1.0 or more and apply to `all`.
+
+Every other factor (fitting, casting, a company class) is **recorded, not applied to loads**:
+ALDER's loads stay limit loads times the ultimate factor, and it does not know which part of
+your structure a fitting factor belongs to. What you get is (1) the factor in the report's
+"Plugin factors" table with its clause and citation, and the words "recorded", and (2) the
+factor as a name in expressions, so a check can enforce it. Inside an expression a factor is
+`factor_<id>` and is a plain number. Factor ids therefore use lower-case letters, digits and
+`_`. A `fitting` factor is `factor_fitting`.
+
+`applies_to` is one of `all`, `fittings`, `castings`, `bearings`, `joints`, `attachments`,
+`control_systems`, `pressurised_structure`. A class of your own is allowed and gives a warning.
 
 ## 5. Add checks
 
@@ -58,6 +68,10 @@ cite = "EX-STR-001 rev A, section 4.3"
 expr = "vc_eas_ms >= 1.25 * vs1_eas_ms * sqrt(n_pos)"
 message = "VC must be at least 1.25 times ... Raise VC or lower n_pos."
 ```
+
+A check can use a factor, for example `factor_fitting >= 1.15`. The report lists every check with
+its result (pass, fail or not evaluated). A failed check is an error in the run; a check that needs an
+input the contract lacks is a warning, never a silent pass.
 
 ## 6. Expressions
 
@@ -75,12 +89,11 @@ second, compare a speed with a bare number (write `70[m/s]`), or give an envelop
 plain number. A value with a unit can only be raised to a whole number written in the
 expression (`a^2`), or square-rooted when the exponents allow it. Division by zero, a negative
 square root and results that are not finite are errors, never silent. No loops, no files, no
-network. An expression is at most 2000 characters and 32 levels deep. Factors are not yet
-available by name.
+network. An expression is at most 2000 characters and 32 levels deep.
 
 ## 7. Test
 
-Every check needs one passing and one failing case in `tests/` (see the example). Each test gives input values in the unit of the name (aircraft inputs and parameters; parameters left out take their default), and the validator evaluates the check and fails if the result differs from `expect`. Run:
+Every check needs one passing and one failing case in `tests/` (see the example). Each test gives input values in the unit of the name (aircraft inputs, parameters and factors written `factor_<id>`; parameters and factors left out take their declared value), and the validator evaluates the check and fails if the result differs from `expect`. Run:
 
     alder plugin validate .
     alder plugin test .          # prints every golden test: ok / FAIL
@@ -162,5 +175,5 @@ source in the package so it can be audited.
 ## Worked example
 
 `examples/plugins/example-spec/` contains a complete fictional plugin: standard and clauses,
-three parameters, two factors, a manoeuvre and gust envelope, one load case, one check and its
+three parameters, two factors (`ultimate`, and `fitting`, which a check uses), a manoeuvre and gust envelope, one load case, two checks and their
 golden tests.

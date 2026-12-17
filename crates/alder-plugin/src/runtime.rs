@@ -169,6 +169,8 @@ pub struct PluginUse {
     pub factors: Vec<crate::model::Factor>,
     /// Checks evaluated for this run: (id, clause, result, message). `None` result = not evaluated.
     pub checks: Vec<(String, String, Option<bool>, String)>,
+    /// Source text of the plugin's checks, to see which factors they use.
+    pub check_exprs: Vec<String>,
 }
 
 /// Parameter values for this run: defaults, then project overrides (range-checked).
@@ -250,6 +252,7 @@ pub fn vn_limits(
         })?;
     let mut env = inputs(c);
     params(&pl, r, &mut env)?;
+    crate::validate::insert_factors(&pl, &mut env);
     let ev = |name: &str, t: &str, per: &str| -> Result<f64, Issue> {
         let path = format!("plugins[{}].envelope.{env_id}.{name}", r.id);
         let a = expr::parse(t).map_err(|m| err(&path, m, "Fix the plugin."))?;
@@ -333,6 +336,7 @@ pub fn vn_limits(
             loadcases: pl.loadcases.clone(),
             factors: pl.factors.clone(),
             checks,
+            check_exprs: pl.checks.iter().map(|c| c.expr.clone()).collect(),
         },
     ))
 }
@@ -340,6 +344,12 @@ pub fn vn_limits(
 impl PluginUse {
     /// The run-manifest record for this plugin.
     pub fn record(&self) -> alder_core::manifest::PluginRecord {
+        use alder_core::manifest::{PluginCheckRecord, PluginFactorRecord};
+        let used_names: std::collections::BTreeSet<&str> = self
+            .check_exprs
+            .iter()
+            .flat_map(|e| e.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')))
+            .collect();
         alder_core::manifest::PluginRecord {
             id: self.id.clone(),
             version: self.version.clone(),
@@ -348,7 +358,56 @@ impl PluginUse {
             source_documents: self.source_documents.clone(),
             license: self.license.clone(),
             trust: self.trust.clone(),
+            factors: self
+                .factors
+                .iter()
+                .map(|f| PluginFactorRecord {
+                    id: f.id.clone(),
+                    value: f.value,
+                    applies_to: f.applies_to.clone(),
+                    clause: f.clause.clone(),
+                    cite: f.cite.clone(),
+                    status: factor_status(f, &used_names),
+                })
+                .collect(),
+            checks: self
+                .checks
+                .iter()
+                .map(|(id, clause, res, _)| PluginCheckRecord {
+                    id: id.clone(),
+                    clause: clause.clone(),
+                    result: match res {
+                        Some(true) => "pass",
+                        Some(false) => "fail",
+                        None => "not evaluated",
+                    }
+                    .into(),
+                })
+                .collect(),
         }
+    }
+}
+
+/// What a run does with a factor. Only `ultimate` changes ALDER's own numbers; any factor can be
+/// used by the plugin's checks as `factor_<id>`.
+fn factor_status(
+    f: &crate::model::Factor,
+    used_names: &std::collections::BTreeSet<&str>,
+) -> String {
+    let name = crate::validate::factor_name(&f.id);
+    let in_check = used_names.contains(name.as_str());
+    if f.id == "ultimate" {
+        let mut s = String::from(
+            "applied: ultimate factor on limit loads (a [structure].ultimate_factor in the contract other than 1.5 overrides it)",
+        );
+        if in_check {
+            s.push_str("; also used by a plugin check");
+        }
+        s
+    } else if in_check {
+        format!("recorded: used by a plugin check as {name}; ALDER does not apply it to loads")
+    } else {
+        format!("recorded: not used in this run; ALDER does not apply it to loads (available to checks as {name})")
     }
 }
 
