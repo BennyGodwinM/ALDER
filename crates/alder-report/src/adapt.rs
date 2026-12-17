@@ -68,10 +68,17 @@ pub fn from_vn(r: &VnResult) -> LoadsResults {
             });
         }
     }
-    let mut limitations = vec![format!(
-        "Formulas follow {}. Later amendments may reference consensus standards instead; confirm the means of compliance.",
-        r.clause_set
-    )];
+    let mut limitations = vec![if r.clause_set.starts_with("plugin ") {
+        format!(
+            "Limits and speeds follow {}, as declared by its author. ALDER applies them in the user-defined envelope shape and has not verified them against the source document.",
+            r.clause_set
+        )
+    } else {
+        format!(
+            "Formulas follow {}. Later amendments may reference consensus standards instead; confirm the means of compliance.",
+            r.clause_set
+        )
+    }];
     for i in &r.issues {
         limitations.push(format!("{}: {}. {}", i.path, i.message, i.action));
     }

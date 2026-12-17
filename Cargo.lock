@@ -42,7 +42,9 @@ name = "alder-plugin"
 version = "0.0.1"
 dependencies = [
  "alder-core",
+ "alder-report",
  "serde",
+ "serde_json",
  "sha2",
  "toml",
 ]

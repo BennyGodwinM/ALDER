@@ -3,8 +3,9 @@
 > **Status: partly implemented.** `alder plugin new` and `alder plugin validate` work today
 > (schema, citations, ids, ranges, load case references, expression parsing and unit checks,
 > golden tests evaluated, compatibility, content hash), and `alder vn` / `alder loads` use a
-> plugin envelope (`cert_basis = "plugin"`). Not yet: load cases, factors, `pack`, `install`,
-> signing, compute modules, report section. See [the design](design.md).
+> plugin envelope (`cert_basis = "plugin"`). Reports carry a "Plugins used" table (id, version, hash, source documents, trust, licence)
+> and the not-verified statement. Not yet: plugin load cases, factors, `pack`, `install`,
+> signing, compute modules. See [the design](design.md).
 > The worked example in `examples/plugins/example-spec/` passes the validator. The
 > example is **fictional**: the standard "EX-STR-001" and its numbers do not exist.
 

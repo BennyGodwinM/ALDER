@@ -85,3 +85,26 @@ fn contract_validation_requires_a_plugin_entry() {
         .iter()
         .any(|i| i.path == "plugins"));
 }
+
+#[test]
+fn report_names_the_plugin_and_does_not_claim_verification() {
+    use alder_core::manifest::RunManifest;
+    let (c, p) = contract();
+    let (r, used) = alder_plugin::runtime::compute_vn_with_use(&c, &p).unwrap();
+    let mut m = RunManifest::new(b"x", alder_core::contract::SCHEMA_VERSION);
+    m.plugins.push(used.record());
+    let mut loads = alder_report::LoadsResults::default();
+    alder_report::merge_missing(&mut loads, alder_report::from_vn(&r));
+    let rep = alder_report::build(
+        &alder_report::Input {
+            contract: &c,
+            manifest: &m,
+            results: Some(&loads),
+        },
+        &alder_report::Options::default(),
+    );
+    let text = serde_json::to_string(&rep).unwrap();
+    assert!(text.contains("Plugins used") && text.contains("com.example.str-001"));
+    assert!(text.contains("have not been verified by ALDER"));
+    assert!(!text.contains("checked against the rendered printed page"));
+}

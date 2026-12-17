@@ -140,6 +140,8 @@ pub struct PluginUse {
     pub envelope: String,
     pub clause: String,
     pub cite: String,
+    pub source_documents: Vec<String>,
+    pub license: String,
     /// Checks evaluated for this run: (id, clause, result, message). `None` result = not evaluated.
     pub checks: Vec<(String, String, Option<bool>, String)>,
 }
@@ -296,9 +298,30 @@ pub fn vn_limits(
             envelope: env_id,
             clause: e.clause.clone(),
             cite: e.cite.clone(),
+            source_documents: pl
+                .manifest
+                .as_ref()
+                .map(|m| m.provenance.source_documents.clone())
+                .unwrap_or_default(),
+            license: m.license.clone(),
             checks,
         },
     ))
+}
+
+impl PluginUse {
+    /// The run-manifest record for this plugin.
+    pub fn record(&self) -> alder_core::manifest::PluginRecord {
+        alder_core::manifest::PluginRecord {
+            id: self.id.clone(),
+            version: self.version.clone(),
+            sha256: self.sha256.clone(),
+            standard: self.standard.clone(),
+            source_documents: self.source_documents.clone(),
+            license: self.license.clone(),
+            trust: "unsigned".into(),
+        }
+    }
 }
 
 /// Label a user-limits V-n result as coming from the plugin.
@@ -346,8 +369,16 @@ pub fn label(r: &mut VnResult, u: &PluginUse) {
 
 /// V-n for `cert_basis = "plugin"`.
 pub fn compute_vn(c: &Contract, contract_path: &Path) -> Result<VnResult, Vec<Issue>> {
+    compute_vn_with_use(c, contract_path).map(|(r, _)| r)
+}
+
+/// As [`compute_vn`], also returning what was used, for the run manifest.
+pub fn compute_vn_with_use(
+    c: &Contract,
+    contract_path: &Path,
+) -> Result<(VnResult, PluginUse), Vec<Issue>> {
     let (lim, used) = vn_limits(c, contract_path)?;
     let mut r = alder_core::vn_user::compute(c, &lim)?;
     label(&mut r, &used);
-    Ok(r)
+    Ok((r, used))
 }
