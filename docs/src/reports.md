@@ -74,3 +74,7 @@ are an illustration made for layout, not an ALDER result**, and every clause in 
 
 Each method lists its equations (`expression`, `source`, and `verified_against` only if the check
 was made), its assumptions and its limitations. The report prints them as given.
+
+## Appearance
+
+The HTML and PDF report use the same palette as the AVIDES user interface (Paper scheme): near-black ink, one blue accent for headings, hairline grey rules and the AVIDES chart series colours. Colours are fixed in the report crate, so reports stay reproducible.

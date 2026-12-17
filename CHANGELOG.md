@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Changed
+- Technical report (HTML and PDF) uses the AVIDES Paper palette: ink #11151b, accent #1f5fd6, hairline #d8dee7, with Inter first in the HTML font stack. Content is unchanged.
+
 ### Fixed
 - The technical report no longer cites Part 23 clauses and equations for a Part 25 contract: V-n equations and curve clauses follow the part the V-n engine used.
 - Documentation site links use the case-sensitive Pages path `/ALDER/`.

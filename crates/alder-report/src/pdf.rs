@@ -15,7 +15,7 @@ const CW: f64 = A4.0 - 2.0 * MX;
 const BOTTOM: f64 = A4.1 - 48.0;
 
 fn accent() -> Rgb {
-    Rgb::hex(0x1f3a5f)
+    Rgb::hex(0x1f5fd6)
 }
 
 /// Word wrap that also breaks words longer than the line (hashes, paths).
