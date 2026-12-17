@@ -239,6 +239,11 @@
           "const": "none",
           "description": "No regulation: user-defined load factors and speeds.",
           "type": "string"
+        },
+        {
+          "const": "plugin",
+          "description": "Requirements from a company plugin named in `[[plugins]]` (see the plugin design docs).",
+          "type": "string"
         }
       ]
     },
@@ -591,6 +596,47 @@
           "type": "string"
         }
       ]
+    },
+    "PluginRef": {
+      "additionalProperties": false,
+      "description": "A plugin pinned by this project. `cert_basis = \"plugin\"` takes its limits from the plugin's\nenvelope.",
+      "properties": {
+        "envelope": {
+          "description": "Id of the plugin envelope to use for the V-n diagram.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Reverse-DNS plugin id, e.g. `com.example.str-001`.",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Overrides of the plugin's parameters (in each parameter's own unit), within its range.",
+          "type": "object"
+        },
+        "sha256": {
+          "description": "Content hash (hex SHA-256 as printed by `alder plugin validate`); when present it must match.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "Exact plugin version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "type": "object"
     },
     "Propulsor": {
       "additionalProperties": false,
@@ -1172,6 +1218,13 @@
     "mass": {
       "$ref": "#/$defs/Mass"
     },
+    "plugins": {
+      "description": "Plugins used by this project, pinned by version (and optionally content hash).",
+      "items": {
+        "$ref": "#/$defs/PluginRef"
+      },
+      "type": "array"
+    },
     "propulsion": {
       "default": [],
       "items": {
@@ -1231,5 +1284,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.10"
+  "x-schema-version": "0.11"
 }

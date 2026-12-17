@@ -32,9 +32,32 @@ pub struct Contract {
     pub gear: Option<Gear>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<Structure>,
+    /// Plugins used by this project, pinned by version (and optionally content hash).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<PluginRef>,
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+}
+
+/// A plugin pinned by this project. `cert_basis = "plugin"` takes its limits from the plugin's
+/// envelope.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginRef {
+    /// Reverse-DNS plugin id, e.g. `com.example.str-001`.
+    pub id: String,
+    /// Exact plugin version.
+    pub version: String,
+    /// Content hash (hex SHA-256 as printed by `alder plugin validate`); when present it must match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Id of the plugin envelope to use for the V-n diagram.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<String>,
+    /// Overrides of the plugin's parameters (in each parameter's own unit), within its range.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub params: std::collections::BTreeMap<String, f64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -63,6 +86,8 @@ pub enum CertBasis {
     /// No regulation: user-defined load factors and speeds.
     #[default]
     None,
+    /// Requirements from a company plugin named in `[[plugins]]` (see the plugin design docs).
+    Plugin,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]

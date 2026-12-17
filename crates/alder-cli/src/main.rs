@@ -165,12 +165,17 @@ fn extract_limits(args: &[String]) -> (Vec<String>, Option<alder_core::vn_user::
     (rest, lim)
 }
 
-/// V-n for a contract: Part 23 or 25 by `cert_basis`, or the user-defined limits for `none`.
+/// V-n for a contract: Part 23 or 25 by `cert_basis`, the user-defined limits for `none`, or the
+/// pinned plugin's envelope for `plugin` (plugins are searched relative to `contract_path`).
 fn compute_vn(
     c: &alder_core::contract::Contract,
     lim: &Option<alder_core::vn_user::UserLimits>,
+    contract_path: &str,
 ) -> Result<alder_core::vn::VnResult, Vec<alder_core::contract::Issue>> {
     match (c.aircraft.cert_basis, lim) {
+        (alder_core::contract::CertBasis::Plugin, _) => {
+            alder_plugin::runtime::compute_vn(c, std::path::Path::new(contract_path))
+        }
         (alder_core::contract::CertBasis::None, Some(l)) => alder_core::vn_user::compute(c, l),
         (alder_core::contract::CertBasis::None, None) => Err(vec![alder_core::contract::Issue {
             severity: alder_core::contract::Severity::Error,
@@ -222,7 +227,7 @@ fn vn_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let result = match compute_vn(&contract, &user_limits) {
+    let result = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -1390,7 +1395,7 @@ fn loads_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let vn = match compute_vn(&contract, &user_limits) {
+    let vn = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
