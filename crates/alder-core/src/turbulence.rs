@@ -140,14 +140,18 @@ pub struct TurbResult {
 
 /// Compute the continuous turbulence loads. With `with_discrete` the discrete gust limit of the
 /// same quantity is added to every row (and the larger one governs).
-pub fn compute(c: &Contract, with_discrete: bool) -> Result<TurbResult, Vec<Issue>> {
-    let g = compute_with_cases(c)?;
+pub fn compute(
+    c: &Contract,
+    with_discrete: bool,
+    unsteady: bool,
+) -> Result<TurbResult, Vec<Issue>> {
+    let g = compute_with_cases(c, unsteady)?;
     let mut issues = g.issues.clone();
     // The rigid-heave warning of gust25 does not apply here; keep the data warnings only.
     issues.retain(|i| i.path != "gust");
     issues.push(warn(
         "turbulence",
-        "quasi-steady wing-only modal model: unsteady aerodynamics, the tail, rigid pitch, fuselage flexibility, lateral turbulence and system non-linearities (25.341(b)(4), (5)) are not modelled, so this is not a 25.341(b) means of compliance",
+        "wing-only modal model with two-dimensional indicial (or, with --quasi-steady, quasi-steady) lift: three-dimensional unsteady aerodynamics, the tail, rigid pitch, fuselage flexibility, lateral turbulence and system non-linearities (25.341(b)(4), (5)) are not modelled, so this is not a 25.341(b) means of compliance",
         "Run the continuous turbulence analysis of 25.341(b) with the full aeroelastic model before certification; use these values to size and to check that model.",
     ));
     let discrete = if with_discrete {
@@ -163,7 +167,7 @@ pub fn compute(c: &Contract, with_discrete: bool) -> Result<TurbResult, Vec<Issu
         "Turbulence: 25.341(b)(2) von Karman spectrum, L = 2500 ft, A_bar = sqrt(integral |H|^2 Phi dOmega) integrated on a logarithmic grid (250 points per decade from 1e-6 to 10 rad/ft) with a dense band around each elastic frequency; Omega = omega / V with V the true airspeed.".to_string(),
         "Turbulence intensity (b)(3): U_sigma_ref 90 ft/s TAS at sea level to 79 ft/s at 24,000 ft, constant above; U_sigma = U_sigma_ref Fg from VB to VC, half at VD, linear between VC and VD (0.75 at the point CD). Fg as for the discrete gust. Evaluated at sea level, the design altitude and Zmo; the largest limit increment governs. Positive and negative loads are equal (linear model).".to_string(),
     ];
-    crate::gust25::dynamic_notes(c, &mut assumptions);
+    crate::gust25::dynamic_notes(c, unsteady, &mut assumptions);
     if with_discrete {
         assumptions.push("The discrete gust limit increments are those of `alder gust` (tuned gradient, same model); the larger of the two criteria governs each quantity.".into());
     }
@@ -316,6 +320,7 @@ mod tests {
             v_tas_ms: 150.0,
             wing_mass_per_strip_kg: None,
             modes: Vec::new(),
+            unsteady: false,
         }
     }
 
