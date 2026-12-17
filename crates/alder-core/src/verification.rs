@@ -53,6 +53,14 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     if clause.trim_start().starts_with("plugin ") {
         return None;
     }
+    // Appendix A to Part 23 (A23.11, Figures A5-A7): the clause numbers have two digits after the dot.
+    if clause.contains("A23.11") {
+        return Some(Verification {
+            document: CFR23,
+            pages: "PDF pp. 166-174 (printed 342-350)",
+            checked: DATE,
+        });
+    }
     let (document, pages) = match first_section(clause)? {
         "23.333" | "23.335" | "23.337" | "23.341" | "23.345" => {
             (CFR23, "PDF pp. 44-45 (printed 220-221)")
@@ -140,6 +148,10 @@ mod tests {
         assert!(lookup("25.415(c)").unwrap().pages.contains("436"));
         assert!(lookup("25.397(c)").unwrap().pages.contains("435"));
         assert!(lookup("25.341(b)(2)").unwrap().pages.contains("429"));
+        assert!(lookup("A23.11(c)(1), Figure A5")
+            .unwrap()
+            .pages
+            .contains("348"));
         assert!(lookup("O. Schrenk, NACA TM 948").is_none());
         assert!(lookup("plugin com.x.y 1.0.0 clause 4.1: tailoring of 23.337(a)").is_none());
     }
