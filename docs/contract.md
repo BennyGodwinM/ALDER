@@ -1,4 +1,4 @@
-# Input contract (v0.11)
+# Input contract (v0.12)
 
 # Input contract (v0.8)
 
@@ -19,6 +19,7 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 
 | Section | Content |
 |---|---|
+| `[[angular_conditions]]` | optional: designer's pitch and yaw rates and load factor for the gyroscopic loads of 25.371 and 23.371 (0.12) |
 | `[[plugins]]` | optional: company plugins pinned by id, version and hash (0.11) |
 | `[aircraft]` | name, category, certification basis and amendment, MTOW |
 | `[frame]` | origin and axes |
@@ -85,6 +86,11 @@ or unreadable, 2 bad invocation.
 ## Changes in 0.11 (additive)
 
 - `aircraft.cert_basis = "plugin"` and `[[plugins]]`: each entry gives a plugin `id` and exact `version`, optionally the content `sha256` to pin, the `envelope` id to use for V-n, and `params` (overrides of the plugin's parameters, in each parameter's own unit, within its range). `alder vn` and `alder loads` then take the limit load factors and gust velocities from the plugin's envelope, label every point with the plugin, its version and clause citation, and report failed plugin checks as errors. The plugin is searched in `<contract folder>/plugins`, the folders in `ALDER_PLUGIN_PATH`, then `~/.alder/plugins`. `cert_amendment` is not required for `plugin`. See [Plugin system](src/plugins/design.md).
+
+## Changes in 0.12 (additive)
+
+- `propulsion[].kind = "apu"`: an auxiliary power unit. With `sudden_stop_torque_nm` and `max_accelerating_torque_nm` it gets the 1 g torque cases of 14 CFR 25.361(b); it also gets the 25.363 side load and 25.371 gyroscopic loads.
+- `[[angular_conditions]]` (`name`, `clause`, `pitch_rate_rad_s`, `yaw_rate_rad_s`, `load_factor`): the airframe angular velocities of a manoeuvre (rudder kick, gust, landing, ...) from the designer's simulation; `alder engine` multiplies them by the angular momentum of each rotating engine. Rates are rad/s, magnitudes up to 20 are accepted.
 
 ## Start a file, get the schema
 

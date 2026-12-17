@@ -192,6 +192,43 @@
       ],
       "type": "object"
     },
+    "AngularCondition": {
+      "additionalProperties": false,
+      "description": "One gyroscopic condition: the airframe angular velocities and load factor of a manoeuvre, for the\ngyroscopic moment `H x w` on each engine mount.",
+      "properties": {
+        "clause": {
+          "description": "Regulation paragraph this condition stands for, e.g. \"25.351\" or \"25.473\".",
+          "type": "string"
+        },
+        "load_factor": {
+          "description": "Normal load factor at the engine CG in the same instant (inertia on the engine mass).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Label shown in the loads table, e.g. \"rudder kick at VA\".",
+          "type": "string"
+        },
+        "pitch_rate_rad_s": {
+          "default": 0.0,
+          "description": "Peak pitch velocity, rad/s, nose-up positive (magnitude is used when the rotation sense is unknown).",
+          "format": "double",
+          "type": "number"
+        },
+        "yaw_rate_rad_s": {
+          "default": 0.0,
+          "description": "Peak yaw velocity, rad/s, nose-right positive.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "clause",
+        "load_factor"
+      ],
+      "type": "object"
+    },
     "Basis": {
       "oneOf": [
         {
@@ -773,15 +810,24 @@
       "type": "object"
     },
     "PropulsorKind": {
-      "enum": [
-        "piston",
-        "turboprop",
-        "turbofan",
-        "turbojet",
-        "electric",
-        "rotor"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "piston",
+            "turboprop",
+            "turbofan",
+            "turbojet",
+            "electric",
+            "rotor"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "apu",
+          "description": "Auxiliary power unit: 25.361(b) torque, 25.363 side load and 25.371 gyroscopic loads.",
+          "type": "string"
+        }
+      ]
     },
     "Provenance": {
       "additionalProperties": false,
@@ -1188,6 +1234,13 @@
     "aircraft": {
       "$ref": "#/$defs/Aircraft"
     },
+    "angular_conditions": {
+      "description": "Designer-supplied angular-velocity conditions for the gyroscopic loads of 23.371 and 25.371\n(yaw, roll, gust and landing combinations). The regulations print no velocities for them, so\nthey come from the designer's manoeuvre simulation. Each applies to every rotating engine.",
+      "items": {
+        "$ref": "#/$defs/AngularCondition"
+      },
+      "type": "array"
+    },
     "frame": {
       "$ref": "#/$defs/Frame",
       "default": {
@@ -1284,5 +1337,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.11"
+  "x-schema-version": "0.12"
 }

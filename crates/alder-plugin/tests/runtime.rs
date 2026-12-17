@@ -207,3 +207,51 @@ fn plugin_ultimate_factor_applies_unless_the_contract_sets_its_own() {
     assert!(issues[0].message.contains("overrides"));
     std::fs::remove_dir_all(p.parent().unwrap()).ok();
 }
+
+#[test]
+fn manifest_records_factors_and_check_results() {
+    let (c, p) = contract();
+    let (_, used) = alder_plugin::runtime::compute_vn_with_use(&c, &p).unwrap();
+    let rec = used.record();
+    let ult = rec.factors.iter().find(|f| f.id == "ultimate").unwrap();
+    assert!(ult.status.starts_with("applied:"));
+    let fit = rec.factors.iter().find(|f| f.id == "fitting").unwrap();
+    assert!(fit
+        .status
+        .starts_with("recorded: used by a plugin check as factor_fitting"));
+    assert!(rec.checks.iter().all(|c| c.result == "pass"));
+
+    // A factor no check uses is recorded as unused.
+    let mut used = used;
+    used.check_exprs.clear();
+    let rec = used.record();
+    assert!(rec
+        .factors
+        .iter()
+        .find(|f| f.id == "fitting")
+        .unwrap()
+        .status
+        .starts_with("recorded: not used in this run"));
+}
+
+#[test]
+fn report_lists_factors_and_checks() {
+    use alder_core::manifest::RunManifest;
+    let (c, p) = contract();
+    let (r, used) = alder_plugin::runtime::compute_vn_with_use(&c, &p).unwrap();
+    let mut m = RunManifest::new(b"x", alder_core::contract::SCHEMA_VERSION);
+    m.plugins.push(used.record());
+    let mut loads = alder_report::LoadsResults::default();
+    alder_report::merge_missing(&mut loads, alder_report::from_vn(&r));
+    let rep = alder_report::build(
+        &alder_report::Input {
+            contract: &c,
+            manifest: &m,
+            results: Some(&loads),
+        },
+        &alder_report::Options::default(),
+    );
+    let text = serde_json::to_string(&rep).unwrap();
+    assert!(text.contains("Plugin factors") && text.contains("factor_fitting"));
+    assert!(text.contains("Plugin checks") && text.contains("fitting-factor"));
+}

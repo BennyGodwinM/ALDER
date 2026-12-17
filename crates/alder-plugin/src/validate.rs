@@ -1,8 +1,8 @@
 //! Plugin rules from the design (`docs/src/plugins/design.md`, "Validation rules").
 //!
 //! Expressions are parsed and unit-checked, and golden tests are evaluated. Names visible to
-//! expressions are the aircraft `INPUTS` and the plugin's own parameters (factors are not yet
-//! available by name).
+//! expressions are the aircraft `INPUTS`, the plugin's own parameters, and its factors as
+//! `factor_<id>` (dimensionless).
 
 pub use alder_core::contract::{Issue, Severity};
 
@@ -36,6 +36,31 @@ pub const OUTPUTS: [&str; 7] = [
 ];
 /// Largest number of items of one kind.
 pub const MAX_ITEMS: usize = 5000;
+
+/// Lower-case letters, digits and `_`, starting with a letter: usable as a name in expressions.
+pub(crate) fn is_ident(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_lowercase())
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// The name a factor has in expressions.
+pub fn factor_name(id: &str) -> String {
+    format!("factor_{id}")
+}
+
+/// What a factor may apply to. Others are allowed with a warning (companies have their own
+/// classes), but only `all` for `ultimate` takes effect in a run.
+pub const FACTOR_CLASSES: [&str; 8] = [
+    "all",
+    "fittings",
+    "castings",
+    "bearings",
+    "joints",
+    "attachments",
+    "control_systems",
+    "pressurised_structure",
+];
 
 struct V(Vec<Issue>);
 
@@ -241,11 +266,7 @@ pub fn validate(pl: &Plugin) -> Vec<Issue> {
         .map(|(k, u)| (k.to_string(), u.to_string()))
         .collect();
     for p in &pl.parameters {
-        let ident = p.id.starts_with(|c: char| c.is_ascii_lowercase())
-            && p.id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-        if !ident {
+        if !is_ident(&p.id) {
             v.err(
                 format!("parameter.{}", p.id),
                 "a parameter id is used as a name in expressions, so it may only use lower-case letters, digits and '_', starting with a letter",
@@ -271,6 +292,24 @@ pub fn validate(pl: &Plugin) -> Vec<Issue> {
                 format!("unit: {e}"),
                 "Use a unit such as m, ft/s, kg or 1.",
             ),
+        }
+    }
+    // Factors are dimensionless and visible to expressions as `factor_<id>`.
+    for f in &pl.factors {
+        if !is_ident(&f.id) {
+            v.err(
+                format!("factor.{}", f.id),
+                "a factor id is used as the name factor_<id> in expressions, so it may only use lower-case letters, digits and '_', starting with a letter",
+                "Rename it, e.g. fitting.",
+            );
+            continue;
+        }
+        if scope.insert(factor_name(&f.id), Dim::NONE).is_some() {
+            v.err(
+                format!("factor.{}", f.id),
+                format!("the name {} clashes with a parameter", factor_name(&f.id)),
+                "Rename the parameter or the factor.",
+            );
         }
     }
     for p in &pl.parameters {
@@ -313,6 +352,32 @@ pub fn validate(pl: &Plugin) -> Vec<Issue> {
                 "applies_to is empty",
                 "Say what it applies to, e.g. all.",
             );
+        } else if !FACTOR_CLASSES.contains(&f.applies_to.as_str()) {
+            v.warn(
+                format!("factor.{}", f.id),
+                format!("applies_to '{}' is not one of the usual classes", f.applies_to),
+                format!(
+                    "Usual classes: {}. A company class is allowed; ALDER records it and checks can use factor_{}.",
+                    FACTOR_CLASSES.join(", "),
+                    f.id
+                ),
+            );
+        }
+        if f.id == "ultimate" {
+            if f.value.is_finite() && f.value < 1.0 {
+                v.err(
+                    "factor.ultimate",
+                    format!("the ultimate factor {} is below 1.0", f.value),
+                    "An ultimate factor multiplies limit loads and cannot be below 1.0.",
+                );
+            }
+            if f.applies_to != "all" {
+                v.warn(
+                    "factor.ultimate",
+                    format!("the ultimate factor applies_to '{}', but ALDER applies it to all limit loads", f.applies_to),
+                    "Set applies_to = \"all\", or rename the factor.",
+                );
+            }
         }
     }
     unique(
@@ -481,7 +546,13 @@ fn run_test(
         let (sc, d) = parse_unit(&p.unit)?;
         env.insert(p.id.clone(), Val::Num(p.default * sc, d));
     }
+    insert_factors(pl, &mut env);
     for (k, x) in inputs {
+        // A test may set a factor, to exercise a check at another value.
+        if pl.factors.iter().any(|f| factor_name(&f.id) == *k) {
+            env.insert(k.clone(), Val::Num(*x, Dim::NONE));
+            continue;
+        }
         let u = units
             .get(k)
             .ok_or_else(|| format!("input '{k}' is not an aircraft input or a parameter"))?;
@@ -491,6 +562,15 @@ fn run_test(
     match expr::eval(&expr::parse(&c.expr)?, &env)? {
         Val::Bool(b) => Ok(b),
         _ => Err("check did not give true/false".into()),
+    }
+}
+
+/// Make the plugin's factors visible to expressions as `factor_<id>`.
+pub fn insert_factors(pl: &Plugin, env: &mut Env) {
+    for f in &pl.factors {
+        if is_ident(&f.id) {
+            env.insert(factor_name(&f.id), Val::Num(f.value, Dim::NONE));
+        }
     }
 }
 
@@ -661,5 +741,66 @@ mod tests {
         std::fs::write(d.join("plugin.toml"), "[plugin]\nbogus=1\n").unwrap();
         assert!(!errors(&load_dir(&d)).is_empty());
         std::fs::remove_dir_all(&d).ok();
+    }
+    #[test]
+    fn factors_are_named_typed_and_testable() {
+        // A factor is visible to expressions and is dimensionless.
+        let mut pl = example();
+        pl.checks[0].expr = "factor_fitting * 2 >= 1".into();
+        assert!(!errors(&pl).iter().any(|i| i.path == "check.vc-margin"));
+        pl.checks[0].expr = "factor_fitting >= 70[m/s]".into();
+        assert!(errors(&pl).iter().any(|i| i.path == "check.vc-margin"));
+        pl.checks[0].expr = "factor_missing >= 1".into();
+        assert!(errors(&pl)
+            .iter()
+            .any(|i| i.path == "check.vc-margin" && i.message.contains("factor_missing")));
+        // The golden tests can set a factor.
+        let mut pl = example();
+        assert!(test_results(&pl).iter().all(|t| t.passed()));
+        pl.tests
+            .last_mut()
+            .unwrap()
+            .inputs
+            .insert("factor_fitting".into(), 1.5);
+        assert!(!test_results(&pl).last().unwrap().passed());
+    }
+
+    #[test]
+    fn factor_ids_and_classes_are_checked() {
+        let mut pl = example();
+        pl.factors[1].id = "Fitting-1".into();
+        assert!(errors(&pl)
+            .iter()
+            .any(|i| i.path == "factor.Fitting-1" && i.message.contains("lower-case")));
+
+        let mut pl = example();
+        pl.factors[1].applies_to = "gizmos".into();
+        let w: Vec<_> = validate(&pl)
+            .into_iter()
+            .filter(|i| i.severity == Severity::Warning && i.path == "factor.fitting")
+            .collect();
+        assert_eq!(w.len(), 1);
+        assert!(w[0].message.contains("gizmos"));
+
+        // A parameter and a factor cannot share the name factor_<id>.
+        let mut pl = example();
+        pl.parameters[0].id = "factor_fitting".into();
+        assert!(errors(&pl)
+            .iter()
+            .any(|i| i.message.contains("clashes with a parameter")));
+    }
+
+    #[test]
+    fn ultimate_factor_below_one_is_an_error() {
+        let mut pl = example();
+        pl.factors[0].value = 0.9;
+        assert!(errors(&pl)
+            .iter()
+            .any(|i| i.path == "factor.ultimate" && i.message.contains("below 1.0")));
+        let mut pl = example();
+        pl.factors[0].applies_to = "fittings".into();
+        assert!(validate(&pl)
+            .iter()
+            .any(|i| i.severity == Severity::Warning && i.path == "factor.ultimate"));
     }
 }
