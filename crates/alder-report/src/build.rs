@@ -5,7 +5,7 @@
 
 use crate::model::*;
 use crate::results::*;
-use alder_core::contract::{validate, Basis, Contract, Severity, SurfaceKind};
+use alder_core::contract::{validate, Basis, CertBasis, Contract, Severity, SurfaceKind};
 use alder_core::manifest::RunManifest;
 use serde::Serialize;
 
@@ -246,7 +246,10 @@ pub fn build(inp: &Input, o: &Options) -> Report {
     let hash8: String = m.inputs_sha256.chars().take(8).collect();
     let report_no = format!("ALDER-TR-{hash8}");
     let basis = tag(&c.aircraft.cert_basis);
-    let amend = c.aircraft.cert_amendment.clone().unwrap_or_default();
+    let amend = match (c.aircraft.cert_basis, c.plugins.first()) {
+        (CertBasis::Plugin, Some(p)) => format!("{} {}", p.id, p.version),
+        _ => c.aircraft.cert_amendment.clone().unwrap_or_default(),
+    };
     let factor = c
         .structure
         .as_ref()
@@ -1142,6 +1145,36 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                 .map(|t| vec![t.name.clone(), t.version.clone()])
                 .collect(),
         );
+    }
+    if !m.plugins.is_empty() {
+        b.table(
+            "T11-2a",
+            "Plugins used",
+            &[
+                "Plugin",
+                "Version",
+                "Standard",
+                "Source documents",
+                "SHA-256",
+                "Trust",
+                "Licence",
+            ],
+            m.plugins
+                .iter()
+                .map(|p| {
+                    vec![
+                        p.id.clone(),
+                        p.version.clone(),
+                        p.standard.clone(),
+                        p.source_documents.join("; "),
+                        p.sha256.clone(),
+                        p.trust.clone(),
+                        p.license.clone(),
+                    ]
+                })
+                .collect(),
+        );
+        b.p("Requirements, limit load factors and gust velocities taken from plugins are declared by the plugin author. They have not been verified by ALDER, and results that use them are not a regulatory compliance result. The plugin hash identifies the exact content that produced them.");
     }
     if m.results.is_empty() {
         b.p("The manifest holds no result records: this run computed no results.");

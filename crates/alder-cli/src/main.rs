@@ -503,7 +503,17 @@ fn report_cmd(args: &[String]) -> i32 {
     let mut loads = loads.unwrap_or_default();
     // Without V-n results of its own, the report computes the V-n envelope (alder vn).
     if loads.vn.is_empty() && loads.cases.is_empty() {
-        match alder_core::vn::compute(&contract) {
+        let vn = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Plugin {
+            alder_plugin::runtime::compute_vn_with_use(&contract, std::path::Path::new(path)).map(
+                |(r, used)| {
+                    manifest.plugins.push(used.record());
+                    r
+                },
+            )
+        } else {
+            alder_core::vn::compute(&contract)
+        };
+        match vn {
             Ok(r) => {
                 let est = contract.provenance.iter().any(|p| {
                     matches!(
