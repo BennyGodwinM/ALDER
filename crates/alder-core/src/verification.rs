@@ -61,6 +61,12 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.361" | "23.363" | "23.365" => (CFR23, "PDF p. 46 (printed 222)"),
         "23.371" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.561" => (CFR23, "PDF p. 62 (printed 238)"),
+        "23.391" => (CFR23, "PDF p. 47 (printed 223)"),
+        "23.393" | "23.395" | "23.397" => (CFR23, "PDF p. 48 (printed 224)"),
+        "23.399" | "23.405" | "23.407" | "23.409" | "23.415" => (CFR23, "PDF p. 49 (printed 225)"),
+        "25.391" => (CFR25, "PDF pp. 51-52 (printed 434-435)"),
+        "25.393" | "25.395" | "25.397" | "25.399" | "25.405" => (CFR25, "PDF p. 52 (printed 435)"),
+        "25.407" | "25.409" | "25.415" => (CFR25, "PDF pp. 53-54 (printed 436-437)"),
         "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
         "23.441" | "23.443" => (CFR23, "PDF pp. 51-53 (printed 227-229)"),
         "23.471" | "23.473" | "23.477" => (CFR23, "PDF p. 54 (printed 230)"),
@@ -128,6 +134,11 @@ mod tests {
         assert!(
             g.document.contains("Part 25") && g.pages.contains("428") && g.pages.contains("45")
         );
+        // Control surface and system loads: Part 23 pp. 223-225, Part 25 pp. 434-437.
+        assert!(lookup("23.415(b)").unwrap().pages.contains("225"));
+        assert!(lookup("23.397(b)").unwrap().pages.contains("224"));
+        assert!(lookup("25.415(c)").unwrap().pages.contains("436"));
+        assert!(lookup("25.397(c)").unwrap().pages.contains("435"));
         assert!(lookup("O. Schrenk, NACA TM 948").is_none());
         assert!(lookup("plugin com.x.y 1.0.0 clause 4.1: tailoring of 23.337(a)").is_none());
     }

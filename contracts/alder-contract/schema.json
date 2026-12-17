@@ -284,6 +284,73 @@
         }
       ]
     },
+    "ControlKind": {
+      "description": "What a movable surface does. It selects the ground-gust hinge-moment factor of 14 CFR 23.415 and\n25.415 and the average surface loading of Appendix A of Part 23.",
+      "enum": [
+        "aileron",
+        "elevator",
+        "rudder",
+        "flap",
+        "tab"
+      ],
+      "type": "string"
+    },
+    "ControlSurface": {
+      "additionalProperties": false,
+      "description": "One movable control surface (or a set of identical pieces, such as a left and a right aileron).\nAreas and chords are those aft of the hinge line, which is what 23.415 and 25.415 use.",
+      "properties": {
+        "area_m2": {
+          "description": "Area of ONE piece aft of its hinge line (m2).",
+          "format": "double",
+          "type": "number"
+        },
+        "cn": {
+          "description": "Normal-force coefficient, based on the area of the piece, for the flap and tab loadings of\nAppendix A of Part 23 (Figure A6). Absent means the value the figure is drawn for.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "count": {
+          "description": "Identical pieces sharing these values, for example 2 for a left and a right aileron. Default 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/ControlKind"
+        },
+        "mass_kg": {
+          "description": "Mass of ONE piece (kg), for the inertia loads parallel to the hinge line (23.393, 25.393).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean_chord_m": {
+          "description": "Mean chord of one piece aft of its hinge line (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "description": "Name of the fixed surface in `[[surfaces]]` the control is hinged to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "parent",
+        "area_m2",
+        "mean_chord_m"
+      ],
+      "type": "object"
+    },
     "ElasticMode": {
       "additionalProperties": false,
       "description": "One symmetric elastic mode: frequency, damping, generalised mass and the vertical shape along the\nsemi-span of the surface (the same on both sides). The shape is dimensionless (displacement per\nunit modal coordinate, which is in metres) and the generalised mass is `integral phi^2 dm`, so the\ntwo must use the same scaling. Rigid-body content must be removed: `integral phi dm = 0`.",
@@ -1325,6 +1392,13 @@
       },
       "type": "array"
     },
+    "control_surfaces": {
+      "description": "Movable control surfaces (ailerons, elevators, rudders, flaps, tabs) for the hinge moments and\ncontrol-system loads of `alder controls` (14 CFR 23.391-23.415 and 25.391-25.415).",
+      "items": {
+        "$ref": "#/$defs/ControlSurface"
+      },
+      "type": "array"
+    },
     "flexible": {
       "description": "Structural modes for the dynamic gust analysis of 25.341; without them `alder gust` treats the\nairplane as rigid. One entry per loading condition (or one without `condition` for all).",
       "items": {
@@ -1428,5 +1502,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.13"
+  "x-schema-version": "0.14"
 }

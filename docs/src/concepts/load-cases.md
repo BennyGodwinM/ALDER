@@ -296,6 +296,32 @@ For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
 - (iii) 1.8 VS0 with landing flaps at **maximum landing weight**. The contract has no landing-weight field, so ALDER takes the heaviest `mass.conditions` entry whose name contains "landing" (any case) as the maximum landing weight; a shortfall is then an error. Without such an entry the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that tells you to add the landing condition. Declare it in `mass.conditions` (a declared condition that matches none of the conditions built from `mass.items` also draws the usual cross-check warning).
 - Not checked, and listed in the `flaps` warning: (e)(1) (VF sufficiently greater than the recommended operating speed for each flap position), (e)(2) (automatic flap positioning or load-limiting devices) and (e)(3)(ii) (1.8 VS1 with approach flaps, which needs an approach-flap CLmax the contract does not hold).
 
+## Control surface and system loads (14 CFR 23.391-23.415, 25.391-25.415)
+
+`alder controls <contract>` lists the loads on the movable surfaces and their control systems that the rules print a
+formula or table for. It needs `[[control_surfaces]]` (contract 0.14: area, mean chord and, for the hinge-parallel load, mass of ONE
+piece aft of the hinge line, plus the number of identical pieces) and works for `far23` and `far25` contracts. Every value was read from the
+printed pages of the 1 Jan 2017 edition (Part 23 printed pp. 223-225, Part 25 pp. 434-437), not from OCR text.
+
+- **Ground gust (23.415, 25.415):** `H = K c S q` per piece. Part 25: `q = 1/2 rho0 V^2` at 65 knots, K from the table of 25.415(c)
+  (aileron 0.75 with the column locked in mid-position, +-0.50 at full throw, elevator +-0.75 full down (+) or up (-), rudder 0.75 in neutral and at
+  full throw). Part 23: `q` from the design speed `14.6 sqrt(W/S) + 14.6` ft/s, at most 88 ft/s (ALDER uses the lowest speed the rule
+  allows), K from the table of 23.415(b), which gives the same values. A K printed without a sign is listed as a magnitude "either direction"; the
+  elevator signs follow the (+) and (-) marks of the Part 23 table, which Part 25 prints as +-0.75 for both rows. Flaps and tabs have no K and
+  are skipped with a warning.
+- **System limit load:** 1.25 x the computed hinge moment (23.395(a), 25.395(a), 25.415(d)). For Part 25 the load with the further 1.6 factor of
+  25.415(e) (flexible control system, no rational analysis) is listed beside it; ALDER does not decide for you whether it applies.
+- **Inertia loads parallel to the hinge line (23.393, 25.393):** `K W` with K = 24 for vertical and 12 for horizontal surfaces and W the weight of
+  one movable piece ("in the absence of more rational data").
+- **Limit pilot forces (23.397(b), 25.397(c)):** the maximum and minimum force table. Part 23 maxima are scaled with design weight (footnote 1: linearly from 1.0 at 5,000 lb to
+  1.18 at 12,500 lb, and to 1.35 at 19,000 lb for commuter category airplanes). Wheel rows are couple forces: the torque is the force times the wheel
+  diameter D. The dual-control opposition force is at most 0.75 of the maximum (23.399(a), 25.399(a)).
+
+Not modelled, and listed by the command: the hinge moments of the flight conditions of 23.391 and 25.391 (no printed formula; they need the
+designer's hinge-moment derivatives and the surface angle and deflection in each condition), the pilot-effort limit on the surface load, trim
+tab effects (23.407, 25.407), tab loads (23.409, 25.409), secondary controls (23.405, 25.405), the tie-down condition of 23.415(c) and the
+flexibility, stop and impact loads of 25.415(e)-(g).
+
 ## Rolling conditions (14 CFR 23.349)
 
 `alder roll <contract>` takes the wing loads at condition A and applies 100 % of the semispan airload on one

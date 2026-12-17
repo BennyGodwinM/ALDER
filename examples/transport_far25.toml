@@ -47,6 +47,34 @@ taper = 0.5
 sweep_le_deg = 35.0
 root_le_m = [13.5, 0.0, 1.0]
 
+# Movable surfaces for `alder controls` (SYNTHETIC values, contract 0.14). Areas and chords are
+# those of ONE piece aft of its hinge line; `count` pieces share them.
+[[control_surfaces]]
+name = "aileron"
+kind = "aileron"
+parent = "wing"
+area_m2 = 3.2
+mean_chord_m = 0.65
+count = 2
+mass_kg = 38.0
+
+[[control_surfaces]]
+name = "elevator"
+kind = "elevator"
+parent = "htail"
+area_m2 = 1.9
+mean_chord_m = 0.45
+count = 2
+mass_kg = 22.0
+
+[[control_surfaces]]
+name = "rudder"
+kind = "rudder"
+parent = "vtail"
+area_m2 = 2.6
+mean_chord_m = 0.7
+mass_kg = 45.0
+
 [speeds]
 vs1_eas_ms = 56.0
 va_eas_ms = 110.0
