@@ -517,6 +517,15 @@ pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
 /// frequency `omega` (rad/s): `|c (i omega I - A)^-1 b + d|^2`. The complex system is solved as a
 /// real one of twice the size with partial pivoting.
 pub fn gain_squared(model: &Model, omega: f64) -> Vec<f64> {
+    response(model, omega)
+        .into_iter()
+        .map(|(re, im)| re * re + im * im)
+        .collect()
+}
+
+/// Complex frequency response `(re, im)` of every output to a unit sinusoidal gust of angular
+/// frequency `omega` (rad/s): `c (i omega I - A)^-1 b + d`.
+pub fn response(model: &Model, omega: f64) -> Vec<(f64, f64)> {
     let nx = model.nx();
     let d = 2 * nx;
     // [[-A, -w I], [w I, -A]] [xr; xi] = [b; 0]
@@ -572,7 +581,7 @@ pub fn gain_squared(model: &Model, omega: f64) -> Vec<f64> {
                     .sum::<f64>()
                     + o.d;
             let im: f64 = o.c.iter().zip(x[nx..].iter()).map(|(c, x)| c * x).sum();
-            re * re + im * im
+            (re, im)
         })
         .collect()
 }

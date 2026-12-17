@@ -15,7 +15,7 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
-  alder turbulence <contract.toml|.json> [--discrete] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
+  alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
   alder gust <contract.toml|.json> [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]])
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
@@ -765,6 +765,7 @@ fn turbulence_cmd(args: &[String]) -> i32 {
     let mut json_out = None;
     let mut discrete = false;
     let mut quasi_steady = false;
+    let mut correlated = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -778,6 +779,7 @@ fn turbulence_cmd(args: &[String]) -> i32 {
             }
             "--discrete" => discrete = true,
             "--quasi-steady" => quasi_steady = true,
+            "--correlated" => correlated = true,
             other => usage_error(&format!("unknown argument '{other}'")),
         }
         i += 1;
@@ -847,6 +849,26 @@ fn turbulence_cmd(args: &[String]) -> i32 {
                 dtxt,
                 gov
             );
+        }
+    }
+    if correlated {
+        println!("\nCorrelated (equiprobable) load sets, AC 25.341-1 para 6.3.2.3: loads that go with each quantity at its limit");
+        for w in &r.rows {
+            for ch in &w.channels {
+                let set: Vec<String> = w
+                    .channels
+                    .iter()
+                    .zip(ch.correlated.iter())
+                    .map(|(c, v)| format!("{} {:.4e} {}", c.name, v, c.unit))
+                    .collect();
+                println!(
+                    "  [{}] {:<3} {:<12} at limit -> {}",
+                    w.condition,
+                    w.label,
+                    ch.name,
+                    set.join(", ")
+                );
+            }
         }
     }
     println!();

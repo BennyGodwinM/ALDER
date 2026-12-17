@@ -156,6 +156,12 @@ of one wing, the same without the elastic modes and their ratio. With `--discret
 increment of the discrete gust (tuned gradient, same model) is shown next to it and the larger
 criterion is marked as governing. Add the increment to the 1 g load as for the discrete gust.
 
+With `--correlated` ALDER also prints the equiprobable load sets of AC 25.341-1 para 6.3.2.3: with the
+correlation coefficient `rho_ij = integral Phi Re[h_i h_j*] dOmega / (A_i A_j)`, the loads that go with
+quantity `i` at its limit are `P_Lj = P_1g +/- U_sigma rho_ij A_j`. Use them for balanced load sets (for example the
+root shear and load factor that accompany the maximum bending moment); in the JSON they are
+`correlated_loads`. `--quasi-steady` drops the unsteady lift.
+
 Checks: `Phi` integrates to 1; the heave frequency response equals the analytic filter
 `|a/g|^2 = (k/g)^2 w^2/(k^2 + w^2)`; `A_bar` of the rigid airplane matches an independent Simpson
 quadrature of that filter to 0.2 %. **Same limits as the discrete gust** (the unsteady lift is on by default, `--quasi-steady` turns it off): wing-only, no

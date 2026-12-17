@@ -19,6 +19,8 @@
 //! trapezoid rule on a logarithmic grid refined around each elastic frequency. The model is
 //! quasi-steady and wing-only, so this is not a 25.341(b) means of compliance (no unsteady
 //! aerodynamics, no tail or pitch, no lateral turbulence, no system non-linearities (b)(4)/(5)).
+//! The correlated (equiprobable) load set of AC 25.341-1 (12/12/14) para 6.3.2.3 is also given:
+//! `rho_ij = integral Phi Re[h_i h_j*] dOmega / (A_i A_j)` and `P_Lj = P_1g +/- U_sigma rho_ij A_j`.
 //! The speeds are VB, VC, VD and the point halfway between VC and VD (`CD`), where
 //! `U_sigma` is 0.75 of its value at VC.
 
@@ -80,23 +82,48 @@ fn grid(freqs_hz: &[f64], v_tas_ms: f64) -> Vec<f64> {
 /// `A_bar` of every output of the model per ft/s of turbulence velocity, at true airspeed
 /// `v_tas_ms`: `sqrt(integral |H|^2 Phi dOmega)`.
 pub fn a_bar(model: &gustdyn::Model, v_tas_ms: f64) -> Vec<f64> {
+    a_bar_and_correlation(model, v_tas_ms).0
+}
+
+/// `A_bar` of every output and the matrix of correlation coefficients of AC 25.341-1 para 6.3.2.3,
+/// `rho_ij = integral Phi Re[h_i h_j*] dOmega / (A_i A_j)`.
+pub fn a_bar_and_correlation(model: &gustdyn::Model, v_tas_ms: f64) -> (Vec<f64>, Vec<Vec<f64>>) {
     let om = grid(&model.freqs_hz, v_tas_ms);
     let v_fps = m_to_ft(v_tas_ms);
     let no = model.outputs.len();
-    let mut acc = vec![0.0; no];
-    let mut prev: Option<(f64, Vec<f64>)> = None;
+    // cov[i][j] = integral Phi Re[h_i conj(h_j)] dOmega, h per ft/s of gust.
+    let mut cov = vec![vec![0.0; no]; no];
+    let mut prev: Option<(f64, Vec<Vec<f64>>)> = None;
+    let fps = 0.3048;
     for &o in &om {
-        // omega in rad/s from Omega in rad/ft; gust of 1 m/s -> per ft/s multiply by 0.3048.
-        let g2 = gustdyn::gain_squared(model, o * v_fps);
-        let f: Vec<f64> = g2.iter().map(|g| g * phi(o) * 0.3048 * 0.3048).collect();
+        // omega in rad/s from Omega in rad/ft; a gust of 1 m/s -> per ft/s multiply by 0.3048.
+        let h = gustdyn::response(model, o * v_fps);
+        let w = phi(o) * fps * fps;
+        let f: Vec<Vec<f64>> = (0..no)
+            .map(|i| {
+                (0..no)
+                    .map(|j| w * (h[i].0 * h[j].0 + h[i].1 * h[j].1))
+                    .collect()
+            })
+            .collect();
         if let Some((o0, f0)) = &prev {
-            for k in 0..no {
-                acc[k] += 0.5 * (f0[k] + f[k]) * (o - o0);
+            for i in 0..no {
+                for j in 0..no {
+                    cov[i][j] += 0.5 * (f0[i][j] + f[i][j]) * (o - o0);
+                }
             }
         }
         prev = Some((o, f));
     }
-    acc.into_iter().map(f64::sqrt).collect()
+    let abar: Vec<f64> = (0..no).map(|i| cov[i][i].sqrt()).collect();
+    let rho = (0..no)
+        .map(|i| {
+            (0..no)
+                .map(|j| cov[i][j] / (abar[i] * abar[j]))
+                .collect::<Vec<f64>>()
+        })
+        .collect();
+    (abar, rho)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -114,6 +141,9 @@ pub struct TurbChannel {
     /// Same model without the elastic modes, at the same altitude.
     pub rigid_a_bar: f64,
     pub rigid_limit_increment: f64,
+    /// Equiprobable correlated load set (AC 25.341-1 para 6.3.2.3) when this quantity is at its limit:
+    /// `U_sigma rho_ij A_j` for every channel `j` of the row, in row order (the own entry is the limit).
+    pub correlated: Vec<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -191,7 +221,7 @@ fn row_for(case: &DynCase, discrete: &[crate::gust25::DynRow]) -> TurbRow {
             ..alt.inputs.clone()
         };
         let rigid_model = gustdyn::build(&rigid_in);
-        let af = a_bar(&flex_model, alt.v_tas_ms);
+        let (af, rho) = a_bar_and_correlation(&flex_model, alt.v_tas_ms);
         let ar = a_bar(&rigid_model, alt.v_tas_ms);
         if best.is_empty() {
             best = vec![None; af.len()];
@@ -207,6 +237,7 @@ fn row_for(case: &DynCase, discrete: &[crate::gust25::DynRow]) -> TurbRow {
                 limit_increment: u_sigma * af[i],
                 rigid_a_bar: ar[i],
                 rigid_limit_increment: u_sigma * ar[i],
+                correlated: (0..af.len()).map(|j| u_sigma * rho[i][j] * af[j]).collect(),
             };
             if slot
                 .as_ref()
@@ -257,6 +288,7 @@ pub fn to_json(r: &TurbResult) -> String {
                 "limit_increment": ch.limit_increment,
                 "rigid_a_bar_per_fps": ch.rigid_a_bar, "rigid_limit_increment": ch.rigid_limit_increment,
                 "flexibility_ratio": ch.a_bar / ch.rigid_a_bar,
+                "correlated_loads": ch.correlated,
                 "discrete_limit_increment": d,
                 "governing": d.map(|x| if x >= ch.limit_increment {"discrete gust 25.341(a)"} else {"continuous turbulence 25.341(b)"}),
             })).collect::<Vec<_>>(),
@@ -364,6 +396,38 @@ mod tests {
         close(got, want, 2e-3 * want);
         // Order of magnitude: about 0.1 g per 10 ft/s, i.e. A_bar of order 0.01 g per ft/s.
         assert!(got > 0.002 && got < 0.05, "{got}");
+    }
+
+    #[test]
+    fn correlation_matrix_is_symmetric_unit_diagonal_and_one_for_a_rigid_quasi_steady_wing() {
+        // Quasi-steady rigid heave: every load is proportional to one signal (the heave
+        // acceleration), so all correlation coefficients are 1.
+        let mut inp = rigid_inputs();
+        inp.wing_mass_per_strip_kg = Some(vec![3000.0 / STRIPS as f64; STRIPS]);
+        let (a, rho) = a_bar_and_correlation(&build(&inp), 150.0);
+        for i in 0..3 {
+            close(rho[i][i], 1.0, 1e-9);
+            for j in 0..3 {
+                close(rho[i][j], rho[j][i], 1e-9);
+                close(rho[i][j], 1.0, 1e-6);
+            }
+        }
+        assert_eq!(a, a_bar(&build(&inp), 150.0));
+        // An elastic mode decorrelates the loads: |rho| <= 1 and the bending/load-factor pair drops below 1.
+        inp.modes = vec![gustdyn::ModeData {
+            name: "b1".into(),
+            frequency_hz: 2.5,
+            damping_ratio: 0.015,
+            generalised_mass_kg: 700.0,
+            phi: (0..STRIPS)
+                .map(|k| ((k as f64 + 0.5) / STRIPS as f64).powi(2))
+                .collect(),
+        }];
+        let (_, rho) = a_bar_and_correlation(&build(&inp), 150.0);
+        for row in &rho {
+            assert!(row.iter().all(|r| r.abs() <= 1.0 + 1e-9));
+        }
+        assert!(rho[0][2] < 0.9999, "{}", rho[0][2]);
     }
 
     #[test]
