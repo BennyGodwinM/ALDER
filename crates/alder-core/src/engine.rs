@@ -40,7 +40,8 @@
 //! the contract carries only one power rating, so it is used for both torque conditions (conservative).
 
 use crate::contract::{
-    Category, CertBasis, Contract, Issue, Propulsor, PropulsorKind, RotationSense, Severity,
+    AngularCondition, Category, CertBasis, Contract, Issue, Propulsor, PropulsorKind,
+    RotationSense, Severity,
 };
 use crate::units::G0;
 use crate::vn::VnResult;
@@ -158,7 +159,7 @@ pub fn compute(
         issue(
             Severity::Warning,
             "propulsion",
-            "Part 25: the yaw-condition lateral factor of 25.363(a) (only its 1.33 / nA/3 minimum is applied), the 25.362 transient loads other than torque, the 25.371 yaw, roll, gust and landing-condition gyroscopic loads (25.341, 25.349, 25.351, 25.473, 25.479, 25.481: no angular velocities printed) and the engine-mount loads of 25.361(b) auxiliary power units are not modelled",
+            "Part 25: the 25.362 transient loads other than torque and the 25.371 gyroscopic loads of the yaw, roll, gust and landing conditions (25.341, 25.349, 25.351, 25.473, 25.479, 25.481: no angular velocities are printed, so give them in [[angular_conditions]]) are not modelled; a steady roll about the spin axis gives no gyroscopic moment",
             "Take the transient loads of 25.362 and the angular velocities from your dynamic analysis; gyroscopic moment = H x angular velocity, H is in the gyroscopic table.",
         )
     } else {
@@ -172,9 +173,11 @@ pub fn compute(
     if !part25 {
         let extra = match c.aircraft.category {
             Category::GaAerobatic => {
-                "; the aerobatic combined yaw and pitch velocity loads of 23.371(b) are not modelled"
+                "; the aerobatic row of 23.371(b) uses the (a)(2) rates at the limit load factor (see the warning)"
             }
-            Category::Commuter => "; the gust conditions of 23.371(c) are not modelled",
+            Category::Commuter => {
+                "; the commuter gust case of 23.371(c) is the vertical inertia at the gust load factor only (no gust rotation rates)"
+            }
             _ => "",
         };
         issues.push(issue(
@@ -192,25 +195,76 @@ pub fn compute(
         .map(|p| p.v_eas_ms);
     let mut gyro = Vec::new();
     let mut cases = Vec::new();
+    // 25.363(a): the lateral factor is at least the largest obtained in the yawing conditions of 25.351.
+    let n_yaw = if part25 {
+        crate::tail25::yaw_lateral_factor(c)
+    } else {
+        None
+    };
+    if part25 && n_yaw.is_none() && c.rudder.is_none() {
+        issues.push(issue(
+            Severity::Warning,
+            "rudder",
+            "25.363(a): no [rudder] data, so the lateral factor of the 25.351 yaw conditions is not included; the side load is only the 1.33 or nA/3 minimum",
+            "Add [rudder] to include the yaw-condition lateral factor.",
+        ));
+    }
+    let gc = GyroCtx {
+        part25,
+        n_a,
+        v_a,
+        n_aerobatic: (c.aircraft.category == Category::GaAerobatic).then_some(vn.n_pos),
+        user: &c.angular_conditions,
+    };
+    // 23.371(c): commuter category, the engine mount must also meet the gust conditions of 23.341.
+    let n_gust = if !part25 && c.aircraft.category == Category::Commuter {
+        vn.diagrams
+            .iter()
+            .flat_map(|d| d.points.iter())
+            .filter(|p| p.kind == crate::vn::PointKind::Gust && p.n > 0.0)
+            .map(|p| p.n)
+            .fold(None, |m: Option<f64>, n| Some(m.map_or(n, |m| m.max(n))))
+    } else {
+        None
+    };
     for e in &c.propulsion {
         let m = e.mass_kg;
         let w = m * G0;
-        // 23.363 / 25.363: side load factor of at least 1.33 or one third of the condition A load factor.
-        // Part 25 also asks for the largest lateral factor of the yaw conditions of 25.351 (not included).
+        // 23.363 / 25.363: side load factor of at least 1.33 or one third of the condition A load factor;
+        // Part 25 also takes the largest lateral factor of the yaw conditions of 25.351.
+        let n_min = (n_a / 3.0).max(1.33);
+        let (n_side, yaw_governs) = match n_yaw {
+            Some(ny) if ny > n_min => (ny, true),
+            _ => (n_min, false),
+        };
         cases.push(EngineCase {
             engine: e.name.clone(),
-            label: if part25 {
-                "side load (lower bound)".into()
-            } else {
-                "side load".into()
+            label: match (part25, yaw_governs) {
+                (false, _) => "side load".into(),
+                (true, true) => format!("side load, yaw condition factor {n_side:.2}"),
+                (true, false) if n_yaw.is_some() => format!(
+                    "side load, minimum governs (yaw {:.2})",
+                    n_yaw.unwrap_or(0.0)
+                ),
+                (true, false) => "side load (lower bound)".into(),
             },
             clause: if part25 { "25.363(a)" } else { "23.363" }.into(),
             torque_nm: 0.0,
             vertical_n: 0.0,
-            side_n: (n_a / 3.0).max(1.33) * w,
+            side_n: n_side * w,
         });
+        if let Some(ng) = n_gust {
+            cases.push(EngineCase {
+                engine: e.name.clone(),
+                label: format!("commuter gust load factor n = {ng:.2}"),
+                clause: "23.371(c), 23.341".into(),
+                torque_nm: 0.0,
+                vertical_n: ng * w,
+                side_n: 0.0,
+            });
+        }
         if (!part25 && e.kind.drives_propeller()) || (part25 && gyro_applies25(e)) {
-            gyro_cases(e, part25, n_a, v_a, &mut gyro, &mut issues);
+            gyro_cases(e, &gc, &mut gyro, &mut issues);
         }
         if part25 && e.kind.is_turbine() {
             turbine_cases25(e, n_a, &mut cases, &mut issues);
@@ -227,7 +281,9 @@ pub fn compute(
                 None
             }
             // Maximum accelerating torque cases are added by `turbine_cases25`.
-            PropulsorKind::Turbofan | PropulsorKind::Turbojet if part25 => None,
+            PropulsorKind::Turbofan | PropulsorKind::Turbojet | PropulsorKind::Apu if part25 => {
+                None
+            }
             PropulsorKind::Piston => {
                 let cyl = cylinders.unwrap_or_else(|| {
                     issues.push(issue(
@@ -385,14 +441,17 @@ fn angular_momentum(e: &Propulsor, part25: bool) -> (Option<f64>, Vec<&'static s
 
 /// The gyroscopic conditions for one engine (23.371(a) for Part 23, 25.371 for Part 25). Without the
 /// inertia and rpm nothing is computed and a warning says why.
-fn gyro_cases(
-    e: &Propulsor,
+struct GyroCtx<'a> {
     part25: bool,
     n_a: f64,
     v_a: Option<f64>,
-    out: &mut Vec<GyroCase>,
-    issues: &mut Vec<Issue>,
-) {
+    /// Limit positive load factor of the category, for the aerobatic combined-rate row of 23.371(b).
+    n_aerobatic: Option<f64>,
+    user: &'a [AngularCondition],
+}
+
+fn gyro_cases(e: &Propulsor, gc: &GyroCtx, out: &mut Vec<GyroCase>, issues: &mut Vec<Issue>) {
+    let (part25, n_a, v_a) = (gc.part25, gc.n_a, gc.v_a);
     let sec = if part25 { "25.371" } else { "23.371" };
     let (h, missing) = angular_momentum(e, part25);
     let Some(h) = h else {
@@ -426,14 +485,41 @@ fn gyro_cases(
     }
     let w = e.mass_kg * G0;
     // (label, clause, pitch rate, yaw rate, load factor)
-    let mut conds: Vec<(&str, &str, f64, f64, f64)> = Vec::new();
+    let mut conds: Vec<(String, String, f64, f64, f64)> = Vec::new();
     if !part25 {
         conds.push((
-            "yaw 2.5 rad/s, pitch 1.0 rad/s, n = 2.5",
-            "23.371(a)(2)",
+            "yaw 2.5 rad/s, pitch 1.0 rad/s, n = 2.5".into(),
+            "23.371(a)(2)".into(),
             1.0,
             2.5,
             2.5,
+        ));
+        if let Some(n) = gc.n_aerobatic.filter(|n| *n > 2.5) {
+            conds.push((
+                format!("yaw 2.5, pitch 1.0 rad/s at limit n = {n:.2} (estimate)"),
+                "23.371(b)".into(),
+                1.0,
+                2.5,
+                n,
+            ));
+            let msg = "23.371(b): aerobatic category. The rule asks for the load factors expected during the combined maximum yaw and pitch velocities, which are the designer's; ALDER pairs the 23.371(a)(2) rates with the limit load factor of the category (conservative if your manoeuvres are slower)";
+            if !issues.iter().any(|i| i.message == msg) {
+                issues.push(issue(
+                    Severity::Warning,
+                    "propulsion",
+                    msg,
+                    "Give the real combined rates and load factor of your aerobatic manoeuvres in [[angular_conditions]].",
+                ));
+            }
+        }
+    }
+    for u in gc.user {
+        conds.push((
+            u.name.clone(),
+            format!("{} (designer's rates)", u.clause),
+            u.pitch_rate_rad_s,
+            u.yaw_rate_rad_s,
+            u.load_factor,
         ));
     }
     if let Some(v) = v_a.filter(|v| *v > 0.0) {
@@ -443,8 +529,8 @@ fn gyro_cases(
             // A2 at ALDER's VA = VS1 sqrt(n1), i.e. at point A (flagged; it is lower than the peak rate
             // of the prescribed control input).
             conds.push((
-                "pitch manoeuvre to A2, rate g(n-1)/VA (estimate)",
-                "25.371, 25.331(c)(1)",
+                "pitch manoeuvre to A2, rate g(n-1)/VA (estimate)".into(),
+                "25.371, 25.331(c)(1)".into(),
                 G0 * (n_a - 1.0) / v,
                 0.0,
                 n_a,
@@ -465,8 +551,8 @@ fn gyro_cases(
             conds.insert(
                 0,
                 (
-                    "pull-up at condition A, rate g(n-1)/VA (estimate)",
-                    "23.371(a)(1)",
+                    "pull-up at condition A, rate g(n-1)/VA (estimate)".into(),
+                    "23.371(a)(1)".into(),
                     G0 * (n_a - 1.0) / v,
                     0.0,
                     n_a,
@@ -490,8 +576,8 @@ fn gyro_cases(
             .map(|s| gyro_signed_moments(h, 60.0 / (2.0 * PI), s, q, r));
         out.push(GyroCase {
             engine: e.name.clone(),
-            label: label.into(),
-            clause: clause.into(),
+            label,
+            clause,
             pitch_rate_rad_s: q,
             yaw_rate_rad_s: r,
             load_factor: n,
@@ -529,6 +615,27 @@ fn turbine_cases25(e: &Propulsor, n_a: f64, cases: &mut Vec<EngineCase>, issues:
             format!("Add {field} to the propulsor (contract 0.8), from the engine manufacturer."),
         ));
     };
+    if e.kind == PropulsorKind::Apu {
+        // 25.361(b): auxiliary power unit mounts and adjacent structure, 1 g with the limit torque of each
+        // condition considered separately. 25.361(a)(1) and 25.362 are for engines.
+        match e.sudden_stop_torque_nm {
+            Some(t) => add("APU sudden maximum deceleration, 1 g", "25.361(b)(1)", t, w),
+            None => skip(
+                issues,
+                "25.361(b)(1) APU sudden deceleration",
+                "sudden_stop_torque_nm",
+            ),
+        }
+        match e.max_accelerating_torque_nm {
+            Some(t) => add("APU maximum acceleration, 1 g", "25.361(b)(2)", t, w),
+            None => skip(
+                issues,
+                "25.361(b)(2) APU maximum acceleration",
+                "max_accelerating_torque_nm",
+            ),
+        }
+        return;
+    }
     if e.kind != PropulsorKind::Turboprop {
         if let Some(t) = e.max_accelerating_torque_nm {
             // The contract carries one value; it is used for the takeoff and the maximum continuous case.
