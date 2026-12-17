@@ -30,19 +30,20 @@ fn pending(r: &Report) -> usize {
 fn twelve_numbered_sections_and_three_appendices() {
     let r = report(false);
     let c = r.contents();
-    assert_eq!(c.len(), 15);
+    assert_eq!(c.len(), 16);
     assert!(c[0].starts_with("1 Introduction"));
     assert!(c[1].starts_with("2 Governing equations"));
     assert!(c[2].starts_with("3 Assumptions and limitations"));
-    assert!(c[11].starts_with("12 Open items"));
-    assert!(c[12].starts_with("Appendix A"));
+    assert!(c[9].starts_with("10 Wing box margins"));
+    assert!(c[12].starts_with("13 Open items"));
+    assert!(c[13].starts_with("Appendix A"));
 }
 
 #[test]
 fn without_results_load_sections_say_not_computed_and_invent_nothing() {
     let r = report(false);
-    // load cases, V-n, components, critical cases, load-method equations
-    assert_eq!(pending(&r), 5);
+    // load cases, V-n, components, critical cases, wing box margins, load-method equations
+    assert_eq!(pending(&r), 6);
     assert_eq!(r.figures().count(), 0);
     assert!(r.cover.abstract_text.contains("not been computed"));
     // the always-present equations are only the report's own
@@ -53,7 +54,8 @@ fn without_results_load_sections_say_not_computed_and_invent_nothing() {
 #[test]
 fn with_results_sections_fill_and_critical_case_is_the_maximum() {
     let r = report(true);
-    assert_eq!(pending(&r), 0);
+    // only the wing box margins stay pending: the contract has no [wing_box]
+    assert_eq!(pending(&r), 1);
     assert_eq!(r.figures().count(), 4); // V-n + wing shear/bending/torque
     let res: LoadsResults = serde_json::from_str(RESULTS).unwrap();
     let max_shear = res
@@ -289,7 +291,7 @@ fn wing_loads_fill_sections_8_and_9_with_matching_case_ids() {
         },
         &Options::default(),
     );
-    assert_eq!(pending(&r), 0);
+    assert_eq!(pending(&r), 1);
     // 25 cases: figures show the envelope; critical table has wing shear, bending and torque
     let (_, _, _, rows) = r.tables().find(|t| t.0 == "T9-1").unwrap();
     assert_eq!(rows.len(), 3);
@@ -368,4 +370,90 @@ fn part_25_report_cites_part_25_not_part_23() {
         "no Part 23 clause may appear in a Part 25 report"
     );
     assert!(md.contains("not a 25.341 means of compliance"));
+}
+
+const BOX_CONTRACT: &str = include_str!("../../../examples/light_twin_wing_box.toml");
+
+fn box_report() -> (Report, LoadsResults) {
+    let c = Contract::from_toml_str(BOX_CONTRACT).unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let bx = alder_core::wingbox::compute(&c, &w).unwrap();
+    let mut m = RunManifest::new(BOX_CONTRACT.as_bytes(), SCHEMA_VERSION);
+    m.results.extend(wing_box_manifest_records(true));
+    let mut loads = LoadsResults::default();
+    merge_missing(&mut loads, from_vn(&vn));
+    add_wing(&mut loads, &w);
+    add_wing_box(&mut loads, &bx);
+    let r = build(
+        &Input {
+            contract: &c,
+            manifest: &m,
+            results: Some(&loads),
+        },
+        &Options::default(),
+    );
+    (r, loads)
+}
+
+#[test]
+fn wing_box_margins_fill_section_10_and_say_preliminary() {
+    let (r, loads) = box_report();
+    assert_eq!(pending(&r), 0);
+    let bx = loads.wing_box.as_ref().unwrap();
+    // every box check appears in the full table, with its margin to two decimals
+    let (_, _, _, rows) = r.tables().find(|t| t.0 == "T10-2").unwrap();
+    let n: usize = bx.sections.iter().map(|s| s.checks.len()).sum();
+    assert_eq!(rows.len(), n);
+    let (_, _, _, low) = r.tables().find(|t| t.0 == "T10-1").unwrap();
+    assert_eq!(low.len(), bx.sections.len());
+    // the lowest margin per section equals the engine's minimum
+    let c = Contract::from_toml_str(BOX_CONTRACT).unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let eng = alder_core::wingbox::compute(&c, &w).unwrap();
+    for (row, sec) in low.iter().zip(&eng.sections) {
+        assert_eq!(row[2], format!("{:+.2}", sec.min_margin));
+    }
+    let md = markdown(&r);
+    assert!(md.contains("PRELIMINARY SIZING, not a stress substantiation"));
+    assert!(md.contains("Wing box margins of safety (preliminary sizing)"));
+    // the stringer crippling check made it into the report
+    assert!(rows.iter().any(|row| row[2] == "crippling"));
+}
+
+#[test]
+fn wing_box_equations_carry_their_true_verification_status() {
+    let (r, _) = box_report();
+    let (_, _, _, rows) = r.tables().find(|t| t.0 == "T2-2").unwrap();
+    let get = |id: &str| {
+        rows.iter()
+            .find(|row| row[0] == id)
+            .unwrap_or_else(|| panic!("{id}"))
+    };
+    // verified against printed pages: plate buckling, shear buckling, interaction, Gerard crippling
+    for id in ["E-B4", "E-B5", "E-B6", "E-B8"] {
+        assert!(
+            get(id)[5].starts_with("verified against"),
+            "{id}: {}",
+            get(id)[5]
+        );
+        assert!(get(id)[5].contains("NACA TN 378"), "{id}");
+    }
+    // textbook beam theory was not checked against a page: stays flagged
+    for id in ["E-B1", "E-B2", "E-B3", "E-B7"] {
+        assert!(get(id)[5].starts_with("NOT verified"), "{id}");
+    }
+    let md = markdown(&r);
+    assert!(md.contains("E-B1, E-B2, E-B3, E-B7."));
+}
+
+#[test]
+fn wing_box_report_is_deterministic_in_every_format() {
+    let (a, _) = box_report();
+    let (b, _) = box_report();
+    assert_eq!(markdown(&a), markdown(&b));
+    assert_eq!(html(&a), html(&b));
+    assert_eq!(pdf(&a), pdf(&b));
+    assert!(latex(&a).contains("PRELIMINARY SIZING"));
 }

@@ -16,8 +16,8 @@ mod text;
 mod xlsx;
 
 pub use adapt::{
-    add_fuselage, add_wing, from_vn, fuselage_manifest_records, merge_missing, vn_manifest_records,
-    wing_manifest_records,
+    add_fuselage, add_wing, add_wing_box, from_vn, fuselage_manifest_records, merge_missing,
+    vn_manifest_records, wing_box_manifest_records, wing_manifest_records,
 };
 pub use build::{build, Input, Options};
 pub use model::*;
