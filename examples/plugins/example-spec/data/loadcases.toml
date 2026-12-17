@@ -1,0 +1,7 @@
+[[loadcase]]
+id = "pullup-va"
+name = "Symmetric pull-up at VA"
+clause = "4.1"
+cite = "EX-STR-001 rev A, section 4.1"
+point = "envelope.manoeuvre-gust:A"
+outputs = ["wing_root", "tail", "fuselage"]

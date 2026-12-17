@@ -1,0 +1,21 @@
+# FICTIONAL example. "EX-STR-001" is not a real company document. Values are illustrative only.
+[plugin]
+id = "com.example.str-001"
+name = "Example Aerospace structural requirements (fictional)"
+version = "1.0.0"
+alder_plugin_api = "1"
+requires_contract = ">=0.10"
+license = "MIT"
+
+[provenance]
+author = "ALDER documentation (fictional company)"
+source_documents = ["EX-STR-001 rev A (fictional)"]
+
+[content]
+standards = ["data/standard.toml"]
+parameters = ["data/parameters.toml"]
+factors = ["data/factors.toml"]
+envelopes = ["data/envelope.toml"]
+loadcases = ["data/loadcases.toml"]
+checks = ["data/checks.toml"]
+tests = ["tests/golden.toml"]

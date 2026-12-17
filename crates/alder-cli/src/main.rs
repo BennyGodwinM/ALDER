@@ -1562,10 +1562,70 @@ fn main() {
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
+        Some("plugin") => std::process::exit(plugin_cmd(&args[1..])),
         Some("import") => std::process::exit(import_cmd(&args[1..])),
         Some("report") => std::process::exit(report_cmd(&args[1..])),
         Some("fea") => std::process::exit(fea_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
+    }
+}
+
+/// `alder plugin new <id> [--dir <folder>]` and `alder plugin validate <folder>`.
+fn plugin_cmd(args: &[String]) -> i32 {
+    use alder_plugin::{load_dir, scaffold::scaffold, validate, Severity};
+    match args.first().map(String::as_str) {
+        Some("new") => {
+            let Some(id) = args.get(1) else {
+                usage_error("plugin new needs an id such as com.mycompany.str-001")
+            };
+            let dir = match args.get(2).map(String::as_str) {
+                Some("--dir") => args
+                    .get(3)
+                    .unwrap_or_else(|| usage_error("--dir needs a folder"))
+                    .clone(),
+                Some(x) => usage_error(&format!("unknown argument '{x}'")),
+                None => id.clone(),
+            };
+            match scaffold(std::path::Path::new(&dir), id) {
+                Ok(()) => {
+                    eprintln!("Created plugin folder '{dir}'. Run 'alder plugin validate {dir}'.");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Some("validate") => {
+            let Some(dir) = args.get(1) else {
+                usage_error("plugin validate needs a plugin folder")
+            };
+            let pl = load_dir(std::path::Path::new(dir));
+            let issues = validate(&pl);
+            let mut errors = 0;
+            for i in &issues {
+                let tag = if i.severity == Severity::Error {
+                    errors += 1;
+                    "error"
+                } else {
+                    "warning"
+                };
+                eprintln!("{tag}: {}: {}. {}", i.path, i.message, i.action);
+            }
+            if errors > 0 {
+                eprintln!(
+                    "Plugin has {errors} error(s). Fix them and run 'alder plugin validate' again."
+                );
+                return 1;
+            }
+            if let Some(m) = &pl.manifest {
+                println!("{} {} sha256 {}", m.plugin.id, m.plugin.version, pl.sha256);
+            }
+            0
+        }
+        Some(x) => usage_error(&format!("unknown plugin command '{x}'")),
+        None => usage_error("plugin needs a command: new or validate"),
     }
 }
 

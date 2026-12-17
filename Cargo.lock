@@ -14,6 +14,7 @@ version = "0.0.1"
 dependencies = [
  "alder-core",
  "alder-fea",
+ "alder-plugin",
  "alder-report",
  "serde_json",
 ]
@@ -34,6 +35,16 @@ name = "alder-fea"
 version = "0.0.1"
 dependencies = [
  "alder-core",
+]
+
+[[package]]
+name = "alder-plugin"
+version = "0.0.1"
+dependencies = [
+ "alder-core",
+ "serde",
+ "sha2",
+ "toml",
 ]
 
 [[package]]
