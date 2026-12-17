@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Changed
+- User guide and README describe what is implemented today (they said the CLI only printed its version), add a first-run section and the FEA export page, which was missing from the guide contents.
 - Technical report (HTML and PDF) uses the AVIDES Paper palette: ink #11151b, accent #1f5fd6, hairline #d8dee7, with Inter first in the HTML font stack. Content is unchanged.
 - User guide and roadmap page restyled to match AVIDES: OLED black dark theme (now the default), Paper light theme, one blue accent, Inter and JetBrains Mono, hairline borders. Colours follow the AVIDES design system tokens.
 
