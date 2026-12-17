@@ -15,6 +15,7 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
+  alder turbulence <contract.toml|.json> [--discrete] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
   alder gust <contract.toml|.json> [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]])
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
@@ -746,6 +747,113 @@ fn flaps_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::flaps::to_json(&r)) {
+            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+fn turbulence_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("turbulence needs a contract file")
+    };
+    let mut json_out = None;
+    let mut discrete = false;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                );
+                i += 1;
+            }
+            "--discrete" => discrete = true,
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 1;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
+        eprintln!("Error: alder turbulence applies to cert_basis = \"far25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" in the contract.");
+        return 1;
+    }
+    let r = match alder_core::turbulence::compute(&contract, discrete) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!("{}", r.clause_set);
+    println!(
+        "Fg at sea level {:.4}; U_sigma_ref 90 ft/s TAS at sea level to 79 ft/s at 24,000 ft",
+        r.fg_sea_level
+    );
+    let mut last = String::new();
+    for w in &r.rows {
+        if w.condition != last {
+            println!(
+                "\n[{}] {:.0} kg, modes: {}",
+                w.condition, w.mass_kg, w.source
+            );
+            println!("  pt  V_EAS   quantity       alt m   Fg     U_sigma  A_bar/fps    limit increment   rigid        ratio   discrete     governs");
+            last = w.condition.clone();
+        }
+        for (ch, d) in w.channels.iter().zip(w.discrete_limit_increment.iter()) {
+            let (dtxt, gov) = match d {
+                Some(x) => (
+                    format!("{x:>11.4e}"),
+                    if *x >= ch.limit_increment {
+                        "discrete"
+                    } else {
+                        "turbulence"
+                    },
+                ),
+                None => ("          -".to_string(), "-"),
+            };
+            println!(
+                "  {:<3} {:>5.1}  {:<12} {:>7.0} {:>6.3} {:>7.1} {:>10.3e} {:>12.4e} {:<7} {:>10.4e} {:>7.3} {} {}",
+                w.label,
+                w.v_eas_ms,
+                ch.name,
+                ch.altitude_m,
+                ch.fg,
+                ch.u_sigma_fps,
+                ch.a_bar,
+                ch.limit_increment,
+                ch.unit,
+                ch.rigid_limit_increment,
+                ch.a_bar / ch.rigid_a_bar,
+                dtxt,
+                gov
+            );
+        }
+    }
+    println!();
+    for a in &r.assumptions {
+        println!("note: {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = std::fs::write(&out, alder_core::turbulence::to_json(&r)) {
             eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
@@ -1729,6 +1837,7 @@ fn main() {
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("flaps") => std::process::exit(flaps_cmd(&args[1..])),
         Some("gust") => std::process::exit(gust_cmd(&args[1..])),
+        Some("turbulence") => std::process::exit(turbulence_cmd(&args[1..])),
         Some("roll") => std::process::exit(roll_cmd(&args[1..])),
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),

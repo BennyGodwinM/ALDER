@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `alder turbulence` (Part 25): the continuous turbulence of 25.341(b) read from printed pp. 428-429: von Karman spectrum with L = 2500 ft, `A_bar = sqrt(integral |H|^2 Phi dOmega)`, `U_sigma = U_sigma_ref Fg` (90 ft/s TAS at sea level to 79 ft/s at 24,000 ft, half at VD, linear between VC and VD) and `P_L = P_L-1g +/- U_sigma A_bar`, on the modal strip model of `alder gust` (rigid, or with `[[flexible]]` modes). Gives the limit increment of the load factor at the CG and of the root shear and bending of one wing at VB, VC, a point halfway to VD and VD, the ratio to the rigid model, and with `--discrete` the discrete-gust limit next to it with the governing criterion marked. Checked against the analytic heave filter and an independent quadrature. Quasi-steady and wing-only, so not a 25.341(b) means of compliance. 25.341(b) is registered in the page-check record.
 - `alder engine`: 14 CFR 25.361(b) auxiliary power unit cases (`kind = "apu"`, 1 g with sudden-deceleration and maximum-acceleration torque), 25.363(a) side load now includes the lateral factor of the 25.351 yaw conditions, 23.371(b) aerobatic combined-rate row (limit load factor, flagged), 23.371(c) commuter gust load factor case, and designer `[[angular_conditions]]` for the 25.371 / 23.371 gyroscopic loads of yaw, roll, gust and landing manoeuvres. Contract 0.12 (additive). Read from printed pp. 223, 432 to 434.
 
 ### Changed
