@@ -145,6 +145,7 @@ Nothing removed yet.
 | 2026-12-15 | AL-07 note: Part 25 roll, engine torque and engine side load | PRs 62, 63 and 64 merged on 2026-12-14; the remaining Part 25 cases are listed so the status is not read as complete for every case |
 | 2026-12-15 | ORN-1 and ORN-2 set from proposed to in progress | ORION `develop` now has `orion export-alder` and sectional loads (commit 9a25678); read in source only, so not complete |
 | 2026-12-13 | CR-01 note: interface-contracts PR 14 left for the contracts session | Benny's rule: ALDER is the only repository this work writes to |
+| 2026-12-17 | Schema 0.14 recorded under CR-06 | Ground-gust hinge moments (23.415, 25.415) and the loads parallel to the hinge line (23.393, 25.393) need the area, mean chord and mass of each movable surface aft of its hinge line, which only the designer knows |
 
 ## 8. How this file is refreshed
 

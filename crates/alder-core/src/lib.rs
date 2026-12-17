@@ -5,6 +5,7 @@
 
 pub mod atmosphere;
 pub mod contract;
+pub mod controls;
 pub mod engine;
 pub mod flaps;
 pub mod fuselage;
