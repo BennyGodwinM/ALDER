@@ -3,7 +3,7 @@
 > **Status: design approved; implementation in progress.** Decisions: unsigned plugins are
 > allowed with a warning (an organisation policy can refuse them); plugins add alongside built-in
 > factors and never override them; WebAssembly compute comes after Tiers 1 and 2.
-> Done: PR 2 (`alder plugin new`, `alder plugin validate`).
+> Done: PR 2 (`alder plugin new`, `alder plugin validate`), PR 3 (expression language with unit checking; golden tests are evaluated by `validate`).
 
 ## Why
 

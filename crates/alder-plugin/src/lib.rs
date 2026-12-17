@@ -1,12 +1,13 @@
 //! ALDER plugin system (design: `docs/src/plugins/design.md`).
 //!
 //! This crate reads a plugin folder, checks it against the plugin schema and rules, and hashes
-//! its content. Expressions are stored as text here; the expression language arrives in a later
-//! step, so checks and tests are validated structurally, not yet evaluated.
+//! its content. Expressions (`expr`) are parsed, unit-checked and evaluated, so golden tests run.
 
+pub mod expr;
 pub mod load;
 pub mod model;
 pub mod scaffold;
+pub mod units;
 pub mod validate;
 
 pub use load::{load_dir, Plugin};

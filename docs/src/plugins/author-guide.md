@@ -1,8 +1,8 @@
 # Plugin author guide
 
 > **Status: partly implemented.** `alder plugin new` and `alder plugin validate` work today
-> (schema, citations, ids, ranges, load case references, test coverage, compatibility, content
-> hash). Not yet: expression evaluation and unit checks, `test`, `pack`, `install`, signing,
+> (schema, citations, ids, ranges, load case references, expression parsing and unit checks,
+> golden tests evaluated, compatibility, content hash). Not yet: `pack`, `install`, signing,
 > compute modules, and using plugins in a project run. See [the design](design.md).
 > The worked example in `examples/plugins/example-spec/` passes the validator. The
 > example is **fictional**: the standard "EX-STR-001" and its numbers do not exist.
@@ -53,17 +53,27 @@ message = "VC must be at least 1.25 times ... Raise VC or lower n_pos."
 
 ## 6. Expressions
 
-Numbers with units, `+ - * / ^`, `< <= > >= ==`, `and or not`, `min max abs sqrt`,
-`interp(table, x)`, `if(cond, a, b)`. Names are parameters, factors, and the aircraft inputs
-listed by `alder plugin inputs`. No loops, no files, no network. A unit mismatch is a validation
-error, not a wrong number.
+Numbers, optionally with a unit in brackets (`50[ft/s]`), `+ - * / ^`, `< <= > >= == !=`,
+`and or not`, `min(a,b) max(a,b) abs sqrt`, `if(cond, a, b)` and
+`interp(x, x0, y0, x1, y1, ...)` (piecewise linear, flat outside the table, x increasing).
+Names are the plugin's parameters and these aircraft inputs: `mtow_kg`, `wing_area_m2`,
+`wing_span_m`, `vc_eas_ms`, `vd_eas_ms`, `vs1_eas_ms`, `n_pos_limit`, `n_neg_limit`,
+`cl_max_clean`, `cl_alpha_per_rad`. Units known: `m km ft in kg lb slug s N lbf Pa psf kt deg rad 1`
+and products such as `m/s`, `kg*m/s^2`, `m^2`.
+
+Every name has a unit and the validator checks it: you cannot add kilograms to metres per
+second, compare a speed with a bare number (write `70[m/s]`), or give an envelope velocity as a
+plain number. A value with a unit can only be raised to a whole number written in the
+expression (`a^2`), or square-rooted when the exponents allow it. Division by zero, a negative
+square root and results that are not finite are errors, never silent. No loops, no files, no
+network. An expression is at most 2000 characters and 32 levels deep. Factors are not yet
+available by name.
 
 ## 7. Test
 
-Every check needs one passing and one failing case in `tests/` (see the example). Run:
+Every check needs one passing and one failing case in `tests/` (see the example). Each test gives input values in the unit of the name (aircraft inputs and parameters; parameters left out take their default), and the validator evaluates the check and fails if the result differs from `expect`. Run:
 
     alder plugin validate .
-    alder plugin test .
 
 ## 8. Package and share
 

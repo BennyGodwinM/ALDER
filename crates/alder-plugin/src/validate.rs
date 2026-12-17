@@ -1,13 +1,30 @@
 //! Plugin rules from the design (`docs/src/plugins/design.md`, "Validation rules").
 //!
-//! Not yet checked: units and expression types (the expression language is a later step), and
-//! evaluation of golden tests. Tests are checked for structure and coverage only.
+//! Expressions are parsed and unit-checked, and golden tests are evaluated. Names visible to
+//! expressions are the aircraft `INPUTS` and the plugin's own parameters (factors are not yet
+//! available by name).
 
 pub use alder_core::contract::{Issue, Severity};
 
+use crate::expr::{self, Env, Scope, Ty, Val};
 use crate::load::Plugin;
+use crate::units::{parse_unit, Dim};
 use crate::PLUGIN_API;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Aircraft inputs an expression may use, with their units. Values come from the contract.
+pub const INPUTS: [(&str, &str); 10] = [
+    ("mtow_kg", "kg"),
+    ("wing_area_m2", "m^2"),
+    ("wing_span_m", "m"),
+    ("vc_eas_ms", "m/s"),
+    ("vd_eas_ms", "m/s"),
+    ("vs1_eas_ms", "m/s"),
+    ("n_pos_limit", "1"),
+    ("n_neg_limit", "1"),
+    ("cl_max_clean", "1"),
+    ("cl_alpha_per_rad", "1"),
+];
 
 /// Allowed `outputs` of a load case.
 pub const OUTPUTS: [&str; 7] = [
@@ -220,6 +237,44 @@ pub fn validate(pl: &Plugin) -> Vec<Issue> {
         "parameter",
         pl.parameters.iter().map(|p| p.id.as_str()),
     );
+    // Names and units visible to expressions.
+    let mut units: BTreeMap<String, String> = INPUTS
+        .iter()
+        .map(|(k, u)| (k.to_string(), u.to_string()))
+        .collect();
+    for p in &pl.parameters {
+        let ident = p.id.starts_with(|c: char| c.is_ascii_lowercase())
+            && p.id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !ident {
+            v.err(
+                format!("parameter.{}", p.id),
+                "a parameter id is used as a name in expressions, so it may only use lower-case letters, digits and '_', starting with a letter",
+                "Rename it, e.g. n_pos.",
+            );
+        }
+        if units.insert(p.id.clone(), p.unit.clone()).is_some() {
+            v.err(
+                format!("parameter.{}", p.id),
+                "name clashes with an aircraft input or another parameter",
+                "Rename the parameter.",
+            );
+        }
+    }
+    let mut scope = Scope::new();
+    for (k, u) in &units {
+        match parse_unit(u) {
+            Ok((_, d)) => {
+                scope.insert(k.clone(), d);
+            }
+            Err(e) => v.err(
+                format!("parameter.{k}"),
+                format!("unit: {e}"),
+                "Use a unit such as m, ft/s, kg or 1.",
+            ),
+        }
+    }
     for p in &pl.parameters {
         need_clause(&mut v, "parameter", &p.id, &p.clause, &p.cite);
         if p.unit.trim().is_empty() {
@@ -269,17 +324,33 @@ pub fn validate(pl: &Plugin) -> Vec<Issue> {
     );
     for e in &pl.envelopes {
         need_clause(&mut v, "envelope", &e.id, &e.clause, &e.cite);
-        for (n, t) in [
-            ("n_pos", &e.n_pos),
-            ("n_neg", &e.n_neg),
-            ("n_vd_neg", &e.n_vd_neg),
-        ] {
+        let vel = parse_unit("m/s").map(|x| x.1).unwrap_or_default();
+        let fields = [
+            ("n_pos", Some(&e.n_pos), Dim::NONE),
+            ("n_neg", Some(&e.n_neg), Dim::NONE),
+            ("n_vd_neg", Some(&e.n_vd_neg), Dim::NONE),
+            ("ude_vc_fps", e.ude_vc_fps.as_ref(), vel),
+            ("ude_vd_fps", e.ude_vd_fps.as_ref(), vel),
+        ];
+        for (n, t, want) in fields {
+            let Some(t) = t else { continue };
+            let path = format!("envelope.{}.{n}", e.id);
             if t.trim().is_empty() {
-                v.err(
-                    format!("envelope.{}.{n}", e.id),
-                    "empty",
-                    "Give a number or an expression.",
-                );
+                v.err(path, "empty", "Give a number or an expression.");
+                continue;
+            }
+            match expr::parse(t).and_then(|a| expr::type_of(&a, &scope)) {
+                Ok(Ty::Num(d)) if d == want => {}
+                Ok(ty) => v.err(
+                    path,
+                    format!(
+                        "must be {}, but is {}",
+                        Ty::Num(want).describe(),
+                        ty.describe()
+                    ),
+                    "Fix the units, e.g. write 50[ft/s] for a velocity.",
+                ),
+                Err(m) => v.err(path, m, "Fix the expression; see the plugin author guide."),
             }
         }
     }
@@ -332,6 +403,20 @@ pub fn validate(pl: &Plugin) -> Vec<Issue> {
                 "empty expression",
                 "Write the condition that must hold.",
             );
+        } else {
+            match expr::parse(&c.expr).and_then(|a| expr::type_of(&a, &scope)) {
+                Ok(Ty::Bool) => {}
+                Ok(t) => v.err(
+                    format!("check.{}", c.id),
+                    format!("expression is {}, not a condition", t.describe()),
+                    "Use a comparison such as a >= b.",
+                ),
+                Err(m) => v.err(
+                    format!("check.{}", c.id),
+                    m,
+                    "Fix the expression; see the plugin author guide.",
+                ),
+            }
         }
         if c.message.trim().is_empty() {
             v.err(
@@ -365,9 +450,50 @@ pub fn validate(pl: &Plugin) -> Vec<Issue> {
                 "expect must be \"pass\" or \"fail\"",
                 "Fix 'expect'.",
             );
+        } else if let Some(c) = pl.checks.iter().find(|c| c.id == t.check) {
+            match run_test(pl, &units, c, &t.inputs) {
+                Ok(got) if got == (t.expect == "pass") => {}
+                Ok(got) => v.err(
+                    format!("test[{n}]"),
+                    format!(
+                        "check '{}' {} but the test expects it to {}",
+                        t.check,
+                        if got { "passes" } else { "fails" },
+                        t.expect
+                    ),
+                    "Fix the test inputs, the expectation, or the check.",
+                ),
+                Err(m) => v.err(format!("test[{n}]"), m, "Fix the test inputs."),
+            }
         }
     }
     v.0
+}
+
+/// Evaluate a check with test inputs (values in each name's declared unit). Parameters not
+/// given take their defaults.
+fn run_test(
+    pl: &Plugin,
+    units: &BTreeMap<String, String>,
+    c: &crate::model::Check,
+    inputs: &BTreeMap<String, f64>,
+) -> Result<bool, String> {
+    let mut env = Env::new();
+    for p in &pl.parameters {
+        let (sc, d) = parse_unit(&p.unit)?;
+        env.insert(p.id.clone(), Val::Num(p.default * sc, d));
+    }
+    for (k, x) in inputs {
+        let u = units
+            .get(k)
+            .ok_or_else(|| format!("input '{k}' is not an aircraft input or a parameter"))?;
+        let (sc, d) = parse_unit(u)?;
+        env.insert(k.clone(), Val::Num(x * sc, d));
+    }
+    match expr::eval(&expr::parse(&c.expr)?, &env)? {
+        Val::Bool(b) => Ok(b),
+        _ => Err("check did not give true/false".into()),
+    }
 }
 
 #[cfg(test)]
@@ -428,6 +554,29 @@ mod tests {
         let mut pl = example();
         pl.tests.retain(|t| t.expect == "pass");
         assert!(errors(&pl).iter().any(|i| i.message.contains("'fail'")));
+    }
+
+    #[test]
+    fn expressions_are_unit_checked_and_tests_evaluated() {
+        let mut pl = example();
+        pl.checks[0].expr = "vc_eas_ms >= 70".into();
+        assert!(errors(&pl)
+            .iter()
+            .any(|i| i.message.contains("cannot compare")));
+        let mut pl = example();
+        pl.tests[0].expect = "fail".into(); // 75 m/s passes, so this expectation is wrong
+        assert!(errors(&pl)
+            .iter()
+            .any(|i| i.message.contains("expects it to fail")));
+        let mut pl = example();
+        pl.envelopes[0].ude_vc_fps = Some("50".into());
+        assert!(errors(&pl)
+            .iter()
+            .any(|i| i.path == "envelope.manoeuvre-gust.ude_vc_fps"));
+        let mut pl = example();
+        pl.tests[0].inputs.remove("n_pos");
+        pl.tests[0].inputs.insert("bogus".into(), 1.0);
+        assert!(errors(&pl).iter().any(|i| i.message.contains("bogus")));
     }
 
     #[test]
