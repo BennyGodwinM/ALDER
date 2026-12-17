@@ -540,6 +540,20 @@ fn report_cmd(args: &[String]) -> i32 {
                             .results
                             .extend(alder_report::wing_manifest_records(&w, est));
                         alder_report::add_wing(&mut loads, &w);
+                        if contract.wing_box.is_some() {
+                            match alder_core::wingbox::compute(&contract, &w) {
+                                Ok(bx) => {
+                                    manifest
+                                        .results
+                                        .extend(alder_report::wing_box_manifest_records(est));
+                                    alder_report::add_wing_box(&mut loads, &bx);
+                                }
+                                Err(issues) => {
+                                    eprintln!("Note: wing box margins not included in the report:");
+                                    print_issues_to_stderr(&issues);
+                                }
+                            }
+                        }
                         if contract.fuselage.is_some() {
                             let tail = alder_core::tail::compute(&contract, &r, &w).ok();
                             match alder_core::fuselage::compute(&contract, &w, tail.as_ref()) {

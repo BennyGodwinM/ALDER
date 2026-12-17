@@ -48,16 +48,17 @@ and author are blank placeholders unless you pass `--date` and `--author`.
 7. **V-n diagram**.
 8. **Component loads**: shear, bending moment and torque along each component, per case. The wing and, when the contract has a `[fuselage]` section, the fuselage (station axis: x from the nose; `eta` is the fraction of the length) are included automatically.
 9. **Critical-case tables**: the largest magnitude per component and quantity, limit and ultimate.
-10. **FEA export references**: file, format and SHA-256 of each finite-element load file written.
-11. **Traceability and verification**: inputs hash, versions, tools, one record per result.
-12. **Open items**, then Appendix A (complete input listing), B (sources), C (nomenclature).
+10. **Wing box margins of safety (preliminary sizing)**: when the contract has a `[wing_box]` section ([Wing box margins](box.md)), the lowest margin at each box section, every margin check with its stress, allowable and governing case, negative margins, warnings and the method's assumptions. Without a box the section says "Pending. Not computed". It is labelled preliminary sizing, not a stress substantiation, and its equations E-B1 to E-B9 carry their verification status: plate buckling, shear buckling, the compression-shear interaction and Gerard's stringer crippling are compared with printed pages of NACA TN 3781 and TN 3784; the beam-theory equations and the Johnson-Euler cutoff are listed as not verified.
+11. **FEA export references**: file, format and SHA-256 of each finite-element load file written.
+12. **Traceability and verification**: inputs hash, versions, tools, one record per result.
+13. **Open items**, then Appendix A (complete input listing), B (sources), C (nomenclature).
 
 ## What the report will not do
 
 - **Part 23 and Part 25 follow the engine.** The V-n equations and clauses in the report are those of the CFR part the V-n engine used. For Part 25 the gust lines are the engine's preliminary rigid estimate and the report says they are not a 25.341 means of compliance.
 - **Wing loads come from `alder loads`.** For a `far23` contract the report also computes the wing root and spanwise shear, bending moment and torsion for every governing V-n point. With more than six cases the figures show the envelope; the report lists each case's root load and, for the critical cases, the root load of each aerodynamic and inertia contributor. Station tables show 21 stations (first and last included); `alder_report_results.json` has all of them. The Schrenk and inertia-relief equations are listed as *not verified* by the report.
 - **V-n comes from `alder vn`.** For a `far23` contract the report computes the V-n envelope itself (one diagram per loading condition) unless `--results` supplies its own. Its equations are listed as *not verified* by the report, because the page check lives in the V-n module's documentation, and its engine warnings (for example the Amdt 23-64 note) are carried into the limitations.
-- **It invents nothing.** Sections 6 to 9 say "Pending. Not computed" until the run has results.
+- **It invents nothing.** Sections 6 to 10 say "Pending. Not computed" until the run has results.
   Load-method equations appear only if the load engine reported them.
 - **Equations carry their verification status.** An equation is listed as *verified against* a named
   source page, or as *NOT verified against the source page*. An unverified equation is also listed

@@ -12,7 +12,7 @@ alder box contract.toml [--json out.json]
 
 It runs the same V-n and wing loads as `alder loads`, then evaluates every `[[wing_box.sections]]`
 entry at its span station for every critical case. Each result is the smallest margin over all cases and
-names the case. An example is `examples/light_twin_wing_box.toml` (synthetic placeholders, illustrative aluminium values).
+names the case. `alder report` adds the same margins as Section 10 of the technical report, with the equations and their verification status. An example is `examples/light_twin_wing_box.toml` (synthetic placeholders, illustrative aluminium values).
 
 ## Input
 
@@ -108,3 +108,18 @@ The upper cap is in compression under positive (tip-up) bending.
 
 The exit code is 1 when a contract error or a missing `[wing_box]` stops the run. Negative margins are warnings, not errors,
 because this is a sizing aid.
+
+## Where the formulas come from, and what was checked
+
+| Equation | Source | Checked against a printed page? |
+|---|---|---|
+| Plate compression buckling, `k` | Timoshenko and Gere; NACA TN 3781 Fig. 14 | Yes: Fig. 14 curve C (all edges simply supported), printed p. 80, read from the page image: `k = 4` for long plates, cusps at `a/b` = 1.41 and 2.45 |
+| Plate shear buckling, `ks` | Timoshenko and Gere; Bruhn; NACA TN 3781 Fig. 23 | Partly: Fig. 23 (printed p. 89) gives `ks` = 5.35 for a long plate (ALDER uses 5.34) and about 1.74 times that at `b/a` = 1 (closed form 1.75); the closed-form expression is not printed there |
+| Compression and shear interaction | Stowell and Schwartz in NACA TN 3781 eq. (55) | Yes: printed p. 38. Stated there for long panels; ALDER applies it to finite panels |
+| Stringer crippling | Gerard, NACA TN 3784 eq. (61), (75), (A6), tables 13 and 14 | Yes: printed pp. 41, 42, 45, 46 and 59. Needham's own 1954 paper was not obtainable |
+| Cap stress, web shear, Bredt-Batho torsion | Megson; Niu; Peery; Bruhn | No: the textbook pages were not available. Hand calculations in the tests check the arithmetic, not the source |
+| Johnson-Euler cutoff | Bruhn; Niu; Peery | No |
+
+NACA TN 3781 and TN 3784 are public NASA technical reports (Gerard and Becker, and Gerard, *Handbook of
+Structural Stability*, Parts I and IV, 1957). If you check a formula against your own copy of a textbook,
+say so in your stress report: ALDER prints "NOT verified" until its record changes.

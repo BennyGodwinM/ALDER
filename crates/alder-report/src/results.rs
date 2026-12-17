@@ -20,6 +20,9 @@ pub struct LoadsResults {
     pub root_breakdown: Vec<RootBreakdown>,
     #[serde(default)]
     pub fea_exports: Vec<FeaExport>,
+    /// Preliminary wing box margins of safety (`alder box`), if the contract defines a box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wing_box: Option<BoxMargins>,
     /// The methods the load engine used, with their governing equations, assumptions and
     /// limitations. The report states only what is listed here, never more.
     #[serde(default)]
@@ -145,6 +148,43 @@ pub struct FeaExport {
     pub sha256: String,
 }
 
+/// One margin of safety check of the wing box at one section: the governing case over all cases.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BoxCheckRecord {
+    pub element: String,
+    pub check: String,
+    pub mode: String,
+    pub applied_pa: f64,
+    pub allowable_pa: f64,
+    /// `None` when nothing loads the element (infinite margin).
+    pub margin: Option<f64>,
+    pub case: String,
+    pub method: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BoxSectionRecord {
+    pub eta: f64,
+    pub y_m: f64,
+    pub checks: Vec<BoxCheckRecord>,
+}
+
+/// Wing box margins of safety. PRELIMINARY SIZING: the report says so wherever it prints them.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BoxMargins {
+    pub surface: String,
+    pub ultimate_factor: f64,
+    pub sections: Vec<BoxSectionRecord>,
+    #[serde(default)]
+    pub assumptions: Vec<String>,
+    /// Warnings of the run (estimated allowables, negative margins).
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
 impl LoadsResults {
     pub fn is_empty(&self) -> bool {
         self.cases.is_empty()
@@ -152,5 +192,6 @@ impl LoadsResults {
             && self.components.is_empty()
             && self.fea_exports.is_empty()
             && self.methods.is_empty()
+            && self.wing_box.is_none()
     }
 }
