@@ -698,6 +698,45 @@
       ],
       "type": "object"
     },
+    "Longitudinal": {
+      "additionalProperties": false,
+      "description": "Longitudinal data for the pitch and tail coupling of the vertical gust analysis. Every field is optional; a\nmissing one is replaced by the stated default and the result says so.",
+      "properties": {
+        "downwash_gradient": {
+          "description": "Downwash gradient `d(epsilon)/d(alpha)` at the horizontal tail. Absent: `2 a / (pi AR)` of the wing.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "htail_dynamic_pressure_ratio": {
+          "description": "Dynamic pressure at the horizontal tail over the free-stream value. Absent: 1.0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "htail_lift_slope_per_rad": {
+          "description": "Horizontal tail lift-curve slope per radian. Absent: the Helmbold estimate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "iyy_kgm2": {
+          "description": "Pitch moment of inertia about the CG (kg m2) for every loading condition. Absent: summed from the mass\nitems (point masses plus any own inertia), which under-estimates it unless the items carry their own inertia.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Mass": {
       "additionalProperties": false,
       "properties": {
@@ -1719,6 +1758,17 @@
         }
       ]
     },
+    "longitudinal": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Longitudinal"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Pitch and horizontal tail data for the vertical gust analysis. Its presence (an empty table is enough)\nadds the rigid pitch degree of freedom and the horizontal tail to the dynamic model of `alder gust` and\n`alder turbulence`; without it the model is heave and the wing only."
+    },
     "mass": {
       "$ref": "#/$defs/Mass"
     },
@@ -1799,5 +1849,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.18"
+  "x-schema-version": "0.19"
 }

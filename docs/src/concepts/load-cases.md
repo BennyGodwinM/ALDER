@@ -133,6 +133,17 @@ wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) an
 delay along the wing or stability augmentation (25.341(a)(7)). Use it to see how much the flexibility of the
 wing changes the loads and to check a full aeroelastic model.
 
+### Pitch and horizontal tail: `[longitudinal]`
+
+An optional `[longitudinal]` table (contract 0.19; an empty table is enough) adds rigid pitch and the horizontal tail to the dynamic model of `alder gust` and
+`alder turbulence`. The pitch angle `theta` (nose up) is a degree of freedom with inertia `iyy_kgm2` (otherwise summed from the mass items, which under-estimates it, with a warning); it
+gives the wing and tail strips an angle of attack and, through the pitch rate, a vertical velocity at their distance from the CG. The horizontal tail is cut into ten strips
+with the same indicial lift as the wing, meets the gust after the wing's aerodynamic centre (AC 25.341-1 para 7.4.3, the time to fly the distance) and sees the wing's downwash
+as a quasi-steady fraction `d(epsilon)/d(alpha)` of the heave and angle terms (`downwash_gradient`, default `2a/(pi AR)` of the wing, flagged; no downwash lag). Tail lift-curve slope: `htail_lift_slope_per_rad` or the
+Helmbold estimate, times `htail_dynamic_pressure_ratio` (default 1.0). The result gains three channels per speed point, `pitch_accel`, `tail_load` (net, both halves) and `tail_bending` (one tail root), and the
+load factor and wing loads include the pitch-heave coupling. The model has no fuselage pitching moment, so the airplane must be statically stable on the wing and tail alone: where the CG is at or behind their neutral point that condition is
+skipped with an error that says so. Check: heave, pitch and tail match an independent RK4 of the strip forces to 0.4 %. **Still not a compliance method** (no downwash lag, fuselage moment or tail flexibility). Example `examples/transport_far25_pitch.toml` (synthetic).
+
 ### Lateral gust: `alder gust --lateral`
 
     alder gust examples/transport_far25_lateral.toml --lateral --multi-axis --json out/gust-lateral.json
