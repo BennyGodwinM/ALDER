@@ -92,7 +92,7 @@ condition = "full load"          # optional; omit to use for every condition
 [[flexible.modes]]
 name = "wing first bending"
 frequency_hz = 2.6
-damping_ratio = 0.02             # optional, 0.02 assumed and flagged estimated
+damping_ratio = 0.02             # optional; 0.015 assumed (AC 25.341-1 para 7.3) and flagged estimated
 generalised_mass_kg = 650.0      # integral of phi^2 dm, with phi dimensionless
 eta = [0.0, 0.25, 0.5, 0.75, 1.0]   # span fraction, 0 root to 1 tip
 phi = [0.0, 0.06, 0.25, 0.56, 1.0]  # vertical shape, same on both wings
@@ -102,13 +102,19 @@ phi = [0.0, 0.06, 0.25, 0.56, 1.0]  # vertical shape, same on both wings
 Remove the rigid-body content from each mode (`integral phi dm = 0`) and use the same scaling for
 `phi` and `generalised_mass_kg`.
 
-The wing is cut into 40 strips. Each strip carries a quasi-steady lift `q c a (U - dz/dt)/V` per
-unit span, with the whole-airplane lift-curve slope `a` spread in proportion to the chord, so with no
-elastic mode the model is exactly the heave equation of the table above (a test checks this to 0.1 %).
-The gust is applied along the whole span at once and the equations of motion
-`M q'' + (C + B) q' + K q = g U` (modal mass, damping and stiffness, plus the aerodynamic damping and
-forcing of the strips) are stepped through the 1-cosine gust and the ringing after it with an exact
-matrix exponential. For every speed point (VB, VC, VD) and altitude (sea level, design altitude,
+The wing is cut into 40 strips. By default each strip has **unsteady lift** by indicial functions, which
+AC 25.341-1 (12/12/14) para 7.4.2 accepts for a two-dimensional analysis: the plunge velocity builds lift
+with the Wagner function, the gust with the Kuessner function (so the lift of a short gust builds up late,
+para 7.4.3), both as R. T. Jones' two-exponential approximations in semichords travelled (Wagner
+`1 - 0.165 e^(-0.0455 s) - 0.335 e^(-0.3 s)`, Kuessner `1 - 0.5 e^(-0.13 s) - 0.5 e^(-s)`), plus the apparent
+mass `pi rho b^2` per unit span. The lag rates are taken at the semi mean aerodynamic chord for all strips,
+and the functions are scaled to the whole-airplane lift-curve slope `a` spread in proportion to the chord, so
+the steady limit is the quasi-steady lift. `--quasi-steady` switches this off (then, with no elastic mode,
+the model is exactly the heave equation of the table above, a test checks this to 0.1 %). The
+indicial equations are checked against an independent RK4 integration. The gust is applied along the whole
+span at once and the equations of motion `M q'' + (C + B) q' + K q = Q` (modal mass, damping and stiffness,
+the strip forces and the lag states) are stepped through the 1-cosine gust and the ringing after it with an
+exact matrix exponential. For every speed point (VB, VC, VD) and altitude (sea level, design altitude,
 Zmo) ALDER scans `H` from 30 to 350 ft and reports, for the governing altitude:
 
 | Quantity | Meaning |
@@ -118,15 +124,14 @@ Zmo) ALDER scans `H` from 30 to 350 ft and reports, for the governing altitude:
 
 Each quantity shows its own critical `H`, the largest up or down increment (the down gust is the mirror
 image, and the rebound after the gust is included), the same result without the elastic modes and the
-ratio of the two. Add the increment to the 1 g load (`P_L = P_L-1g +/- increment`, 25.341 for
-continuous turbulence uses the same form). Without a `spanwise` wing item the shear and bending
-are skipped with a warning.
+ratio of the two. Add the increment to the 1 g load (`P_L = P_L-1g +/- increment`). Without a `spanwise`
+wing item the shear and bending are skipped with a warning.
 
-**Still not a 25.341 compliance method.** The model is quasi-steady (no lift lag, so unsteady
-aerodynamics, required by 25.341(a)(1), are missing), wing-only (no tail, rigid pitch, fuselage
-flexibility or antisymmetric modes) and has no gust penetration delay along the wing or stability
-augmentation (25.341(a)(7)). Continuous turbulence is in the next section. Use it to see how
-much the flexibility of the wing changes the loads and to check a full aeroelastic model.
+**Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
+Mach number effect on the lag; AC 25.341-1 prefers a three-dimensional panel method), the model is
+wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no gust penetration
+delay along the wing or stability augmentation (25.341(a)(7)). Use it to see how much the flexibility of the
+wing changes the loads and to check a full aeroelastic model.
 
 ### Continuous turbulence, 25.341(b): `alder turbulence`
 
@@ -151,9 +156,15 @@ of one wing, the same without the elastic modes and their ratio. With `--discret
 increment of the discrete gust (tuned gradient, same model) is shown next to it and the larger
 criterion is marked as governing. Add the increment to the 1 g load as for the discrete gust.
 
+With `--correlated` ALDER also prints the equiprobable load sets of AC 25.341-1 para 6.3.2.3: with the
+correlation coefficient `rho_ij = integral Phi Re[h_i h_j*] dOmega / (A_i A_j)`, the loads that go with
+quantity `i` at its limit are `P_Lj = P_1g +/- U_sigma rho_ij A_j`. Use them for balanced load sets (for example the
+root shear and load factor that accompany the maximum bending moment); in the JSON they are
+`correlated_loads`. `--quasi-steady` drops the unsteady lift.
+
 Checks: `Phi` integrates to 1; the heave frequency response equals the analytic filter
 `|a/g|^2 = (k/g)^2 w^2/(k^2 + w^2)`; `A_bar` of the rigid airplane matches an independent Simpson
-quadrature of that filter to 0.2 %. **Same limits as the discrete gust:** quasi-steady, wing-only, no
+quadrature of that filter to 0.2 %. **Same limits as the discrete gust** (the unsteady lift is on by default, `--quasi-steady` turns it off): wing-only, no
 tail, pitch, lateral turbulence or system non-linearities (25.341(b)(4), (5)), so it is not a 25.341(b)
 means of compliance.
 

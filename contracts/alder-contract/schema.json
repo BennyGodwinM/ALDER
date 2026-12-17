@@ -356,7 +356,7 @@
       "description": "One symmetric elastic mode: frequency, damping, generalised mass and the vertical shape along the\nsemi-span of the surface (the same on both sides). The shape is dimensionless (displacement per\nunit modal coordinate, which is in metres) and the generalised mass is `integral phi^2 dm`, so the\ntwo must use the same scaling. Rigid-body content must be removed: `integral phi dm = 0`.",
       "properties": {
         "damping_ratio": {
-          "description": "Critical damping ratio; absent means 0.02, flagged as an estimate.",
+          "description": "Critical damping ratio; absent means 0.015 (AC 25.341-1 para 7.3: structural damping 0.03), flagged as an estimate.",
           "format": "double",
           "type": [
             "number",
