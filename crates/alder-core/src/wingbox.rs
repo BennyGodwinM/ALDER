@@ -31,9 +31,19 @@
 //!   the elastic value is reduced by the Johnson-Euler parabola `F (1 - F / (4 sigma_E))`. Skins
 //!   under compression and shear also get the interaction `R_c + R_s^2 = 1` (Peery; Bruhn).
 //!   No post-buckling or tension-field strength is credited.
+//! * **Stiffener crippling.** Where a section gives `upper_stiffener` or `lower_stiffener`, the stringer
+//!   is checked against Gerard's generalised crippling formulas (NACA TN 3784, equations (61), (75) and
+//!   (A6), tables 13 and 14, read from the printed pages): `F_cc / F_cy = beta [ (g t^2 / A)
+//!   (E / F_cy)^p ]^m` with `p = 1/2`, `m = 0.85`, `g = 2` flanges, `beta = 0.57` (extruded) or `0.59`
+//!   (formed) for a one-corner angle; `p = 1/3`, `m = 0.75`, `g = 1`, `beta = 3.6` (extruded) or `3.3`
+//!   (formed) for two corners; and `p = 1/2`, `m = 0.85`, `g = c` corners, `beta = 1.30` for three or more.
+//!   The result is capped at 0.75 `F_cy` (the printed cutoff beyond which the crippling stress is the
+//!   buckling stress of the section, which ALDER does not compute) and no cladding factor is applied
+//!   (`eta = 1`). Needham's own paper (J. Aeronautical Sciences, 1954) was not available, so his
+//!   method is used only as it is reported in TN 3784.
 //! * **Margin of safety** `MS = allowable / applied - 1`; negative means the check fails.
 //!
-//! Not modelled: stiffener crippling, column buckling of the caps, shear lag, fastener and joint
+//! Not modelled: column buckling of the caps, shear lag, fastener and joint
 //! strength, cut-outs, fatigue and damage tolerance, thermal and fuel-pressure loads, skin and web
 //! plasticity beyond the Johnson-Euler cutoff, and a spanwise-varying section between stations.
 
@@ -168,6 +178,66 @@ pub fn plate_elastic(k: f64, e: f64, nu: f64, t: f64, b: f64) -> f64 {
     k * PI * PI * e / (12.0 * (1.0 - nu * nu)) * (t / b).powi(2)
 }
 
+/// Parameters of Gerard's crippling formula for a stringer shape (NACA TN 3784).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CripplingParams {
+    pub beta: f64,
+    pub m: f64,
+    /// Exponent of `E / F_cy` inside the bracket (1/2 or 1/3).
+    pub p: f64,
+    /// Flange or corner count `g` in `g t^2 / A`.
+    pub g: f64,
+    /// Largest `F_cc / F_cy` the formula is valid to; beyond it the crippling stress is the
+    /// section buckling stress, which is not computed (the allowable is held at this value).
+    pub cutoff: f64,
+}
+
+/// Gerard's coefficients by corner count and form (conservative picks from the printed tables).
+pub fn crippling_params(st: &crate::contract::Stiffener) -> CripplingParams {
+    use crate::contract::StiffenerForm::*;
+    match st.corners {
+        // Table 13: m = 0.85 for formed and extruded angles; beta_f 0.59 (formed, lowest listed) and
+        // 0.57 (extruded, R/t = 1/2); two flanges.
+        1 => CripplingParams {
+            beta: if st.form == Extruded { 0.57 } else { 0.59 },
+            m: 0.85,
+            p: 0.5,
+            g: 2.0,
+            cutoff: 0.75,
+        },
+        // Equation (61) and table 14: m = 0.75, E/F_cy exponent 1/3; beta 3.6 extruded, 3.3 formed
+        // (lowest listed).
+        2 => CripplingParams {
+            beta: if st.form == Extruded { 3.6 } else { 3.3 },
+            m: 0.75,
+            p: 1.0 / 3.0,
+            g: 1.0,
+            cutoff: 0.75,
+        },
+        // Equation (75): beta = 1.30, m = 0.85, g = number of corners.
+        c => CripplingParams {
+            beta: 1.30,
+            m: 0.85,
+            p: 0.5,
+            g: c as f64,
+            cutoff: 0.75,
+        },
+    }
+}
+
+/// Gerard crippling stress `F_cc` of a stringer in the cap material (`E`, `F_cy`), and whether the
+/// printed cutoff limited it.
+pub fn crippling_stress(st: &crate::contract::Stiffener, e: f64, fcy: f64) -> (f64, bool) {
+    let q = crippling_params(st);
+    let x = q.g * st.thickness_m * st.thickness_m / st.area_m2 * (e / fcy).powf(q.p);
+    let f = q.beta * x.powf(q.m);
+    if f > q.cutoff {
+        (q.cutoff * fcy, true)
+    } else {
+        (f * fcy, false)
+    }
+}
+
 /// Johnson-Euler plasticity cutoff: the elastic stress up to half of `f`, then `f (1 - f / (4 s))`.
 pub fn johnson_euler(sigma_e: f64, f: f64) -> f64 {
     if sigma_e <= 0.5 * f {
@@ -242,6 +312,24 @@ pub fn check_section(
             f_yld,
             "sigma = M / (A h) at limit load against the yield strength",
         );
+    }
+
+    // Stiffener crippling in the compressed skin, at ultimate load.
+    for (name, st, sig) in [
+        ("upper stiffener", &s.upper_stiffener, sig_u_lim),
+        ("lower stiffener", &s.lower_stiffener, sig_l_lim),
+    ] {
+        if let (Some(st), true) = (st, sig < 0.0) {
+            let (f_cc, _capped) = crippling_stress(st, cap.e, cap.fcy);
+            push(
+                name,
+                "crippling",
+                "compression",
+                sig * ult,
+                f_cc,
+                "Gerard crippling F_cc/F_cy = beta [(g t^2/A)(E/F_cy)^p]^m (NACA TN 3784), capped at 0.75 F_cy",
+            );
+        }
     }
 
     // Torsion shear flow, uniform around the cell (Bredt-Batho).
@@ -460,6 +548,8 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
             let e = [
                 "upper cap",
                 "lower cap",
+                "upper stiffener",
+                "lower stiffener",
                 "upper skin",
                 "lower skin",
                 "front web",
@@ -471,6 +561,7 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
             let c = [
                 "ultimate strength",
                 "yield at limit",
+                "crippling",
                 "shear strength",
                 "shear buckling",
                 "compression buckling",
@@ -527,7 +618,7 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
         "Margins use ultimate loads (limit x ultimate factor) for strength and buckling, limit loads for yield; MS = allowable / applied - 1.".to_string(),
         "Compression strength uses the compressive yield strength as a crippling stand-in; plate buckling is simply supported with a Johnson-Euler plasticity cutoff and no post-buckling credit.".to_string(),
         "Loads come from the quasi-static critical cases of `alder loads`; the section is evaluated at its own span station only.".to_string(),
-        "Not modelled: column and stiffener crippling, shear lag, joints and fasteners, cut-outs, fatigue and damage tolerance, thermal and fuel pressure loads.".to_string(),
+        "Stringer crippling uses Gerard's empirical formulas (NACA TN 3784) where a stiffener is given, capped at 0.75 Fcy with no cladding factor. Not modelled: column buckling of the stringers, shear lag, joints and fasteners, cut-outs, fatigue and damage tolerance, thermal and fuel pressure loads.".to_string(),
     ];
     Ok(BoxResult {
         surface: w.surface.clone(),

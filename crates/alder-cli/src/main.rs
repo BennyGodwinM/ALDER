@@ -1835,12 +1835,12 @@ fn box_cmd(args: &[String]) -> i32 {
             fmt_ms(s.min_margin)
         );
         println!(
-            "  {:<12} {:<32} {:>9} {:>10} {:>10}  governing case",
+            "  {:<15} {:<32} {:>9} {:>10} {:>10}  governing case",
             "element", "check", "MS", "applied", "allowable"
         );
         for k in &s.checks {
             println!(
-                "  {:<12} {:<32} {:>9} {:>8.1} MPa {:>6.1} MPa  {}",
+                "  {:<15} {:<32} {:>9} {:>8.1} MPa {:>6.1} MPa  {}",
                 k.element,
                 k.check,
                 fmt_ms(k.margin),

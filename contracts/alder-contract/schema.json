@@ -1294,6 +1294,46 @@
       ],
       "type": "object"
     },
+    "Stiffener": {
+      "additionalProperties": false,
+      "description": "One stringer cross-section for the crippling check of `alder box` (Gerard's generalised crippling\nformulas, NACA TN 3784). The stringer is made of the box's cap material and is taken to carry the\nsame compressive stress as the cap.",
+      "properties": {
+        "area_m2": {
+          "description": "Cross-section area of ONE stringer (without effective skin), m2.",
+          "format": "double",
+          "type": "number"
+        },
+        "corners": {
+          "description": "Number of corners in the cross-section: 1 = angle or similar, 2 = Z, channel or J,\n3 or more = hat, lipped sections and other multicorner shapes.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "form": {
+          "$ref": "#/$defs/StiffenerForm"
+        },
+        "thickness_m": {
+          "description": "Thickness of the stringer material, m (constant thickness assumed).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "corners",
+        "form",
+        "area_m2",
+        "thickness_m"
+      ],
+      "type": "object"
+    },
+    "StiffenerForm": {
+      "description": "Manufacturing form of a stiffener, which selects the empirical crippling coefficient.",
+      "enum": [
+        "extruded",
+        "formed"
+      ],
+      "type": "string"
+    },
     "Structure": {
       "additionalProperties": false,
       "properties": {
@@ -1494,6 +1534,17 @@
           "format": "double",
           "type": "number"
         },
+        "lower_stiffener": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stiffener"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Stiffener (stringer) of the lower skin, for the crippling check. Optional."
+        },
         "panel_width_m": {
           "description": "Width of the skin panel between stiffeners (or the spars), m, for skin buckling. Default `width_m`.",
           "format": "double",
@@ -1522,6 +1573,17 @@
         "upper_skin_thickness_m": {
           "format": "double",
           "type": "number"
+        },
+        "upper_stiffener": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stiffener"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Stiffener (stringer) of the upper skin, for the crippling check. Optional."
         },
         "width_m": {
           "description": "Distance between the front and rear webs, m.",
@@ -1709,5 +1771,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.16"
+  "x-schema-version": "0.17"
 }

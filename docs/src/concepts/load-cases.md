@@ -151,7 +151,7 @@ the fin root, with the inertia of the fin mass items that have a `spanwise` rang
 the elastic axis. The load is the increment over level flight (the lateral 1 g load is zero) and the opposite
 gust gives the mirror image. The quasi-steady, simultaneous-gust result is shown next to it as a ratio.
 
-The data beyond the planform are in `[directional]` (contract 0.16, all optional): the yaw inertia `izz_kgm2`
+The data beyond the planform are in `[directional]` (contract 0.17, all optional): the yaw inertia `izz_kgm2`
 (otherwise summed from the mass items, which under-estimates it, with a warning), the dynamic pressure ratio and
 sidewash factor at the fin (default 1.0, flagged), and the side-force slope and destabilising yaw-moment slope
 of the body without the fin. The fin lift-curve slope is the rudder's `cl_alpha_per_rad` or the Helmbold estimate.
