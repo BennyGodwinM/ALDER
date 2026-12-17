@@ -4,8 +4,8 @@
 > (schema, citations, ids, ranges, load case references, expression parsing and unit checks,
 > golden tests evaluated, compatibility, content hash), and `alder vn` / `alder loads` use a
 > plugin envelope (`cert_basis = "plugin"`). Reports carry a "Plugins used" table (id, version, hash, source documents, trust, licence)
-> and the not-verified statement. `alder plugin test`, `pack` and `install` work. Plugin load cases and the `ultimate` factor take effect in runs. Not yet: other factors,
-> signing, compute modules. See [the design](design.md).
+> and the not-verified statement. `alder plugin test`, `pack` and `install` work. Plugin load cases and the `ultimate` factor take effect in runs. Signing and trust work. Not yet: other factors,
+> compute modules. See [the design](design.md).
 > The worked example in `examples/plugins/example-spec/` passes the validator. The
 > example is **fictional**: the standard "EX-STR-001" and its numbers do not exist.
 
@@ -90,16 +90,37 @@ Every check needs one passing and one failing case in `tests/` (see the example)
     alder plugin pack . --out dist    # dist/com.mycompany.str-001-1.0.0.alderplugin
 
 `pack` refuses a plugin that does not validate, writes the same bytes every time, and prints the
-content sha256 to pin in projects. Share the file inside your company. A colleague installs it:
+content sha256 to pin in projects. Share the file inside your company.
+
+**Signing (optional).** Create a key pair once, then sign when you pack:
+
+    alder plugin keygen mycompany          # mycompany.key (SECRET, keep private) and mycompany.pub
+    alder plugin pack . --out dist --key mycompany.key --signer "My Company structures"
+
+The signature covers the plugin id, version and content hash, so changing any file afterwards
+invalidates it. A colleague (or the organisation) says which keys they trust in
+`~/.alder/trusted_keys.toml` (or the file named by `ALDER_TRUSTED_KEYS`):
+
+```toml
+require_signed = false        # true: refuse plugins not signed by a trusted key
+[[key]]
+name = "My Company"
+public_key = "<contents of mycompany.pub>"
+```
+
+Reports and `alder plugin validate` show one of: `unsigned`, `signed by X (key not trusted)`,
+`signed by X (trusted)`. An invalid signature is always refused. Unsigned and untrusted plugins run
+with a warning unless `require_signed = true`. A signature shows who made the plugin and that it
+is unchanged; it does not make its content correct.
+
+A colleague installs the package:
 
     alder plugin install com.mycompany.str-001-1.0.0.alderplugin   # into ~/.alder/plugins
     alder plugin install file.alderplugin --to <folder>             # or a project/organisation folder
 
 `install` treats the package as untrusted: it limits size and file count, rejects paths that
 leave the folder and links, validates the plugin before putting it in place, and never replaces
-an installed version. The plugin manager on desktop, iPad and web will do the same. Signing
-(so colleagues see who made it) comes later.
-
+an installed version. The plugin manager on desktop, iPad and web will do the same. 
 ## 8b. Use it in a project
 
 In the contract, set `cert_basis = "plugin"` and pin the plugin:

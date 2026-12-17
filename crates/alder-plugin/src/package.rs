@@ -39,7 +39,12 @@ fn first_error(dir: &Path) -> Result<crate::load::Plugin, String> {
 }
 
 /// Write `<id>-<version>.alderplugin` into `out_dir`; the plugin must validate.
-pub fn pack(dir: &Path, out_dir: &Path) -> Result<(PathBuf, PackInfo), String> {
+/// `signing` is (secret key as hex, signer name): the package then carries `plugin.sig`.
+pub fn pack(
+    dir: &Path,
+    out_dir: &Path,
+    signing: Option<(&str, &str)>,
+) -> Result<(PathBuf, PackInfo), String> {
     let pl = first_error(dir)?;
     let m = &pl.manifest.as_ref().expect("validated").plugin;
     let mut files: Vec<String> = vec!["plugin.toml".into()];
@@ -57,8 +62,16 @@ pub fn pack(dir: &Path, out_dir: &Path) -> Result<(PathBuf, PackInfo), String> {
             files.push(extra.into());
         }
     }
+    files.retain(|f| f != "plugin.sig");
     files.sort();
     files.dedup();
+    let sig = match signing {
+        Some((key, who)) => {
+            let sg = crate::sign::sign(&m.id, &m.version, &pl.sha256, key, who)?;
+            Some(toml::to_string(&sg).map_err(|e| e.to_string())?)
+        }
+        None => None,
+    };
     let out = out_dir.join(format!("{}-{}.alderplugin", m.id, m.version));
     std::fs::create_dir_all(out_dir).map_err(|e| {
         format!(
@@ -81,6 +94,11 @@ pub fn pack(dir: &Path, out_dir: &Path) -> Result<(PathBuf, PackInfo), String> {
         z.start_file(name.as_str(), opts)
             .map_err(|e| e.to_string())?;
         z.write_all(&bytes).map_err(|e| e.to_string())?;
+    }
+    if let Some(t) = &sig {
+        z.start_file("plugin.sig", opts)
+            .map_err(|e| e.to_string())?;
+        z.write_all(t.as_bytes()).map_err(|e| e.to_string())?;
     }
     z.finish().map_err(|e| e.to_string())?;
     Ok((
@@ -189,9 +207,9 @@ mod tests {
     #[test]
     fn pack_is_deterministic_and_install_round_trips_the_hash() {
         let d = tmp("a");
-        let (f1, info) = pack(&example(), &d).unwrap();
+        let (f1, info) = pack(&example(), &d, None).unwrap();
         let first = std::fs::read(&f1).unwrap();
-        let (f2, _) = pack(&example(), &d).unwrap();
+        let (f2, _) = pack(&example(), &d, None).unwrap();
         assert_eq!(first, std::fs::read(&f2).unwrap());
         assert!(f1.ends_with("com.example.str-001-1.0.0.alderplugin"));
         let (dest, inst) = install(&f1, &d.join("installed")).unwrap();
@@ -200,6 +218,31 @@ mod tests {
         assert!(install(&f1, &d.join("installed"))
             .unwrap_err()
             .contains("already exists"));
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn signed_package_installs_and_verifies() {
+        let d = tmp("s");
+        let (sk, pk) = crate::sign::keygen();
+        let (f, _) = pack(&example(), &d, Some((&sk, "Example Aerospace"))).unwrap();
+        let (dest, _) = install(&f, &d.join("installed")).unwrap();
+        let pl = load_dir(&dest);
+        let store = crate::sign::TrustStore {
+            require_signed: true,
+            key: vec![crate::sign::TrustedKey {
+                name: "EA".into(),
+                public_key: pk,
+            }],
+        };
+        assert_eq!(
+            crate::sign::trust(&pl, &store),
+            crate::sign::Trust::SignedTrusted {
+                signer: "Example Aerospace".into()
+            }
+        );
+        // the signature does not change the content hash
+        assert_eq!(pl.sha256, load_dir(&example()).sha256);
         std::fs::remove_dir_all(&d).ok();
     }
 

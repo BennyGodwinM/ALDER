@@ -9,6 +9,7 @@ pub mod model;
 pub mod package;
 pub mod runtime;
 pub mod scaffold;
+pub mod sign;
 pub mod units;
 pub mod validate;
 

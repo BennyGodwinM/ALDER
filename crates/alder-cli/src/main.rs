@@ -1646,7 +1646,37 @@ fn plugin_cmd(args: &[String]) -> i32 {
             }
             if let Some(m) = &pl.manifest {
                 println!("{} {} sha256 {}", m.plugin.id, m.plugin.version, pl.sha256);
+                match alder_plugin::sign::load_store() {
+                    Ok(store) => {
+                        eprintln!("Trust: {}", alder_plugin::sign::trust(&pl, &store).label())
+                    }
+                    Err(e) => eprintln!("warning: {e}"),
+                }
             }
+            0
+        }
+        Some("keygen") => {
+            let Some(name) = args.get(1) else {
+                usage_error("plugin keygen needs a name for the key files")
+            };
+            let (sk, pk) = alder_plugin::sign::keygen();
+            let (kf, pf) = (format!("{name}.key"), format!("{name}.pub"));
+            if std::path::Path::new(&kf).exists() || std::path::Path::new(&pf).exists() {
+                eprintln!("Error: '{kf}' or '{pf}' already exists. Choose another name.");
+                return 1;
+            }
+            let write = |f: &str, t: &str| std::fs::write(f, format!("{t}\n"));
+            if let Err(e) = write(&kf, &sk).and_then(|_| write(&pf, &pk)) {
+                eprintln!("Error: cannot write the key files: {e}. Choose a writable folder.");
+                return 1;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&kf, std::fs::Permissions::from_mode(0o600));
+            }
+            eprintln!("Wrote {kf} (SECRET: keep it private, never share or commit it) and {pf} (public: give it to colleagues).");
+            eprintln!("Colleagues trust your plugins by adding to ~/.alder/trusted_keys.toml:\n[[key]]\nname = \"{name}\"\npublic_key = \"{pk}\"");
             0
         }
         Some("test") => {
@@ -1690,16 +1720,40 @@ fn plugin_cmd(args: &[String]) -> i32 {
             let Some(dir) = args.get(1) else {
                 usage_error("plugin pack needs a plugin folder")
             };
-            let out = match args.get(2).map(String::as_str) {
-                Some("--out") => args
-                    .get(3)
-                    .unwrap_or_else(|| usage_error("--out needs a folder"))
-                    .clone(),
-                Some(x) => usage_error(&format!("unknown argument '{x}'")),
-                None => ".".into(),
+            let (mut out, mut key, mut signer) = (".".to_string(), None, None);
+            let mut k = 2;
+            while k < args.len() {
+                let v = args
+                    .get(k + 1)
+                    .unwrap_or_else(|| usage_error(&format!("{} needs a value", args[k])))
+                    .clone();
+                match args[k].as_str() {
+                    "--out" => out = v,
+                    "--key" => key = Some(v),
+                    "--signer" => signer = Some(v),
+                    x => usage_error(&format!("unknown argument '{x}'")),
+                }
+                k += 2;
+            }
+            let secret = match &key {
+                Some(f) => match std::fs::read_to_string(f) {
+                    Ok(t) => Some(t),
+                    Err(e) => {
+                        eprintln!("Error: cannot read key '{f}': {e}. Create one with 'alder plugin keygen'.");
+                        return 1;
+                    }
+                },
+                None => None,
             };
-            match alder_plugin::package::pack(std::path::Path::new(dir), std::path::Path::new(&out))
-            {
+            if secret.is_some() != signer.is_some() {
+                usage_error("signing needs both --key <secret key file> and --signer <your name>")
+            }
+            let signing = secret.as_deref().zip(signer.as_deref());
+            match alder_plugin::package::pack(
+                std::path::Path::new(dir),
+                std::path::Path::new(&out),
+                signing,
+            ) {
                 Ok((file, info)) => {
                     println!("{}", file.display());
                     eprintln!(
@@ -1757,7 +1811,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
             }
         }
         Some(x) => usage_error(&format!("unknown plugin command '{x}'")),
-        None => usage_error("plugin needs a command: new, validate, test, pack or install"),
+        None => usage_error("plugin needs a command: new, validate, test, pack, install or keygen"),
     }
 }
 
