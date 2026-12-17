@@ -4,3 +4,10 @@ clause = "4.3"
 cite = "EX-STR-001 rev A, section 4.3"
 expr = "vc_eas_ms >= 1.25 * vs1_eas_ms * sqrt(n_pos)"
 message = "VC must be at least 1.25 times the stall speed at the positive limit load factor. Raise VC or lower n_pos."
+
+[[check]]
+id = "fitting-factor"
+clause = "5.1"
+cite = "EX-STR-001 rev A, section 5.1 (fictional)"
+expr = "factor_fitting >= 1.15"
+message = "The fitting factor must be at least 1.15. Raise the factor in data/factors.toml."

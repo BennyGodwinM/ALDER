@@ -1174,6 +1174,59 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                 })
                 .collect(),
         );
+        let factors: Vec<Vec<String>> = m
+            .plugins
+            .iter()
+            .flat_map(|p| {
+                p.factors.iter().map(move |f| {
+                    vec![
+                        p.id.clone(),
+                        f.id.clone(),
+                        num(f.value, 3),
+                        f.applies_to.clone(),
+                        format!("{}: {}", f.clause, f.cite),
+                        f.status.clone(),
+                    ]
+                })
+            })
+            .collect();
+        if !factors.is_empty() {
+            b.table(
+                "T11-2b",
+                "Plugin factors (declared by the plugin author, not verified by ALDER)",
+                &[
+                    "Plugin",
+                    "Factor",
+                    "Value",
+                    "Applies to",
+                    "Clause",
+                    "Use in this run",
+                ],
+                factors,
+            );
+        }
+        let checks: Vec<Vec<String>> = m
+            .plugins
+            .iter()
+            .flat_map(|p| {
+                p.checks.iter().map(move |c| {
+                    vec![
+                        p.id.clone(),
+                        c.id.clone(),
+                        c.clause.clone(),
+                        c.result.clone(),
+                    ]
+                })
+            })
+            .collect();
+        if !checks.is_empty() {
+            b.table(
+                "T11-2c",
+                "Plugin checks (conditions declared by the plugin author)",
+                &["Plugin", "Check", "Clause", "Result"],
+                checks,
+            );
+        }
         b.p("Requirements, limit load factors and gust velocities taken from plugins are declared by the plugin author. They have not been verified by ALDER, and results that use them are not a regulatory compliance result. The plugin hash identifies the exact content that produced them.");
     }
     if m.results.is_empty() {
