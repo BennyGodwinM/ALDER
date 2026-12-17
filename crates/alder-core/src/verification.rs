@@ -151,7 +151,7 @@ mod tests {
         assert!(lookup("A23.11(c)(1), Figure A5")
             .unwrap()
             .pages
-            .contains("348"));
+            .contains("342-350"));
         assert!(lookup("O. Schrenk, NACA TM 948").is_none());
         assert!(lookup("plugin com.x.y 1.0.0 clause 4.1: tailoring of 23.337(a)").is_none());
     }
