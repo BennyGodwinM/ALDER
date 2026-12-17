@@ -1,4 +1,34 @@
-:root { --links: #338ced; }
-.light, .rust { --links: #1f6fc4; --sidebar-active: #1f6fc4; }
-.navy, .coal, .ayu { --sidebar-active: #338ced; }
-.menu-title { font-weight: 700; letter-spacing: .04em; }
+/* ALDER user guide: mdBook recoloured with the AVIDES design system
+ * (OLED black, #262626 hairlines, one blue accent, Inter and JetBrains Mono). */
+:root { --links: #1f5fd6; --sidebar-active: #1f5fd6; }
+body { font-family: "Inter", "Segoe UI", system-ui, sans-serif; }
+code, pre, .hljs { font-family: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace !important; }
+.menu-title { font-weight: 650; letter-spacing: .04em; }
+h1, h2, h3, h4 { font-weight: 650; }
+h2 { border-bottom: 1px solid var(--table-border-color, #262626); padding-bottom: .25rem; }
+
+/* Light = AVIDES "Paper" scheme. */
+.light, .rust {
+  --bg: #f3f5f8; --fg: #11151b; --sidebar-bg: #fafbfc; --sidebar-fg: #11151b; --sidebar-non-existant: #56606e;
+  --sidebar-active: #1f5fd6; --sidebar-spacer: #d8dee7; --scrollbar: #8a94a3; --icons: #56606e; --icons-hover: #11151b;
+  --links: #1f5fd6; --inline-code-color: #11151b; --theme-popup-bg: #fff; --theme-popup-border: #d8dee7;
+  --theme-hover: #eef3fc; --quote-bg: #fff; --quote-border: #d8dee7; --table-border-color: #d8dee7;
+  --table-header-bg: #eef3fc; --table-alternate-bg: #fafbfc; --searchbar-border-color: #d8dee7; --searchbar-bg: #fff;
+  --searchbar-fg: #11151b; --searchresults-header-fg: #56606e; --searchresults-border-color: #d8dee7;
+  --searchresults-li-bg: #eef3fc; --search-mark-bg: #ffe9a8;
+}
+/* Dark = AVIDES "Graphite" scheme (OLED black). */
+.navy, .coal, .ayu {
+  --bg: #000; --fg: #ececec; --sidebar-bg: #0a0a0a; --sidebar-fg: #ececec; --sidebar-non-existant: #8c8c8c;
+  --sidebar-active: #5a9cf8; --sidebar-spacer: #262626; --scrollbar: #3a3a3a; --icons: #8c8c8c; --icons-hover: #ececec;
+  --links: #5a9cf8; --inline-code-color: #ececec; --theme-popup-bg: #121212; --theme-popup-border: #262626;
+  --theme-hover: #1c1c1c; --quote-bg: #0a0a0a; --quote-border: #262626; --table-border-color: #262626;
+  --table-header-bg: #121212; --table-alternate-bg: #0a0a0a; --searchbar-border-color: #262626; --searchbar-bg: #121212;
+  --searchbar-fg: #ececec; --searchresults-header-fg: #8c8c8c; --searchresults-border-color: #262626;
+  --searchresults-li-bg: #1c1c1c; --search-mark-bg: #5a4a14;
+}
+pre, :not(pre) > code { border: 1px solid var(--table-border-color, #262626); border-radius: 6px; }
+.navy pre, .coal pre, .ayu pre { background: #0a0a0a; }
+table { border-collapse: collapse; }
+table td, table th { padding: .35rem .6rem; }
+blockquote { border-radius: 6px; }
