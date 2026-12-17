@@ -1534,6 +1534,24 @@ fn controls_cmd(args: &[String]) -> i32 {
             f(p.dual_max_n)
         );
     }
+    if let Some(note) = &r.appendix_a_note {
+        println!("\n{note}");
+    }
+    if let Some(a) = &r.appendix_a {
+        println!(
+            "\nAppendix A to Part 23, A23.11 surface loadings of one piece (w = average loading)"
+        );
+        println!("  surface        w Pa     force N   hinge N m  case");
+        for k in &a.cases {
+            let h = k
+                .hinge_moment_nm
+                .map_or("        -".to_string(), |h| format!("{h:>9.1}"));
+            println!(
+                "  {:<12} {:>7.0} {:>10.0} {} {}  [{}]",
+                k.surface, k.w_bar_pa, k.force_n, h, k.case, k.clause
+            );
+        }
+    }
     println!("\nNot modelled:");
     for n in &r.not_modelled {
         println!("  - {n}");

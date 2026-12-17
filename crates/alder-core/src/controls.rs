@@ -16,6 +16,14 @@
 //!   p. 436: `H = K (1/2) rho0 V^2 c S` at V = 65 knots, with the 1.25 system factor and the 1.6
 //!   dynamic factor of 25.415(d) and (e)).
 //!
+//! * Appendix A to Part 23 (A23.11, Figures A5-A7, Table 1; printed pp. 343-350), the simplified
+//!   design load criteria for single-engine airplanes of 6,000 lb or less: average surface loadings
+//!   `w` of the tail (Figure A5), aileron, flap and tab (Figure A6), and the chordwise distributions of
+//!   Figure A7 and the parabolic elevator and rudder loading of A23.11(c)(1)(v), from which the elevator
+//!   and rudder surface loads and hinge moments follow. The 12 lb/ft2 floor of the graphs is read from
+//!   the figures (digitised). Table 2 of the appendix (chordwise loading of ailerons, flaps and tabs) is
+//!   referenced by A23.11 but is not printed in the 2017 edition, so those hinge moments are not computed.
+//!
 //! Not modelled (no printed formula, or data ALDER does not hold): hinge moments in the flight
 //! conditions of 23.391 and 25.391 (they need the designer's hinge-moment derivatives and the
 //! surface angle of attack and deflection in each condition), the pilot-effort limit on the surface
@@ -86,6 +94,32 @@ pub struct PilotForce {
     pub wheel_couple: bool,
 }
 
+/// One Appendix A (A23.11) surface loading on one piece.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfaceLoading {
+    pub surface: String,
+    pub kind: ControlKind,
+    pub clause: String,
+    pub case: String,
+    /// Average surface loading `w` of the figure, Pa.
+    pub w_bar_pa: f64,
+    /// Load on one piece, N (sign: positive in the direction of positive `P2`, see the case text).
+    pub force_n: f64,
+    /// Hinge moment of one piece, N m, where the appendix prints a chordwise distribution.
+    pub hinge_moment_nm: Option<f64>,
+    pub pieces: u32,
+}
+
+/// The simplified criteria of Appendix A to Part 23 applied to the control surfaces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppendixA {
+    /// Positive manoeuvring limit load factor of Table 1.
+    pub n1: f64,
+    /// Design maximum weight over wing area, lb/ft2.
+    pub ws_psf: f64,
+    pub cases: Vec<SurfaceLoading>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlLoads {
     pub part: &'static str,
@@ -95,6 +129,10 @@ pub struct ControlLoads {
     pub ground_gust: Vec<GroundGustCase>,
     pub hinge_parallel: Vec<HingeParallelLoad>,
     pub pilot_forces: Vec<PilotForce>,
+    /// Part 23 only: the Appendix A loadings, when the airplane meets A23.1.
+    pub appendix_a: Option<AppendixA>,
+    /// Why Appendix A was or was not applied (Part 23 only).
+    pub appendix_a_note: Option<String>,
     pub assumptions: Vec<String>,
     pub not_modelled: Vec<String>,
     pub issues: Vec<Issue>,
@@ -246,6 +284,12 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
     }
     let part = if part25 { "25" } else { "23" };
     let mut issues = Vec::new();
+    let (appendix_a, appendix_a_note) = if part25 {
+        (None, None)
+    } else {
+        let (a, n) = appendix_a(c, &mut issues);
+        (a, Some(n))
+    };
     let mut assumptions = Vec::new();
 
     // Pilot forces and the Part 23 weight scaling.
@@ -404,10 +448,221 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         ground_gust,
         hinge_parallel,
         pilot_forces: pilot,
+        appendix_a,
+        appendix_a_note,
         assumptions,
         not_modelled,
         issues,
     })
+}
+
+/// Applicability of Appendix A to Part 23 (A23.1(a), printed p. 342): maximum weight 6,000 lb or less,
+/// a single non-turbine engine, wing quarter-chord sweep at most 15 degrees, wing aspect ratio at most 7,
+/// horizontal tail aspect ratio at most 4, vertical tail aspect ratio at most 2 and vertical tail area at
+/// most 10 percent of the wing area. Returns the reasons it does not apply (empty when it does).
+pub fn appendix_a_misfits(c: &Contract) -> Vec<String> {
+    let mut why = Vec::new();
+    if c.aircraft.mtow_kg / KG_PER_LB > 6000.0 {
+        why.push(format!(
+            "maximum weight {:.0} lb exceeds 6,000 lb",
+            c.aircraft.mtow_kg / KG_PER_LB
+        ));
+    }
+    if c.propulsion.len() != 1
+        || !matches!(
+            c.propulsion[0].kind,
+            crate::contract::PropulsorKind::Piston | crate::contract::PropulsorKind::Electric
+        )
+    {
+        why.push("not a single engine excluding turbine powerplants".to_string());
+    }
+    let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing);
+    let htail = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail);
+    let vtail = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail);
+    match wing {
+        None => why.push("no wing".to_string()),
+        Some(w) => {
+            let ar = w.span_m * w.span_m / w.area_m2;
+            if ar > 7.0 {
+                why.push(format!("wing aspect ratio {ar:.2} exceeds 7"));
+            }
+            let l = w.taper;
+            let tan_c4 =
+                w.sweep_le_deg.to_radians().tan() - 4.0 / ar * 0.25 * (1.0 - l) / (1.0 + l);
+            if tan_c4.atan().to_degrees().abs() > 15.0 {
+                why.push(format!(
+                    "wing quarter-chord sweep {:.1} degrees exceeds 15",
+                    tan_c4.atan().to_degrees()
+                ));
+            }
+        }
+    }
+    match htail {
+        None => why.push("no horizontal tail".to_string()),
+        Some(h) => {
+            let ar = h.span_m * h.span_m / h.area_m2;
+            if ar > 4.0 {
+                why.push(format!("horizontal tail aspect ratio {ar:.2} exceeds 4"));
+            }
+        }
+    }
+    match (vtail, wing) {
+        (Some(v), Some(w)) => {
+            let ar = v.span_m * v.span_m / v.area_m2;
+            if ar > 2.0 {
+                why.push(format!("vertical tail aspect ratio {ar:.2} exceeds 2"));
+            }
+            if v.area_m2 > 0.1 * w.area_m2 {
+                why.push(format!(
+                    "vertical tail area is {:.1} percent of the wing area (limit 10)",
+                    100.0 * v.area_m2 / w.area_m2
+                ));
+            }
+        }
+        (None, _) => why.push("no vertical tail".to_string()),
+        _ => {}
+    }
+    if !matches!(
+        c.aircraft.category,
+        Category::GaNormal | Category::GaUtility | Category::GaAerobatic
+    ) {
+        why.push(
+            "category is not normal, utility or acrobatic (Table 1 has no other column)"
+                .to_string(),
+        );
+    }
+    why
+}
+
+/// Average surface loadings of Figures A5 and A6 in lb/ft2 for the design maneuvering wing loading
+/// `x = n1 W/S` (lb/ft2). The graphs stop at 12 lb/ft2 at low loading (read from the figures).
+pub fn average_loading_psf(kind: ControlKind, vertical: bool, x: f64, cn: Option<f64>) -> f64 {
+    let w = match kind {
+        ControlKind::Elevator | ControlKind::Rudder if vertical => {
+            if x < 47.0 {
+                3.66 * x.sqrt()
+            } else {
+                0.534 * x
+            }
+        }
+        ControlKind::Elevator | ControlKind::Rudder => 4.8 + 0.534 * x,
+        ControlKind::Aileron => 0.466 * x,
+        ControlKind::Flap => 0.64 * x * (cn.unwrap_or(1.6) / 1.6),
+        ControlKind::Tab => 0.78 * x * (cn.unwrap_or(0.80) / 0.80),
+    };
+    w.max(12.0)
+}
+
+fn appendix_a(c: &Contract, issues: &mut Vec<Issue>) -> (Option<AppendixA>, String) {
+    if c.control_surfaces.is_empty() {
+        return (
+            None,
+            "Appendix A (A23.11) loadings need [[control_surfaces]].".to_string(),
+        );
+    }
+    let why = appendix_a_misfits(c);
+    if !why.is_empty() {
+        return (
+            None,
+            format!(
+                "Appendix A to Part 23 does not apply (A23.1): {}. Its simplified surface loadings are not computed; the flight-condition hinge moments follow from your own hinge-moment data.",
+                why.join("; ")
+            ),
+        );
+    }
+    let n1 = match c.aircraft.category {
+        Category::GaUtility => 4.4,
+        Category::GaAerobatic => 6.0,
+        _ => 3.8,
+    };
+    let s_wing = wing_area(c);
+    let ws_psf = c.aircraft.mtow_kg * G0 / s_wing / PA_PER_PSF;
+    let x = n1 * ws_psf;
+    let acro = c.aircraft.category == Category::GaAerobatic;
+    let mut cases = Vec::new();
+    for cs in &c.control_surfaces {
+        let Some(par) = parent(c, cs) else { continue };
+        let vertical = par.kind == SurfaceKind::Vtail;
+        let cn = cs.cn.or(if cs.kind == ControlKind::Flap {
+            c.aero.as_ref().and_then(|a| a.cn_flap)
+        } else {
+            None
+        });
+        let w_psf = average_loading_psf(cs.kind, vertical, x, cn);
+        let w_pa = w_psf * PA_PER_PSF;
+        let (clause_fig, label) = match cs.kind {
+            ControlKind::Elevator | ControlKind::Rudder => ("A23.11(c)(1), Figure A5", "tail"),
+            _ => ("A23.11(c)(1), Figure A6", "surface"),
+        };
+        let mk = |case: String, f: f64, h: Option<f64>, wf: f64| SurfaceLoading {
+            surface: cs.name.clone(),
+            kind: cs.kind,
+            clause: clause_fig.to_string(),
+            case,
+            w_bar_pa: w_pa * wf,
+            force_n: f,
+            hinge_moment_nm: h,
+            pieces: cs.count,
+        };
+        match cs.kind {
+            ControlKind::Elevator | ControlKind::Rudder => {
+                let chord = par.area_m2 / par.span_m;
+                let e = cs.mean_chord_m / chord;
+                if !(0.0 < e && e < 1.0) {
+                    issues.push(issue(
+                        Severity::Warning,
+                        &format!("control_surfaces.{}", cs.name),
+                        format!("chord ratio E = {e:.2} (control chord over the mean chord of '{}') is outside 0..1", par.name),
+                        "Check the mean chord aft of the hinge line and the parent surface span and area.",
+                    ));
+                    continue;
+                }
+                let sp = cs.area_m2;
+                let cf = cs.mean_chord_m;
+                let mut rows: Vec<(String, f64, f64)> = Vec::new();
+                // A23.11(c)(1)(v): parabolic, three times the mean loading at the control leading edge.
+                rows.push((
+                    format!("{label} load, parabolic distribution (A23.11(c)(1)(v)), E = {e:.2}"),
+                    w_pa * sp,
+                    w_pa * sp * cf / 4.0,
+                ));
+                // Figure A7 at the two ends of the centre-of-pressure range (A23.11(c)(1)(iii)).
+                for d in [0.0, 0.5] {
+                    let p2 = 2.0 * w_pa * (3.0 * d + e - 1.0);
+                    rows.push((
+                        format!("{label} load, Figure A7 with the centre of pressure at d' = {d:.1} (P2 = 2w(3d' + E - 1), positive in the direction of w), E = {e:.2}"),
+                        p2 * sp / 2.0,
+                        p2 * sp * cf / 6.0,
+                    ));
+                }
+                for (case, f, h) in rows {
+                    cases.push(mk(case.clone(), f, Some(h), 1.0));
+                    if acro && cs.kind == ControlKind::Elevator && case.contains("parabolic") {
+                        cases.push(mk(
+                            "acrobatic unsymmetrical load, other side 50 percent of the parabolic case (A23.11(c)(2))".to_string(),
+                            0.5 * f,
+                            Some(0.5 * h),
+                            0.5,
+                        ));
+                    }
+                }
+            }
+            _ => {
+                cases.push(mk(
+                    "average surface loading on the piece (the chordwise distribution of Table 2 is not printed in the 2017 edition, so no hinge moment)".to_string(),
+                    w_pa * cs.area_m2,
+                    None,
+                    1.0,
+                ));
+            }
+        }
+    }
+    (
+        Some(AppendixA { n1, ws_psf, cases }),
+        format!(
+            "Appendix A to Part 23 applied (A23.1 criteria met except the ones ALDER cannot check: tail volume coefficient at least 0.34, wing nearer the CG than the empennage, symmetrical tail airfoils, and no canard, biplane, T-tail, V-tail, cruciform, slatted or winglet arrangement): n1 = {n1} (Table 1), W/S = {ws_psf:.1} lb/ft2, n1 W/S = {x:.1} lb/ft2."
+        ),
+    )
 }
 
 pub fn to_json(r: &ControlLoads) -> String {
@@ -429,6 +684,13 @@ pub fn to_json(r: &ControlLoads) -> String {
         "pilot_forces": r.pilot_forces.iter().map(|p| json!({
             "control": p.control, "clause": p.clause, "max_n": p.max_n, "min_n": p.min_n,
             "dual_max_n": p.dual_max_n, "wheel_couple": p.wheel_couple})).collect::<Vec<_>>(),
+        "appendix_a_note": r.appendix_a_note,
+        "appendix_a": r.appendix_a.as_ref().map(|a| json!({
+            "n1": a.n1, "ws_psf": a.ws_psf,
+            "cases": a.cases.iter().map(|k| json!({
+                "surface": k.surface, "kind": format!("{:?}", k.kind).to_lowercase(), "clause": k.clause,
+                "case": k.case, "w_bar_pa": k.w_bar_pa, "force_n": k.force_n,
+                "hinge_moment_nm": k.hinge_moment_nm, "pieces": k.pieces})).collect::<Vec<_>>()})),
         "issues": r.issues.iter().map(|i| json!({
             "severity": if i.severity == Severity::Error {"error"} else {"warning"},
             "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),

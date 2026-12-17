@@ -362,6 +362,31 @@ designer's hinge-moment derivatives and the surface angle and deflection in each
 tab effects (23.407, 25.407), tab loads (23.409, 25.409), secondary controls (23.405, 25.405), the tie-down condition of 23.415(c) and the
 flexibility, stop and impact loads of 25.415(e)-(g).
 
+### Part 23 Appendix A surface loadings
+
+For a single-engine airplane that meets A23.1 (6,000 lb or less, one non-turbine engine, wing aspect ratio at most 7 and quarter-chord sweep at most 15
+degrees, horizontal tail aspect ratio at most 4, vertical tail aspect ratio at most 2 and area at most 10 percent of the wing area) `alder controls`
+also applies the simplified criteria of Appendix A (printed pp. 342-350), which are an approved equivalent of 23.321-23.459. With `n1` from Table 1 (3.8
+normal, 4.4 utility, 6.0 acrobatic) and `n1 W/S` in lb/ft2 it takes the average surface loading `w`:
+
+| Surface | `w` (lb/ft2, never below 12) |
+|---|---|
+| Horizontal tail (up and down) | `4.8 + 0.534 n1 W/S` (Figure A5) |
+| Vertical tail | `3.66 sqrt(n1 W/S)` below 47, `0.534 n1 W/S` above (Figure A5) |
+| Aileron | `0.466 n1 W/S` (Figure A6) |
+| Flap | `0.64 n1 W/S (Cn / 1.6)` (Figure A6) |
+| Tab | `0.78 n1 W/S (Cn / 0.80)` (Figure A6) |
+
+The 12 lb/ft2 floor is read from the graphs (digitised). `Cn` is the `cn` of the control surface (a flap falls back to `aero.cn_flap`); without it the
+value the figure is drawn for is used. For an elevator or rudder the chord ratio `E` is the mean chord aft of the hinge over the mean chord (area over span) of the
+parent surface, and ALDER lists the parabolic loading of A23.11(c)(1)(v) (three times `w` at the control leading edge, load `w S`, centre of pressure
+a quarter of the control chord aft of the hinge) and the Figure A7 distribution with the centre of pressure at 0 and at 0.5 of the chord
+(A23.11(c)(1)(iii)): `P2 = 2 w (3 d' + E - 1)` at the control leading edge, giving a load `P2 S / 2` and a hinge moment `P2 S c / 6` per piece. In the
+acrobatic category the 50 percent other-side elevator load of A23.11(c)(2) is added. Aileron, flap and tab loads are given as `w S`; their hinge moments need
+Table 2 of the appendix, which A23.11 cites but the 2017 edition does not print, so ALDER does not compute them. When the airplane does not meet A23.1 the
+command says which criterion fails and skips this section. The criteria ALDER cannot check (tail volume coefficient, wing nearer the CG than the tail,
+symmetrical tail airfoils, unconventional arrangements) are named in the output.
+
 ## Rolling conditions (14 CFR 23.349)
 
 `alder roll <contract>` takes the wing loads at condition A and applies 100 % of the semispan airload on one
