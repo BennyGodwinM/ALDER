@@ -140,6 +140,7 @@ Nothing removed yet.
 | 2026-12-16 | Schema 0.7 recorded under CR-06 | 23.371 gyroscopic loads need the propeller polar inertia, maximum continuous rpm and rotation sense, which only the designer knows |
 | 2026-12-16 | Schema 0.8 recorded under CR-06 | 25.349(a) rolling manoeuvres need the aileron span, stop deflection, rolling-moment effectiveness and roll damping, which only the designer knows |
 | 2026-12-16 | Schema 0.10 recorded under CR-06 | 25.341 discrete gust needs the maximum landing mass and maximum zero fuel mass for the flight profile alleviation factor, which only the designer knows |
+| 2026-12-17 | Schema 0.12 recorded under CR-06 | 25.361(b) APU torque cases need an `apu` propulsor kind, and the 25.371 / 23.371 gyroscopic loads of yaw, roll, gust and landing manoeuvres need the angular velocities, which no regulation prints and only the designer's simulation gives |
 | 2026-12-14 | Schema 0.6 recorded under CR-06 | 23.345(d) local flap loads need the flap area in the slipstream and the flap normal-force coefficient, which only the designer knows |
 | 2026-12-15 | AL-07 note: Part 25 roll, engine torque and engine side load | PRs 62, 63 and 64 merged on 2026-12-14; the remaining Part 25 cases are listed so the status is not read as complete for every case |
 | 2026-12-15 | ORN-1 and ORN-2 set from proposed to in progress | ORION `develop` now has `orion export-alder` and sectional loads (commit 9a25678); read in source only, so not complete |
