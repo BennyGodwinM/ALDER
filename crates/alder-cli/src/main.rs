@@ -1585,7 +1585,7 @@ fn main() {
     }
 }
 
-/// `alder plugin new <id> [--dir <folder>]` and `alder plugin validate <folder>`.
+/// `alder plugin new|validate|test|pack|install`.
 fn plugin_cmd(args: &[String]) -> i32 {
     use alder_plugin::{load_dir, scaffold::scaffold, validate, Severity};
     match args.first().map(String::as_str) {
@@ -1639,8 +1639,115 @@ fn plugin_cmd(args: &[String]) -> i32 {
             }
             0
         }
+        Some("test") => {
+            let Some(dir) = args.get(1) else {
+                usage_error("plugin test needs a plugin folder")
+            };
+            let pl = load_dir(std::path::Path::new(dir));
+            if let Some((p, m, a)) = pl.read_errors.first() {
+                eprintln!("Error: {p}: {m}. {a}");
+                return 1;
+            }
+            let results = alder_plugin::validate::test_results(&pl);
+            if results.is_empty() {
+                eprintln!("Error: the plugin has no golden tests. Add [[test]] entries in tests/.");
+                return 1;
+            }
+            let mut failed = 0;
+            for r in &results {
+                let ok = r.passed();
+                failed += usize::from(!ok);
+                let got = match &r.got {
+                    Ok(true) => "pass".to_string(),
+                    Ok(false) => "fail".to_string(),
+                    Err(e) => format!("error: {e}"),
+                };
+                println!(
+                    "{} check {} expects {}, got {got}",
+                    if ok { "ok  " } else { "FAIL" },
+                    r.check,
+                    r.expect
+                );
+            }
+            println!(
+                "{} of {} golden tests passed",
+                results.len() - failed,
+                results.len()
+            );
+            i32::from(failed > 0)
+        }
+        Some("pack") => {
+            let Some(dir) = args.get(1) else {
+                usage_error("plugin pack needs a plugin folder")
+            };
+            let out = match args.get(2).map(String::as_str) {
+                Some("--out") => args
+                    .get(3)
+                    .unwrap_or_else(|| usage_error("--out needs a folder"))
+                    .clone(),
+                Some(x) => usage_error(&format!("unknown argument '{x}'")),
+                None => ".".into(),
+            };
+            match alder_plugin::package::pack(std::path::Path::new(dir), std::path::Path::new(&out))
+            {
+                Ok((file, info)) => {
+                    println!("{}", file.display());
+                    eprintln!(
+                        "Packed {} {} ({} files). Content sha256 {} (pin it as 'sha256' in [[plugins]]).",
+                        info.id,
+                        info.version,
+                        info.files.len(),
+                        info.sha256
+                    );
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Some("install") => {
+            let Some(file) = args.get(1) else {
+                usage_error("plugin install needs a .alderplugin file")
+            };
+            let to = match args.get(2).map(String::as_str) {
+                Some("--to") => args
+                    .get(3)
+                    .unwrap_or_else(|| usage_error("--to needs a folder"))
+                    .clone(),
+                Some(x) => usage_error(&format!("unknown argument '{x}'")),
+                None => {
+                    match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+                        Some(h) => std::path::Path::new(&h)
+                            .join(".alder")
+                            .join("plugins")
+                            .display()
+                            .to_string(),
+                        None => usage_error("cannot find your home folder; pass --to <folder>"),
+                    }
+                }
+            };
+            match alder_plugin::package::install(
+                std::path::Path::new(file),
+                std::path::Path::new(&to),
+            ) {
+                Ok((dest, info)) => {
+                    println!("{}", dest.display());
+                    eprintln!(
+                        "Installed {} {} (content sha256 {}).",
+                        info.id, info.version, info.sha256
+                    );
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
         Some(x) => usage_error(&format!("unknown plugin command '{x}'")),
-        None => usage_error("plugin needs a command: new or validate"),
+        None => usage_error("plugin needs a command: new, validate, test, pack or install"),
     }
 }
 

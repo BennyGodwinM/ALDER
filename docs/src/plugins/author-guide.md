@@ -4,8 +4,8 @@
 > (schema, citations, ids, ranges, load case references, expression parsing and unit checks,
 > golden tests evaluated, compatibility, content hash), and `alder vn` / `alder loads` use a
 > plugin envelope (`cert_basis = "plugin"`). Reports carry a "Plugins used" table (id, version, hash, source documents, trust, licence)
-> and the not-verified statement. Not yet: plugin load cases, factors, `pack`, `install`,
-> signing, compute modules. See [the design](design.md).
+> and the not-verified statement. `alder plugin test`, `pack` and `install` work. Not yet: plugin load cases, factors, signing,
+> compute modules. See [the design](design.md).
 > The worked example in `examples/plugins/example-spec/` passes the validator. The
 > example is **fictional**: the standard "EX-STR-001" and its numbers do not exist.
 
@@ -77,13 +77,22 @@ available by name.
 Every check needs one passing and one failing case in `tests/` (see the example). Each test gives input values in the unit of the name (aircraft inputs and parameters; parameters left out take their default), and the validator evaluates the check and fails if the result differs from `expect`. Run:
 
     alder plugin validate .
+    alder plugin test .          # prints every golden test: ok / FAIL
 
 ## 8. Package and share
 
-    alder plugin pack .       # produces com.mycompany.str-001-1.0.0.alderplugin and its sha256
+    alder plugin pack . --out dist    # dist/com.mycompany.str-001-1.0.0.alderplugin
 
-Share the file inside your company. To install: `alder plugin install <file>`, or import it in
-the plugin manager on desktop, iPad, or web. Sign it with `--key` so colleagues see who made it.
+`pack` refuses a plugin that does not validate, writes the same bytes every time, and prints the
+content sha256 to pin in projects. Share the file inside your company. A colleague installs it:
+
+    alder plugin install com.mycompany.str-001-1.0.0.alderplugin   # into ~/.alder/plugins
+    alder plugin install file.alderplugin --to <folder>             # or a project/organisation folder
+
+`install` treats the package as untrusted: it limits size and file count, rejects paths that
+leave the folder and links, validates the plugin before putting it in place, and never replaces
+an installed version. The plugin manager on desktop, iPad and web will do the same. Signing
+(so colleagues see who made it) comes later.
 
 ## 8b. Use it in a project
 

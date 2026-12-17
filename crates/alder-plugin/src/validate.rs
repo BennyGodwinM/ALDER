@@ -494,6 +494,43 @@ fn run_test(
     }
 }
 
+/// One golden test and its outcome.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TestResult {
+    pub check: String,
+    pub expect: String,
+    /// The check's value with the test inputs, or why it could not be evaluated.
+    pub got: Result<bool, String>,
+}
+
+impl TestResult {
+    pub fn passed(&self) -> bool {
+        self.got == Ok(self.expect == "pass")
+    }
+}
+
+/// Evaluate every golden test of a loaded plugin.
+pub fn test_results(pl: &Plugin) -> Vec<TestResult> {
+    let mut units: BTreeMap<String, String> = INPUTS
+        .iter()
+        .map(|(k, u)| (k.to_string(), u.to_string()))
+        .collect();
+    for p in &pl.parameters {
+        units.insert(p.id.clone(), p.unit.clone());
+    }
+    pl.tests
+        .iter()
+        .map(|t| TestResult {
+            check: t.check.clone(),
+            expect: t.expect.clone(),
+            got: match pl.checks.iter().find(|c| c.id == t.check) {
+                Some(c) => run_test(pl, &units, c, &t.inputs),
+                None => Err(format!("unknown check '{}'", t.check)),
+            },
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

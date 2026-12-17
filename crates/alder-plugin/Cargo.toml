@@ -15,6 +15,7 @@ alder-core = { path = "../alder-core" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 alder-report = { path = "../alder-report" }
