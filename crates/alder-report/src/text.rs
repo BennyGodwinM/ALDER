@@ -86,11 +86,11 @@ pub fn html(r: &Report) -> String {
     let c = &r.cover;
     let mut o = format!(
         "<!doctype html><meta charset='utf-8'><title>{}</title><style>\
-body{{font:14px/1.5 Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 14px;color:#1f2937}}\
-h1{{color:#1f3a5f;font-size:28px;margin:6px 0}}h2{{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#1f3a5f;border-bottom:1px solid #d1d5db;margin:28px 0 8px;padding-bottom:3px}}h3{{font-size:14px;margin:16px 0 4px}}\
-table{{border-collapse:collapse;margin:6px 0 14px;font-size:12px;width:100%}}th{{background:#f6f7f9;color:#1f3a5f;text-align:left}}td,th{{border:1px solid #d1d5db;padding:3px 6px;vertical-align:top;overflow-wrap:anywhere}}\
-.cap{{font-size:12px;color:#4b5563;margin:10px 0 2px}}.pend{{background:#fff8eb;border:1px dashed #b45309;padding:8px;color:#7a4a05;font-size:13px}}\
-pre{{background:#f6f7f9;border:1px solid #d1d5db;padding:8px;overflow:auto;font-size:11px}}.m{{color:#6b7280}}svg{{max-width:100%;height:auto}}</style>\n",
+body{{font:14px/1.5 Inter,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 14px;color:#11151b}}\
+h1{{color:#1f5fd6;font-size:28px;margin:6px 0}}h2{{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#1f5fd6;border-bottom:1px solid #d8dee7;margin:28px 0 8px;padding-bottom:3px}}h3{{font-size:14px;margin:16px 0 4px}}\
+table{{border-collapse:collapse;margin:6px 0 14px;font-size:12px;width:100%}}th{{background:#eef3fc;color:#1f5fd6;text-align:left}}td,th{{border:1px solid #d8dee7;padding:3px 6px;vertical-align:top;overflow-wrap:anywhere}}\
+.cap{{font-size:12px;color:#56606e;margin:10px 0 2px}}.pend{{background:#fff8eb;border:1px dashed #b45309;padding:8px;color:#7a4a05;font-size:13px}}\
+pre{{background:#eef3fc;border:1px solid #d8dee7;padding:8px;overflow:auto;font-size:11px}}.m{{color:#56606e}}svg{{max-width:100%;height:auto}}</style>\n",
         esc(&c.title)
     );
     o.push_str(&format!(
