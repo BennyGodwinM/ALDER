@@ -368,6 +368,70 @@ pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
     Peaks { max: mx, min: mn }
 }
 
+/// Squared magnitude of the frequency response of every output to a sinusoidal gust of angular
+/// frequency `omega` (rad/s): `|c (i omega I - A)^-1 b + d|^2`. The complex system is solved as a
+/// real one of twice the size with partial pivoting.
+pub fn gain_squared(model: &Model, omega: f64) -> Vec<f64> {
+    let nx = model.nx();
+    let d = 2 * nx;
+    // [[-A, -w I], [w I, -A]] [xr; xi] = [b; 0]
+    let mut m = vec![0.0; d * d];
+    let mut rhs = vec![0.0; d];
+    for i in 0..nx {
+        for j in 0..nx {
+            m[i * d + j] = -model.a[i * nx + j];
+            m[(nx + i) * d + nx + j] = -model.a[i * nx + j];
+        }
+        m[i * d + nx + i] = -omega;
+        m[(nx + i) * d + i] = omega;
+        rhs[i] = model.b[i];
+    }
+    // Gaussian elimination with partial pivoting.
+    for col in 0..d {
+        let piv = (col..d)
+            .max_by(|&a, &b| m[a * d + col].abs().total_cmp(&m[b * d + col].abs()))
+            .expect("non-empty");
+        if piv != col {
+            for j in 0..d {
+                m.swap(col * d + j, piv * d + j);
+            }
+            rhs.swap(col, piv);
+        }
+        let p = m[col * d + col];
+        for r in col + 1..d {
+            let f = m[r * d + col] / p;
+            if f != 0.0 {
+                for j in col..d {
+                    m[r * d + j] -= f * m[col * d + j];
+                }
+                rhs[r] -= f * rhs[col];
+            }
+        }
+    }
+    let mut x = vec![0.0; d];
+    for i in (0..d).rev() {
+        let mut v = rhs[i];
+        for j in i + 1..d {
+            v -= m[i * d + j] * x[j];
+        }
+        x[i] = v / m[i * d + i];
+    }
+    model
+        .outputs
+        .iter()
+        .map(|o| {
+            let re: f64 =
+                o.c.iter()
+                    .zip(x[..nx].iter())
+                    .map(|(c, x)| c * x)
+                    .sum::<f64>()
+                    + o.d;
+            let im: f64 = o.c.iter().zip(x[nx..].iter()).map(|(c, x)| c * x).sum();
+            re * re + im * im
+        })
+        .collect()
+}
+
 /// Critical response of one load quantity over the gradient distances of 25.341(a)(3).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChannelResult {
@@ -592,10 +656,11 @@ mod tests {
         let phi: Vec<f64> = (0..STRIPS)
             .map(|k| {
                 let e = (k as f64 + 0.5) / STRIPS as f64;
-                e * e - 1.0 / 3.0 // integral over 0..1 is 0: no lift-weighted heave content for a uniform chord
+                e * e // tip-weighted: couples to the gust and to heave through the strip lift
             })
             .collect();
         let md = mode(4.0, 700.0, phi.clone());
+        let rigid_only = respond(&build(&base(Vec::new(), false)), 9.0, 150.0, 140.0).max[0];
         let inp = base(vec![md.clone()], false);
         let model = build(&inp);
         let (h_ft, uds) = (140.0, 9.0);
@@ -647,6 +712,11 @@ mod tests {
             best = best.max(f(t + dt, x)[2] / G0);
         }
         close(pk.max[0], best, 2e-3 * best);
+        // and the mode does change the heave response (the test is not degenerate)
+        assert!(
+            (best - rigid_only).abs() > 1e-3 * best,
+            "{best} {rigid_only}"
+        );
     }
 
     #[test]

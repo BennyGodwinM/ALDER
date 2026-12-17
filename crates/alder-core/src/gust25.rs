@@ -241,6 +241,8 @@ pub struct GustResult {
     pub clause_set: String,
     /// Modal strip-model results (empty when the contract has no `[[flexible]]`).
     pub dynamic: Vec<DynRow>,
+    /// Dynamic cases, kept only for `alder turbulence` (see [`compute_with_cases`]).
+    pub(crate) cases: Vec<DynCase>,
     /// `Fg` at sea level; 1.0 when the data for it are missing.
     pub fg_sea_level: f64,
     pub zmo_m: f64,
@@ -298,35 +300,68 @@ fn wing_mass_per_strip(
     any.then_some(out)
 }
 
-/// Dynamic gust rows for every condition and speed point when the contract has `[[flexible]]`.
-#[allow(clippy::too_many_arguments)]
-fn dynamic_rows(
-    c: &Contract,
-    vn: &crate::vn::VnResult,
-    conds: &[crate::loading::Condition],
-    alts: &[f64],
-    fg0: f64,
-    zmo_ft: f64,
-    issues: &mut Vec<Issue>,
-    assumptions: &mut Vec<String>,
-) -> Vec<DynRow> {
-    let mut rows = Vec::new();
+/// One altitude of a [`DynCase`]: the flight condition and the model inputs.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DynAlt {
+    pub altitude_m: f64,
+    /// Reference gust velocity of the speed point (ft/s EAS), halved at VD (25.341(a)(5)).
+    pub uref_fps: f64,
+    pub fg: f64,
+    /// Density ratio.
+    pub sigma: f64,
+    pub v_tas_ms: f64,
+    /// With the elastic modes (when the contract has any for the condition).
+    pub inputs: DynInputs,
+}
+
+/// A loading condition at one speed point with the dynamic model at every altitude.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DynCase {
+    pub condition: String,
+    pub mass_kg: f64,
+    /// "B", "C", "D", or "CD" (halfway between VC and VD, turbulence only).
+    pub label: String,
+    pub v_eas_ms: f64,
+    pub source: String,
+    pub altitudes: Vec<DynAlt>,
+}
+
+/// Everything that fixes the dynamic cases besides the contract.
+pub(crate) struct DynSetup<'a> {
+    pub vn: &'a crate::vn::VnResult,
+    pub conds: &'a [crate::loading::Condition],
+    pub alts: &'a [f64],
+    pub fg0: f64,
+    pub zmo_ft: f64,
+    /// Add the point halfway between VC and VD.
+    pub mid_cd: bool,
+    /// Analyse a rigid airplane when the contract has no modes for a condition.
+    pub rigid_if_no_modes: bool,
+}
+
+/// Build the dynamic cases (one per condition and speed point).
+pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) -> Vec<DynCase> {
+    let mut out = Vec::new();
     let aero = c.aero.as_ref().expect("vn25 checked aero");
     let mut warned_mass = false;
-    for (diag, cond) in vn.diagrams.iter().zip(conds.iter()) {
-        let Some(fm) = modes_for(c, &cond.name) else {
+    for (diag, cond) in st.vn.diagrams.iter().zip(st.conds.iter()) {
+        let fm = modes_for(c, &cond.name);
+        if fm.is_none() && !st.rigid_if_no_modes {
             issues.push(warn(
                 "flexible",
-                format!("no modes for condition '{}'; its dynamic gust analysis is skipped", cond.name),
+                format!(
+                    "no modes for condition '{}'; its dynamic gust analysis is skipped",
+                    cond.name
+                ),
                 "Add a [[flexible]] entry with condition = \"<name>\", or one without `condition` to use for every condition.",
             ));
             continue;
-        };
-        let wing = match &fm.surface {
+        }
+        let wing = match fm.and_then(|f| f.surface.as_ref()) {
             Some(n) => c.surfaces.iter().find(|s| &s.name == n),
             None => c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing),
         }
-        .expect("validated: the modes' surface exists");
+        .expect("a wing exists (validated for modes, required by the Part 25 V-n)");
         let pf = Planform {
             area_m2: wing.area_m2,
             span_m: wing.span_m,
@@ -342,92 +377,167 @@ fn dynamic_rows(
             ));
         }
         let modes: Vec<ModeData> = fm
-            .modes
-            .iter()
-            .map(|m| ModeData {
-                name: m.name.clone(),
-                frequency_hz: m.frequency_hz,
-                damping_ratio: m.damping_ratio.unwrap_or(0.02),
-                generalised_mass_kg: m.generalised_mass_kg,
-                phi: gustdyn::shape_at_strips(&m.eta, &m.phi),
+            .map(|f| {
+                f.modes
+                    .iter()
+                    .map(|m| ModeData {
+                        name: m.name.clone(),
+                        frequency_hz: m.frequency_hz,
+                        damping_ratio: m.damping_ratio.unwrap_or(0.02),
+                        generalised_mass_kg: m.generalised_mass_kg,
+                        phi: gustdyn::shape_at_strips(&m.eta, &m.phi),
+                    })
+                    .collect()
             })
-            .collect();
-        for (label, prefix, scale) in [("B", "B+", 1.0), ("C", "C+", 1.0), ("D", "D+", 0.5)] {
-            let Some(p) = diag
-                .points
+            .unwrap_or_default();
+        let source = fm
+            .map(|f| f.source.clone())
+            .unwrap_or_else(|| "none (rigid airplane)".to_string());
+        let find = |prefix: &str| {
+            diag.points
                 .iter()
                 .find(|p| p.label == prefix && p.kind == PointKind::Gust)
-            else {
-                continue;
-            };
-            let mut best: Vec<Option<DynChannel>> = Vec::new();
-            for &h in alts {
-                let iso = isa(h);
-                let sigma = iso.density_kgm3 / crate::atmosphere::RHO0;
-                let v_tas = p.v_eas_ms / sigma.sqrt();
-                let uref = uref_fps(m_to_ft(h)) * scale;
-                let fg = fg_at(fg0, m_to_ft(h), zmo_ft);
-                let base = DynInputs {
-                    mass_kg: cond.mass_kg,
-                    planform: pf.clone(),
-                    a_per_rad: aero.cl_alpha_per_rad,
-                    rho_kgm3: iso.density_kgm3,
-                    v_tas_ms: v_tas,
-                    wing_mass_per_strip_kg: wm.clone(),
-                    modes: modes.clone(),
-                };
-                let flex = gustdyn::tune(&gustdyn::build(&base), v_tas, uref, fg, sigma, uds_fps);
-                let rigid_in = DynInputs {
-                    modes: Vec::new(),
-                    ..base
-                };
-                let rigid =
-                    gustdyn::tune(&gustdyn::build(&rigid_in), v_tas, uref, fg, sigma, uds_fps);
-                if best.is_empty() {
-                    best = vec![None; flex.len()];
-                }
-                for (i, (f, r)) in flex.into_iter().zip(rigid).enumerate() {
-                    if best[i]
-                        .as_ref()
-                        .is_none_or(|b| f.peak() > b.flexible.peak())
-                    {
-                        best[i] = Some(DynChannel {
-                            altitude_m: h,
-                            uref_fps: uref,
-                            fg,
-                            flexible: f,
-                            rigid: r,
-                        });
-                    }
-                }
+        };
+        let mut points: Vec<(&str, f64, f64)> = Vec::new();
+        for (label, prefix, scale) in [("B", "B+", 1.0), ("C", "C+", 1.0), ("D", "D+", 0.5)] {
+            if let Some(p) = find(prefix) {
+                points.push((label, p.v_eas_ms, scale));
             }
-            rows.push(DynRow {
+        }
+        if st.mid_cd {
+            if let (Some(pc), Some(pd)) = (find("C+"), find("D+")) {
+                points.push(("CD", 0.5 * (pc.v_eas_ms + pd.v_eas_ms), 0.75));
+            }
+        }
+        for (label, v_eas, scale) in points {
+            let altitudes = st
+                .alts
+                .iter()
+                .map(|&h| {
+                    let iso = isa(h);
+                    let sigma = iso.density_kgm3 / crate::atmosphere::RHO0;
+                    let v_tas = v_eas / sigma.sqrt();
+                    DynAlt {
+                        altitude_m: h,
+                        uref_fps: uref_fps(m_to_ft(h)) * scale,
+                        fg: fg_at(st.fg0, m_to_ft(h), st.zmo_ft),
+                        sigma,
+                        v_tas_ms: v_tas,
+                        inputs: DynInputs {
+                            mass_kg: cond.mass_kg,
+                            planform: pf.clone(),
+                            a_per_rad: aero.cl_alpha_per_rad,
+                            rho_kgm3: iso.density_kgm3,
+                            v_tas_ms: v_tas,
+                            wing_mass_per_strip_kg: wm.clone(),
+                            modes: modes.clone(),
+                        },
+                    }
+                })
+                .collect();
+            out.push(DynCase {
                 condition: cond.name.clone(),
                 mass_kg: cond.mass_kg,
                 label: label.into(),
-                v_eas_ms: p.v_eas_ms,
-                source: fm.source.clone(),
-                channels: best.into_iter().flatten().collect(),
+                v_eas_ms: v_eas,
+                source: source.clone(),
+                altitudes,
             });
         }
     }
-    if !rows.is_empty() {
-        assumptions.push("Dynamic analysis: modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, quasi-steady strip lift with the whole-airplane lift-curve slope spread in proportion to chord, gust applied simultaneously along the span, constant speed. Gradient distance scanned from 30 to 350 ft for each load quantity (5 ft steps, then 1 ft around the maximum). Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
-        assumptions.push("Dynamic analysis NOT modelled: unsteady aerodynamics (lift lag), gust penetration delay along the wing and the tail, rigid pitch, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341(a)(1) requires unsteady aerodynamics and all significant degrees of freedom, so this is a quasi-steady wing-only analysis, not a compliance method.".into());
-        if c.flexible
-            .iter()
-            .any(|m| m.modes.iter().any(|k| k.damping_ratio.is_none()))
-        {
-            assumptions.push(
-                "Mode damping not given for some modes: 0.02 of critical assumed (estimated)."
-                    .into(),
+    out
+}
+
+/// Notes shared by the dynamic analyses.
+pub(crate) fn dynamic_notes(c: &Contract, assumptions: &mut Vec<String>) {
+    assumptions.push("Dynamic analysis: modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, quasi-steady strip lift with the whole-airplane lift-curve slope spread in proportion to chord, gust applied simultaneously along the span, constant speed. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
+    assumptions.push("Dynamic analysis NOT modelled: unsteady aerodynamics (lift lag), gust penetration delay along the wing and the tail, rigid pitch, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341(a)(1) and (b) require unsteady aerodynamics and all significant degrees of freedom, so this is a quasi-steady wing-only analysis, not a compliance method.".into());
+    if c.flexible
+        .iter()
+        .any(|m| m.modes.iter().any(|k| k.damping_ratio.is_none()))
+    {
+        assumptions.push(
+            "Mode damping not given for some modes: 0.02 of critical assumed (estimated).".into(),
+        );
+    }
+}
+
+/// Dynamic gust rows of already built cases (for `alder turbulence`).
+pub(crate) fn dynamic_rows_for(c: &Contract, cases: &[DynCase]) -> Vec<DynRow> {
+    dynamic_rows(c, cases, &mut Vec::new())
+}
+
+/// Dynamic gust rows for every condition and speed point when the contract has `[[flexible]]`.
+fn dynamic_rows(c: &Contract, cases: &[DynCase], assumptions: &mut Vec<String>) -> Vec<DynRow> {
+    let mut rows = Vec::new();
+    for case in cases.iter().filter(|k| k.label != "CD") {
+        let mut best: Vec<Option<DynChannel>> = Vec::new();
+        for alt in &case.altitudes {
+            let flex = gustdyn::tune(
+                &gustdyn::build(&alt.inputs),
+                alt.v_tas_ms,
+                alt.uref_fps,
+                alt.fg,
+                alt.sigma,
+                uds_fps,
             );
+            let rigid_in = DynInputs {
+                modes: Vec::new(),
+                ..alt.inputs.clone()
+            };
+            let rigid = gustdyn::tune(
+                &gustdyn::build(&rigid_in),
+                alt.v_tas_ms,
+                alt.uref_fps,
+                alt.fg,
+                alt.sigma,
+                uds_fps,
+            );
+            if best.is_empty() {
+                best = vec![None; flex.len()];
+            }
+            for (i, (f, r)) in flex.into_iter().zip(rigid).enumerate() {
+                if best[i]
+                    .as_ref()
+                    .is_none_or(|b| f.peak() > b.flexible.peak())
+                {
+                    best[i] = Some(DynChannel {
+                        altitude_m: alt.altitude_m,
+                        uref_fps: alt.uref_fps,
+                        fg: alt.fg,
+                        flexible: f,
+                        rigid: r,
+                    });
+                }
+            }
         }
+        rows.push(DynRow {
+            condition: case.condition.clone(),
+            mass_kg: case.mass_kg,
+            label: case.label.clone(),
+            v_eas_ms: case.v_eas_ms,
+            source: case.source.clone(),
+            channels: best.into_iter().flatten().collect(),
+        });
+    }
+    if !rows.is_empty() {
+        assumptions.push("Gradient distance scanned from 30 to 350 ft for each load quantity (5 ft steps, then 1 ft around the maximum); evaluated at sea level, the design altitude and Zmo.".into());
+        dynamic_notes(c, assumptions);
     }
     rows
 }
 
 pub fn compute(c: &Contract) -> Result<GustResult, Vec<Issue>> {
+    compute_inner(c, false)
+}
+
+/// As [`compute`], but also builds the dynamic cases for a rigid airplane when the contract has no
+/// modes and the point halfway between VC and VD (used by the continuous turbulence analysis).
+pub(crate) fn compute_with_cases(c: &Contract) -> Result<GustResult, Vec<Issue>> {
+    compute_inner(c, true)
+}
+
+fn compute_inner(c: &Contract, keep_cases: bool) -> Result<GustResult, Vec<Issue>> {
     // The V-n diagram supplies the speeds (VB, VC, VD) and the preliminary points to compare with.
     let vn = crate::vn25::compute(c)?;
     let aero = c.aero.as_ref().expect("vn25 checked aero");
@@ -549,23 +659,29 @@ pub fn compute(c: &Contract) -> Result<GustResult, Vec<Issue>> {
             rows.extend(best);
         }
     }
+    let cases = if c.flexible.is_empty() && !keep_cases {
+        Vec::new()
+    } else {
+        let st = DynSetup {
+            vn: &vn,
+            conds: &conds,
+            alts: &alts,
+            fg0,
+            zmo_ft,
+            mid_cd: keep_cases,
+            rigid_if_no_modes: keep_cases,
+        };
+        dyn_cases(c, &st, &mut issues)
+    };
     let dynamic = if c.flexible.is_empty() {
         Vec::new()
     } else {
-        dynamic_rows(
-            c,
-            &vn,
-            &conds,
-            &alts,
-            fg0,
-            zmo_ft,
-            &mut issues,
-            &mut assumptions,
-        )
+        dynamic_rows(c, &cases, &mut assumptions)
     };
     Ok(GustResult {
         clause_set: CLAUSE_SET.to_string(),
         dynamic,
+        cases,
         fg_sea_level: fg0,
         zmo_m,
         rows,
