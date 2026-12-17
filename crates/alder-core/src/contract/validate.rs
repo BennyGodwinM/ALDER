@@ -647,6 +647,89 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         }
     }
 
+    // Flexible modes (25.341 dynamic analysis).
+    for (i, m) in c.flexible.iter().enumerate() {
+        let p = format!("flexible[{i}]");
+        if m.source.trim().is_empty() {
+            v.err(
+                format!("{p}.source"),
+                "is empty",
+                "Name the model the modes come from (tool, model, revision); it is written into every result.",
+            );
+        }
+        let surf_name = m.surface.as_deref();
+        let surf = c.surfaces.iter().find(|s| match surf_name {
+            Some(n) => s.name == n,
+            None => s.kind == SurfaceKind::Wing,
+        });
+        if surf.is_none() {
+            v.err(
+                format!("{p}.surface"),
+                match surf_name {
+                    Some(n) => format!("no surface named '{n}'"),
+                    None => "the contract has no wing to put the modes on".to_string(),
+                },
+                "Name one of the surfaces, or add the wing to [[surfaces]].",
+            );
+        }
+        if let Some(sf) = surf {
+            if sf.kind != SurfaceKind::Wing {
+                v.err(
+                    format!("{p}.surface"),
+                    format!("'{}' is not a wing; only wing modes are supported", sf.name),
+                    "Tabulate the modes on the wing surface.",
+                );
+            }
+        }
+        if m.modes.is_empty() {
+            v.err(
+                format!("{p}.modes"),
+                "no modes",
+                "List at least one elastic mode, or remove the [[flexible]] entry to analyse a rigid airplane.",
+            );
+        }
+        for (j, k) in m.modes.iter().enumerate() {
+            let q = format!("{p}.modes[{j}]");
+            v.pos(&format!("{q}.frequency_hz"), k.frequency_hz, "Hz");
+            v.pos(
+                &format!("{q}.generalised_mass_kg"),
+                k.generalised_mass_kg,
+                "kg",
+            );
+            match k.damping_ratio {
+                Some(z) if !(z.is_finite() && (0.0..1.0).contains(&z)) => v.err(
+                    format!("{q}.damping_ratio"),
+                    format!("{z} is outside 0 to 1"),
+                    "Give the critical damping ratio, e.g. 0.02.",
+                ),
+                None => v.warn(
+                    format!("{q}.damping_ratio"),
+                    "absent: 0.02 is assumed",
+                    "Give the measured or analysed critical damping ratio; the assumed value is flagged estimated in results.",
+                ),
+                _ => {}
+            }
+            let ok_len = k.eta.len() == k.phi.len() && k.eta.len() >= 2;
+            if !ok_len {
+                v.err(
+                    format!("{q}.eta"),
+                    "eta and phi must have the same length, at least 2",
+                    "Tabulate the mode shape at two or more span stations.",
+                );
+            } else {
+                let mono = k.eta.windows(2).all(|w| w[1] > w[0]);
+                let range = k.eta.iter().all(|e| (0.0..=1.0).contains(e));
+                if !(mono && range) || k.eta.iter().chain(k.phi.iter()).any(|x| !x.is_finite()) {
+                    v.err(
+                        format!("{q}.eta"),
+                        "stations must be finite, strictly increasing and within 0 to 1 (fraction of semi-span)",
+                        "Give eta from the root (0) to the tip (1) and finite shape values.",
+                    );
+                }
+            }
+        }
+    }
+
     // Provenance.
     if c.provenance.is_empty() {
         v.warn(

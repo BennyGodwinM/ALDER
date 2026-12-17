@@ -76,6 +76,58 @@ continuous turbulence (25.341(b)), lateral gusts and stability augmentation (25.
 modelled. Use the result to size a first envelope and to check a flexible-aircraft analysis. The V-n
 diagram, `alder loads` and the tail, roll and engine cases still use the preliminary points.
 
+### Dynamic gust on a flexible wing: `[[flexible]]`
+
+When the contract has one or more `[[flexible]]` entries, `alder gust` adds a second table: the
+dynamic response of a **modal strip model**, with the gradient distance of 25.341(a)(3) tuned
+separately for each load quantity. You supply the symmetric free-free elastic modes of a finite
+element normal-modes run for each loading condition (or one set without `condition` for all); the
+rigid heave mode is added by ALDER.
+
+```toml
+[[flexible]]
+source = "MSC Nastran SOL 103, wing-fuselage model rev C"
+condition = "full load"          # optional; omit to use for every condition
+
+[[flexible.modes]]
+name = "wing first bending"
+frequency_hz = 2.6
+damping_ratio = 0.02             # optional, 0.02 assumed and flagged estimated
+generalised_mass_kg = 650.0      # integral of phi^2 dm, with phi dimensionless
+eta = [0.0, 0.25, 0.5, 0.75, 1.0]   # span fraction, 0 root to 1 tip
+phi = [0.0, 0.06, 0.25, 0.56, 1.0]  # vertical shape, same on both wings
+```
+
+`examples/transport_far25_flexible.toml` is a synthetic example (the mode data are placeholders).
+Remove the rigid-body content from each mode (`integral phi dm = 0`) and use the same scaling for
+`phi` and `generalised_mass_kg`.
+
+The wing is cut into 40 strips. Each strip carries a quasi-steady lift `q c a (U - dz/dt)/V` per
+unit span, with the whole-airplane lift-curve slope `a` spread in proportion to the chord, so with no
+elastic mode the model is exactly the heave equation of the table above (a test checks this to 0.1 %).
+The gust is applied along the whole span at once and the equations of motion
+`M q'' + (C + B) q' + K q = g U` (modal mass, damping and stiffness, plus the aerodynamic damping and
+forcing of the strips) are stepped through the 1-cosine gust and the ringing after it with an exact
+matrix exponential. For every speed point (VB, VC, VD) and altitude (sea level, design altitude,
+Zmo) ALDER scans `H` from 30 to 350 ft and reports, for the governing altitude:
+
+| Quantity | Meaning |
+| --- | --- |
+| `n_cg` | load factor increment at the CG |
+| `root_shear`, `root_bending` | net shear and bending moment increment of one wing at the root: strip lift minus the inertia of the wing items that carry `spanwise` (wing structure, wing fuel); point masses on the wing are not included |
+
+Each quantity shows its own critical `H`, the largest up or down increment (the down gust is the mirror
+image, and the rebound after the gust is included), the same result without the elastic modes and the
+ratio of the two. Add the increment to the 1 g load (`P_L = P_L-1g +/- increment`, 25.341 for
+continuous turbulence uses the same form). Without a `spanwise` wing item the shear and bending
+are skipped with a warning.
+
+**Still not a 25.341 compliance method.** The model is quasi-steady (no lift lag, so unsteady
+aerodynamics, required by 25.341(a)(1), are missing), wing-only (no tail, rigid pitch, fuselage
+flexibility or antisymmetric modes) and has no gust penetration delay along the wing or stability
+augmentation (25.341(a)(7)). Continuous turbulence (25.341(b)) is not computed yet. Use it to see how
+much the flexibility of the wing changes the loads and to check a full aeroelastic model.
+
 ### What is not covered yet
 
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The

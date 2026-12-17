@@ -284,6 +284,90 @@
         }
       ]
     },
+    "ElasticMode": {
+      "additionalProperties": false,
+      "description": "One symmetric elastic mode: frequency, damping, generalised mass and the vertical shape along the\nsemi-span of the surface (the same on both sides). The shape is dimensionless (displacement per\nunit modal coordinate, which is in metres) and the generalised mass is `integral phi^2 dm`, so the\ntwo must use the same scaling. Rigid-body content must be removed: `integral phi dm = 0`.",
+      "properties": {
+        "damping_ratio": {
+          "description": "Critical damping ratio; absent means 0.02, flagged as an estimate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "eta": {
+          "description": "Span stations as fraction of semi-span, 0 at root, 1 at tip; strictly increasing.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "frequency_hz": {
+          "format": "double",
+          "type": "number"
+        },
+        "generalised_mass_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "phi": {
+          "description": "Dimensionless vertical mode shape at `eta`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "frequency_hz",
+        "generalised_mass_kg",
+        "eta",
+        "phi"
+      ],
+      "type": "object"
+    },
+    "FlexibleModel": {
+      "additionalProperties": false,
+      "description": "Free-free symmetric structural modes of the airplane for one loading condition, from a finite\nelement normal-modes run (e.g. Nastran SOL 103). The rigid heave mode is added by ALDER.",
+      "properties": {
+        "condition": {
+          "description": "Name of the loading condition the modes were computed for (a `mass.conditions` name or one of\nthe conditions ALDER builds from `mass.items`). Absent: the modes are used for every condition,\nwhich is only right when the mass distribution does not change.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "modes": {
+          "items": {
+            "$ref": "#/$defs/ElasticMode"
+          },
+          "type": "array"
+        },
+        "source": {
+          "description": "Where the modes come from (tool, model name and revision); written into every result.",
+          "type": "string"
+        },
+        "surface": {
+          "description": "Surface the mode shapes are tabulated on; absent means the (first) wing.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "modes"
+      ],
+      "type": "object"
+    },
     "Frame": {
       "additionalProperties": false,
       "properties": {
@@ -1241,6 +1325,13 @@
       },
       "type": "array"
     },
+    "flexible": {
+      "description": "Structural modes for the dynamic gust analysis of 25.341; without them `alder gust` treats the\nairplane as rigid. One entry per loading condition (or one without `condition` for all).",
+      "items": {
+        "$ref": "#/$defs/FlexibleModel"
+      },
+      "type": "array"
+    },
     "frame": {
       "$ref": "#/$defs/Frame",
       "default": {
@@ -1337,5 +1428,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.12"
+  "x-schema-version": "0.13"
 }
