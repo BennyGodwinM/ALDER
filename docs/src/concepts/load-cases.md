@@ -133,6 +133,36 @@ wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) an
 delay along the wing or stability augmentation (25.341(a)(7)). Use it to see how much the flexibility of the
 wing changes the loads and to check a full aeroelastic model.
 
+### Lateral gust on the vertical tail: `alder gust --lateral`
+
+    alder gust examples/transport_far25_lateral.toml --lateral --json out/gust-lateral.json
+
+25.341(a) assumes "symmetrical vertical and lateral gusts in level flight" (printed p. 428). The lateral
+gust has the same 1-cosine shape, gradient distances (30 to 350 ft), `Uds = Uref Fg (H/350)^(1/6)`,
+`Uref` (half at VD) and `Fg` as the vertical one, so ALDER reuses them. The airplane is a rigid body with two
+degrees of freedom, sway and yaw, at constant speed. The vertical tail is cut into ten strips over its
+height; a strip at distance `l` ahead of the CG sees the lateral flow `U - y' - l psi' + V psi`, so the yaw
+motion gives the weathercock stiffness and the damping of the tail. The lift of the fin lags behind as the
+Wagner and Kuessner indicial functions of AC 25.341-1 para 7.4.2 (as for the wing; `--quasi-steady` turns the
+lag and the delay off), and the gust reaches the fin later than the nose or the body by the time to fly the distance
+between them (AC 25.341-1 para 7.4.3). Per loading condition and at VB, VC and VD, ALDER reports at the governing altitude and the critical
+`H`: the lateral load factor at the CG, the yaw acceleration, the net side force (shear) and bending moment at
+the fin root, with the inertia of the fin mass items that have a `spanwise` range on the fin, and the aerodynamic torque about
+the elastic axis. The load is the increment over level flight (the lateral 1 g load is zero) and the opposite
+gust gives the mirror image. The quasi-steady, simultaneous-gust result is shown next to it as a ratio.
+
+The data beyond the planform are in `[directional]` (contract 0.16, all optional): the yaw inertia `izz_kgm2`
+(otherwise summed from the mass items, which under-estimates it, with a warning), the dynamic pressure ratio and
+sidewash factor at the fin (default 1.0, flagged), and the side-force slope and destabilising yaw-moment slope
+of the body without the fin. The fin lift-curve slope is the rudder's `cl_alpha_per_rad` or the Helmbold estimate.
+
+Checks: with the fin at the CG the sway response equals the closed-form heave response of the vertical gust
+to 0.2 %; sway and yaw match an independent RK4 integration of the two equations (shear and load factor within 0.3 %);
+a gust delay changes the phase and not the gain; the bending moment of a rectangular fin is the shear times half the height.
+**Still not a 25.341 compliance method.** There is no roll and no roll-yaw coupling, no fuselage or fin
+flexibility, the unsteady lift is two-dimensional, there is no rudder or stability augmentation, and the combined
+vertical and lateral (round-the-clock) gust of AC 25.341-1 para 6.2.3 is not computed.
+
 ### Continuous turbulence, 25.341(b): `alder turbulence`
 
     alder turbulence examples/transport_far25_flexible.toml --discrete --json out/turbulence.json

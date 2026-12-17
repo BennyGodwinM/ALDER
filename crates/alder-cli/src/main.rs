@@ -17,7 +17,7 @@ const USAGE: &str = "Usage:
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
   alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
-  alder gust <contract.toml|.json> [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]])
+  alder gust <contract.toml|.json> [--quasi-steady] [--lateral] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail)
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
@@ -891,12 +891,90 @@ fn turbulence_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn gust_lateral_cmd(
+    contract: &alder_core::contract::Contract,
+    quasi_steady: bool,
+    json_out: Option<String>,
+) -> i32 {
+    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
+        eprintln!("Error: alder gust --lateral applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
+        return 1;
+    }
+    let r = match if quasi_steady {
+        alder_core::gustlat::compute_quasi_steady(contract)
+    } else {
+        alder_core::gustlat::compute(contract)
+    } {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!("{}", r.clause_set);
+    println!(
+        "Fg at sea level {:.4} (Zmo {:.0} m); lateral gust on the vertical tail, sway and yaw model ({})",
+        r.fg_sea_level,
+        r.zmo_m,
+        if r.unsteady {
+            "indicial unsteady lift, gust delay"
+        } else {
+            "quasi-steady lift, simultaneous gust"
+        }
+    );
+    let mut last = String::new();
+    for d in &r.rows {
+        if d.condition != last {
+            println!(
+                "\n[{}] {:.0} kg, Izz {:.0} kg m2 (increments over level flight; the opposite gust is the mirror image)",
+                d.condition, d.mass_kg, d.izz_kgm2
+            );
+            println!("  pt  V_EAS  quantity        alt m   H ft   Uds ft/s  limit increment        quasi-steady H ft  quasi-steady    ratio");
+            last = d.condition.clone();
+        }
+        for ch in &d.channels {
+            println!(
+                "  {:<3} {:>5.1}  {:<12} {:>6.0} {:>6.1} {:>9.2} {:>10.4e} {:<7} {:>6.1} {:>16.4e} {:>8.3}",
+                d.label,
+                d.v_eas_ms,
+                ch.result.name,
+                ch.altitude_m,
+                ch.result.h_ft,
+                ch.result.uds_fps,
+                ch.result.peak(),
+                ch.result.unit,
+                ch.quasi_steady.h_ft,
+                ch.quasi_steady.peak(),
+                ch.result.peak() / ch.quasi_steady.peak()
+            );
+        }
+    }
+    println!();
+    for a in &r.assumptions {
+        println!("note: {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = std::fs::write(&out, alder_core::gustlat::to_json(&r)) {
+            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn gust_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("gust needs a contract file")
     };
     let mut json_out = None;
     let mut quasi_steady = false;
+    let mut lateral = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -909,6 +987,7 @@ fn gust_cmd(args: &[String]) -> i32 {
                 i += 1;
             }
             "--quasi-steady" => quasi_steady = true,
+            "--lateral" => lateral = true,
             other => usage_error(&format!("unknown argument '{other}'")),
         }
         i += 1;
@@ -922,6 +1001,9 @@ fn gust_cmd(args: &[String]) -> i32 {
     };
     if print_issues(&validate(&contract)) > 0 {
         return 1;
+    }
+    if lateral {
+        return gust_lateral_cmd(&contract, quasi_steady, json_out);
     }
     if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
         eprintln!("Error: alder gust applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
