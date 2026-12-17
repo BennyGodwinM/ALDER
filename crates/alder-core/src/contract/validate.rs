@@ -357,6 +357,69 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+    for (i, cs) in c.control_surfaces.iter().enumerate() {
+        let p = format!("control_surfaces[{i}]");
+        v.pos(&format!("{p}.area_m2"), cs.area_m2, "m2");
+        v.pos(&format!("{p}.mean_chord_m"), cs.mean_chord_m, "m");
+        if cs.count == 0 {
+            v.err(
+                format!("{p}.count"),
+                "must be at least 1",
+                "Give the number of identical pieces (2 for a left and a right aileron), or leave it out for 1.",
+            );
+        }
+        if let Some(m) = cs.mass_kg {
+            v.pos(&format!("{p}.mass_kg"), m, "kg");
+        }
+        if let Some(cn) = cs.cn {
+            v.pos(&format!("{p}.cn"), cn, "");
+        }
+        if c.control_surfaces[..i].iter().any(|o| o.name == cs.name) {
+            v.err(
+                format!("{p}.name"),
+                format!("'{}' is used twice", cs.name),
+                "Give each control surface its own name.",
+            );
+        }
+        match c.surfaces.iter().find(|x| x.name == cs.parent) {
+            None => v.err(
+                format!("{p}.parent"),
+                format!("no surface named '{}'", cs.parent),
+                "Use the name of an entry in [[surfaces]].",
+            ),
+            Some(par) => {
+                let ok = match cs.kind {
+                    ControlKind::Elevator => {
+                        matches!(par.kind, SurfaceKind::Htail | SurfaceKind::Canard)
+                    }
+                    ControlKind::Rudder => par.kind == SurfaceKind::Vtail,
+                    ControlKind::Aileron | ControlKind::Flap => par.kind == SurfaceKind::Wing,
+                    ControlKind::Tab => true,
+                };
+                if !ok {
+                    v.warn(
+                        format!("{p}.parent"),
+                        format!(
+                            "a {:?} is not usually hinged to the {:?} surface '{}'",
+                            cs.kind, par.kind, par.name
+                        ),
+                        "Check the parent name and the kind.",
+                    );
+                }
+                let piece_area = cs.area_m2 * cs.count.max(1) as f64;
+                if piece_area.is_finite() && piece_area > par.area_m2 {
+                    v.warn(
+                        format!("{p}.area_m2"),
+                        format!(
+                            "the control area {piece_area:.2} m2 exceeds the whole parent surface ({:.2} m2)",
+                            par.area_m2
+                        ),
+                        "Give the area of one piece aft of the hinge line in m2.",
+                    );
+                }
+            }
+        }
+    }
     if s.vs1_eas_ms > 150.0 || s.vd_eas_ms > 500.0 {
         v.warn(
             "speeds",

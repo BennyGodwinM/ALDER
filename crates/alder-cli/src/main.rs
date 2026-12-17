@@ -18,6 +18,7 @@ const USAGE: &str = "Usage:
   alder flaps <contract.toml|.json> [--json <out.json>]
   alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
   alder gust <contract.toml|.json> [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]])
+  alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -1433,6 +1434,125 @@ fn tail_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn controls_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("controls needs a contract file")
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let r = match alder_core::controls::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "Control surface and system loads, 14 CFR Part {} (limit; ultimate = limit x 1.5)",
+        r.part
+    );
+    if !r.ground_gust.is_empty() {
+        println!(
+            "\nGround gust hinge moments of one piece, {}.415 (system = 1.25 x hinge moment{})",
+            r.part,
+            if r.part == "25" {
+                ", dynamic = a further 1.6 (25.415(e))"
+            } else {
+                ""
+            }
+        );
+        println!("  surface        K      V m/s    q Pa   hinge N m  system N m  position");
+        for g in &r.ground_gust {
+            let dynamic = g
+                .system_dynamic_moment_nm
+                .map_or(String::new(), |d| format!("  dynamic {d:.1}"));
+            println!(
+                "  {:<12} {:>+6.2} {:>8.1} {:>7.0} {:>10.1} {:>11.1}  {}{}{}",
+                g.surface,
+                g.k,
+                g.v_ms,
+                g.q_pa,
+                g.hinge_moment_nm,
+                g.system_moment_nm,
+                g.position,
+                if g.either_sign {
+                    " (either direction)"
+                } else {
+                    ""
+                },
+                dynamic
+            );
+        }
+    }
+    if !r.hinge_parallel.is_empty() {
+        println!(
+            "\nInertia loads parallel to the hinge line of one piece, {}.393(b)",
+            r.part
+        );
+        for h in &r.hinge_parallel {
+            println!(
+                "  {:<12} K = {:>4.0}  W = {:>7.2} kg  force {:>9.0} N  (x{} pieces)",
+                h.surface, h.k, h.mass_kg, h.force_n, h.pieces
+            );
+        }
+    }
+    println!(
+        "\nLimit pilot forces, {}.397 (maximum factor {:.3} for {:.0} kg design mass); wheel rows are couple forces: torque = force x wheel diameter D (m)",
+        r.part, r.pilot_weight_factor, r.design_mass_kg
+    );
+    println!("  control                           max N    min N  dual max N");
+    for p in &r.pilot_forces {
+        let f = |x: Option<f64>| x.map_or("      -".to_string(), |v| format!("{v:>7.0}"));
+        println!(
+            "  {:<30} {:>8} {:>8} {:>10}",
+            p.control,
+            f(p.max_n),
+            f(p.min_n),
+            f(p.dual_max_n)
+        );
+    }
+    println!("\nNot modelled:");
+    for n in &r.not_modelled {
+        println!("  - {n}");
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::controls::to_json(&r)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn fuselage_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("fuselage needs a contract file")
@@ -1875,6 +1995,7 @@ fn main() {
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
+        Some("controls") => std::process::exit(controls_cmd(&args[1..])),
         Some("fuselage") => std::process::exit(fuselage_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("box") => std::process::exit(box_cmd(&args[1..])),

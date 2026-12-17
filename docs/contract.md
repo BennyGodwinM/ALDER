@@ -1,4 +1,4 @@
-# Input contract (v0.14)
+# Input contract (v0.15)
 
 # Input contract (v0.8)
 
@@ -21,7 +21,8 @@ StokesFOAM importers are optional and produce the same file. See `examples/light
 |---|---|
 | `[[angular_conditions]]` | optional: designer's pitch and yaw rates and load factor for the gyroscopic loads of 25.371 and 23.371 (0.12) |
 | `[[plugins]]` | optional: company plugins pinned by id, version and hash (0.11) |
-| `[wing_box]` | optional: two-spar wing box (materials, sections) for the preliminary margins of `alder box` (0.14) |
+| `[[control_surfaces]]` | optional: ailerons, elevators, rudders, flaps and tabs (area, mean chord and mass aft of the hinge line) for `alder controls` (0.14) |
+| `[wing_box]` | optional: two-spar wing box (materials, sections) for the preliminary margins of `alder box` (0.15) |
 | `[[flexible]]` | optional: symmetric elastic wing modes per loading condition for the dynamic gust of 25.341(a) (0.13) |
 | `[aircraft]` | name, category, certification basis and amendment, MTOW |
 | `[frame]` | origin and axes |
@@ -99,6 +100,10 @@ or unreadable, 2 bad invocation.
 - `[[flexible]]` (`source`, optional `condition` and `surface`, `modes[]`): the symmetric free-free elastic modes of the wing for one loading condition from a finite element normal-modes run. Each mode has `name`, `frequency_hz`, optional `damping_ratio` (0.015 assumed, per AC 25.341-1 para 7.3, flagged estimated), `generalised_mass_kg` (integral of phi^2 dm, phi dimensionless) and the vertical shape `eta` (span fractions, strictly increasing from the root) and `phi`. With it `alder gust` adds the dynamic discrete gust analysis of 25.341(a) on a modal strip model. See [Load cases](src/concepts/load-cases.md).
 
 ## Changes in 0.14 (additive)
+
+- `[[control_surfaces]]` (`name`, `kind` = `aileron`, `elevator`, `rudder`, `flap` or `tab`, `parent` = the name of the fixed surface it is hinged to, `area_m2` and `mean_chord_m` of ONE piece aft of the hinge line, optional `count` of identical pieces (default 1), optional `mass_kg` of one piece, optional `cn` normal-force coefficient): the movable surfaces for the ground-gust hinge moments, the inertia loads parallel to the hinge line and the control-system loads of `alder controls` (23.391-23.415, 25.391-25.415). See [Load cases](src/concepts/load-cases.md).
+
+## Changes in 0.15 (additive)
 
 - `[wing_box]` (`cap_material`, `skin_material`, `web_material`, optional `surface`, `sections[]`): an idealised two-spar box for the preliminary stress and margin check of `alder box`. Each section gives `eta`, `depth_m`, `width_m`, the upper and lower cap areas, the skin and web thicknesses and optionally `panel_width_m` and `rib_pitch_m`. The materials are names from `[structure].materials`. See [Wing box margins](src/box.md).
 - `structure.materials[]` gained the optional `compressive_yield_pa`, `shear_ultimate_pa` and `shear_yield_pa`.

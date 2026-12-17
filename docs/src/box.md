@@ -48,7 +48,7 @@ panel_width_m = 0.09                   # optional: skin panel width between stif
 rib_pitch_m = 0.30                     # optional: panel length and web panel length (default width_m)
 ```
 
-`[wing_box]` is part of contract 0.14 (additive). The materials block gained three optional strengths in 0.14.
+`[wing_box]` is part of contract 0.15 (additive). The materials block gained three optional strengths in 0.14.
 
 ## What is computed
 

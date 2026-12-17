@@ -23,6 +23,10 @@ pub struct Contract {
     /// Aileron data for the 25.349(a) rolling manoeuvres; without it they are reported as not computed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aileron: Option<Aileron>,
+    /// Movable control surfaces (ailerons, elevators, rudders, flaps, tabs) for the hinge moments and
+    /// control-system loads of `alder controls` (14 CFR 23.391-23.415 and 25.391-25.415).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub control_surfaces: Vec<ControlSurface>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aero: Option<Aero>,
     pub mass: Mass,
@@ -303,6 +307,51 @@ pub struct Rudder {
     /// an undamped response (factor 2, conservative).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yaw_damping_ratio: Option<f64>,
+}
+
+/// What a movable surface does. It selects the ground-gust hinge-moment factor of 14 CFR 23.415 and
+/// 25.415 and the average surface loading of Appendix A of Part 23.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlKind {
+    Aileron,
+    Elevator,
+    Rudder,
+    Flap,
+    Tab,
+}
+
+/// One movable control surface (or a set of identical pieces, such as a left and a right aileron).
+/// Areas and chords are those aft of the hinge line, which is what 23.415 and 25.415 use.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ControlSurface {
+    pub name: String,
+    pub kind: ControlKind,
+    /// Name of the fixed surface in `[[surfaces]]` the control is hinged to.
+    pub parent: String,
+    /// Area of ONE piece aft of its hinge line (m2).
+    pub area_m2: f64,
+    /// Mean chord of one piece aft of its hinge line (m).
+    pub mean_chord_m: f64,
+    /// Identical pieces sharing these values, for example 2 for a left and a right aileron. Default 1.
+    #[serde(default = "one_piece", skip_serializing_if = "is_one_piece")]
+    pub count: u32,
+    /// Mass of ONE piece (kg), for the inertia loads parallel to the hinge line (23.393, 25.393).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_kg: Option<f64>,
+    /// Normal-force coefficient, based on the area of the piece, for the flap and tab loadings of
+    /// Appendix A of Part 23 (Figure A6). Absent means the value the figure is drawn for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cn: Option<f64>,
+}
+
+fn one_piece() -> u32 {
+    1
+}
+
+fn is_one_piece(n: &u32) -> bool {
+    *n == 1
 }
 
 /// Aileron and roll data for the rolling manoeuvres of 14 CFR 25.349(a). Every value is the
