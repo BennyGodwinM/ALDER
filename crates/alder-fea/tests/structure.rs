@@ -71,12 +71,11 @@ fn models() -> Vec<(&'static str, NodalLoadModel, bool)> {
     let gt = alder_core::tail::compute(&gear, &gvn, &gw).ok();
     let f = alder_core::fuselage::compute(&gear, &gw, gt.as_ref()).unwrap();
     let fus = alder_fea::from_fuselage(&f, &Options::default()).unwrap();
-    // The fuselage has no root constraint, so it has no check-model deck.
     vec![
         ("wing", wing, true),
         ("wing ultimate", wing_ult, true),
         ("htail", tail, true),
-        ("fuselage", fus, false),
+        ("fuselage", fus, true),
     ]
 }
 
