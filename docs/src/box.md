@@ -1,0 +1,89 @@
+# Wing box margins (`alder box`)
+
+> **Preliminary sizing, not a stress substantiation.** ALDER is a loads tool. `alder box` turns the
+> critical-case spanwise shear, bending moment and torque of `alder loads` into simple section
+> stresses and margins of safety for a box you define, with allowables you supply. Use it to
+> size the primary structure early and to see which case and which element governs. Do not use it
+> as the stress report, the finite element model or the test evidence.
+
+```
+alder box contract.toml [--json out.json]
+```
+
+It runs the same V-n and wing loads as `alder loads`, then evaluates every `[[wing_box.sections]]`
+entry at its span station for every critical case. Each result is the smallest margin over all cases and
+names the case. An example is `examples/light_twin_wing_box.toml` (synthetic placeholders, illustrative aluminium values).
+
+## Input
+
+```toml
+[[structure.materials]]            # allowables are yours; every one needs a source
+name = "7075-T6 extrusion"
+youngs_modulus_pa = 71.7e9
+poisson = 0.33
+density_kgm3 = 2810.0
+yield_pa = 470.0e6
+ultimate_pa = 540.0e6
+compressive_yield_pa = 480.0e6     # optional; default = yield_pa (flagged as estimated)
+shear_ultimate_pa = 310.0e6        # optional; default = 0.6 x ultimate_pa (flagged as estimated)
+shear_yield_pa = 270.0e6           # optional; default = yield_pa / sqrt(3) (flagged as estimated)
+allowable_source = "MMPDS-2023 Table ..."
+
+[wing_box]
+cap_material = "7075-T6 extrusion"     # names from [structure].materials
+skin_material = "2024-T3 sheet"
+web_material = "2024-T3 sheet"
+
+[[wing_box.sections]]                 # root first, eta increasing
+eta = 0.0                              # fraction of the semi-span
+depth_m = 0.19                         # between the upper and lower cap centroids
+width_m = 0.62                         # between the front and rear webs
+upper_cap_area_m2 = 2.2e-3             # both spar caps plus stringers and effective skin
+lower_cap_area_m2 = 2.0e-3
+upper_skin_thickness_m = 3.0e-3
+lower_skin_thickness_m = 2.5e-3
+front_web_thickness_m = 3.0e-3
+rear_web_thickness_m = 2.5e-3
+panel_width_m = 0.09                   # optional: skin panel width between stiffeners (default width_m)
+rib_pitch_m = 0.30                     # optional: panel length and web panel length (default width_m)
+```
+
+`[wing_box]` is part of contract 0.15 (additive). The materials block gained three optional strengths in 0.14.
+
+## What is computed
+
+All formulas are standard thin-walled beam and plate theory (Megson, *Aircraft Structures for
+Engineering Students*; Niu, *Airframe Stress Analysis and Sizing*; Peery, *Aircraft Structures*; Bruhn,
+*Analysis and Design of Flight Vehicle Structures*; Timoshenko and Gere, *Theory of Elastic Stability*).
+The margin is always `MS = allowable / applied - 1`: negative fails.
+
+| Element | Check | Method |
+|---|---|---|
+| Upper and lower cap | ultimate strength | `sigma = M / (A h)`, tension against Ftu, compression against the compressive yield (a crippling stand-in); at ultimate load |
+| Upper and lower cap | yield at limit | the same stress at limit load against the yield strengths |
+| Upper and lower skin | compression buckling | simply supported plate, `k = min over m of (m b/a + a/(m b))^2`, `sigma_E = k pi^2 E / (12 (1 - nu^2)) (t/b)^2`; skin carries the cap stress |
+| Upper and lower skin | shear strength and shear buckling | torsion shear flow `q = T / (2 b h)` (Bredt-Batho), `ks = 5.34 + 4 (b/a)^2` |
+| Upper and lower skin | compression + shear interaction | `R_c + R_s^2 = 1`, `MS = 2 / (R_c + sqrt(R_c^2 + 4 R_s^2)) - 1` |
+| Front and rear web | shear strength, yield at limit, shear buckling | shear shared by web thickness, `tau = V_i / (h t) + q / t` |
+
+Plate buckling above half the reference yield is reduced by the Johnson-Euler parabola
+`F (1 - F / (4 sigma_E))`. Ultimate load is limit load times the ultimate factor of `[structure]`.
+The upper cap is in compression under positive (tip-up) bending.
+
+## Assumptions and limits (all printed with every run)
+
+- Idealised two-spar box: caps carry all bending, webs carry shear, the closed cell carries torque.
+  Put stringers and effective skin into the cap areas yourself.
+- The torque comes about the elastic axis of the contract; that axis is taken to be the shear centre of
+  the box. Shear and torsion flows are added in magnitude on both webs, which is conservative.
+- Skin buckling is checked at ultimate load with no post-buckling credit. Stiffened skins are often allowed
+  to buckle between limit and ultimate load; read that margin as a criterion, not as a failure.
+- Each section is evaluated at its own station only; the loads are the quasi-static critical cases from
+  `alder loads` (limit loads, symmetric flight, no flexibility).
+- Not modelled: stiffener and column crippling, shear lag, joints and fasteners, cut-outs, fatigue and damage
+  tolerance, fuel pressure and thermal loads.
+- A material strength that the contract does not give is defaulted and ALDER warns that it is estimated.
+  Give real values with a source.
+
+The exit code is 1 when a contract error or a missing `[wing_box]` stops the run. Negative margins are warnings, not errors,
+because this is a sizing aid.

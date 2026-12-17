@@ -734,6 +734,14 @@
           "description": "Where the allowables come from (e.g. \"MMPDS-2023 Table 3.2.3.0(b1)\"). Required: no unsourced allowables.",
           "type": "string"
         },
+        "compressive_yield_pa": {
+          "description": "Compressive yield strength (Pa) for the wing box check. Default: `yield_pa`, which is\nunconservative for materials with a lower compressive than tensile yield; give the real value.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "density_kgm3": {
           "format": "double",
           "type": "number"
@@ -744,6 +752,22 @@
         "poisson": {
           "format": "double",
           "type": "number"
+        },
+        "shear_ultimate_pa": {
+          "description": "Ultimate shear strength (Pa) for the wing box check. Default: 0.6 `ultimate_pa` (flagged as an estimate).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shear_yield_pa": {
+          "description": "Shear yield strength (Pa) for the wing box check. Default: `yield_pa / sqrt(3)` (von Mises, flagged as an estimate).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "ultimate_pa": {
           "format": "double",
@@ -1356,6 +1380,120 @@
         "boom"
       ],
       "type": "string"
+    },
+    "WingBox": {
+      "additionalProperties": false,
+      "description": "Idealised two-spar wing box for the preliminary stress and margin check of `alder box`. Caps\ncarry bending (stringers and effective skin lumped into the cap areas), webs carry shear, and\nthe closed cell carries torsion. Preliminary sizing only: it is not a stress analysis or a\nsubstantiation of the structure.",
+      "properties": {
+        "cap_material": {
+          "description": "`structure.materials` name of the spar caps and stringers.",
+          "type": "string"
+        },
+        "sections": {
+          "description": "Sections along the semi-span, root first. Each is checked at its own span station.",
+          "items": {
+            "$ref": "#/$defs/WingBoxSection"
+          },
+          "type": "array"
+        },
+        "skin_material": {
+          "description": "`structure.materials` name of the skins.",
+          "type": "string"
+        },
+        "surface": {
+          "description": "Wing surface the box belongs to. Default: the first wing.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "web_material": {
+          "description": "`structure.materials` name of the spar webs.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cap_material",
+        "skin_material",
+        "web_material",
+        "sections"
+      ],
+      "type": "object"
+    },
+    "WingBoxSection": {
+      "additionalProperties": false,
+      "description": "One wing box section. All dimensions in metres (areas in m2) at span fraction `eta`.",
+      "properties": {
+        "depth_m": {
+          "description": "Distance between the centroids of the upper and lower cap areas, m.",
+          "format": "double",
+          "type": "number"
+        },
+        "eta": {
+          "description": "Span fraction of the semi-span, 0 at the root to 1 at the tip. Strictly increasing along the list.",
+          "format": "double",
+          "type": "number"
+        },
+        "front_web_thickness_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "lower_cap_area_m2": {
+          "description": "Total lower cap area, m2.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower_skin_thickness_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "panel_width_m": {
+          "description": "Width of the skin panel between stiffeners (or the spars), m, for skin buckling. Default `width_m`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rear_web_thickness_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "rib_pitch_m": {
+          "description": "Rib pitch, m: panel length for skin buckling and web panel length for shear buckling. Default `width_m`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper_cap_area_m2": {
+          "description": "Total upper cap area (both spar caps plus stringers and effective skin), m2.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper_skin_thickness_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "width_m": {
+          "description": "Distance between the front and rear webs, m.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "eta",
+        "depth_m",
+        "width_m",
+        "upper_cap_area_m2",
+        "lower_cap_area_m2",
+        "upper_skin_thickness_m",
+        "lower_skin_thickness_m",
+        "front_web_thickness_m",
+        "rear_web_thickness_m"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1492,6 +1630,17 @@
         "$ref": "#/$defs/Surface"
       },
       "type": "array"
+    },
+    "wing_box": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WingBox"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Two-spar wing box definition for the preliminary section stress and margin check (`alder box`)."
     }
   },
   "required": [
@@ -1502,5 +1651,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.14"
+  "x-schema-version": "0.15"
 }

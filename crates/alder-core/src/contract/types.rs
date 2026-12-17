@@ -41,6 +41,9 @@ pub struct Contract {
     /// they come from the designer's manoeuvre simulation. Each applies to every rotating engine.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub angular_conditions: Vec<AngularCondition>,
+    /// Two-spar wing box definition for the preliminary section stress and margin check (`alder box`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wing_box: Option<WingBox>,
     /// Plugins used by this project, pinned by version (and optionally content hash).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PluginRef>,
@@ -619,6 +622,16 @@ pub struct Material {
     pub ultimate_pa: f64,
     /// Where the allowables come from (e.g. "MMPDS-2023 Table 3.2.3.0(b1)"). Required: no unsourced allowables.
     pub allowable_source: String,
+    /// Compressive yield strength (Pa) for the wing box check. Default: `yield_pa`, which is
+    /// unconservative for materials with a lower compressive than tensile yield; give the real value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compressive_yield_pa: Option<f64>,
+    /// Ultimate shear strength (Pa) for the wing box check. Default: 0.6 `ultimate_pa` (flagged as an estimate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shear_ultimate_pa: Option<f64>,
+    /// Shear yield strength (Pa) for the wing box check. Default: `yield_pa / sqrt(3)` (von Mises, flagged as an estimate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shear_yield_pa: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -694,4 +707,50 @@ pub struct ElasticMode {
     pub eta: Vec<f64>,
     /// Dimensionless vertical mode shape at `eta`.
     pub phi: Vec<f64>,
+}
+
+/// Idealised two-spar wing box for the preliminary stress and margin check of `alder box`. Caps
+/// carry bending (stringers and effective skin lumped into the cap areas), webs carry shear, and
+/// the closed cell carries torsion. Preliminary sizing only: it is not a stress analysis or a
+/// substantiation of the structure.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WingBox {
+    /// Wing surface the box belongs to. Default: the first wing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
+    /// `structure.materials` name of the spar caps and stringers.
+    pub cap_material: String,
+    /// `structure.materials` name of the skins.
+    pub skin_material: String,
+    /// `structure.materials` name of the spar webs.
+    pub web_material: String,
+    /// Sections along the semi-span, root first. Each is checked at its own span station.
+    pub sections: Vec<WingBoxSection>,
+}
+
+/// One wing box section. All dimensions in metres (areas in m2) at span fraction `eta`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WingBoxSection {
+    /// Span fraction of the semi-span, 0 at the root to 1 at the tip. Strictly increasing along the list.
+    pub eta: f64,
+    /// Distance between the centroids of the upper and lower cap areas, m.
+    pub depth_m: f64,
+    /// Distance between the front and rear webs, m.
+    pub width_m: f64,
+    /// Total upper cap area (both spar caps plus stringers and effective skin), m2.
+    pub upper_cap_area_m2: f64,
+    /// Total lower cap area, m2.
+    pub lower_cap_area_m2: f64,
+    pub upper_skin_thickness_m: f64,
+    pub lower_skin_thickness_m: f64,
+    pub front_web_thickness_m: f64,
+    pub rear_web_thickness_m: f64,
+    /// Width of the skin panel between stiffeners (or the spars), m, for skin buckling. Default `width_m`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_width_m: Option<f64>,
+    /// Rib pitch, m: panel length for skin buckling and web panel length for shear buckling. Default `width_m`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rib_pitch_m: Option<f64>,
 }

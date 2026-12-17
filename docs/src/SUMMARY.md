@@ -10,6 +10,7 @@
 - [Plugin system](plugins/design.md)
   - [Plugin author guide](plugins/author-guide.md)
 - [FEA export](fea.md)
+- [Wing box margins](box.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)
