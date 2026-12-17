@@ -32,6 +32,11 @@ pub struct Contract {
     pub gear: Option<Gear>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<Structure>,
+    /// Designer-supplied angular-velocity conditions for the gyroscopic loads of 23.371 and 25.371
+    /// (yaw, roll, gust and landing combinations). The regulations print no velocities for them, so
+    /// they come from the designer's manoeuvre simulation. Each applies to every rotating engine.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub angular_conditions: Vec<AngularCondition>,
     /// Plugins used by this project, pinned by version (and optionally content hash).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PluginRef>,
@@ -42,6 +47,25 @@ pub struct Contract {
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+}
+
+/// One gyroscopic condition: the airframe angular velocities and load factor of a manoeuvre, for the
+/// gyroscopic moment `H x w` on each engine mount.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AngularCondition {
+    /// Label shown in the loads table, e.g. "rudder kick at VA".
+    pub name: String,
+    /// Regulation paragraph this condition stands for, e.g. "25.351" or "25.473".
+    pub clause: String,
+    /// Peak pitch velocity, rad/s, nose-up positive (magnitude is used when the rotation sense is unknown).
+    #[serde(default)]
+    pub pitch_rate_rad_s: f64,
+    /// Peak yaw velocity, rad/s, nose-right positive.
+    #[serde(default)]
+    pub yaw_rate_rad_s: f64,
+    /// Normal load factor at the engine CG in the same instant (inertia on the engine mass).
+    pub load_factor: f64,
 }
 
 /// A plugin pinned by this project. `cert_basis = "plugin"` takes its limits from the plugin's
@@ -418,6 +442,8 @@ pub enum PropulsorKind {
     Turbojet,
     Electric,
     Rotor,
+    /// Auxiliary power unit: 25.361(b) torque, 25.363 side load and 25.371 gyroscopic loads.
+    Apu,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -492,7 +518,10 @@ impl PropulsorKind {
 
     /// True for gas-turbine engines (the Part 25 turbine torque and failure cases apply to them).
     pub fn is_turbine(self) -> bool {
-        matches!(self, Self::Turboprop | Self::Turbofan | Self::Turbojet)
+        matches!(
+            self,
+            Self::Turboprop | Self::Turbofan | Self::Turbojet | Self::Apu
+        )
     }
 }
 

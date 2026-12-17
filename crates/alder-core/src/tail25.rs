@@ -256,3 +256,22 @@ fn yaw_manoeuvre(
     }
     assumptions.push(format!("25.351 yaw: rudder deflection is the stop or the designer's pilot-force-limited value; sideslip at equilibrium is {} rad per rad of rudder (designer's value); overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad ({}); no yaw velocity in the tail loads (as 25.351 allows); the airplane inertia reaction is applied by `alder fuselage`.", r.sideslip_per_deflection, if r.yaw_damping_ratio.is_some() { "from the given damping ratio" } else { "undamped, conservative" }, if r.cl_alpha_per_rad.is_some() { "given" } else { "Helmbold estimate" }));
 }
+
+/// Largest lateral load factor of the 25.351 yaw conditions, for the side load of 25.363(a): the
+/// vertical-tail force of each yaw case divided by the weight of its loading condition. ALDER's reading:
+/// the net lateral force is the fin force (fuselage side force and yaw-acceleration terms at the engine
+/// station are not included). `None` without [rudder] data, a vertical tail or VA.
+pub fn yaw_lateral_factor(c: &Contract) -> Option<f64> {
+    let vt = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail)?;
+    let r = c.rudder.as_ref()?;
+    let mut cases = Vec::new();
+    yaw_manoeuvre(c, vt, r, &mut cases, &mut Vec::new(), &mut Vec::new());
+    let conds = crate::loading::conditions(c);
+    cases
+        .iter()
+        .filter_map(|k| {
+            let m = conds.iter().find(|x| x.name == k.condition)?.mass_kg;
+            Some(k.total_n.abs() / (m * crate::units::G0))
+        })
+        .fold(None, |m: Option<f64>, n| Some(m.map_or(n, |m| m.max(n))))
+}

@@ -24,6 +24,33 @@ pub struct PluginRecord {
     pub license: String,
     /// `unsigned` until plugin signing exists.
     pub trust: String,
+    /// Factors the plugin declares, with what the run did with each.
+    #[serde(default)]
+    pub factors: Vec<PluginFactorRecord>,
+    /// Checks the plugin declares, with their result in this run.
+    #[serde(default)]
+    pub checks: Vec<PluginCheckRecord>,
+}
+
+/// A factor a plugin declares. Declared by the plugin author, not verified by ALDER.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PluginFactorRecord {
+    pub id: String,
+    pub value: f64,
+    pub applies_to: String,
+    pub clause: String,
+    pub cite: String,
+    /// What the run did with it: `applied: ...` or `recorded: ...`.
+    pub status: String,
+}
+
+/// A plugin check and its result in this run.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PluginCheckRecord {
+    pub id: String,
+    pub clause: String,
+    /// `pass`, `fail` or `not evaluated`.
+    pub result: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

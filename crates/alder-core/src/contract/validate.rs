@@ -486,6 +486,25 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     }
 
     // Propulsion.
+    for (i, a) in c.angular_conditions.iter().enumerate() {
+        v.pos(
+            &format!("angular_conditions[{i}].load_factor"),
+            a.load_factor,
+            "g",
+        );
+        for (f, x) in [
+            ("pitch_rate_rad_s", a.pitch_rate_rad_s),
+            ("yaw_rate_rad_s", a.yaw_rate_rad_s),
+        ] {
+            if !x.is_finite() || x.abs() > 20.0 {
+                v.err(
+                    format!("angular_conditions[{i}].{f}"),
+                    format!("{x} rad/s is not a plausible airframe angular velocity"),
+                    "Give the rate in rad/s (not deg/s); the largest value accepted is 20 rad/s.",
+                );
+            }
+        }
+    }
     for (i, p) in c.propulsion.iter().enumerate() {
         v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
         v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");
@@ -528,11 +547,15 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                 (
                     "sudden_stop_torque_nm",
                     p.sudden_stop_torque_nm.is_none(),
-                    "the 25.361(a)(3)(i) sudden-stop torque case",
+                    if p.kind == PropulsorKind::Apu {
+                        "the 25.361(b)(1) APU sudden-deceleration case"
+                    } else {
+                        "the 25.361(a)(3)(i) sudden-stop torque case"
+                    },
                 ),
                 (
                     "engine_failure_torque_nm",
-                    p.engine_failure_torque_nm.is_none(),
+                    p.engine_failure_torque_nm.is_none() && p.kind != PropulsorKind::Apu,
                     "the 25.362 engine failure loads",
                 ),
                 (
