@@ -4,6 +4,7 @@ use crate::results::*;
 use alder_core::manifest::ResultRecord;
 use alder_core::vn::{PointKind, VnResult};
 use alder_core::wing::WingLoads;
+use alder_core::wingbox::BoxResult;
 
 const VN_FORMULA_NOTE: &str =
     "as implemented in alder-core::vn; the page check against the printed regulation is recorded in that module's documentation, not repeated by the report";
@@ -447,4 +448,149 @@ pub fn fuselage_manifest_records(
             verification: "computed by alder fuselage; free body closes within the reported force and moment closure; not compared with an independent tool".into(),
         })
         .collect()
+}
+
+const BOX_NOTE: &str = "alder box, preliminary sizing";
+const TN3781: &str =
+    "NACA TN 3781 (Gerard and Becker, Handbook of Structural Stability Part I, 1957)";
+const TN3784: &str = "NACA TN 3784 (Gerard, Handbook of Structural Stability Part IV, 1957)";
+
+/// Equations of the wing box margins with their verification status. An equation is marked verified
+/// only where its printed source page was read and compared; the beam-theory equations come from
+/// textbooks whose pages were not available, so they stay unverified and the report says so.
+fn box_equations() -> Vec<Equation> {
+    let sym = |a: &str, b: &str| (a.to_string(), b.to_string());
+    vec![
+        Equation {
+            id: "E-B1".into(),
+            name: "Cap stress from bending (two lumped caps)".into(),
+            expression: "sigma_u = M / (A_u h); sigma_l = M / (A_l h)".into(),
+            symbols: vec![sym("M", "bending moment (N.m)"), sym("A", "cap area (m2)"), sym("h", "distance between cap centroids (m)")],
+            source: format!("thin-walled beam theory: Megson, Aircraft Structures for Engineering Students; Niu, Airframe Stress Analysis and Sizing; {BOX_NOTE}"),
+            verified_against: None,
+        },
+        Equation {
+            id: "E-B2".into(),
+            name: "Torsion shear flow of the closed cell (Bredt-Batho)".into(),
+            expression: "q = T / (2 b h)".into(),
+            symbols: vec![sym("T", "torque (N.m)"), sym("b", "width between webs (m)"), sym("h", "depth (m)")],
+            source: format!("Megson, chapter on torsion of closed sections; {BOX_NOTE}"),
+            verified_against: None,
+        },
+        Equation {
+            id: "E-B3".into(),
+            name: "Web shear stress".into(),
+            expression: "tau_i = V_i / (h t_i) + q / t_i, V_i = V t_i / (t_f + t_r)".into(),
+            symbols: vec![sym("V", "shear force (N)"), sym("t", "web thickness (m)"), sym("q", "torsion shear flow (N/m)")],
+            source: format!("thin-walled beam theory (Megson; Niu); shear shared by thickness and flows added in magnitude, which is conservative; {BOX_NOTE}"),
+            verified_against: None,
+        },
+        Equation {
+            id: "E-B4".into(),
+            name: "Compression buckling of a simply supported plate".into(),
+            expression: "sigma_cr = k pi^2 E / (12 (1 - nu^2)) (t / b)^2, k = min over m of (m b / a + a / (m b))^2".into(),
+            symbols: vec![sym("a", "panel length along the load (m)"), sym("b", "panel width (m)"), sym("t", "thickness (m)"), sym("E, nu", "modulus (Pa) and Poisson ratio")],
+            source: format!("Timoshenko and Gere, Theory of Elastic Stability; {TN3781} Fig. 14; {BOX_NOTE}"),
+            verified_against: Some(format!("{TN3781}, Fig. 14 curve C (printed p. 80), read from the page image: k = 4 for long plates with cusps at a/b = 1.41 and 2.45, as the formula gives. The closed form was compared with the curve, not derived from the page (checked by ALDER, 2026-12-17)")),
+        },
+        Equation {
+            id: "E-B5".into(),
+            name: "Shear buckling of a simply supported plate".into(),
+            expression: "tau_cr = ks pi^2 E / (12 (1 - nu^2)) (t / b)^2, ks = 5.34 + 4 (b/a)^2 (b the shorter side)".into(),
+            symbols: vec![sym("ks", "shear buckling coefficient"), sym("a, b", "long and short side (m)")],
+            source: format!("Timoshenko and Gere; Bruhn, Analysis and Design of Flight Vehicle Structures; {TN3781} Fig. 23; {BOX_NOTE}"),
+            verified_against: Some(format!("{TN3781}, Fig. 23 (printed p. 89), read from the page image: ks = 5.35 for a long plate with simply supported edges (ALDER uses 5.34, 0.2 % lower) and ks / ks_inf about 1.74 at b/a = 1 (closed form 9.34 / 5.34 = 1.75). The closed form itself is not printed on that page (checked by ALDER, 2026-12-17)")),
+        },
+        Equation {
+            id: "E-B6".into(),
+            name: "Compression and shear interaction".into(),
+            expression: "R_c + R_s^2 = 1".into(),
+            symbols: vec![sym("R_c", "compressive stress over its buckling stress"), sym("R_s", "shear stress over its buckling stress")],
+            source: format!("Stowell and Schwartz, reported in {TN3781} eq. (55); Peery; Bruhn; {BOX_NOTE}"),
+            verified_against: Some(format!("{TN3781}, equation (55), printed p. 38, read from the page image. The page states it for long panels with equal edge restraint; ALDER applies it to finite panels (checked by ALDER, 2026-12-17)")),
+        },
+        Equation {
+            id: "E-B7".into(),
+            name: "Johnson-Euler plasticity cutoff".into(),
+            expression: "F_cr = sigma_E up to F/2, then F (1 - F / (4 sigma_E))".into(),
+            symbols: vec![sym("sigma_E", "elastic buckling stress (Pa)"), sym("F", "reference yield strength (Pa)")],
+            source: format!("Bruhn; Niu; Peery; {BOX_NOTE}"),
+            verified_against: None,
+        },
+        Equation {
+            id: "E-B8".into(),
+            name: "Stringer crippling (Gerard)".into(),
+            expression: "F_cc / F_cy = beta [ (g t^2 / A) (E / F_cy)^p ]^m, held at 0.75 F_cy".into(),
+            symbols: vec![
+                sym("beta, m, p, g", "1 corner: 0.57 (extruded) or 0.59 (formed), 0.85, 1/2, 2; 2 corners: 3.6 or 3.3, 0.75, 1/3, 1; 3 or more: 1.30, 0.85, 1/2, number of corners"),
+                sym("t, A", "stringer thickness (m) and cross-section area (m2)"),
+            ],
+            source: format!("{TN3784} equations (61), (75), (A6), tables 13 and 14; Needham 1954 as reported there; {BOX_NOTE}"),
+            verified_against: Some(format!("{TN3784}, printed pp. 41, 42, 45, 46 and 59 (equations (61), (75), (A4) to (A8), tables 13 and 14), read from the page images. The lowest listed beta is used; the 0.75 cap stands in for the buckling-stress branch, which ALDER does not compute. Needham's own paper was not available (checked by ALDER, 2026-12-17)")),
+        },
+        Equation {
+            id: "E-B9".into(),
+            name: "Margin of safety".into(),
+            expression: "MS = allowable / applied - 1".into(),
+            symbols: vec![sym("MS", "margin of safety; negative fails")],
+            source: "definition".into(),
+            verified_against: Some("definition".into()),
+        },
+    ]
+}
+
+/// Add the wing box margins to the report results.
+pub fn add_wing_box(out: &mut LoadsResults, b: &BoxResult) {
+    out.wing_box = Some(BoxMargins {
+        surface: b.surface.clone(),
+        ultimate_factor: b.ultimate_factor,
+        sections: b
+            .sections
+            .iter()
+            .map(|s| BoxSectionRecord {
+                eta: s.eta,
+                y_m: s.y_m,
+                checks: s
+                    .checks
+                    .iter()
+                    .map(|k| BoxCheckRecord {
+                        element: k.element.clone(),
+                        check: k.check.clone(),
+                        mode: k.mode.clone(),
+                        applied_pa: k.applied_pa,
+                        allowable_pa: k.allowable_pa,
+                        margin: k.margin.is_finite().then_some(k.margin),
+                        case: k.case.clone(),
+                        method: k.method.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        assumptions: b.assumptions.clone(),
+        warnings: b
+            .issues
+            .iter()
+            .map(|i| format!("{}: {}. {}", i.path, i.message, i.action))
+            .collect(),
+    });
+    out.methods.push(Method {
+        id: "wing_box".into(),
+        name: format!("Wing box margins of safety, preliminary sizing ({})", b.surface),
+        equations: box_equations(),
+        assumptions: b.assumptions.clone(),
+        limitations: vec![
+            "Preliminary sizing, not a stress substantiation: it does not replace the finite element model, the stress report or test evidence.".into(),
+            "Allowables are the user's; each must have a source in the contract.".into(),
+        ],
+    });
+}
+
+/// Manifest record for the wing box margins.
+pub fn wing_box_manifest_records(uses_estimated_inputs: bool) -> Vec<ResultRecord> {
+    vec![ResultRecord {
+        id: "wing_box.margins".into(),
+        source: format!("thin-walled beam and plate theory, Gerard crippling ({TN3784}); {BOX_NOTE}"),
+        uses_estimated_inputs,
+        verification: "computed by alder box; hand-calculated in tests; formulas E-B4 to E-B6 and E-B8 compared with NACA TN 3781 and TN 3784 pages, others unverified".into(),
+    }]
 }
