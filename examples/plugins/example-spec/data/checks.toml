@@ -1,0 +1,6 @@
+[[check]]
+id = "vc-margin"
+clause = "4.3"
+cite = "EX-STR-001 rev A, section 4.3"
+expr = "vc_eas_ms >= 1.25 * vs1_eas_ms * sqrt(n_pos)"
+message = "VC must be at least 1.25 times the stall speed at the positive limit load factor. Raise VC or lower n_pos."
