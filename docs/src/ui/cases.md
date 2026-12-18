@@ -30,4 +30,22 @@ With `cert_basis = "none"` no regulation supplies the limit load factors, so the
 
 ![Load cases on iPad width](../images/ui-cases-ipad.png)
 
-Scope entries other than **Wing** (horizontal tail, vertical tail, fuselage, components) are shown but disabled until those screens land.
+## Other scopes
+
+The list on the left switches the scope (the address changes to `#/cases/<scope>`, so Back works):
+
+| Scope | Shows | Same as |
+| --- | --- | --- |
+| Wing | Wing root cases and the critical-case table | `alder loads` |
+| Tail surfaces | Horizontal and vertical tail cases: balancing, increment, total | `alder tail` |
+| Fuselage | Flight cases (shear, bending, torsion) and emergency landing items | `alder fuselage` |
+| Controls | Ground gust hinge moments and pilot forces | `alder controls` |
+| Landing gear | Ground reactions per gear leg and case | `alder ground` |
+| Engine mounts | Torque, side loads and gyroscopic moments | `alder engine` |
+| Components | Each wing root component's share of the governing cases | `alder loads` (per-component breakdown) |
+
+Every row carries its clause. A scope that needs a section the contract lacks (for example `[fuselage]`) shows the problem and the fix instead of an empty table. Limit loads, as computed by `alder-core`; nothing is sample data.
+
+![Fuselage scope](../images/ui-cases-fuselage.png)
+
+![Controls scope](../images/ui-cases-controls.png)

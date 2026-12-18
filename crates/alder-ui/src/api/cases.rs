@@ -141,6 +141,13 @@ pub fn cases(ctx: &Ctx, query: &str) -> Result<Value, String> {
     };
     issues.extend(vn.issues.clone());
     issues.extend(w.issues.clone());
+    if let Some(scope) = query_get(query, "scope").filter(|s| s != "wing") {
+        let mut v = scope_tables(&c, &vn, &w, &scope);
+        v["category"] = json!(format!("{:?}", vn.category));
+        v["cert_basis"] = json!(format!("{basis:?}"));
+        v["scope"] = json!(scope);
+        return Ok(v);
+    }
     let rows: Vec<Value> = w
         .cases
         .iter()
@@ -173,4 +180,259 @@ pub fn cases(ctx: &Ctx, query: &str) -> Result<Value, String> {
         "cases": rows, "critical": critical, "staged": staged(basis),
         "assumptions": w.assumptions, "issues": issues_json(&issues),
     }))
+}
+
+fn query_get(query: &str, key: &str) -> Option<String> {
+    query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v.to_string())
+}
+
+type Col = (&'static str, &'static str, &'static str);
+
+/// One table for the screen: columns are `(key, label, kind)`, kind being `text`, `g`, `ms`,
+/// `kN` (value in N shown in kN) or `kNm` (N m shown in kN m).
+fn table(title: &str, note: &str, cols: &[Col], rows: Value) -> Value {
+    json!({"title": title, "note": note,
+           "cols": cols.iter().map(|c| json!([c.0, c.1, c.2])).collect::<Vec<_>>(), "rows": rows})
+}
+
+fn parse(s: String) -> Value {
+    serde_json::from_str(&s).unwrap_or(Value::Null)
+}
+
+fn failed(i: &[alder_core::contract::Issue]) -> Value {
+    json!({"state": "invalid", "issues": issues_json(i)})
+}
+
+fn done(tables: Vec<Value>, assumptions: Value, issues: Value, extra: &[(&str, Value)]) -> Value {
+    let empty = tables
+        .iter()
+        .all(|t| t["rows"].as_array().is_none_or(|r| r.is_empty()));
+    let mut v = json!({"state": if empty { "empty" } else { "ok" }, "tables": tables,
+                       "assumptions": assumptions, "issues": issues});
+    for (k, x) in extra {
+        v[*k] = x.clone();
+    }
+    v
+}
+
+/// The non-wing scopes, from the same alder-core code the matching `alder` commands run.
+fn scope_tables(
+    c: &Contract,
+    vn: &alder_core::vn::VnResult,
+    w: &alder_core::wing::WingLoads,
+    scope: &str,
+) -> Value {
+    match scope {
+        "tail" => match alder_core::tail::compute(c, vn, w) {
+            Ok(t) => {
+                let j = parse(alder_core::tail::to_json(&t));
+                done(
+                    vec![table(
+                        "Tail surface cases",
+                        "Limit loads on the tail surfaces. Total = balancing + increment.",
+                        &[
+                            ("label", "Case", "text"),
+                            ("surface", "Surface", "text"),
+                            ("clause", "Clause", "text"),
+                            ("n", "n (g)", "g"),
+                            ("v_eas_ms", "V (m/s EAS)", "ms"),
+                            ("balancing_n", "Balancing", "kN"),
+                            ("increment_n", "Increment", "kN"),
+                            ("total_n", "Total", "kN"),
+                        ],
+                        j["cases"].clone(),
+                    )],
+                    j["assumptions"].clone(),
+                    j["issues"].clone(),
+                    &[],
+                )
+            }
+            Err(i) => failed(&i),
+        },
+        "fuselage" => {
+            let t = alder_core::tail::compute(c, vn, w).ok();
+            match alder_core::fuselage::compute(c, w, t.as_ref()) {
+                Ok(f) => {
+                    let j = parse(alder_core::fuselage::to_json(&f));
+                    done(
+                        vec![
+                            table(
+                                "Fuselage flight cases",
+                                "Maximum shear, bending moment and torsion along the fuselage.",
+                                &[
+                                    ("label", "Case", "text"),
+                                    ("clause", "Clause", "text"),
+                                    ("plane", "Plane", "text"),
+                                    ("n", "n (g)", "g"),
+                                    ("max_shear_n", "Max shear", "kN"),
+                                    ("max_bending_nm", "Max bending", "kNm"),
+                                    ("max_torsion_nm", "Max torsion", "kNm"),
+                                ],
+                                j["cases"].clone(),
+                            ),
+                            table(
+                                "Emergency landing items",
+                                "Inertia loads on heavy items.",
+                                &[
+                                    ("name", "Item", "text"),
+                                    ("clause", "Clause", "text"),
+                                    ("mass_kg", "Mass (kg)", "ms"),
+                                    ("forward_n", "Forward", "kN"),
+                                    ("up_n", "Up", "kN"),
+                                    ("down_n", "Down", "kN"),
+                                    ("side_n", "Side", "kN"),
+                                ],
+                                j["emergency_landing"]["items"].clone(),
+                            ),
+                        ],
+                        j["assumptions"].clone(),
+                        j["issues"].clone(),
+                        &[],
+                    )
+                }
+                Err(i) => failed(&i),
+            }
+        }
+        "controls" => match alder_core::controls::compute(c) {
+            Ok(r) => {
+                let j = parse(alder_core::controls::to_json(&r));
+                done(
+                    vec![
+                        table(
+                            "Ground gust, control surfaces",
+                            "Hinge moments from the ground gust conditions.",
+                            &[
+                                ("surface", "Surface", "text"),
+                                ("clause", "Clause", "text"),
+                                ("position", "Position", "text"),
+                                ("hinge_moment_nm", "Hinge moment", "Nm"),
+                            ],
+                            j["ground_gust"].clone(),
+                        ),
+                        table(
+                            "Pilot forces",
+                            "Limit pilot forces on the primary controls.",
+                            &[
+                                ("control", "Control", "text"),
+                                ("clause", "Clause", "text"),
+                                ("max_n", "Max (N)", "ms"),
+                                ("min_n", "Min (N)", "ms"),
+                            ],
+                            j["pilot_forces"].clone(),
+                        ),
+                    ],
+                    j["assumptions"].clone(),
+                    j["issues"].clone(),
+                    &[("not_modelled", j["not_modelled"].clone())],
+                )
+            }
+            Err(i) => failed(&i),
+        },
+        "ground" => match alder_core::ground::compute(c, None) {
+            Ok(g) => {
+                let j = parse(alder_core::ground::to_json(&g));
+                let mut rows = Vec::new();
+                for k in j["cases"].as_array().into_iter().flatten() {
+                    for l in k["legs"].as_array().into_iter().flatten() {
+                        rows.push(json!({"label": k["label"], "clause": k["clause"], "leg": l["leg"],
+                            "vertical_n": l["vertical_n"], "drag_n": l["drag_n"], "side_n": l["side_n"]}));
+                    }
+                }
+                done(
+                    vec![table(
+                        "Landing gear cases",
+                        "Limit ground reactions at each gear leg.",
+                        &[
+                            ("label", "Case", "text"),
+                            ("clause", "Clause", "text"),
+                            ("leg", "Leg", "text"),
+                            ("vertical_n", "Vertical", "kN"),
+                            ("drag_n", "Drag", "kN"),
+                            ("side_n", "Side", "kN"),
+                        ],
+                        Value::Array(rows),
+                    )],
+                    j["assumptions"].clone(),
+                    j["issues"].clone(),
+                    &[],
+                )
+            }
+            Err(i) => failed(&i),
+        },
+        "engine" => match alder_core::engine::compute(c, vn, None) {
+            Ok(e) => {
+                let j = parse(alder_core::engine::to_json(&e));
+                done(
+                    vec![
+                        table(
+                            "Engine mount cases",
+                            "Torque and side loads on the engine mounts.",
+                            &[
+                                ("engine", "Engine", "text"),
+                                ("label", "Case", "text"),
+                                ("clause", "Clause", "text"),
+                                ("torque_nm", "Torque", "kNm"),
+                                ("vertical_n", "Vertical", "kN"),
+                                ("side_n", "Side", "kN"),
+                            ],
+                            j["cases"].clone(),
+                        ),
+                        table(
+                            "Gyroscopic moments",
+                            "Propeller or rotor gyroscopic moments.",
+                            &[
+                                ("engine", "Engine", "text"),
+                                ("label", "Case", "text"),
+                                ("clause", "Clause", "text"),
+                                ("pitching_moment_nm", "Pitching", "kNm"),
+                                ("yawing_moment_nm", "Yawing", "kNm"),
+                            ],
+                            j["gyro"].clone(),
+                        ),
+                    ],
+                    j["assumptions"].clone(),
+                    j["issues"].clone(),
+                    &[],
+                )
+            }
+            Err(i) => failed(&i),
+        },
+        "components" => {
+            let gov: std::collections::BTreeSet<&str> =
+                w.extremes.iter().map(|e| e.case.as_str()).collect();
+            let mut rows = Vec::new();
+            for k in w.cases.iter().filter(|k| gov.contains(k.label.as_str())) {
+                for p in &k.components {
+                    rows.push(
+                        json!({"label": k.label, "clause": k.clause, "component": p.name,
+                        "shear_n": p.root.shear_n, "bending_nm": p.root.bending_nm,
+                        "torsion_nm": p.root.torsion_nm}),
+                    );
+                }
+            }
+            done(
+                vec![table(
+                    "Wing root load by component, governing cases",
+                    "Each aerodynamic and inertia component's contribution; they sum to the root load.",
+                    &[
+                        ("label", "Case", "text"),
+                        ("component", "Component", "text"),
+                        ("shear_n", "Shear", "kN"),
+                        ("bending_nm", "Bending", "kNm"),
+                        ("torsion_nm", "Torsion", "kNm"),
+                    ],
+                    Value::Array(rows),
+                )],
+                json!(w.assumptions),
+                json!([]),
+                &[],
+            )
+        }
+        _ => json!({"state": "invalid", "issues": [{"severity": "error", "path": "scope",
+            "message": format!("Unknown scope '{scope}'."), "action": "Choose a scope from the list on the left."}]}),
+    }
 }
