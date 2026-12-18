@@ -9,6 +9,7 @@
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [The ALDER app](ui.md)
   - [Traceability screen](ui/trace.md)
+  - [Project editor](ui/project.md)
   - [Load cases screen](ui/cases.md)
   - [Welcome screen](ui/welcome.md)
   - [Update dialog](ui/update.md)

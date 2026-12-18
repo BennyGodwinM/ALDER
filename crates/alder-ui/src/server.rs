@@ -5,6 +5,8 @@
 use crate::assets;
 #[path = "api/cases.rs"]
 mod cases_api;
+#[path = "api/project.rs"]
+mod project_api;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
@@ -171,6 +173,12 @@ impl App {
         if method == Method::Get && url == "/api/trace" {
             let v = trace_api::trace(self.ctx().contract.as_deref());
             let _ = req.respond(json_resp(200, v));
+        if method == Method::Get && url == "/api/project" {
+            let (status, v) = match project_api::get(&self.ctx()) {
+                Ok(v) => (200, v),
+                Err(e) => (400, json!({"error": e})),
+            };
+            let _ = req.respond(json_resp(status, v));
             return;
         }
         if method != Method::Post {
@@ -256,7 +264,9 @@ impl App {
                 service::set_param(&self.ctx(), &s(&v, "id")?, &s(&v, "param")?, val)?;
                 Ok(json!({}))
             }
-            _ => welcome::route_post(&self.ctx(), url, body).unwrap_or(Err("Not found.".into())),
+            _ => project_api::post(&self.ctx(), url, body)
+                .or_else(|| welcome::route_post(&self.ctx(), url, body))
+                .unwrap_or(Err("Not found.".into())),
         }
     }
 
