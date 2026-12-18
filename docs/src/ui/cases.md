@@ -22,8 +22,30 @@ The values are the same numbers `alder loads` prints: the screen calls `alder-co
 - **Error:** the contract cannot be read or fails validation. Each issue names the problem and the fix.
 - **Populated:** the tables above.
 
-Projects with `cert_basis = "none"` need user limit factors, which the screen cannot take yet; use `alder loads <contract> --n-pos N --n-neg N`.
+## Projects without a certification basis
+
+With `cert_basis = "none"` no regulation supplies the limit load factors, so the screen asks for them: positive and negative n (required), n at VD on the negative side, and the derived gust velocities at VC and VD (optional). A bad entry is explained next to its field and focus moves to the first one. The values are kept for the browser session, **Change limits** reopens the form, and the cases are labelled *user-defined* instead of citing a clause. It is the same computation as `alder loads <contract> --n-pos N --n-neg N`.
+
+![Limit load factors form](../images/ui-cases-limits.png)
 
 ![Load cases on iPad width](../images/ui-cases-ipad.png)
 
-Scope entries other than **Wing** (horizontal tail, vertical tail, fuselage, components) are shown but disabled until those screens land.
+## Other scopes
+
+The list on the left switches the scope (the address changes to `#/cases/<scope>`, so Back works):
+
+| Scope | Shows | Same as |
+| --- | --- | --- |
+| Wing | Wing root cases and the critical-case table | `alder loads` |
+| Tail surfaces | Horizontal and vertical tail cases: balancing, increment, total | `alder tail` |
+| Fuselage | Flight cases (shear, bending, torsion) and emergency landing items | `alder fuselage` |
+| Controls | Ground gust hinge moments and pilot forces | `alder controls` |
+| Landing gear | Ground reactions per gear leg and case | `alder ground` |
+| Engine mounts | Torque, side loads and gyroscopic moments | `alder engine` |
+| Components | Each wing root component's share of the governing cases | `alder loads` (per-component breakdown) |
+
+Every row carries its clause. A scope that needs a section the contract lacks (for example `[fuselage]`) shows the problem and the fix instead of an empty table. Limit loads, as computed by `alder-core`; nothing is sample data.
+
+![Fuselage scope](../images/ui-cases-fuselage.png)
+
+![Controls scope](../images/ui-cases-controls.png)
