@@ -88,9 +88,10 @@ const ALDER = (() => {
     $("proj").textContent = info.project ? "· " + info.project : "· no project open";
     $("st-contract").textContent = "Contract " + info.contract_version;
     $("st-ver").textContent = "ALDER v" + info.version;
+    $("st-update").addEventListener("click", () => ALDER.openUpdate && ALDER.openUpdate());
     addEventListener("hashchange", show);
     show();
   }
   document.addEventListener("DOMContentLoaded", () => setTimeout(start, 0));
-  return {TOKEN, token: TOKEN, $, el, register, get, post, NAV, NOT_NAV, setTheme, route: () => current};
+  return {get state() { return info; }, TOKEN, token: TOKEN, $, el, register, get, post, NAV, NOT_NAV, setTheme, route: () => current};
 })();

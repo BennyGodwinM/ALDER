@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 use std::io::Read;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+#[path = "api/update.rs"]
+mod api_update;
+
 const LOGO: &str = include_str!("../../../docs/brand/favicon/favicon.svg");
 const INDEX: &str = include_str!("../assets/index.html");
 
@@ -87,7 +90,7 @@ impl App {
                     .with_header(
                         Header::from_bytes(
                             "Content-Security-Policy",
-                            "default-src 'self' 'unsafe-inline' data:; connect-src 'self'",
+                            "default-src 'self' 'unsafe-inline' data:; connect-src 'self' https://api.github.com",
                         )
                         .expect("header"),
                     )
@@ -122,6 +125,7 @@ impl App {
                         .map(|n| n.to_string_lossy().into_owned()),
                     "contract_version": alder_core::contract::SCHEMA_VERSION,
                     "version": env!("CARGO_PKG_VERSION"),
+                    "latest_release_url": alder_core::update::LATEST_RELEASE_URL,
                 }),
             ));
             return;
@@ -178,6 +182,10 @@ impl App {
                 let scope = Scope::parse(&s(&v, "scope")?).ok_or("bad request: unknown scope")?;
                 let dir = service::install(&self.ctx, &s(&v, "token")?, scope)?;
                 Ok(json!({"installed": dir}))
+            }
+            "/api/update/check" => {
+                let text = String::from_utf8_lossy(body);
+                api_update::check(env!("CARGO_PKG_VERSION"), &text, api_update::TARGET)
             }
             "/api/cancel" => {
                 service::cancel(&s(&j()?, "token")?);
