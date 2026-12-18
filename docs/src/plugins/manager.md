@@ -1,0 +1,51 @@
+# Plugin manager
+
+> **Status: implemented (first version).** Design mockups 18 and 19. Needs a browser; ALDER has
+> no native window yet, so the screen is served by the program itself.
+
+`alder ui [contract.toml] [--port N] [--open]` starts a small web server on `127.0.0.1` and prints
+its address. Open it in any browser. With a contract file the manager works on that project; without
+one it works on your own and your organisation's plugin folders only.
+
+![The Plugins screen: installed plugins, trust, source, project use, and parameter overrides](../images/plugins-manager.png)
+
+## What you can do
+
+- **See what is installed.** Plugins are listed from the project's `plugins/` folder, the folders
+  in `ALDER_PLUGIN_PATH` (organisation) and `~/.alder/plugins` (yours). Each row shows the trust
+  state (signed by a trusted key, signed by an unknown key, unsigned, invalid), the source folder
+  and whether the project uses it. "Pinned" means the contract has a `[[plugins]]` entry for that
+  version; "Hash mismatch" means the installed content no longer matches the pinned `sha256`.
+- **Install a `.alderplugin` file.** "Install plugin…" opens a file chooser. ALDER unpacks the
+  package into a scratch folder with the same checks as `alder plugin install` (no unsafe paths,
+  size caps), validates it, runs its golden tests and checks the signature, then shows the result
+  before anything is installed (second screenshot). You choose where it goes: this project, your
+  plugins, or the organisation folder. A plugin that fails validation, or that your trust policy
+  (`require_signed`) refuses, cannot be installed.
+- **Use it in this project.** "Use in this project" adds `[[plugins]]` with the version and the
+  content hash to the contract. "Stop using" removes it. Your comments and layout in the contract
+  file are kept.
+- **Override parameters.** Pinned plugins list their parameters with the allowed range. A value
+  outside the range is refused with the range in the message. "Reset to default" removes the
+  override. Every edit is checked by the contract parser before it is written.
+
+![Install screen: validation result, trust warning and install location](../images/plugins-install.png)
+
+## What it does not do yet
+
+- No WebAssembly compute plugins yet (Tier 3 of the [design](design.md)), so there is no
+  "runs code" approval step; the mockup's third example is not buildable until Tier 3 exists.
+- No update flow beyond a note that another version is installed, and no plugin removal button
+  (delete the folder).
+- Pinning edits TOML contracts only. A JSON contract is read but not edited.
+- The other screens in the mockups (V-n, load cases, spanwise, report) are not part of this
+  interface yet; use the command line for those.
+- Not verified on Mac, iPad or a hosted web build. The manager is plain HTML and JavaScript over a
+  local JSON interface, so it should move to those targets, but only Linux was run.
+
+## Safety
+
+The server listens on the loopback address only. It refuses requests whose `Host` header is not
+`127.0.0.1` or `localhost` on its own port, and every change needs a per-run token that only the
+page it serves contains, so another web page cannot drive it. Plugin text is shown as text, never
+as HTML. Nothing here runs plugin code.

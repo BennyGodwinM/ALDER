@@ -9,6 +9,7 @@
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [Plugin system](plugins/design.md)
   - [Plugin author guide](plugins/author-guide.md)
+  - [Plugin manager](plugins/manager.md)
 - [FEA export](fea.md)
 - [Wing box margins](box.md)
 - [Technical report export](reports.md)
