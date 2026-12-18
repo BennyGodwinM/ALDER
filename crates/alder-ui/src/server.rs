@@ -191,7 +191,8 @@ impl App {
             return;
         }
         if method == Method::Get && url == "/api/vn" {
-            let _ = req.respond(match api_vn::vn(&self.ctx()) {
+            let query = req.url().split_once('?').map_or("", |x| x.1).to_string();
+            let _ = req.respond(match api_vn::vn(&self.ctx(), &query) {
                 Ok(v) => json_resp(200, v),
                 Err(e) => json_resp(400, json!({"error": e})),
             });
