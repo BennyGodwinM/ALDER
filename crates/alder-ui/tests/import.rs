@@ -233,3 +233,103 @@ fn unmatched_names_leave_gaps_and_block_apply() {
     );
     assert!(!p["gaps"].as_array().unwrap().is_empty());
 }
+
+fn ex(name: &str) -> String {
+    root()
+        .join("examples/avides")
+        .join(name)
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[test]
+fn native_project_with_supplement_and_cert_basis() {
+    let (port, tok) = serve(Ctx::from_env(None));
+    let run = |v: serde_json::Value| {
+        post(
+            port,
+            &tok,
+            "/api/import/avides/run",
+            "",
+            v.to_string().as_bytes(),
+        )
+    };
+    let mut req = serde_json::json!({
+        "mode": "native",
+        "project": {"path": ex("light_twin_far23.project.toml")},
+        "solution": {"path": ex("light_twin_far23.solution.json")},
+        "vn": {"path": ex("light_twin_far23.vn.json")},
+    });
+    let (st, p) = run(req.clone());
+    assert_eq!(st, 200, "{p}");
+    let gaps = p["gaps"].as_array().unwrap().len();
+    assert!(gaps > 0, "the native files leave gaps: {p}");
+    assert!(p["blocked"].is_string());
+    // A supplement closes them; the chosen certification basis is used.
+    req["supplement"] = serde_json::json!({"path": ex("light_twin_far23.supplement.toml")});
+    req["cert_basis"] = "far23".into();
+    req["cert_amendment"] = "Amendment 23-64".into();
+    let (st, q) = run(req.clone());
+    assert_eq!(st, 200, "{q}");
+    assert!(
+        q["gaps"].as_array().unwrap().len() < gaps,
+        "supplement closes gaps: {q}"
+    );
+    let rows = q["rows"].as_array().unwrap();
+    assert!(
+        rows.iter()
+            .any(|r| r["field"] == "aircraft.cert_basis" && r["incoming"] == "far23"),
+        "{q}"
+    );
+    // Bad basis and missing inputs say what to do.
+    req["cert_basis"] = "faa".into();
+    let (st, e) = run(req.clone());
+    assert_eq!(st, 400);
+    assert!(
+        e["error"].as_str().unwrap().contains("Choose one of"),
+        "{e}"
+    );
+    let (st, e) = run(
+        serde_json::json!({"mode": "native", "project": {"path": ex("light_twin_far23.project.toml")}}),
+    );
+    assert_eq!(st, 400);
+    assert!(e["error"].as_str().unwrap().contains("solution"), "{e}");
+}
+
+#[test]
+fn chosen_cert_basis_replaces_the_contract_value() {
+    let (ctx, d) = project("cert");
+    let (port, tok) = serve(ctx);
+    let body = serde_json::json!({
+        "file": {"path": ex("exchange_light_twin_export.toml")}, "cert_basis": "cs23", "cert_amendment": "CS-23 Amdt 5"
+    });
+    let (st, p) = post(
+        port,
+        &tok,
+        "/api/import/avides/run",
+        "",
+        body.to_string().as_bytes(),
+    );
+    assert_eq!(st, 200, "{p}");
+    assert!(
+        p["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["field"] == "aircraft.cert_basis"
+                && r["incoming"] == "cs23"
+                && r["action"] == "replace"),
+        "{p}"
+    );
+    let (st, _) = post(
+        port,
+        &tok,
+        "/api/import/apply",
+        "",
+        format!("{{\"token\":\"{}\"}}", p["token"].as_str().unwrap()).as_bytes(),
+    );
+    assert_eq!(st, 200);
+    assert!(std::fs::read_to_string(d.join("c.toml"))
+        .unwrap()
+        .contains("cs23"));
+}
