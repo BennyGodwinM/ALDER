@@ -171,6 +171,7 @@ crates/alder-core   data contract, validation, importers, run manifest, update c
 crates/alder-fea    nodal-load model and FEA writers (Nastran, CalculiX, Abaqus, ANSYS) with structural checks
 crates/alder-report technical report model and PDF, HTML, XLSX and Markdown renderers
 crates/alder-plugin company design-spec plugins (envelopes, factors, signing)
+crates/alder-ui     local web interface (plugin manager screen and install flow)
 crates/alder-cli    the `alder` command line
 docs/               user guide (mdBook), roadmap data, brand assets
 examples/           synthetic aircraft and importer fixtures with golden tests

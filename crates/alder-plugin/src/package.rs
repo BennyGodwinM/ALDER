@@ -112,8 +112,9 @@ pub fn pack(
     ))
 }
 
-/// Extract a package into `<dest_root>/<id>-<version>` after checking it. Refuses to overwrite.
-pub fn install(file: &Path, dest_root: &Path) -> Result<(PathBuf, PackInfo), String> {
+/// Unpack a package into `tmp` with every safety check, without validating the plugin.
+/// `tmp` is created if missing. The caller removes it. Used by `install` and by the UI preview.
+pub fn extract(file: &Path, tmp: &Path) -> Result<(), String> {
     let f = std::fs::File::open(file)
         .map_err(|e| format!("cannot read '{}': {e}. Check the path.", file.display()))?;
     let mut z = zip::ZipArchive::new(f).map_err(|e| {
@@ -127,6 +128,40 @@ pub fn install(file: &Path, dest_root: &Path) -> Result<(PathBuf, PackInfo), Str
             "the package has more than {MAX_ENTRIES} files. It is not a valid plugin."
         ));
     }
+    let mut total = 0u64;
+    for i in 0..z.len() {
+        let mut e = z.by_index(i).map_err(|e| e.to_string())?;
+        let name = e.name().to_string();
+        if e.is_dir() {
+            continue;
+        }
+        if !is_safe_relative(&name) || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
+            return Err(format!(
+                "the package contains an unsafe entry '{name}'. Do not install it."
+            ));
+        }
+        total += e.size();
+        if total > MAX_TOTAL_BYTES {
+            return Err(
+                "the package is larger than 20 MB when unpacked. It is not a valid plugin.".into(),
+            );
+        }
+        let mut buf = Vec::new();
+        e.by_ref()
+            .take(MAX_TOTAL_BYTES + 1)
+            .read_to_end(&mut buf)
+            .map_err(|e| e.to_string())?;
+        let dest = tmp.join(&name);
+        std::fs::create_dir_all(dest.parent().unwrap_or(tmp)).map_err(|e| e.to_string())?;
+        std::fs::write(&dest, buf).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Extract a package into `<dest_root>/<id>-<version>` after checking it. Refuses to overwrite.
+pub fn install(file: &Path, dest_root: &Path) -> Result<(PathBuf, PackInfo), String> {
+    std::fs::File::open(file)
+        .map_err(|e| format!("cannot read '{}': {e}. Check the path.", file.display()))?;
     std::fs::create_dir_all(dest_root).map_err(|e| {
         format!(
             "cannot create '{}': {e}. Choose a writable folder.",
@@ -136,34 +171,7 @@ pub fn install(file: &Path, dest_root: &Path) -> Result<(PathBuf, PackInfo), Str
     let tmp = dest_root.join(format!(".installing-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let result = (|| -> Result<(PathBuf, PackInfo), String> {
-        let mut total = 0u64;
-        for i in 0..z.len() {
-            let mut e = z.by_index(i).map_err(|e| e.to_string())?;
-            let name = e.name().to_string();
-            if e.is_dir() {
-                continue;
-            }
-            if !is_safe_relative(&name) || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-                return Err(format!(
-                    "the package contains an unsafe entry '{name}'. Do not install it."
-                ));
-            }
-            total += e.size();
-            if total > MAX_TOTAL_BYTES {
-                return Err(
-                    "the package is larger than 20 MB when unpacked. It is not a valid plugin."
-                        .into(),
-                );
-            }
-            let mut buf = Vec::new();
-            e.by_ref()
-                .take(MAX_TOTAL_BYTES + 1)
-                .read_to_end(&mut buf)
-                .map_err(|e| e.to_string())?;
-            let dest = tmp.join(&name);
-            std::fs::create_dir_all(dest.parent().unwrap_or(&tmp)).map_err(|e| e.to_string())?;
-            std::fs::write(&dest, buf).map_err(|e| e.to_string())?;
-        }
+        extract(file, &tmp)?;
         let pl = first_error(&tmp)?;
         let m = &pl.manifest.as_ref().expect("validated").plugin;
         let dest = dest_root.join(format!("{}-{}", m.id, m.version));

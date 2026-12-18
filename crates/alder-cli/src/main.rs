@@ -22,6 +22,7 @@ const USAGE: &str = "Usage:
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
+  alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
                  (alder import stokesfoam is a deprecated alias: ORION was called StokesFOAM)
@@ -2141,11 +2142,72 @@ fn main() {
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),
         Some("plugin") => std::process::exit(plugin_cmd(&args[1..])),
+        Some("ui") => std::process::exit(ui_cmd(&args[1..])),
         Some("import") => std::process::exit(import_cmd(&args[1..])),
         Some("report") => std::process::exit(report_cmd(&args[1..])),
         Some("fea") => std::process::exit(fea_cmd(&args[1..])),
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
     }
+}
+
+/// `alder ui [contract.toml] [--port N] [--open]`: the local web interface (plugin manager).
+fn ui_cmd(args: &[String]) -> i32 {
+    let mut contract: Option<std::path::PathBuf> = None;
+    let mut port = 0u16;
+    let mut open = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--port" => {
+                i += 1;
+                port = args
+                    .get(i)
+                    .and_then(|p| p.parse().ok())
+                    .unwrap_or_else(|| usage_error("--port needs a number from 0 to 65535"));
+            }
+            "--open" => open = true,
+            x if x.starts_with("--") => usage_error(&format!("unknown argument '{x}'")),
+            x if contract.is_none() => contract = Some(x.into()),
+            x => usage_error(&format!("unexpected argument '{x}'")),
+        }
+        i += 1;
+    }
+    if let Some(c) = &contract {
+        if !c.is_file() {
+            eprintln!(
+                "Error: cannot read '{}'. Check the path to the contract file.",
+                c.display()
+            );
+            return 1;
+        }
+    }
+    let (app, server) =
+        match alder_ui::server::App::bind(alder_ui::service::Ctx::from_env(contract), port) {
+            Ok(x) => x,
+            Err(e) => {
+                eprintln!("Error: {e}");
+                return 1;
+            }
+        };
+    let url = format!("http://127.0.0.1:{}/", app.port);
+    println!("{url}");
+    eprintln!("ALDER interface running at {url} (press Ctrl+C to stop).");
+    if open {
+        let r = if cfg!(target_os = "windows") {
+            std::process::Command::new("cmd")
+                .args(["/c", "start", "", &url])
+                .status()
+        } else if cfg!(target_os = "macos") {
+            std::process::Command::new("open").arg(&url).status()
+        } else {
+            std::process::Command::new("xdg-open").arg(&url).status()
+        };
+        if r.is_err() {
+            eprintln!("Could not open a browser. Open {url} yourself.");
+        }
+    }
+    app.serve(server);
+    0
 }
 
 /// `alder plugin new|validate|test|pack|install`.

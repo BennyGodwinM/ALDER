@@ -1,0 +1,6 @@
+//! ALDER local web interface. `alder ui` starts a small HTTP server on 127.0.0.1 and serves the
+//! screens as one page. Today that is the plugin manager (mockups 18 and 19). All logic lives in
+//! `service` so it is tested without a browser; `server` only routes requests to it.
+
+pub mod server;
+pub mod service;

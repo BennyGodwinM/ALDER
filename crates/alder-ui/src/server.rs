@@ -1,0 +1,188 @@
+//! HTTP routing for the local interface. The server binds to 127.0.0.1 only. Every request must
+//! carry the expected Host header (blocks DNS rebinding), and every POST must carry the per-run
+//! token that is embedded in the page (blocks other web pages from driving it).
+
+use crate::service::{self, Ctx, Scope};
+use rand_core::RngCore;
+use serde_json::{json, Value};
+use std::io::Read;
+use tiny_http::{Header, Method, Request, Response, Server};
+
+const LOGO: &str = include_str!("../../../docs/brand/favicon/favicon.svg");
+const INDEX: &str = include_str!("../assets/index.html");
+
+pub struct App {
+    pub ctx: Ctx,
+    pub token: String,
+    pub port: u16,
+}
+
+fn random_hex(n: usize) -> String {
+    let mut b = vec![0u8; n];
+    rand_core::OsRng.fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn json_resp(status: u16, v: Value) -> Response<std::io::Cursor<Vec<u8>>> {
+    Response::from_string(v.to_string())
+        .with_status_code(status)
+        .with_header(Header::from_bytes("Content-Type", "application/json").expect("header"))
+        .with_header(Header::from_bytes("Cache-Control", "no-store").expect("header"))
+}
+
+fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
+    req.headers()
+        .iter()
+        .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
+        .map(|h| h.value.as_str())
+}
+
+impl App {
+    /// Bind to an ephemeral (or given) port on 127.0.0.1.
+    pub fn bind(ctx: Ctx, port: u16) -> Result<(App, Server), String> {
+        let server = Server::http(("127.0.0.1", port)).map_err(|e| {
+            format!("cannot listen on 127.0.0.1:{port}: {e}. Choose another port with --port.")
+        })?;
+        let port = server
+            .server_addr()
+            .to_ip()
+            .map(|a| a.port())
+            .unwrap_or(port);
+        Ok((
+            App {
+                ctx,
+                token: random_hex(16),
+                port,
+            },
+            server,
+        ))
+    }
+
+    fn host_ok(&self, req: &Request) -> bool {
+        matches!(header(req, "Host"), Some(h)
+            if h == format!("127.0.0.1:{}", self.port) || h == format!("localhost:{}", self.port))
+    }
+
+    /// Handle one request. Returns the status and JSON/HTML body via `respond`.
+    pub fn handle(&self, mut req: Request) {
+        if !self.host_ok(&req) {
+            let _ = req.respond(json_resp(
+                403,
+                json!({"error": "Wrong Host header. Open the address printed by 'alder ui'."}),
+            ));
+            return;
+        }
+        let url = req.url().split('?').next().unwrap_or("/").to_string();
+        let method = req.method().clone();
+        if method == Method::Get && url == "/" {
+            let page = INDEX.replace("__ALDER_TOKEN__", &self.token);
+            let _ = req.respond(
+                Response::from_string(page)
+                    .with_header(
+                        Header::from_bytes("Content-Type", "text/html; charset=utf-8")
+                            .expect("header"),
+                    )
+                    .with_header(Header::from_bytes("Cache-Control", "no-store").expect("header"))
+                    .with_header(
+                        Header::from_bytes(
+                            "Content-Security-Policy",
+                            "default-src 'self' 'unsafe-inline' data:; connect-src 'self'",
+                        )
+                        .expect("header"),
+                    )
+                    .with_header(Header::from_bytes("X-Frame-Options", "DENY").expect("header")),
+            );
+            return;
+        }
+        if method == Method::Get && url == "/logo.svg" {
+            let _ =
+                req.respond(Response::from_data(LOGO.as_bytes().to_vec()).with_header(
+                    Header::from_bytes("Content-Type", "image/svg+xml").expect("header"),
+                ));
+            return;
+        }
+        if method == Method::Get && url == "/api/plugins" {
+            let s = service::summary(&self.ctx);
+            let _ = req.respond(json_resp(
+                200,
+                serde_json::to_value(s).unwrap_or(Value::Null),
+            ));
+            return;
+        }
+        if method != Method::Post {
+            let _ = req.respond(json_resp(404, json!({"error": "Not found."})));
+            return;
+        }
+        if header(&req, "X-Alder-Token") != Some(self.token.as_str()) {
+            let _ = req.respond(json_resp(
+                403,
+                json!({"error": "Missing or wrong session token. Reload the page."}),
+            ));
+            return;
+        }
+        let mut body = Vec::new();
+        let limit = service::MAX_UPLOAD as u64 + 1;
+        let _ = req.as_reader().take(limit).read_to_end(&mut body);
+        let file_name = header(&req, "X-File-Name")
+            .unwrap_or("plugin.alderplugin")
+            .to_string();
+        let (status, v) = match self.post(&url, &body, &file_name) {
+            Ok(v) => (200, v),
+            Err(e) => (400, json!({"error": e})),
+        };
+        let _ = req.respond(json_resp(status, v));
+    }
+
+    fn post(&self, url: &str, body: &[u8], file_name: &str) -> Result<Value, String> {
+        let j = || -> Result<Value, String> {
+            serde_json::from_slice(body).map_err(|e| format!("bad request: {e}"))
+        };
+        let s = |v: &Value, k: &str| -> Result<String, String> {
+            v.get(k)
+                .and_then(|x| x.as_str())
+                .map(String::from)
+                .ok_or(format!("bad request: missing '{k}'"))
+        };
+        match url {
+            "/api/inspect" => {
+                let i = service::inspect(&self.ctx, file_name, body, random_hex(16))?;
+                Ok(serde_json::to_value(i).unwrap_or(Value::Null))
+            }
+            "/api/install" => {
+                let v = j()?;
+                let scope = Scope::parse(&s(&v, "scope")?).ok_or("bad request: unknown scope")?;
+                let dir = service::install(&self.ctx, &s(&v, "token")?, scope)?;
+                Ok(json!({"installed": dir}))
+            }
+            "/api/cancel" => {
+                service::cancel(&s(&j()?, "token")?);
+                Ok(json!({}))
+            }
+            "/api/pin" => {
+                let v = j()?;
+                service::pin(&self.ctx, &s(&v, "id")?, &s(&v, "version")?)?;
+                Ok(json!({}))
+            }
+            "/api/unpin" => {
+                service::unpin(&self.ctx, &s(&j()?, "id")?)?;
+                Ok(json!({}))
+            }
+            "/api/param" => {
+                let v = j()?;
+                let val = match v.get("value") {
+                    Some(Value::Null) | None => None,
+                    Some(x) => Some(x.as_f64().ok_or("Enter a number.")?),
+                };
+                service::set_param(&self.ctx, &s(&v, "id")?, &s(&v, "param")?, val)?;
+                Ok(json!({}))
+            }
+            _ => Err("Not found.".into()),
+        }
+    }
+
+    pub fn serve(&self, server: Server) {
+        for req in server.incoming_requests() {
+            self.handle(req);
+        }
+    }
+}
