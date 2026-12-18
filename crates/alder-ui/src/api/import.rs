@@ -5,7 +5,7 @@
 
 use alder_core::contract::{self, Severity};
 use alder_core::import::{self, avides, orion};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -193,19 +193,111 @@ fn random_token() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// One input file of an import: read from `path` on this computer, or sent as `name` + `text`.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Input {
+    pub path: Option<String>,
+    pub name: Option<String>,
+    pub text: Option<String>,
+}
+
+/// Everything the screen can send for one import (the options of `alder import`).
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Request {
+    /// AVIDES only: `native` reads `project` + `solution` (+ `vn`) instead of an exchange `file`.
+    pub mode: Option<String>,
+    pub file: Option<Input>,
+    pub project: Option<Input>,
+    pub solution: Option<Input>,
+    pub vn: Option<Input>,
+    pub supplement: Option<Input>,
+    pub cert_basis: Option<String>,
+    pub cert_amendment: Option<String>,
+    pub category: Option<String>,
+}
+
+const CERT_BASES: [&str; 6] = ["far23", "cs23", "astm_f3116", "far25", "cs25", "none"];
+
+/// The file's name and bytes. `what` names the input in messages.
+fn resolve(i: &Input, what: &str) -> Result<(String, Vec<u8>), String> {
+    if let Some(t) = &i.text {
+        if t.len() > MAX_UPLOAD {
+            return Err(format!(
+                "The {what} is larger than 20 MB. Choose the right file."
+            ));
+        }
+        return Ok((
+            i.name.clone().unwrap_or_else(|| what.to_string()),
+            t.clone().into_bytes(),
+        ));
+    }
+    let path = i.path.as_deref().unwrap_or("").trim();
+    if path.is_empty() {
+        return Err(format!("Enter the path of the {what}, or use Browse."));
+    }
+    let p = Path::new(path);
+    let md = std::fs::metadata(p).map_err(|e| {
+        format!(
+            "Cannot read '{}': {e}. Check the path and permissions.",
+            p.display()
+        )
+    })?;
+    if md.is_dir() {
+        return Err(format!(
+            "'{}' is a folder. Choose the {what} itself, a file.",
+            p.display()
+        ));
+    }
+    if md.len() as usize > MAX_UPLOAD {
+        return Err(format!(
+            "The {what} is larger than 20 MB. Choose the right file."
+        ));
+    }
+    let bytes = std::fs::read(p).map_err(|e| {
+        format!(
+            "Cannot read '{}': {e}. Check the path and permissions.",
+            p.display()
+        )
+    })?;
+    let name = p
+        .file_name()
+        .map_or(path.to_string(), |f| f.to_string_lossy().into_owned());
+    Ok((name, bytes))
+}
+
 /// Build a preview of importing `bytes` (named `file_name`) from `source` into the open contract.
 pub fn preview(ctx: &Ctx, source: &str, file_name: &str, bytes: &[u8]) -> Result<Preview, String> {
-    if bytes.len() > MAX_UPLOAD {
-        return Err(
-            "The file is larger than 20 MB. Choose the export file, not a results folder.".into(),
-        );
-    }
+    let req = Request {
+        file: Some(Input {
+            name: Some(file_name.into()),
+            text: Some(text_of(bytes)?),
+            path: None,
+        }),
+        ..Request::default()
+    };
+    run(ctx, source, &req)
+}
+
+/// Build a preview from the request of the screen.
+pub fn run(ctx: &Ctx, source: &str, req: &Request) -> Result<Preview, String> {
     let src: &'static str = match source {
         "avides" => "avides",
         "orion" => "orion",
         _ => return Err("Unknown source. Choose AVIDES or ORION.".into()),
     };
-    let text = text_of(bytes)?;
+    let need = |i: &Option<Input>, what: &str| -> Result<(String, Vec<u8>), String> {
+        resolve(
+            i.as_ref()
+                .ok_or(format!("Enter the path of the {what}, or use Browse."))?,
+            what,
+        )
+    };
+    let native = src == "avides" && req.mode.as_deref() == Some("native");
+    let (file_name, bytes) = if native {
+        need(&req.project, "AVIDES project file")?
+    } else {
+        need(&req.file, "export file")?
+    };
     let json_in = file_name.to_ascii_lowercase().ends_with(".json");
     let (base, base_sha) = match &ctx.contract {
         Some(p) => {
@@ -222,40 +314,100 @@ pub fn preview(ctx: &Ctx, source: &str, file_name: &str, bytes: &[u8]) -> Result
         }
         None => (Table::new(), String::new()),
     };
+    let chosen = req
+        .cert_basis
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
+    if let Some(c) = chosen {
+        if !CERT_BASES.contains(&c) {
+            return Err(format!(
+                "Unknown certification basis '{c}'. Choose one of: {}.",
+                CERT_BASES.join(", ")
+            ));
+        }
+    }
     let (merged, notes) = match src {
         "avides" => {
-            let ex = if json_in {
-                avides::Export::from_json_str(&text)
+            let ex = if native {
+                let (_, sol) = need(&req.solution, "AVIDES solution.json")?;
+                let vn = match &req.vn {
+                    Some(i)
+                        if i.path.as_deref().is_some_and(|p| !p.trim().is_empty())
+                            || i.text.is_some() =>
+                    {
+                        Some(text_of(&resolve(i, "V-n file")?.1)?)
+                    }
+                    _ => None,
+                };
+                avides::from_native(
+                    &text_of(&bytes)?,
+                    &alder_core::manifest::sha256_hex(&bytes),
+                    &text_of(&sol)?,
+                    vn.as_deref(),
+                    req.category
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|c| !c.is_empty()),
+                    None,
+                )
             } else {
-                avides::Export::from_toml_str(&text)
+                let text = text_of(&bytes)?;
+                if json_in {
+                    avides::Export::from_json_str(&text)
+                } else {
+                    avides::Export::from_toml_str(&text)
+                }
             }
             .map_err(|e| e.to_string())?;
-            let draft =
-                avides::import(&ex, &avides::Options::default()).map_err(|e| e.to_string())?;
-            let mut notes = draft.notes;
-            let mut inc = draft.table;
+            let opts = avides::Options {
+                cert_basis: chosen.map(String::from),
+                cert_amendment: req
+                    .cert_amendment
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|c| !c.is_empty())
+                    .map(String::from),
+            };
+            let mut draft = avides::import(&ex, &opts).map_err(|e| e.to_string())?;
             // AVIDES knows neither the certification basis nor ALDER's schema version. Never let
             // the importer's defaults overwrite what the user already set.
-            if let Some(Value::Table(a)) = inc.get_mut("aircraft") {
+            if let Some(Value::Table(a)) = draft.table.get_mut("aircraft") {
                 let own = base.get("aircraft").and_then(Value::as_table);
-                if own.is_some_and(|o| o.contains_key("cert_basis")) {
+                if chosen.is_none() && own.is_some_and(|o| o.contains_key("cert_basis")) {
                     a.remove("cert_basis");
                     a.remove("cert_amendment");
-                    notes.retain(|n| !n.starts_with("cert_basis is `none`"));
-                    notes.push("Your certification basis and amendment are kept; AVIDES does not state one.".into());
+                    draft
+                        .notes
+                        .retain(|n| !n.starts_with("cert_basis is `none`"));
+                    draft.notes.push("Your certification basis and amendment are kept; AVIDES does not state one. Choose one above to replace it.".into());
                 }
             }
             if base.contains_key("schema_version") {
-                inc.remove("schema_version");
+                draft.table.remove("schema_version");
+            }
+            if let Some(sp) = req.supplement.as_ref().filter(|i| {
+                i.text.is_some() || i.path.as_deref().is_some_and(|p| !p.trim().is_empty())
+            }) {
+                let (sname, sbytes) = resolve(sp, "supplement file")?;
+                import::apply_supplement(
+                    &mut draft,
+                    &text_of(&sbytes)?,
+                    sname.to_ascii_lowercase().ends_with(".json"),
+                    &sname,
+                    &sbytes,
+                )
+                .map_err(|e| format!("Supplement '{sname}': {e}"))?;
             }
             let mut m = base.clone();
-            import::merge(&mut m, &inc);
-            (m, notes)
+            import::merge(&mut m, &draft.table);
+            (m, draft.notes)
         }
         _ => {
             if ctx.contract.is_none() {
                 return Err("ORION loads are added to a contract. Open one first: start with 'alder ui <contract.toml>'.".into());
             }
+            let text = text_of(&bytes)?;
             let ex = if json_in {
                 orion::Export::from_json_str(&text)
             } else {
@@ -274,7 +426,7 @@ pub fn preview(ctx: &Ctx, source: &str, file_name: &str, bytes: &[u8]) -> Result
         .map(|g| Message {
             path: g.path,
             message: format!("not provided ({})", g.hint),
-            action: "Enter it in the Project screen, or close it with 'alder import --supplement'."
+            action: "Enter it in the Project screen, or close it with a supplement file above."
                 .into(),
         })
         .collect();
@@ -295,7 +447,7 @@ pub fn preview(ctx: &Ctx, source: &str, file_name: &str, bytes: &[u8]) -> Result
             }
         }
         Err(_) if n_gaps > 0 => {
-            blocked = Some(format!("The result is missing {n_gaps} required value(s), listed on the right, so ALDER cannot write it. Import items are matched to yours by name: rename your mass item to the import's name, or add the missing values in a supplement ('alder import --supplement'), then import again."));
+            blocked = Some(format!("The result is missing {n_gaps} required value(s), listed on the right, so ALDER cannot write it. Import items are matched to yours by name: rename your mass item to the import's name, or choose a supplement file with the missing values, then import again."));
         }
         Err(e) => {
             blocked = Some(format!("The result is not a valid contract: {e}. Check the export and the open contract with 'alder validate'."))
@@ -321,7 +473,7 @@ pub fn preview(ctx: &Ctx, source: &str, file_name: &str, bytes: &[u8]) -> Result
     Ok(Preview {
         token,
         source: src,
-        file_name: file_name.into(),
+        file_name,
         rows,
         unchanged,
         notes,
@@ -335,36 +487,14 @@ pub fn preview(ctx: &Ctx, source: &str, file_name: &str, bytes: &[u8]) -> Result
 
 /// Preview from a file on this computer, named by path.
 pub fn preview_path(ctx: &Ctx, source: &str, path: &str) -> Result<Preview, String> {
-    let p = Path::new(path.trim());
-    if path.trim().is_empty() {
-        return Err("Enter the path of the export file, or use Browse.".into());
-    }
-    let md = std::fs::metadata(p).map_err(|e| {
-        format!(
-            "Cannot read '{}': {e}. Check the path and permissions.",
-            p.display()
-        )
-    })?;
-    if md.is_dir() {
-        return Err(format!(
-            "'{}' is a folder. ALDER reads the export file written by {}; choose that file.",
-            p.display(),
-            if source == "orion" { "ORION" } else { "AVIDES" }
-        ));
-    }
-    if md.len() as usize > MAX_UPLOAD {
-        return Err("The file is larger than 20 MB. Choose the export file.".into());
-    }
-    let bytes = std::fs::read(p).map_err(|e| {
-        format!(
-            "Cannot read '{}': {e}. Check the path and permissions.",
-            p.display()
-        )
-    })?;
-    let name = p
-        .file_name()
-        .map_or(path.to_string(), |f| f.to_string_lossy().into_owned());
-    preview(ctx, source, &name, &bytes)
+    let req = Request {
+        file: Some(Input {
+            path: Some(path.into()),
+            ..Input::default()
+        }),
+        ..Request::default()
+    };
+    run(ctx, source, &req)
 }
 
 /// Write a previewed import to the open contract. The previous file is kept next to it.
@@ -444,6 +574,11 @@ pub fn handle(ctx: &Ctx, url: &str, body: &[u8], file_name: &str) -> Result<Json
     match parts.as_slice() {
         [src, "preview"] => out(preview(ctx, src, file_name, body)?),
         [src, "preview-path"] => out(preview_path(ctx, src, &field(&j()?, "path")?)?),
+        [src, "run"] => out(run(
+            ctx,
+            src,
+            &serde_json::from_slice::<Request>(body).map_err(|e| format!("bad request: {e}"))?,
+        )?),
         ["apply"] => apply(ctx, &field(&j()?, "token")?),
         ["cancel"] => {
             cancel(&field(&j()?, "token")?);

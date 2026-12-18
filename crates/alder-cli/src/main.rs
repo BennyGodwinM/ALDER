@@ -2206,6 +2206,8 @@ fn ui_cmd(args: &[String]) -> i32 {
             eprintln!("Could not open a browser. Open {url} yourself.");
         }
     }
+    app.restart_after_update
+        .store(true, std::sync::atomic::Ordering::Relaxed);
     app.serve(server);
     0
 }
