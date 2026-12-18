@@ -64,14 +64,38 @@ function show() {
   setBody([
     el("div", {class: "head"}, el("img", {src: "/logo.svg", alt: ""}), el("div", {}, el("b", {}, "ALDER v" + u.version + " is available"), el("span", {class: "sub"}, "You have v" + u.current))),
     el("div", {class: "sec-t", style: "margin-top:0"}, "Release notes"), notes(u.notes),
-    el("div", {class: "sub"}, "Your project files are not changed by an update. The download is checked against SHA256SUMS before you install it; this build does not install it for you yet."),
+    el("div", {class: "sub"}, "Your project files are not changed by an update. The download is checked against the release's SHA256SUMS before anything is replaced, and ALDER restarts after the update."),
     skipped ? el("div", {class: "msg w"}, "You skipped this version earlier.") : null,
     el("div", {class: "btns"},
       el("button", {type: "button", class: "link", onclick: () => { localStorage.setItem(SKIP, u.version); dlg.close(); }}, "Skip this version"),
       closeBtn("Later"),
-      u.asset_url ? el("a", {class: "btn", href: u.asset_url, rel: "noopener"}, "Download v" + u.version)
-                  : el("a", {class: "btn", href: u.page_url, target: "_blank", rel: "noopener"}, "Open release page")),
+      u.asset_url && u.checksums_url ? el("button", {type: "button", class: "primary", onclick: install}, "Update and restart")
+        : el("a", {class: "btn", href: u.page_url, target: "_blank", rel: "noopener"}, "Open release page")),
   ]);
+}
+async function install() {
+  const u = last;
+  dlg.setAttribute("aria-busy", "true");
+  setBody([el("div", {class: "state", role: "status"}, "Downloading and checking v" + u.version + "… This can take a minute."),
+    el("div", {class: "btns"}, el("button", {type: "button", onclick: async () => { try { await ALDER.post("/api/update/cancel", {}); } catch (_) {} }}, "Cancel"))]);
+  try {
+    const r = await ALDER.post("/api/update/install", {});
+    dlg.removeAttribute("aria-busy");
+    if (!r.restarting) {
+      setBody([el("div", {class: "banner"}, "ALDER v" + r.installed + " is installed. Start ALDER again to use it."), el("div", {class: "btns"}, closeBtn())]);
+      return;
+    }
+    setBody([el("div", {class: "state", role: "status"}, "Installed v" + r.installed + ". Restarting…")]);
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      try { const s = await (await fetch("/api/shell", {cache: "no-store"})).json(); if (s.version === r.installed) { location.reload(); return; } } catch (_) {}
+    }
+    setBody([el("div", {class: "banner w"}, "ALDER was updated but did not come back. Start 'alder ui' again."), el("div", {class: "btns"}, closeBtn())]);
+  } catch (e) {
+    dlg.removeAttribute("aria-busy");
+    setBody([el("div", {class: "banner e", role: "alert"}, e.message), el("div", {class: "btns"},
+      el("a", {class: "link", href: u.page_url, target: "_blank", rel: "noopener"}, "Release page"), el("button", {type: "button", onclick: run}, "Check again"), closeBtn())]);
+  }
 }
 function open() {
   if (!dlg) {
