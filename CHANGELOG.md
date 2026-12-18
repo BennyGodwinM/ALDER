@@ -8,7 +8,8 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
-- `alder fea --format optistruct` (and `all`) writes `alder_fea_optistruct.fem`: the Nastran large-field cards for Altair OptiStruct, checked structurally like the Nastran file. Not run in OptiStruct. It is also a target on the Report & FEA screen.
+- Load cases screen: the scope list now works. Tail surfaces, fuselage, controls, landing gear, engine mounts and a per-component wing root breakdown show their cases with clause citations, computed by `alder-core` like the matching `alder` commands, with a clear message when the contract lacks a needed section.
+- Load cases screen: projects with `cert_basis = "none"` now get a limit-load-factors form (n+, n-, n at VD, gust velocities) with inline validation, and their cases are computed with the user-defined limits.
 - Project editor: optional fields that are not set collapse under "N optional fields not set", and the section list becomes a row of chips at iPad width (mockup 10).
 - `alder ui` Project editor screen: edits the contract directly from its JSON Schema (every field and table, with units, required marks, Add/Remove rows, optional tables), writes each edit to the TOML file keeping comments, refuses edits that would make it unreadable, runs the `alder validate` checks after each edit with a clickable Validation panel, and has Undo. New routes `GET /api/project` and `POST /api/project/{set,remove,undo}`. Guide page: ui/project.md.
 - Load cases screen in `alder ui`: wing root load cases from the project with their clause citations, the governing cases marked, the critical-case table (limit shear, bending, torsion with the producing case), per-case detail, and pointers to the commands for ground, tail, engine, control surface and fuselage cases. Real `alder-core` results; loading, empty, error and populated states. Guide page: ui/cases.md.
@@ -31,6 +32,7 @@ under **Unreleased**.
 - `alder ui` Import screen (mockup 02): AVIDES and ORION adapters behind the real importers (`alder-core::import`). Dry run or Import previews every contract field that would change (current, incoming, unit, action) with importer notes, gaps and validation messages; Apply writes the merged contract after saving a `.before-import-<time>` copy. Never overwrites the user's certification basis or schema version; refuses a stale preview. New routes `/api/import/*`. Guide page: ui/import.md.
 - `alder ui`: shared inline-SVG chart helpers (`ALDER.chart` in `assets/chart.js`: axes, nice ticks, lines, areas, selectable points, theme colours, PNG export) for the V-n and spanwise screens.
 - `alder ui` Report & FEA screen: generates the technical report (PDF, HTML, Markdown, Excel) and the FEA load decks (Nastran, Abaqus, ANSYS, CalculiX; wing, horizontal tail or fuselage; limit or ultimate) from the open contract with the same code as `alder report` and `alder fea`, shows each written file with size and SHA-256, and serves only the files of the last export. Explicit loading, no-project, error and ready states; stacks on iPad widths. Guide page: ui/report.md.
+- `alder fea --format optistruct` (and `all`) writes `alder_fea_optistruct.fem`: the Nastran large-field cards for Altair OptiStruct, checked structurally like the Nastran file. Not run in OptiStruct. It is also a target on the Report & FEA screen.
 
 ### Changed
 - User guide and README describe what is implemented today (they said the CLI only printed its version), add a first-run section and the FEA export page, which was missing from the guide contents.
