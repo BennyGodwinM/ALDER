@@ -57,6 +57,7 @@ function create(o) {
     point(x, y, a) {
       a = a || {};
       const g = s("g", {class: "pt", tabindex: a.focusable ? "0" : null, role: a.focusable ? "button" : null, "aria-label": a.aria || a.label, style: a.focusable ? "cursor:pointer" : null});
+      if (a.focusable) g.append(s("circle", {cx: X(x), cy: Y(y), r: 14, fill: "transparent"}));
       g.append(s("circle", {cx: X(x), cy: Y(y), r: a.r || 5, fill: a.color || "var(--acc)", stroke: "var(--card)", "stroke-width": 1.5}));
       if (a.label) g.append(s("text", {x: X(x) + (a.dx == null ? 8 : a.dx), y: Y(y) + (a.dy == null ? -9 : a.dy), fill: "var(--text)", "font-size": "12", "font-weight": "600"}, a.label));
       if (a.onclick) { g.addEventListener("click", a.onclick); g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); a.onclick(e); } }); }

@@ -20,6 +20,8 @@ use tiny_http::{Header, Method, Request, Response, Server};
 mod api_install;
 #[path = "api/update.rs"]
 mod api_update;
+#[path = "api/vn.rs"]
+mod api_vn;
 #[path = "api/overview.rs"]
 mod overview_api;
 #[path = "api/welcome.rs"]
@@ -68,6 +70,9 @@ fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
         .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
         .map(|h| h.value.as_str())
 }
+
+#[path = "api/trace.rs"]
+mod trace_api;
 
 impl App {
     /// Bind to an ephemeral (or given) port on 127.0.0.1.
@@ -185,6 +190,13 @@ impl App {
             ));
             return;
         }
+        if method == Method::Get && url == "/api/vn" {
+            let _ = req.respond(match api_vn::vn(&self.ctx()) {
+                Ok(v) => json_resp(200, v),
+                Err(e) => json_resp(400, json!({"error": e})),
+            });
+            return;
+        }
         if method == Method::Get && url == "/api/overview" {
             let _ = req.respond(json_resp(200, overview_api::overview(&self.ctx())));
             return;
@@ -232,6 +244,11 @@ impl App {
                 Err(e) => (400, json!({"error": e})),
             };
             let _ = req.respond(json_resp(status, v));
+            return;
+        }
+        if method == Method::Get && url == "/api/trace" {
+            let v = trace_api::trace(self.ctx().contract.as_deref());
+            let _ = req.respond(json_resp(200, v));
             return;
         }
         if method != Method::Post {
