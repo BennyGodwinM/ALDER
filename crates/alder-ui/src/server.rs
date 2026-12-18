@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 use std::io::Read;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+#[path = "api/overview.rs"]
+mod overview_api;
+
 const LOGO: &str = include_str!("../../../docs/brand/favicon/favicon.svg");
 const INDEX: &str = include_str!("../assets/index.html");
 
@@ -123,6 +126,13 @@ impl App {
                     "contract_version": alder_core::contract::SCHEMA_VERSION,
                     "version": env!("CARGO_PKG_VERSION"),
                 }),
+            ));
+            return;
+        }
+        if method == Method::Get && url == "/api/overview" {
+            let _ = req.respond(json_resp(
+                200,
+                overview_api::overview(self.ctx.contract.as_ref()),
             ));
             return;
         }
