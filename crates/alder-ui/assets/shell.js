@@ -1,0 +1,96 @@
+"use strict";
+// ALDER app shell: theme, hash routing, navigation, status bar. Screens live in screens/*.js and
+// register themselves with ALDER.register(id, {title, render(ctx)}). Do not put screen logic here.
+const ALDER = (() => {
+  const TOKEN = document.querySelector("meta[name=alder-token]").content;
+  const $ = id => document.getElementById(id);
+  function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "class") e.className = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (v === true) e.setAttribute(k, "");
+      else if (v !== false && v != null) e.setAttribute(k, v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+    return e;
+  }
+  const ICON = {
+    overview: "M3 11l9-7 9 7v9H3z", project: "M6 3h9l4 4v14H6zM9 12h7M9 16h7", import: "M12 3v12m-5-5l5 5 5-5M4 20h16",
+    vn: "M4 4v16h16M7 15c3-8 6-9 12-9", cases: "M3 19V8l5 4 4-7 4 7 5-4v11z", spanwise: "M3 18c6 0 10-2 18-12M3 21h18",
+    report: "M6 3h9l4 4v14H6zM9 11h7M9 15h5", trace: "M5 6a2 2 0 100 .01M19 6a2 2 0 100 .01M12 19a2 2 0 100 .01M7 7l4 10M17 7l-4 10",
+  };
+  // Primary navigation: [route id, tab label, short label for the iPad bar]
+  const NAV = [["overview", "Overview", "Overview"], ["project", "Project", "Project"], ["import", "Import", "Import"], ["vn", "V-n", "V-n"],
+    ["cases", "Load cases", "Loads"], ["spanwise", "Spanwise", "Span"], ["report", "Report & FEA", "Report"], ["trace", "Traceability", "Trace"]];
+  const screens = {};
+  let current = null, info = null;
+  const NOT_NAV = new Set(["welcome", "plugins", "update"]);
+
+  function setTheme(pref) {
+    localStorage.setItem("alder-theme", pref);
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.dataset.theme = pref === "system" ? (dark ? "dark" : "light") : pref;
+    const b = $("theme"); if (b) b.textContent = "Theme: " + pref;
+  }
+  function cycleTheme() { const o = ["system", "dark", "light"], p = localStorage.getItem("alder-theme") || "system"; setTheme(o[(o.indexOf(p) + 1) % 3]); }
+
+  function buildNav() {
+    const nav = $("tabs"); nav.replaceChildren();
+    for (const [id, label, short] of NAV) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+      const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", ICON[id]); svg.append(p);
+      const a = el("a", {href: "#/" + id, "data-route": id}, svg, el("span", {class: "full"}, label));
+      nav.append(a);
+    }
+    nav.append(el("span", {class: "sp"}, el("a", {href: "#/plugins", "data-route": "plugins"}, "Plugins")));
+  }
+  function register(id, s) { screens[id] = s; }
+  function route() { const m = location.hash.match(/^#\/([a-z]+)/); return m ? m[1] : null; }
+  function show() {
+    let id = route();
+    if (!id || !screens[id]) { location.replace("#/" + (info && info.project ? "overview" : "welcome")); return; }
+    current = id;
+    const s = screens[id];
+    document.title = "ALDER · " + s.title;
+    for (const a of document.querySelectorAll("nav a")) {
+      if (a.dataset.route === id) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    }
+    $("tabs").hidden = id === "welcome";
+    $("main").replaceChildren(); $("side").replaceChildren();
+    s.render({main: $("main"), side: $("side"), el, post, get, state: info});
+    const h = $("h"); if (h) h.focus({preventScroll: true});
+  }
+  async function get(url) {
+    const r = await fetch(url);
+    const j = await r.json().catch(() => ({error: "The server sent an unreadable answer. Reload the page."}));
+    if (!r.ok) throw new Error(j.error || "Request failed.");
+    return j;
+  }
+  async function post(url, body, raw, name) {
+    const h = {"X-Alder-Token": TOKEN};
+    if (name) h["X-File-Name"] = name;
+    if (!raw) h["Content-Type"] = "application/json";
+    const r = await fetch(url, {method: "POST", headers: h, body: raw || JSON.stringify(body || {})});
+    const j = await r.json().catch(() => ({error: "The server sent an unreadable answer. Reload the page."}));
+    if (!r.ok) throw new Error(j.error || "Request failed.");
+    return j;
+  }
+  // Update dialog (screen "update") is opened as a modal from the footer; routes #/update also work.
+  async function start() {
+    setTheme(localStorage.getItem("alder-theme") || "system");
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTheme(localStorage.getItem("alder-theme") || "system"));
+    $("theme").addEventListener("click", cycleTheme);
+    buildNav();
+    try { info = await get("/api/shell"); }
+    catch (e) { $("main").replaceChildren(el("div", {class: "banner e", role: "alert"}, "Could not reach ALDER: " + e.message + " Restart 'alder ui' and reload this page.")); return; }
+    $("proj").textContent = info.project ? "· " + info.project : "· no project open";
+    $("st-contract").textContent = "Contract " + info.contract_version;
+    $("st-ver").textContent = "ALDER v" + info.version;
+    addEventListener("hashchange", show);
+    show();
+  }
+  document.addEventListener("DOMContentLoaded", () => setTimeout(start, 0));
+  return {TOKEN, token: TOKEN, $, el, register, get, post, NAV, NOT_NAV, setTheme, route: () => current};
+})();

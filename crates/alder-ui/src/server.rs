@@ -2,6 +2,7 @@
 //! carry the expected Host header (blocks DNS rebinding), and every POST must carry the per-run
 //! token that is embedded in the page (blocks other web pages from driving it).
 
+use crate::assets;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
@@ -99,6 +100,30 @@ impl App {
                 req.respond(Response::from_data(LOGO.as_bytes().to_vec()).with_header(
                     Header::from_bytes("Content-Type", "image/svg+xml").expect("header"),
                 ));
+            return;
+        }
+        if method == Method::Get {
+            if let Some((ct, body)) = url.strip_prefix("/assets/").and_then(assets::get) {
+                let _ = req.respond(
+                    Response::from_string(body)
+                        .with_header(Header::from_bytes("Content-Type", ct).expect("header"))
+                        .with_header(
+                            Header::from_bytes("Cache-Control", "no-store").expect("header"),
+                        ),
+                );
+                return;
+            }
+        }
+        if method == Method::Get && url == "/api/shell" {
+            let _ = req.respond(json_resp(
+                200,
+                json!({
+                    "project": self.ctx.contract.as_ref().and_then(|c| c.file_name())
+                        .map(|n| n.to_string_lossy().into_owned()),
+                    "contract_version": alder_core::contract::SCHEMA_VERSION,
+                    "version": env!("CARGO_PKG_VERSION"),
+                }),
+            ));
             return;
         }
         if method == Method::Get && url == "/api/plugins" {
