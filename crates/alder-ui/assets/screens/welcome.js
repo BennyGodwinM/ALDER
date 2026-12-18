@@ -1,19 +1,138 @@
 "use strict";
-// Welcome screen. Owner: the welcome work item. Edit only this file (and tests/welcome.rs, docs/src/ui/welcome.md).
-// Mockup: /mnt/project-files/loadsdev/ui-mockups-avides/13-welcome-empty-desktop
-// Contract with the shell: ALDER.register(id, {title, render(ctx)}). ctx = {main, side, el, post, get, state}.
-// Render explicit loading, empty, error and populated states. Data comes from /api/* routes in crates/alder-ui/src/api/welcome.rs.
+// Welcome screen (mockup 13): start a project, open one, recent projects, starter templates.
+// Data: GET /api/welcome, POST /api/welcome/{open,new,forget} (src/api/welcome.rs).
 (() => {
 const { el } = ALDER;
+const CSS = `
+.welcome-wrap{width:100%;max-width:900px;margin:auto}
+.welcome-head{display:flex;align-items:center;gap:16px;margin-bottom:22px}
+.welcome-head img{width:64px;height:64px;border-radius:14px}
+.welcome-head h1{font-size:28px}
+.welcome-grid{display:flex;gap:14px;align-items:flex-start}
+.welcome-grid>.start{flex:1;min-width:0}.welcome-grid>.recent{flex:1.6;min-width:0}
+.welcome-col{display:flex;flex-direction:column;gap:10px}
+.welcome-col button{text-align:left}
+.welcome-recent td{cursor:default}
+.welcome-recent tr.missing td{opacity:.6}
+.welcome-recent .path{word-break:break-all}
+.welcome-recent .when{text-align:right;white-space:nowrap}
+.welcome-form{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
+.welcome-form select{width:100%;background:transparent;color:var(--text);border:0;border-bottom:1px solid var(--border);padding:7px 2px;font:inherit}
+.welcome-form select option{background:var(--panel)}
+.welcome-cmd{margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--panel);word-break:break-all}
+.welcome-tpl{display:flex;gap:8px;flex-wrap:wrap}
+.welcome-tpl button{border-radius:999px;padding:1px 10px;font-size:11.5px}
+@media (max-width:900px){.welcome-grid{flex-direction:column}.welcome-grid>*{width:100%}}
+`;
+function ago(now, then) {
+  const d = Math.max(0, now - then);
+  if (d < 90) return "just now";
+  if (d < 5400) return Math.round(d / 60) + " minutes ago";
+  if (d < 129600) { const h = Math.round(d / 3600); return h === 1 ? "1 hour ago" : "today"; }
+  const n = Math.round(d / 86400);
+  return n === 1 ? "yesterday" : n + " days ago";
+}
+function field(id, label, input, hint) {
+  return el("div", {class: "field", id: id + "-f"}, el("label", {for: id}, label), el("div", {class: "line"}, input),
+    el("div", {class: "msg e", id: id + "-e", role: "alert", hidden: true}), hint ? el("div", {class: "sub"}, hint) : null);
+}
+function fail(id, msg) {
+  const f = document.getElementById(id + "-f"), m = document.getElementById(id + "-e");
+  f.classList.toggle("err", !!msg); m.hidden = !msg; m.textContent = msg || "";
+  if (msg) document.getElementById(id).focus();
+}
 ALDER.register("welcome", {
   title: "Welcome",
   render(ctx) {
+    if (!document.getElementById("welcome-css")) document.head.append(el("style", {id: "welcome-css"}, CSS));
     ctx.side.replaceChildren();
-    ctx.main.replaceChildren(
-      el("h1", {tabindex: "-1", id: "h"}, "Welcome"),
-      el("div", {class: "sub"}, "Open a project or start a new one."),
-      el("div", {class: "card ph"}, el("b", {}, "Not built yet"),
-        el("span", {class: "sub mock"}, "Placeholder. Design: ui-mockups-avides/13-welcome-empty-desktop")));
+    const wrap = el("div", {class: "welcome-wrap"});
+    ctx.main.replaceChildren(wrap);
+    ctx.main.style.justifyContent = "center";
+    const head = el("div", {class: "welcome-head"}, el("img", {src: "/logo.svg", alt: ""}),
+      el("div", {}, el("h1", {tabindex: "-1", id: "h"}, "Welcome to ALDER"),
+        el("div", {class: "sub"}, "Airframe Loads, Design Envelopes and Reporting. Works standalone; AVIDES and ORION are optional.")));
+    const body = el("div", {role: "status"}, el("div", {class: "state"}, "Loading recent projects…"));
+    wrap.append(head, body);
+    ALDER.get("/api/welcome").then(d => draw(body, d, ctx), e =>
+      body.replaceChildren(el("div", {class: "banner e", role: "alert"}, "Could not load the welcome data: " + e.message + " Reload the page; if it persists restart 'alder ui'.")));
   },
 });
+
+function draw(body, d, ctx) {
+  body.removeAttribute("role");
+  const panel = el("div", {class: "welcome-form", hidden: true});
+  const cmd = el("div", {class: "welcome-result", "aria-live": "polite"});
+  function show(kind, pre) {
+    panel.hidden = false; cmd.replaceChildren();
+    panel.replaceChildren(kind === "new" ? newForm(pre) : openForm());
+    const i = panel.querySelector("input,select"); if (i) i.focus();
+  }
+  // Open the project in this session (shell route /api/project/open), then the shell shows the overview.
+  async function openIt(path) {
+    cmd.replaceChildren(el("div", {class: "msg", role: "status"}, "Opening " + path + "…"));
+    try { await ALDER.openProject(path); }
+    catch (e) { cmd.replaceChildren(el("div", {class: "msg e", role: "alert"}, e.message)); }
+  }
+  function openForm() {
+    const inp = el("input", {id: "welcome-open-path", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "C:\\designs\\twin\\twin.toml"});
+    const go = el("button", {class: "primary", type: "submit"}, "Open project");
+    const issues = el("div", {"aria-live": "polite"});
+    return el("form", {onsubmit: async ev => {
+      ev.preventDefault(); fail("welcome-open-path"); issues.replaceChildren(); cmd.replaceChildren();
+      go.disabled = true;
+      try {
+        const r = await ALDER.post("/api/welcome/open", {path: inp.value});
+        if (r.errors) {
+          issues.replaceChildren(el("div", {class: "msg e", role: "alert"}, r.errors + " error(s) in " + r.path + ". Fix them, then open it again:"),
+            el("ul", {}, r.issues.filter(i => i.severity === "error").slice(0, 8).map(i => el("li", {}, el("span", {class: "mono"}, i.path), ": " + i.message + " " + i.action))));
+        } else {
+          await openIt(r.path);
+        }
+      } catch (e) { fail("welcome-open-path", e.message); }
+      go.disabled = false;
+    }}, field("welcome-open-path", "Project file (contract .toml or .json)", inp), el("div", {class: "row"}, go), issues);
+  }
+  function newForm(pre) {
+    const sel = el("select", {id: "welcome-new-tpl"}, d.templates.map(t => el("option", {value: t.id, selected: t.id === pre}, t.label)));
+    const about = el("div", {class: "sub"}, ""); const upd = () => about.textContent = (d.templates.find(t => t.id === sel.value) || {}).about || "";
+    sel.addEventListener("change", upd); upd();
+    const inp = el("input", {id: "welcome-new-path", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "C:\\designs\\my_aircraft.toml"});
+    const go = el("button", {class: "primary", type: "submit"}, "Create project file");
+    return el("form", {onsubmit: async ev => {
+      ev.preventDefault(); fail("welcome-new-path"); cmd.replaceChildren(); go.disabled = true;
+      try {
+        const r = await ALDER.post("/api/welcome/new", {template: sel.value, path: inp.value});
+        await openIt(r.path);
+      } catch (e) { fail("welcome-new-path", e.message); }
+      go.disabled = false;
+    }}, el("div", {class: "field"}, el("label", {for: "welcome-new-tpl"}, "Template"), sel, about),
+      field("welcome-new-path", "Where to save it (new .toml file)", inp), el("div", {class: "row"}, go));
+  }
+  const start = el("div", {class: "card start"}, el("h3", {}, "Start"), el("div", {class: "welcome-col"},
+    el("button", {class: "primary", onclick: () => show("new")}, "New project…"),
+    el("button", {onclick: () => show("open")}, "Open project…"),
+    el("button", {onclick: () => { location.hash = "#/import"; }}, "Import from AVIDES…"),
+    el("button", {onclick: () => { location.hash = "#/import"; }}, "Import from ORION…")),
+    d.current ? el("div", {class: "sub", style: "margin-top:10px"}, "Open now: " + d.current + ". Use the tabs above to continue with it.") : null,
+    panel, cmd);
+  const recentBox = el("div");
+  function recentView(list) {
+    if (d.warning) return el("div", {class: "banner w", role: "alert"}, d.warning);
+    if (!list.length) return el("div", {class: "state"}, "No recent projects yet. Create or open one and it will appear here.");
+    return el("table", {class: "welcome-recent"}, el("thead", {}, el("tr", {}, el("th", {}, "Project"), el("th", {class: "when"}, "Opened"), el("th", {}, el("span", {class: "sr", style: "position:absolute;left:-9999px"}, "Actions")))),
+      el("tbody", {}, list.map(r => el("tr", {class: r.exists ? "" : "missing"},
+        el("td", {}, el("b", {}, r.name), el("div", {class: "sub mono path"}, r.path), r.exists ? null : el("span", {class: "pill w"}, "File not found")),
+        el("td", {class: "sub when"}, ago(d.now, r.opened)),
+        el("td", {}, r.exists ? el("button", {class: "link", onclick: async () => { try { const c = await ALDER.post("/api/welcome/open", {path: r.path}); if (c.errors) throw new Error(c.errors + " error(s) in " + r.path + ". Run 'alder validate' on it for details."); await openIt(r.path); } catch (e) { cmd.replaceChildren(el("div", {class: "msg e", role: "alert"}, e.message)); } }}, "Open") : null,
+          el("button", {class: "link", "aria-label": "Remove " + r.name + " from the list", onclick: async () => {
+            try { await ALDER.post("/api/welcome/forget", {path: r.path}); d.recent = d.recent.filter(x => x.path !== r.path); paint(); } catch (e) { d.warning = e.message; paint(); }
+          }}, "Remove"))))));
+  }
+  const paint = () => recentBox.replaceChildren(recentView(d.recent));
+  paint();
+  const tpl = el("div", {class: "welcome-tpl"}, d.templates.map(t => el("button", {class: "pill a", title: t.about, onclick: () => show("new", t.id)}, t.label)));
+  const recent = el("div", {class: "card recent"}, el("h3", {}, "Recent"), recentBox, el("div", {class: "sec-t"}, "Templates"), tpl);
+  body.replaceChildren(el("div", {class: "welcome-grid"}, start, recent));
+}
 })();
