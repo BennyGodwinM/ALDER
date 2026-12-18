@@ -68,14 +68,15 @@ function draw(body, d, ctx) {
     panel.replaceChildren(kind === "new" ? newForm(pre) : openForm());
     const i = panel.querySelector("input,select"); if (i) i.focus();
   }
-  function result(r, text) {
-    cmd.replaceChildren(el("div", {class: "msg"}, text), el("div", {class: "welcome-cmd mono"}, r.open_command),
-      el("div", {class: "sub"}, "Run this command in a terminal to open it. It opens in a new 'alder ui' session."));
-    refreshRecent();
+  // Open the project in this session (shell route /api/project/open), then the shell shows the overview.
+  async function openIt(path) {
+    cmd.replaceChildren(el("div", {class: "msg", role: "status"}, "Opening " + path + "…"));
+    try { await ALDER.openProject(path); }
+    catch (e) { cmd.replaceChildren(el("div", {class: "msg e", role: "alert"}, e.message)); }
   }
   function openForm() {
     const inp = el("input", {id: "welcome-open-path", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "C:\\designs\\twin\\twin.toml"});
-    const go = el("button", {class: "primary", type: "submit"}, "Check and open");
+    const go = el("button", {class: "primary", type: "submit"}, "Open project");
     const issues = el("div", {"aria-live": "polite"});
     return el("form", {onsubmit: async ev => {
       ev.preventDefault(); fail("welcome-open-path"); issues.replaceChildren(); cmd.replaceChildren();
@@ -86,7 +87,7 @@ function draw(body, d, ctx) {
           issues.replaceChildren(el("div", {class: "msg e", role: "alert"}, r.errors + " error(s) in " + r.path + ". Fix them, then open it again:"),
             el("ul", {}, r.issues.filter(i => i.severity === "error").slice(0, 8).map(i => el("li", {}, el("span", {class: "mono"}, i.path), ": " + i.message + " " + i.action))));
         } else {
-          result(r, "“" + r.name + "” is valid" + (r.issues.length ? " (" + r.issues.length + " warning(s))." : "."));
+          await openIt(r.path);
         }
       } catch (e) { fail("welcome-open-path", e.message); }
       go.disabled = false;
@@ -102,7 +103,7 @@ function draw(body, d, ctx) {
       ev.preventDefault(); fail("welcome-new-path"); cmd.replaceChildren(); go.disabled = true;
       try {
         const r = await ALDER.post("/api/welcome/new", {template: sel.value, path: inp.value});
-        result(r, "Created " + r.path + ". Edit it, then run 'alder validate'.");
+        await openIt(r.path);
       } catch (e) { fail("welcome-new-path", e.message); }
       go.disabled = false;
     }}, el("div", {class: "field"}, el("label", {for: "welcome-new-tpl"}, "Template"), sel, about),
@@ -123,16 +124,12 @@ function draw(body, d, ctx) {
       el("tbody", {}, list.map(r => el("tr", {class: r.exists ? "" : "missing"},
         el("td", {}, el("b", {}, r.name), el("div", {class: "sub mono path"}, r.path), r.exists ? null : el("span", {class: "pill w"}, "File not found")),
         el("td", {class: "sub when"}, ago(d.now, r.opened)),
-        el("td", {}, r.exists ? el("button", {class: "link", onclick: () => result(r, "To open “" + r.name + "”:")}, "Open") : null,
+        el("td", {}, r.exists ? el("button", {class: "link", onclick: async () => { try { const c = await ALDER.post("/api/welcome/open", {path: r.path}); if (c.errors) throw new Error(c.errors + " error(s) in " + r.path + ". Run 'alder validate' on it for details."); await openIt(r.path); } catch (e) { cmd.replaceChildren(el("div", {class: "msg e", role: "alert"}, e.message)); } }}, "Open") : null,
           el("button", {class: "link", "aria-label": "Remove " + r.name + " from the list", onclick: async () => {
             try { await ALDER.post("/api/welcome/forget", {path: r.path}); d.recent = d.recent.filter(x => x.path !== r.path); paint(); } catch (e) { d.warning = e.message; paint(); }
           }}, "Remove"))))));
   }
   const paint = () => recentBox.replaceChildren(recentView(d.recent));
-  // Re-read the list from the server (a project was just opened or created), then repaint.
-  function refreshRecent() {
-    ALDER.get("/api/welcome").then(n => { d.recent = n.recent; d.warning = n.warning; d.now = n.now; paint(); }, paint);
-  }
   paint();
   const tpl = el("div", {class: "welcome-tpl"}, d.templates.map(t => el("button", {class: "pill a", title: t.about, onclick: () => show("new", t.id)}, t.label)));
   const recent = el("div", {class: "card recent"}, el("h3", {}, "Recent"), recentBox, el("div", {class: "sec-t"}, "Templates"), tpl);
