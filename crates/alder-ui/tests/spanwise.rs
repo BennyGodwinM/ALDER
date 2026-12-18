@@ -111,3 +111,27 @@ fn spanwise_far25_runs() {
     let (status, body) = get(port, "/api/spanwise");
     assert_eq!(status, 200, "{body}");
 }
+
+#[test]
+fn spanwise_cert_basis_none_uses_limits_from_query() {
+    // A copy of the example with no certification basis.
+    let text = std::fs::read_to_string(example("light_twin_gear_far23.toml"))
+        .unwrap()
+        .replace("cert_basis = \"far23\"", "cert_basis = \"none\"");
+    assert!(text.contains("cert_basis = \"none\""));
+    let dir = std::env::temp_dir().join(format!("alder-spanwise-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("none.toml");
+    std::fs::write(&path, text).unwrap();
+    let port = serve(Some(path));
+    let (status, body) = get(port, "/api/spanwise");
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("needs_limits"), "{body}");
+    let (status, body) = get(port, "/api/spanwise?n_pos=3.8&n_neg=-1.5");
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(!v["cases"].as_array().unwrap().is_empty());
+    let (status, body) = get(port, "/api/spanwise?n_pos=0.5&n_neg=-1.5");
+    assert_eq!(status, 400, "{body}");
+    let _ = std::fs::remove_dir_all(dir);
+}

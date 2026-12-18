@@ -15,6 +15,6 @@ Loads are **limit loads** on the right wing; ultimate is the stated factor times
 
 The aero distribution is labelled on the screen: *Schrenk estimate, not CFD* unless the project carries imported sectional loads (from ORION or AVL), which are then scaled to the wing lift. Warnings from the V-n and wing-load calculation and the assumptions are listed in the side panel.
 
-If no project is open, the project cannot be read, or it has errors, the screen shows the problem and the next step instead of charts. Projects with `cert_basis = "none"` need user-defined limits and are not supported on this screen yet; use `alder loads` with `--n-pos` and `--n-neg`.
+If no project is open, the project cannot be read, or it has errors, the screen shows the problem and the next step instead of charts. Projects with `cert_basis = "none"` use the limit load factors entered on the [Load cases](../ui.md) screen; until they are entered, this screen says so and links there.
 
 ![Spanwise screen, iPad width](../images/ui-spanwise-ipad.png)
