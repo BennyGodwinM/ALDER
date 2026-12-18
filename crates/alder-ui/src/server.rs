@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 use std::io::Read;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+#[path = "api/vn.rs"]
+mod api_vn;
+
 const LOGO: &str = include_str!("../../../docs/brand/favicon/favicon.svg");
 const INDEX: &str = include_str!("../assets/index.html");
 
@@ -124,6 +127,13 @@ impl App {
                     "version": env!("CARGO_PKG_VERSION"),
                 }),
             ));
+            return;
+        }
+        if method == Method::Get && url == "/api/vn" {
+            let _ = req.respond(match api_vn::vn(&self.ctx) {
+                Ok(v) => json_resp(200, v),
+                Err(e) => json_resp(400, json!({"error": e})),
+            });
             return;
         }
         if method == Method::Get && url == "/api/plugins" {
