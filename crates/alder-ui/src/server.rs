@@ -11,11 +11,14 @@ use serde_json::{json, Value};
 use std::io::Read;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+#[path = "api/update.rs"]
+mod api_update;
+
 const LOGO: &str = include_str!("../../../docs/brand/favicon/favicon.svg");
 const INDEX: &str = include_str!("../assets/index.html");
 
 pub struct App {
-    pub ctx: Ctx,
+    pub ctx: std::sync::RwLock<Ctx>,
     pub token: String,
     pub port: u16,
 }
@@ -53,12 +56,20 @@ impl App {
             .unwrap_or(port);
         Ok((
             App {
-                ctx,
+                ctx: std::sync::RwLock::new(ctx),
                 token: random_hex(16),
                 port,
             },
             server,
         ))
+    }
+
+    /// A snapshot of the current project and plugin folders.
+    pub fn ctx(&self) -> Ctx {
+        self.ctx
+            .read()
+            .map(|c| c.clone())
+            .unwrap_or_else(|e| e.into_inner().clone())
     }
 
     fn host_ok(&self, req: &Request) -> bool {
@@ -89,7 +100,7 @@ impl App {
                     .with_header(
                         Header::from_bytes(
                             "Content-Security-Policy",
-                            "default-src 'self' 'unsafe-inline' data:; connect-src 'self'",
+                            "default-src 'self' 'unsafe-inline' data:; connect-src 'self' https://api.github.com",
                         )
                         .expect("header"),
                     )
@@ -120,16 +131,17 @@ impl App {
             let _ = req.respond(json_resp(
                 200,
                 json!({
-                    "project": self.ctx.contract.as_ref().and_then(|c| c.file_name())
+                    "project": self.ctx().contract.as_ref().and_then(|c| c.file_name())
                         .map(|n| n.to_string_lossy().into_owned()),
                     "contract_version": alder_core::contract::SCHEMA_VERSION,
                     "version": env!("CARGO_PKG_VERSION"),
+                    "latest_release_url": alder_core::update::LATEST_RELEASE_URL,
                 }),
             ));
             return;
         }
         if method == Method::Get && url == "/api/plugins" {
-            let s = service::summary(&self.ctx);
+            let s = service::summary(&self.ctx());
             let _ = req.respond(json_resp(
                 200,
                 serde_json::to_value(s).unwrap_or(Value::Null),
@@ -137,10 +149,11 @@ impl App {
             return;
         }
         if method == Method::Get && url == "/api/project" {
-            let (status, v) = match project_api::get(&self.ctx) {
-                Ok(v) => (200, v),
-                Err(e) => (400, json!({"error": e})),
-            };
+            let (status, v) =
+                match project_api::get(&self.ctx.read().unwrap_or_else(|e| e.into_inner())) {
+                    Ok(v) => (200, v),
+                    Err(e) => (400, json!({"error": e})),
+                };
             let _ = req.respond(json_resp(status, v));
             return;
         }
@@ -180,14 +193,30 @@ impl App {
         };
         match url {
             "/api/inspect" => {
-                let i = service::inspect(&self.ctx, file_name, body, random_hex(16))?;
+                let i = service::inspect(&self.ctx(), file_name, body, random_hex(16))?;
                 Ok(serde_json::to_value(i).unwrap_or(Value::Null))
             }
             "/api/install" => {
                 let v = j()?;
                 let scope = Scope::parse(&s(&v, "scope")?).ok_or("bad request: unknown scope")?;
-                let dir = service::install(&self.ctx, &s(&v, "token")?, scope)?;
+                let dir = service::install(&self.ctx(), &s(&v, "token")?, scope)?;
                 Ok(json!({"installed": dir}))
+            }
+            "/api/update/check" => {
+                let text = String::from_utf8_lossy(body);
+                api_update::check(env!("CARGO_PKG_VERSION"), &text, api_update::TARGET)
+            }
+            "/api/project/open" => {
+                let path = std::path::PathBuf::from(s(&j()?, "path")?);
+                let text = std::fs::read_to_string(&path).map_err(|e| {
+                    format!("Could not read '{}': {e}. Check the path and choose the contract file again.", path.display())
+                })?;
+                alder_core::contract::Contract::from_toml_str(&text).map_err(|e| {
+                    format!("'{}' is not a valid ALDER contract: {e}. Run 'alder validate' on it for details.", path.display())
+                })?;
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                *self.ctx.write().unwrap_or_else(|e| e.into_inner()) = Ctx::from_env(Some(path));
+                Ok(json!({"project": name}))
             }
             "/api/cancel" => {
                 service::cancel(&s(&j()?, "token")?);
@@ -195,11 +224,11 @@ impl App {
             }
             "/api/pin" => {
                 let v = j()?;
-                service::pin(&self.ctx, &s(&v, "id")?, &s(&v, "version")?)?;
+                service::pin(&self.ctx(), &s(&v, "id")?, &s(&v, "version")?)?;
                 Ok(json!({}))
             }
             "/api/unpin" => {
-                service::unpin(&self.ctx, &s(&j()?, "id")?)?;
+                service::unpin(&self.ctx(), &s(&j()?, "id")?)?;
                 Ok(json!({}))
             }
             "/api/param" => {
@@ -208,12 +237,15 @@ impl App {
                     Some(Value::Null) | None => None,
                     Some(x) => Some(x.as_f64().ok_or("Enter a number.")?),
                 };
-                service::set_param(&self.ctx, &s(&v, "id")?, &s(&v, "param")?, val)?;
+                service::set_param(&self.ctx(), &s(&v, "id")?, &s(&v, "param")?, val)?;
                 Ok(json!({}))
             }
-            _ => {
-                project_api::post(&self.ctx, url, body).unwrap_or_else(|| Err("Not found.".into()))
-            }
+            _ => project_api::post(
+                &self.ctx.read().unwrap_or_else(|e| e.into_inner()),
+                url,
+                body,
+            )
+            .unwrap_or_else(|| Err("Not found.".into())),
         }
     }
 
