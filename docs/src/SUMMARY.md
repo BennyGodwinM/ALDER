@@ -8,6 +8,7 @@
   - [Load cases and clause citations](concepts/load-cases.md)
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [The ALDER app](ui.md)
+  - [Welcome screen](ui/welcome.md)
   - [Update dialog](ui/update.md)
 - [Plugin system](plugins/design.md)
   - [Plugin author guide](plugins/author-guide.md)
