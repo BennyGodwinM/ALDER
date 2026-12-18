@@ -69,6 +69,9 @@ fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
         .map(|h| h.value.as_str())
 }
 
+#[path = "api/trace.rs"]
+mod trace_api;
+
 impl App {
     /// Bind to an ephemeral (or given) port on 127.0.0.1.
     pub fn bind(ctx: Ctx, port: u16) -> Result<(App, Server), String> {
@@ -235,6 +238,11 @@ impl App {
                 Err(e) => (400, json!({"error": e})),
             };
             let _ = req.respond(json_resp(status, v));
+            return;
+        }
+        if method == Method::Get && url == "/api/trace" {
+            let v = trace_api::trace(self.ctx().contract.as_deref());
+            let _ = req.respond(json_resp(200, v));
             return;
         }
         if method != Method::Post {
