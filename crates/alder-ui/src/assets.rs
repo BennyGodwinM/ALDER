@@ -3,6 +3,7 @@
 const FILES: &[(&str, &str)] = &[
     ("shell.css", include_str!("../assets/shell.css")),
     ("shell.js", include_str!("../assets/shell.js")),
+    ("chart.js", include_str!("../assets/chart.js")),
     (
         "screens/welcome.js",
         include_str!("../assets/screens/welcome.js"),

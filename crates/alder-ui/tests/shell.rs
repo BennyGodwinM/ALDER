@@ -36,6 +36,8 @@ fn shell_serves_every_screen_and_api_shell() {
         assert!(assets::get(&format!("screens/{id}.js")).is_some());
     }
     assert!(get(port, "/assets/shell.css").contains("text/css"));
+    assert!(page.contains("/assets/chart.js"));
+    assert!(get(port, "/assets/chart.js").contains("ALDER.chart"));
     assert!(get(port, "/assets/nope.js").contains("404"));
     let s = get(port, "/api/shell");
     assert!(
