@@ -22,6 +22,7 @@ The forms are generated from the contract's JSON Schema, so every field the sche
 
 - **Numbers and choices.** Leave a field empty to remove an optional value (a placeholder shows the default). A required value cannot be cleared.
 - **Lists.** Mass items, conditions, surfaces and similar lists are tables; Add and Remove change rows. Lists with many columns open each row as a card. Removing a row asks first.
+- **Optional values.** Optional fields that are not set are collapsed under "N optional fields not set"; open it to fill one in. On a narrow (iPad) window the section list becomes a row of chips above the form.
 - **Optional tables.** A table that is not in the file shows "Add …"; a present one has Remove.
 
 ## Checking
