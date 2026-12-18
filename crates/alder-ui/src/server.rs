@@ -151,6 +151,8 @@ impl App {
                 200,
                 overview_api::overview(self.ctx().contract.as_ref()),
             ));
+            return;
+        }
         if method == Method::Get && url == "/api/cases" {
             let _ = req.respond(match cases_api::cases(&self.ctx()) {
                 Ok(v) => json_resp(200, v),
