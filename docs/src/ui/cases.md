@@ -22,7 +22,11 @@ The values are the same numbers `alder loads` prints: the screen calls `alder-co
 - **Error:** the contract cannot be read or fails validation. Each issue names the problem and the fix.
 - **Populated:** the tables above.
 
-Projects with `cert_basis = "none"` need user limit factors, which the screen cannot take yet; use `alder loads <contract> --n-pos N --n-neg N`.
+## Projects without a certification basis
+
+With `cert_basis = "none"` no regulation supplies the limit load factors, so the screen asks for them: positive and negative n (required), n at VD on the negative side, and the derived gust velocities at VC and VD (optional). A bad entry is explained next to its field and focus moves to the first one. The values are kept for the browser session, **Change limits** reopens the form, and the cases are labelled *user-defined* instead of citing a clause. It is the same computation as `alder loads <contract> --n-pos N --n-neg N`.
+
+![Limit load factors form](../images/ui-cases-limits.png)
 
 ![Load cases on iPad width](../images/ui-cases-ipad.png)
 

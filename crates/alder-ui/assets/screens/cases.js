@@ -9,6 +9,8 @@ const CSS = `
 .cases-side a{display:block;padding:7px 10px;border-radius:6px;color:var(--dim);text-decoration:none}
 .cases-side a[aria-current=true]{background:var(--hover);color:var(--text)}
 .cases-side a[aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.cases-f input{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font:inherit}
+.cases-f input[aria-invalid=true]{border-color:var(--bad)}
 .cases-cl{color:var(--dim);font-size:12px}
 .cases-detail{margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
 .cases-detail dt{color:var(--dim)}
@@ -30,6 +32,35 @@ function state(kind, title, text, extra) {
     el("div", {class: "sub"}, text), extra);
 }
 
+const FIELDS = [["n_pos", "Positive limit load factor n", "3.8", true], ["n_neg", "Negative limit load factor n", "-1.5", true],
+  ["n_vd_neg", "Load factor at VD, negative side (optional, default 0)", "0", false],
+  ["ude_vc", "Derived gust velocity at VC, ft/s (optional)", "50", false], ["ude_vd", "Derived gust velocity at VD, ft/s (optional)", "25", false]];
+function limitsForm(errs, reload) {
+  const saved = new URLSearchParams(sessionStorage.getItem("alder-cases-limits") || "");
+  const inputs = {};
+  const rows = FIELDS.map(([k, label, ph, req]) => {
+    const id = "cases-f-" + k, eid = id + "-e";
+    const inp = el("input", {id, type: "text", inputmode: "decimal", placeholder: "e.g. " + ph, value: saved.get(k) || "", required: req,
+      "aria-invalid": errs[k] ? "true" : "false", "aria-describedby": eid});
+    inputs[k] = inp;
+    return el("div", {style: "margin-bottom:10px"}, el("label", {for: id, style: "display:block;margin-bottom:3px"}, label),
+      inp, el("div", {id: eid, class: "cases-fe", style: "color:var(--bad);font-size:12px;min-height:16px"}, errs[k] || ""));
+  });
+  const form = el("form", {class: "card cases-f", style: "max-width:460px", novalidate: true,
+    onsubmit: e => {
+      e.preventDefault();
+      const q = new URLSearchParams();
+      for (const [k] of FIELDS) if (inputs[k].value.trim()) q.set(k, inputs[k].value.trim());
+      sessionStorage.setItem("alder-cases-limits", "?" + q);
+      reload();
+    }},
+    el("h2", {}, "Limit load factors needed"),
+    el("div", {class: "sub", style: "margin-bottom:10px"}, "This project has no certification basis (cert_basis = \"none\"), so no regulation supplies the limits. Enter your own; no clause is applied."),
+    ...rows, el("button", {type: "submit", class: "primary"}, "Compute loads"));
+  const first = FIELDS.find(([k]) => errs[k]);
+  if (first) setTimeout(() => inputs[first[0]].focus(), 0);
+  return form;
+}
 ALDER.register("cases", {
   title: "Load cases",
   render(ctx) {
@@ -45,9 +76,10 @@ ALDER.register("cases", {
     ctx.main.replaceChildren(
       el("h1", {tabindex: "-1", id: "h"}, "Load cases & critical cases"),
       el("div", {class: "sub"}, "All cases, with the clause each comes from and the wing root quantity it governs."), body);
-    ctx.get("/api/cases").then(d => draw(body, side, d), e =>
+    const load = () => ctx.get("/api/cases" + (sessionStorage.getItem("alder-cases-limits") || "")).then(d => draw(body, side, d, load), e =>
       body.replaceChildren(state("error", "Could not compute the load cases.", e.message,
-        el("button", {onclick: () => ALDER.setTheme && location.reload()}, "Reload"))));
+        el("button", {onclick: () => location.reload()}, "Reload"))));
+    load();
   },
 });
 
@@ -62,13 +94,13 @@ function issueList1(list) {
     el("b", {}, (i.severity === "error" ? "Error" : "Warning") + (i.path ? " · " + i.path : "") + ": "), i.message + " ", i.action));
 }
 
-function draw(body, side, d) {
-  if (d.category) side.append(el("span", {class: "pill a"}, CATS[d.category] || d.category));
+function draw(body, side, d, reload) {
+  if (d.category) side.append(el("span", {class: "pill a"}, d.cert_basis === "None" ? "User-defined limits" : CATS[d.category] || d.category));
   if (d.state === "empty") {
     return body.replaceChildren(state("empty", "No load cases yet.",
       "Open a project with 'alder ui <contract.toml>', or import one on the Import screen. Cases appear once the V-n diagram has governing points."));
   }
-  if (d.state === "needs_limits") return body.replaceChildren(state("empty", "Limit load factors needed", d.message));
+  if (d.state === "needs_limits") return body.replaceChildren(limitsForm(d.field_errors || {}, reload));
   if (d.state === "invalid") {
     return body.replaceChildren(state("error", "The project has errors, so no loads were computed.",
       "Fix these on the Project screen or in the contract file, then reload."), ...issueList(d.issues));
@@ -107,7 +139,8 @@ function draw(body, side, d) {
   paint();
   const cases = el("div", {class: "card grow", style: "flex:1 1 420px;overflow-x:auto"}, el("h3", {}, "Cases",
     el("span", {class: "pill"}, `${d.cases.length} computed · ${governing.size} governing · ${d.staged.length} in other commands`)),
-    el("div", {style: "margin-bottom:8px"}, toggle),
+    el("div", {style: "margin-bottom:8px;display:flex;gap:8px"}, toggle,
+      d.cert_basis === "None" ? el("button", {onclick: () => { sessionStorage.removeItem("alder-cases-limits"); reload(); }}, "Change limits") : null),
     el("table", {class: "cases-tbl"}, el("caption", {class: "sub", style: "text-align:left;margin-bottom:6px"}, "Wing root limit loads per case. Select a row for details."),
       el("thead", {}, el("tr", {}, el("th", {}, "Case"), el("th", {class: "num"}, "n (g)"), el("th", {class: "num"}, "V (m/s EAS)"),
         el("th", {}, "Mass"), el("th", {}, "Governs"), el("th", {}, "Clause"))), tbody));

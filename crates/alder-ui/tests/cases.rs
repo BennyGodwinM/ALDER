@@ -17,10 +17,14 @@ fn get(port: u16, path: &str) -> String {
 }
 
 fn api(contract: Option<PathBuf>) -> serde_json::Value {
+    api_q(contract, "")
+}
+
+fn api_q(contract: Option<PathBuf>, q: &str) -> serde_json::Value {
     let (app, server) = App::bind(Ctx::from_env(contract), 0).unwrap();
     let port = app.port;
     std::thread::spawn(move || app.serve(server));
-    let r = get(port, "/api/cases");
+    let r = get(port, &format!("/api/cases{q}"));
     serde_json::from_str(r.split("\r\n\r\n").nth(1).unwrap()).unwrap()
 }
 
@@ -91,4 +95,48 @@ fn bad_contract_reports_error_with_fix() {
     std::thread::spawn(move || app.serve(server));
     let r = get(port, "/api/cases");
     assert!(r.contains("500") && r.contains("Fix the file"), "{r}");
+}
+
+fn none_contract() -> PathBuf {
+    let text = std::fs::read_to_string(example("light_twin_far23.toml"))
+        .unwrap()
+        .replace("cert_basis = \"far23\"", "cert_basis = \"none\"");
+    let dir = std::env::temp_dir().join(format!("alder-cases-none-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("none.toml");
+    std::fs::write(&p, text).unwrap();
+    p
+}
+
+#[test]
+fn user_limits_project_asks_for_limits_then_computes() {
+    let p = none_contract();
+    let d = api(Some(p.clone()));
+    assert_eq!(d["state"], "needs_limits", "{d}");
+    let d = api_q(Some(p.clone()), "?n_pos=abc&n_neg=1");
+    assert_eq!(d["state"], "needs_limits");
+    assert!(d["field_errors"]["n_pos"]
+        .as_str()
+        .unwrap()
+        .contains("number"));
+    assert!(d["field_errors"]["n_neg"]
+        .as_str()
+        .unwrap()
+        .contains("negative"));
+    let d = api_q(Some(p.clone()), "?n_pos=3.8&n_neg=-1.5&ude_vc=50&ude_vd=25");
+    assert_eq!(d["state"], "ok", "{d}");
+    // Same numbers as alder-core with the same limits.
+    let text = std::fs::read_to_string(&p).unwrap();
+    let c = alder_core::contract::Contract::from_toml_str(&text).unwrap();
+    let lim = alder_core::vn_user::UserLimits {
+        n_pos: 3.8,
+        n_neg: -1.5,
+        n_vd_neg: 0.0,
+        ude_vc_fps: Some(50.0),
+        ude_vd_fps: Some(25.0),
+    };
+    let vn = alder_core::vn_user::compute(&c, &lim).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    assert_eq!(d["cases"].as_array().unwrap().len(), w.cases.len());
+    assert!((d["critical"][0]["value"].as_f64().unwrap() - w.extremes[0].value).abs() < 1e-6);
 }
