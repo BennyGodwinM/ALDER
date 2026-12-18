@@ -3,6 +3,8 @@
 //! token that is embedded in the page (blocks other web pages from driving it).
 
 use crate::assets;
+#[path = "api/cases.rs"]
+mod cases_api;
 #[path = "api/project.rs"]
 mod project_api;
 use crate::service::{self, Ctx, Scope};
@@ -140,6 +142,13 @@ impl App {
                     "latest_release_url": alder_core::update::LATEST_RELEASE_URL,
                 }),
             ));
+            return;
+        }
+        if method == Method::Get && url == "/api/cases" {
+            let _ = req.respond(match cases_api::cases(&self.ctx()) {
+                Ok(v) => json_resp(200, v),
+                Err(e) => json_resp(500, json!({"error": e})),
+            });
             return;
         }
         if method == Method::Get {
