@@ -12,11 +12,14 @@ workspace = true
 
 [dependencies]
 alder-core = { path = "../alder-core" }
+alder-fea = { path = "../alder-fea" }
 alder-plugin = { path = "../alder-plugin" }
+alder-report = { path = "../alder-report" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 tiny_http = "0.12"
+toml = "0.8"
 toml_edit = "0.22"
 rand_core = { version = "0.6", features = ["getrandom"] }
 ureq = { version = "2", default-features = false, features = ["tls"] }
