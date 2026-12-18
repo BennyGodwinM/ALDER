@@ -179,6 +179,8 @@ impl App {
                     )
                     .with_header(Header::from_bytes("Cache-Control", "no-store").expect("header")),
             );
+            return;
+        }
         if method == Method::Get && url == "/api/project" {
             let (status, v) = match project_api::get(&self.ctx()) {
                 Ok(v) => (200, v),
@@ -271,7 +273,6 @@ impl App {
                 Ok(json!({}))
             }
             u if u.starts_with("/api/report/") => api::report::post(&self.ctx(), u, body),
-            _ => welcome::route_post(&self.ctx(), url, body).unwrap_or(Err("Not found.".into())),
             _ => project_api::post(&self.ctx(), url, body)
                 .or_else(|| welcome::route_post(&self.ctx(), url, body))
                 .unwrap_or(Err("Not found.".into())),
