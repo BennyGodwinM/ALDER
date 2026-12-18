@@ -61,3 +61,14 @@ fn broken_contract_is_reported_not_hidden() {
     assert!(v["message"].as_str().unwrap().contains("Fix the file"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn loads_card_counts_real_cases() {
+    let v: serde_json::Value = serde_json::from_str(&get(
+        serve(Some(example("light_twin_far23.toml"))),
+        "/api/overview",
+    ))
+    .unwrap();
+    assert!(v["loads"]["state"].is_string(), "{v}");
+    assert!(v["activity"].is_array());
+}

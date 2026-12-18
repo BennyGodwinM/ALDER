@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Project overview: the loads card shows the real case count (computed wing root cases of all cases) and recent activity lists the git commits that touched the contract.
 - `alder ui` project overview screen: contract status and issues, V-n state, loading conditions, report presence, import sources and a workflow list with links, all read from the open contract. Guide page: ui/overview.md.
 - Load cases screen: the scope list now works. Tail surfaces, fuselage, controls, landing gear, engine mounts and a per-component wing root breakdown show their cases with clause citations, computed by `alder-core` like the matching `alder` commands, with a clear message when the contract lacks a needed section.
 - Load cases screen: projects with `cert_basis = "none"` now get a limit-load-factors form (n+, n-, n at VD, gust velocities) with inline validation, and their cases are computed with the user-defined limits.
