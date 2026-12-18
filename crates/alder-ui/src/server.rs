@@ -2,6 +2,7 @@
 //! carry the expected Host header (blocks DNS rebinding), and every POST must carry the per-run
 //! token that is embedded in the page (blocks other web pages from driving it).
 
+use crate::api;
 use crate::assets;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
@@ -134,6 +135,18 @@ impl App {
             ));
             return;
         }
+        if method == Method::Get && url.starts_with("/api/report/") {
+            let r = api::report::get(&self.ctx, &url);
+            let _ = req.respond(
+                Response::from_data(r.body)
+                    .with_status_code(r.status)
+                    .with_header(
+                        Header::from_bytes("Content-Type", r.content_type).expect("header"),
+                    )
+                    .with_header(Header::from_bytes("Cache-Control", "no-store").expect("header")),
+            );
+            return;
+        }
         if method != Method::Post {
             let _ = req.respond(json_resp(404, json!({"error": "Not found."})));
             return;
@@ -201,6 +214,7 @@ impl App {
                 service::set_param(&self.ctx, &s(&v, "id")?, &s(&v, "param")?, val)?;
                 Ok(json!({}))
             }
+            u if u.starts_with("/api/report/") => api::report::post(&self.ctx, u, body),
             _ => Err("Not found.".into()),
         }
     }
