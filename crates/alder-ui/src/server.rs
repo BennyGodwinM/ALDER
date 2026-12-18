@@ -5,6 +5,8 @@
 use crate::assets;
 #[path = "api/cases.rs"]
 mod cases_api;
+#[path = "api/import.rs"]
+mod import_api;
 #[path = "api/project.rs"]
 mod project_api;
 use crate::service::{self, Ctx, Scope};
@@ -220,6 +222,9 @@ impl App {
                 let scope = Scope::parse(&s(&v, "scope")?).ok_or("bad request: unknown scope")?;
                 let dir = service::install(&self.ctx(), &s(&v, "token")?, scope)?;
                 Ok(json!({"installed": dir}))
+            }
+            u if u.starts_with("/api/import/") => {
+                import_api::handle(&self.ctx(), u, body, file_name)
             }
             "/api/update/check" => {
                 let text = String::from_utf8_lossy(body);
