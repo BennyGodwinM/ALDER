@@ -148,7 +148,8 @@ impl App {
             return;
         }
         if method == Method::Get && url == "/api/cases" {
-            let _ = req.respond(match cases_api::cases(&self.ctx()) {
+            let query = req.url().split_once('?').map_or("", |x| x.1).to_string();
+            let _ = req.respond(match cases_api::cases(&self.ctx(), &query) {
                 Ok(v) => json_resp(200, v),
                 Err(e) => json_resp(500, json!({"error": e})),
             });

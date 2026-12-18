@@ -8,6 +8,8 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Load cases screen: the scope list now works. Tail surfaces, fuselage, controls, landing gear, engine mounts and a per-component wing root breakdown show their cases with clause citations, computed by `alder-core` like the matching `alder` commands, with a clear message when the contract lacks a needed section.
+- Load cases screen: projects with `cert_basis = "none"` now get a limit-load-factors form (n+, n-, n at VD, gust velocities) with inline validation, and their cases are computed with the user-defined limits.
 - Project editor: optional fields that are not set collapse under "N optional fields not set", and the section list becomes a row of chips at iPad width (mockup 10).
 - `alder ui` Project editor screen: edits the contract directly from its JSON Schema (every field and table, with units, required marks, Add/Remove rows, optional tables), writes each edit to the TOML file keeping comments, refuses edits that would make it unreadable, runs the `alder validate` checks after each edit with a clickable Validation panel, and has Undo. New routes `GET /api/project` and `POST /api/project/{set,remove,undo}`. Guide page: ui/project.md.
 - Load cases screen in `alder ui`: wing root load cases from the project with their clause citations, the governing cases marked, the critical-case table (limit shear, bending, torsion with the producing case), per-case detail, and pointers to the commands for ground, tail, engine, control surface and fuselage cases. Real `alder-core` results; loading, empty, error and populated states. Guide page: ui/cases.md.
