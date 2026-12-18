@@ -20,6 +20,12 @@ open the tab. Nothing is stored; reload to recompute.
   file on disk.
 - **Manifest.** Tool version, schema version, contract SHA-256, counts, plugins used (with their
   declared standard, content hash and trust) and notes when a result group could not be computed.
+- **Overrides.** Plugin parameter overrides set in the contract, beside the plugin's default and
+  allowed range. A value outside the range is marked. The contract has no field for a reason, so none
+  is shown.
+- **Output files.** The files written by the last export on the Report & FEA tab, with the SHA-256 of
+  each file as it is on disk now. Files that were deleted since are marked missing. The list is empty
+  until you export in this session.
 - **Export manifest** downloads the manifest as `alder_manifest.json`.
 
 ## States
@@ -33,6 +39,4 @@ Rows are focusable. Press Enter or Space to select one.
 
 ## Not included yet
 
-Output file hashes (FEA files, report files) are not listed because the screen does not run an
-export. Parameter overrides from the mockup are not shown. Only the V-n and wing root results are
-traced here.
+Only the V-n and wing root results are traced here. Output hashes cover the last export only.

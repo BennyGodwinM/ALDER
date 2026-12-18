@@ -241,7 +241,7 @@ impl App {
             return;
         }
         if method == Method::Get && url == "/api/trace" {
-            let v = trace_api::trace(self.ctx().contract.as_deref());
+            let v = trace_api::trace(&self.ctx());
             let _ = req.respond(json_resp(200, v));
             return;
         }

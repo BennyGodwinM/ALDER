@@ -7,7 +7,6 @@ use alder_core::contract::{Basis, CertBasis, Contract};
 use alder_core::manifest::{sha256_hex, RunManifest};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::Path;
 
 fn basis(b: &Basis) -> &'static str {
     match b {
@@ -33,8 +32,8 @@ fn clauses(source: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn trace(contract: Option<&Path>) -> Value {
-    let Some(path) = contract else {
+pub fn trace(ctx: &crate::service::Ctx) -> Value {
+    let Some(path) = ctx.contract.as_deref() else {
         return json!({"state": "empty", "message": "No project is open. Start the interface with 'alder ui <contract.toml>'."});
     };
     let bytes = match std::fs::read(path) {
@@ -142,7 +141,11 @@ pub fn trace(contract: Option<&Path>) -> Value {
                    "git_commit": p.git_commit, "sha256": p.source_file_sha256, "basis": basis(&p.basis)})
         })
         .collect();
+    let overrides = overrides(ctx);
+    let outputs = outputs();
     json!({
+        "overrides": overrides,
+        "outputs": outputs,
         "state": if results.is_empty() { "no_results" } else { "ok" },
         "project": path.file_name().map(|n| n.to_string_lossy().into_owned()),
         "aircraft": contract.aircraft.name,
@@ -155,4 +158,36 @@ pub fn trace(contract: Option<&Path>) -> Value {
         "notes": notes,
         "manifest": serde_json::to_value(&manifest).unwrap_or(Value::Null),
     })
+}
+
+/// Plugin parameter overrides set in the contract, beside the plugin's default and allowed range.
+fn overrides(ctx: &crate::service::Ctx) -> Vec<Value> {
+    let sum = crate::service::summary(ctx);
+    let mut v = Vec::new();
+    for p in sum.plugins.iter().filter(|p| p.used.state == "pinned") {
+        for q in &p.parameters {
+            if let Some(val) = q.value {
+                v.push(json!({
+                    "plugin": p.id, "version": p.version, "param": q.id, "unit": q.unit,
+                    "value": val, "default": q.default, "min": q.min, "max": q.max, "clause": q.clause,
+                    "in_range": val >= q.min && val <= q.max,
+                }));
+            }
+        }
+    }
+    v
+}
+
+/// Files written by the last export of the Report & FEA screen, hashed as they are on disk now.
+fn outputs() -> Vec<Value> {
+    crate::api::report::last_files()
+        .iter()
+        .map(|p| {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
+            match std::fs::read(p) {
+                Ok(b) => json!({"file": name, "sha256": sha256_hex(&b), "bytes": b.len(), "status": "on_disk"}),
+                Err(_) => json!({"file": name, "sha256": null, "bytes": null, "status": "missing"}),
+            }
+        })
+        .collect()
 }

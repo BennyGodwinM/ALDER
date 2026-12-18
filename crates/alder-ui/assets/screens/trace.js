@@ -65,6 +65,37 @@ function table(d, rerender) {
   t.append(b); wrap.append(t); card.append(wrap);
   return card;
 }
+function outputsCard(d) {
+  const card = el("div", {class: "card"}, el("h3", {}, "Output files", el("span", {class: "tag"}, d.outputs.length + " files")));
+  if (!d.outputs.length) {
+    card.append(el("div", {class: "state"}, el("p", {}, "No files exported in this session."),
+      el("p", {class: "sub"}, "Run an export on the Report & FEA tab. The files it writes, with their SHA-256, are listed here.")));
+    return card;
+  }
+  const t = el("table", {class: "tr-tbl", "aria-label": "Output files and their hashes"},
+    el("thead", {}, el("tr", {}, ["File", "sha256", "Status"].map(h => el("th", {}, h)))));
+  const b = el("tbody");
+  for (const o of d.outputs) b.append(el("tr", {}, el("td", {class: "mono"}, o.file), el("td", {class: "mono", title: o.sha256 || ""}, short(o.sha256)),
+    el("td", {}, el("span", {class: "pill " + (o.status === "on_disk" ? "g" : "b")}, o.status === "on_disk" ? "hash of file on disk" : "missing"))));
+  t.append(b); card.append(t);
+  card.append(el("div", {class: "sub", style: "margin-top:8px"}, "Hashes are computed from the files as they are now."));
+  return card;
+}
+function overridesCard(d) {
+  const card = el("div", {class: "card"}, el("h3", {}, "Overrides"));
+  if (!d.overrides.length) {
+    card.append(el("div", {class: "sub"}, "The project sets no plugin parameter overrides."));
+    return card;
+  }
+  const t = el("table", {class: "tr-tbl", "aria-label": "Plugin parameter overrides"},
+    el("thead", {}, el("tr", {}, ["Parameter", "Value", "Default", "Range"].map(h => el("th", {}, h)))));
+  const b = el("tbody");
+  for (const o of d.overrides) b.append(el("tr", {}, el("td", {}, el("b", {class: "mono"}, o.param), el("div", {class: "sub"}, o.plugin + " " + o.version + " · " + o.clause)),
+    el("td", {class: "mono"}, o.value + " " + o.unit + (o.in_range ? "" : " (outside range)")), el("td", {class: "mono"}, String(o.default)), el("td", {class: "mono"}, o.min + " to " + o.max)));
+  t.append(b); card.append(t);
+  card.append(el("div", {class: "sub", style: "margin-top:8px"}, "The contract records no reason for an override."));
+  return card;
+}
 function manifestCard(d) {
   const kv = (k, v) => [el("dt", {}, k), el("dd", {class: "mono"}, v)];
   const card = el("div", {class: "card"}, el("h3", {}, "Manifest"),
@@ -100,7 +131,7 @@ ALDER.register("trace", {
       if (!sel || !d.results.some(r => r.id === sel)) sel = d.results[0].id;
       const r = d.results.find(x => x.id === sel);
       ctx.main.replaceChildren(head(d), el("div", {class: "tr-grid"},
-        el("div", {class: "tr-col"}, lineage(d, r), table(d, draw)), el("div", {class: "tr-col"}, manifestCard(d))));
+        el("div", {class: "tr-col"}, lineage(d, r), table(d, draw)), el("div", {class: "tr-col"}, manifestCard(d), overridesCard(d), outputsCard(d))));
       const h = document.getElementById("h"); if (h) h.focus();
     };
     draw();
