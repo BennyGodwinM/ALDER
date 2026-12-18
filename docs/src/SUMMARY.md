@@ -15,6 +15,7 @@
   - [Load cases screen](ui/cases.md)
   - [Welcome screen](ui/welcome.md)
   - [Update dialog](ui/update.md)
+  - [Traceability screen](ui/trace.md)
 - [Plugin system](plugins/design.md)
   - [Plugin author guide](plugins/author-guide.md)
   - [Plugin manager](plugins/manager.md)
