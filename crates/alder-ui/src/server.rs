@@ -193,7 +193,9 @@ impl App {
                 let dir = service::install(&self.ctx(), &s(&v, "token")?, scope)?;
                 Ok(json!({"installed": dir}))
             }
-            u if u.starts_with("/api/import/") => import_api::handle(&self.ctx, u, body, file_name),
+            u if u.starts_with("/api/import/") => {
+                import_api::handle(&self.ctx(), u, body, file_name)
+            }
             "/api/update/check" => {
                 let text = String::from_utf8_lossy(body);
                 api_update::check(env!("CARGO_PKG_VERSION"), &text, api_update::TARGET)
