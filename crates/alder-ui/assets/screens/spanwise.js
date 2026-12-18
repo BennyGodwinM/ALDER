@@ -28,8 +28,6 @@ const CSS = `
 .sw-ctl label{color:var(--dim);font-size:12.5px;display:flex;gap:6px;align-items:center}
 .sw-small{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .sw-chart{padding:8px}.sw-chart svg{display:block}
-.sw-chart text{fill:var(--dim);font-size:11px}
-.sw-chart .sw-grid{stroke:var(--border);stroke-width:1}
 .sw-chart .sw-mk{stroke:var(--o);stroke-dasharray:3 3;stroke-width:1}
 .sw-chart .sw-mkt{fill:var(--o)}
 .sw-r{text-align:right}
@@ -41,42 +39,27 @@ function injectCss() {
   if (document.getElementById("sw-css")) return;
   document.head.append(el("style", {id: "sw-css"}, CSS));
 }
-function niceTicks(lo, hi, n = 5) {
-  if (!(hi > lo)) { hi = lo + 1; }
-  const raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
-  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
-  const a = Math.floor(lo / step + 1e-9) * step, b = Math.ceil(hi / step - 1e-9) * step, t = [];
-  for (let v = a; v <= b + step / 2; v += step) t.push(Math.abs(v) < step * 1e-9 ? 0 : v);
-  return {a, b, t, step};
-}
 const fmt = (v, d) => (Math.abs(v) < 5e-10 ? 0 : v).toFixed(d);
-function dec(step) { return step >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(step) - 1e-9)); }
 
-// One line chart: value against eta. `env` = {min, max} arrays drawn faintly behind.
+// One chart of the shared helper (ALDER.chart): value against eta, markers, optional envelope.
 function chart(d, q, c, showEnv, big, width) {
-  const W = Math.max(320, Math.round(width)), H = Math.round(big ? Math.min(300, W * 0.34) : Math.min(240, W * 0.5)), L = 62, R = 16, T = 22, B = 42;
-  const ys = c[q.key], ymin = d.envelope[q.env + "_min_" + (q.unit === "kN" ? "kn" : "knm")], ymax = d.envelope[q.env + "_max_" + (q.unit === "kN" ? "kn" : "knm")];
+  const W = Math.max(320, Math.round(width)), H = Math.round(big ? Math.min(300, W * 0.34) : Math.min(240, W * 0.5));
+  const sfx = q.unit === "kN" ? "kn" : "knm";
+  const ys = c[q.key], ymin = d.envelope[q.env + "_min_" + sfx], ymax = d.envelope[q.env + "_max_" + sfx];
   let lo = Math.min(0, ...ys), hi = Math.max(0, ...ys);
   if (showEnv) { lo = Math.min(lo, ...ymin); hi = Math.max(hi, ...ymax); }
-  const tk = niceTicks(lo, hi, 4), dc = dec(tk.step);
-  const X = e => L + e * (W - L - R), Y = v => T + (tk.b - v) / (tk.b - tk.a) * (H - T - B);
-  const path = arr => arr.map((v, i) => (i ? "L" : "M") + X(d.eta[i]).toFixed(1) + " " + Y(v).toFixed(1)).join("");
-  const g = [];
-  for (const t of tk.t) g.push(svg("line", {class: "sw-grid", x1: L, x2: W - R, y1: Y(t), y2: Y(t)}), svg("text", {x: L - 8, y: Y(t) + 4, "text-anchor": "end"}, fmt(t, dc)));
-  for (let i = 0; i <= 5; i++) { const e = i / 5; g.push(svg("text", {x: X(e), y: H - B + 16, "text-anchor": "middle"}, e.toFixed(1))); }
-  g.push(svg("text", {x: (L + W - R) / 2, y: H - 6, "text-anchor": "middle"}, "Semi-span station η = 2y/b"));
-  const yl = svg("text", {transform: `translate(14 ${(T + H - B) / 2}) rotate(-90)`, "text-anchor": "middle"}, `${q.title} (${q.unit})`);
-  g.push(yl);
+  const [y0, y1] = ALDER.chart.nice(lo, hi, 4);
+  const ch = ALDER.chart.create({width: W, height: H, margin: {l: 62, r: 16, t: 22, b: 42}, xDomain: [0, 1], yDomain: [y0, y1], xTicks: 5, yTicks: 4,
+    xLabel: "Semi-span station η = 2y/b", yLabel: `${q.title} (${q.unit})`,
+    title: `${q.title} along the semi-span for case ${c.label}: ${fmt(ys[0], 1)} ${q.unit} at the root, ${fmt(ys[ys.length - 1], 1)} ${q.unit} at the tip.`});
   for (const m of d.markers) {
-    g.push(svg("line", {class: "sw-mk", x1: X(m.eta), x2: X(m.eta), y1: T - 4, y2: H - B}),
-      svg("text", {class: "sw-mkt", x: X(m.eta) + 4, y: T + 6}, m.kind));
+    ch.svg.append(svg("line", {class: "sw-mk", x1: ch.x(m.eta), x2: ch.x(m.eta), y1: ch.y(y1) - 4, y2: ch.y(y0)}), svg("text", {class: "sw-mkt", x: ch.x(m.eta) + 4, y: ch.y(y1) + 6}, m.kind));
   }
-  if (showEnv) for (const arr of [ymin, ymax]) g.push(svg("path", {d: path(arr), fill: "none", stroke: q.color, "stroke-opacity": ".35", "stroke-width": 1.2, "stroke-dasharray": "5 4"}));
-  const area = path(ys) + `L${X(d.eta[d.eta.length - 1]).toFixed(1)} ${Y(0).toFixed(1)}L${X(d.eta[0]).toFixed(1)} ${Y(0).toFixed(1)}Z`;
-  g.push(svg("path", {d: area, fill: q.color, "fill-opacity": ".14", stroke: "none"}), svg("path", {d: path(ys), fill: "none", stroke: q.color, "stroke-width": 2}));
-  const root = ys[0], tip = ys[ys.length - 1];
-  const label = `${q.title} along the semi-span for case ${c.label}: ${fmt(root, 1)} ${q.unit} at the root, ${fmt(tip, 1)} ${q.unit} at the tip.`;
-  return el("div", {class: "card sw-chart"}, svg("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label}, g));
+  const pts = arr => arr.map((v, i) => [d.eta[i], v]);
+  if (showEnv) for (const arr of [ymin, ymax]) ch.line(pts(arr), {color: q.color, dash: "5 4", width: 1.2}).setAttribute("stroke-opacity", ".4");
+  ch.area([[0, 0], ...pts(ys), [1, 0]], {color: q.color, opacity: .14});
+  ch.line(pts(ys), {color: q.color});
+  return el("div", {class: "card sw-chart"}, ch.svg);
 }
 
 function sign(v, d) { return (v > 0 ? "+" : "") + fmt(v, d); }
