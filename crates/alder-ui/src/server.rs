@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 use std::io::Read;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+#[path = "api/install.rs"]
+mod api_install;
 #[path = "api/update.rs"]
 mod api_update;
 #[path = "api/trace.rs"]
@@ -30,6 +32,21 @@ pub struct App {
     pub ctx: std::sync::RwLock<Ctx>,
     pub token: String,
     pub port: u16,
+    /// Path of the running binary, taken at start (after a replace Linux reports "(deleted)").
+    exe: Option<std::path::PathBuf>,
+    /// The release found by the last update check: what an install request may fetch.
+    pending: std::sync::Mutex<Option<Pending>>,
+    cancel: std::sync::atomic::AtomicBool,
+    /// Set by the CLI: after a successful update install, start the new binary and exit.
+    pub restart_after_update: std::sync::atomic::AtomicBool,
+    /// Requests that change project files run one at a time; update routes run alongside.
+    serial: std::sync::Mutex<()>,
+}
+
+struct Pending {
+    version: String,
+    asset_url: String,
+    sums_url: String,
 }
 
 fn random_hex(n: usize) -> String {
@@ -55,7 +72,21 @@ fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
 impl App {
     /// Bind to an ephemeral (or given) port on 127.0.0.1.
     pub fn bind(ctx: Ctx, port: u16) -> Result<(App, Server), String> {
-        let server = Server::http(("127.0.0.1", port)).map_err(|e| {
+        // After an update restart the old process may still hold the port for a moment.
+        let tries = if std::env::var_os("ALDER_RESTARTED").is_some() && port != 0 {
+            40
+        } else {
+            1
+        };
+        let mut server = Server::http(("127.0.0.1", port));
+        for _ in 1..tries {
+            if server.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            server = Server::http(("127.0.0.1", port));
+        }
+        let server = server.map_err(|e| {
             format!("cannot listen on 127.0.0.1:{port}: {e}. Choose another port with --port.")
         })?;
         let port = server
@@ -68,6 +99,11 @@ impl App {
                 ctx: std::sync::RwLock::new(ctx),
                 token: random_hex(16),
                 port,
+                exe: std::env::current_exe().ok(),
+                pending: std::sync::Mutex::new(None),
+                cancel: std::sync::atomic::AtomicBool::new(false),
+                restart_after_update: std::sync::atomic::AtomicBool::new(false),
+                serial: std::sync::Mutex::new(()),
             },
             server,
         ))
@@ -216,11 +252,42 @@ impl App {
         let file_name = header(&req, "X-File-Name")
             .unwrap_or("plugin.alderplugin")
             .to_string();
+        let _serial = if url.starts_with("/api/update/") {
+            None
+        } else {
+            Some(self.serial.lock().unwrap_or_else(|e| e.into_inner()))
+        };
         let (status, v) = match self.post(&url, &body, &file_name) {
             Ok(v) => (200, v),
             Err(e) => (400, json!({"error": e})),
         };
         let _ = req.respond(json_resp(status, v));
+        if status == 200
+            && url == "/api/update/install"
+            && self
+                .restart_after_update
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            self.restart();
+        }
+    }
+
+    /// Start the (new) binary with the same project and port, then exit this process.
+    fn restart(&self) {
+        let Some(exe) = &self.exe else { return };
+        let mut cmd = std::process::Command::new(exe);
+        cmd.arg("ui");
+        if let Some(c) = self.ctx().contract {
+            cmd.arg(c);
+        }
+        cmd.args(["--port", &self.port.to_string()])
+            .env("ALDER_RESTARTED", "1");
+        // Give the browser the response before the port is released.
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        match cmd.spawn() {
+            Ok(_) => std::process::exit(0),
+            Err(e) => eprintln!("Could not restart ALDER: {e}. Start 'alder ui' again yourself."),
+        }
     }
 
     fn post(&self, url: &str, body: &[u8], file_name: &str) -> Result<Value, String> {
@@ -249,7 +316,46 @@ impl App {
             }
             "/api/update/check" => {
                 let text = String::from_utf8_lossy(body);
-                api_update::check(env!("CARGO_PKG_VERSION"), &text, api_update::TARGET)
+                let v = api_update::check(env!("CARGO_PKG_VERSION"), &text, api_update::TARGET)?;
+                let pending = (v["state"] == "available").then(|| Pending {
+                    version: v["version"].as_str().unwrap_or_default().to_string(),
+                    asset_url: v["asset_url"].as_str().unwrap_or_default().to_string(),
+                    sums_url: v["checksums_url"].as_str().unwrap_or_default().to_string(),
+                });
+                *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = pending;
+                Ok(v)
+            }
+            "/api/update/cancel" => {
+                self.cancel
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(json!({}))
+            }
+            "/api/update/install" => {
+                use std::sync::atomic::Ordering::Relaxed;
+                let p = self
+                    .pending
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .ok_or("No update has been checked. Open the update dialog and check again.")?;
+                if p.asset_url.is_empty() || p.sums_url.is_empty() {
+                    return Err("This release has no download for your platform. Open the release page and download it by hand.".into());
+                }
+                self.cancel.store(false, Relaxed);
+                let bin = api_install::fetch_verified(
+                    &api_install::allowed_prefix(),
+                    &p.asset_url,
+                    &p.sums_url,
+                    &self.cancel,
+                )?;
+                let staged = api_install::stage(&bin, &p.version)?;
+                if self.cancel.load(Relaxed) {
+                    return Err("Update cancelled. Nothing was changed.".into());
+                }
+                api_install::apply(&staged)?;
+                Ok(
+                    json!({"installed": p.version, "restarting": self.restart_after_update.load(Relaxed)}),
+                )
             }
             "/api/project/open" => {
                 let path = std::path::PathBuf::from(s(&j()?, "path")?);
@@ -293,8 +399,11 @@ impl App {
     }
 
     pub fn serve(&self, server: Server) {
-        for req in server.incoming_requests() {
-            self.handle(req);
-        }
+        // One thread per request, so a long update download does not block the page or Cancel.
+        std::thread::scope(|sc| {
+            for req in server.incoming_requests() {
+                sc.spawn(|| self.handle(req));
+            }
+        });
     }
 }
