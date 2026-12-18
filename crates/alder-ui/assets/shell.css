@@ -77,3 +77,4 @@ dialog::backdrop{background:#000a}
 h1:focus{outline:none}
 header.title a.only-s{display:none;color:var(--dim);text-decoration:none;font-size:12px}
 @media (max-width:1200px){header.title a.only-s{display:inline}}
+nav.tabs[hidden]{display:none}

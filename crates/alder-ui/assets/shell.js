@@ -68,6 +68,15 @@ const ALDER = (() => {
     if (!r.ok) throw new Error(j.error || "Request failed.");
     return j;
   }
+  // Open a contract file in the running session (no restart). Updates the header and state, then
+  // goes to the overview. Throws an Error with a message that names the next step.
+  async function openProject(path) {
+    const r = await post("/api/project/open", {path});
+    info = await get("/api/shell");
+    $("proj").textContent = info.project ? "· " + info.project : "· no project open";
+    location.hash = "#/overview";
+    return r;
+  }
   async function post(url, body, raw, name) {
     const h = {"X-Alder-Token": TOKEN};
     if (name) h["X-File-Name"] = name;
@@ -93,5 +102,5 @@ const ALDER = (() => {
     show();
   }
   document.addEventListener("DOMContentLoaded", () => setTimeout(start, 0));
-  return {get state() { return info; }, TOKEN, token: TOKEN, $, el, register, get, post, NAV, NOT_NAV, setTheme, route: () => current};
+  return {openProject, get state() { return info; }, TOKEN, token: TOKEN, $, el, register, get, post, NAV, NOT_NAV, setTheme, route: () => current};
 })();
