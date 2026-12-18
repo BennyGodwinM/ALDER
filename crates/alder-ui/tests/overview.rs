@@ -46,7 +46,7 @@ fn real_contract_gives_real_numbers() {
     assert_eq!(v["errors"], 0, "{v}");
     assert_eq!(v["vn"]["state"], "computed", "{v}");
     assert!(v["vn"]["diagrams"].as_u64().unwrap() >= 1);
-    assert!(v["conditions"].as_array().unwrap().len() >= 1);
+    assert!(!v["conditions"].as_array().unwrap().is_empty());
     assert_eq!(v["sources"][0]["name"], "Native contract");
 }
 
