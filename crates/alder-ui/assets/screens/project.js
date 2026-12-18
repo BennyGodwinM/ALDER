@@ -40,6 +40,8 @@ const CSS = `
 .pj-tbl td input:focus-visible,.pj-tbl td select:focus-visible{outline:none;border-bottom-color:var(--acc)}
 .pj-tbl td.err input{border-bottom-color:var(--bad)}
 .pj-tbl td:first-child input{min-width:150px}.pj-tbl td select{min-width:110px}.pj-tbl td .msg{display:none}
+.pj-more{grid-column:1/-1;margin:2px 0 8px}.pj-more>summary{cursor:pointer;color:var(--acc);font-size:12.5px;padding:4px 0}
+@media (max-width:1200px){.pj-wrap{flex-direction:column}.pj-nav{width:auto;flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:4px}.pj-nav button{white-space:nowrap;border:1px solid var(--border);border-radius:999px;padding:6px 14px}.pj-nav button[aria-current=true]{border-color:var(--acc);color:var(--acc)}.pj-body{width:100%}}
 .pj-sub{border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:8px 0}
 .pj-sub>summary,.pj-sub>.pj-subt{cursor:pointer;font-weight:600;font-size:12.5px;display:flex;gap:10px;align-items:center}
 .pj-actions{display:flex;gap:8px;align-items:center}
@@ -224,11 +226,19 @@ function field(path, name, node, req, parentVal) {
 
 function objectFields(path, node, scope) {
   const n = resolve(node), req = new Set(n.required || []);
-  const grid = el("div", {class: "pj-grid"}), subs = [];
+  const grid = el("div", {class: "pj-grid"}), subs = [], unset = [];
   for (const [k, raw] of ordered(n)) {
     const c = resolve(raw), p = [...path, k];
-    if (isScalar(c) || isVec(c)) grid.append(field(p, k, raw, req.has(k)));
+    if (isScalar(c) || isVec(c)) {
+      // Optional values that are not set are tucked into one disclosure to keep the form short.
+      if (!req.has(k) && getAt(S.contract, p) == null && !c.default) unset.push(field(p, k, raw, false));
+      else grid.append(field(p, k, raw, req.has(k)));
+    }
     else subs.push(complex(p, k, raw, req.has(k)));
+  }
+  if (unset.length) {
+    const d = el("details", {class: "pj-more"}, el("summary", {}, unset.length + " optional field" + (unset.length > 1 ? "s" : "") + " not set"), el("div", {class: "pj-grid"}, ...unset));
+    grid.append(d);
   }
   return [grid, ...subs];
 }
@@ -332,6 +342,7 @@ function jump(i) {
   if (s && s !== section) { section = s; rerender(); }
   const f = fields.get(i.path);
   const t = f && f[0].wrap.querySelector("input,select");
+  for (let d = t && t.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
   if (t) { t.scrollIntoView({block: "center"}); t.focus(); }
 }
 function toast(m) { cx.main.prepend(el("div", {class: "banner e", role: "alert"}, m)); }
