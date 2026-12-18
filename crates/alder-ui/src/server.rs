@@ -3,6 +3,8 @@
 //! token that is embedded in the page (blocks other web pages from driving it).
 
 use crate::assets;
+#[path = "api/import.rs"]
+mod import_api;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
@@ -179,6 +181,7 @@ impl App {
                 let dir = service::install(&self.ctx, &s(&v, "token")?, scope)?;
                 Ok(json!({"installed": dir}))
             }
+            u if u.starts_with("/api/import/") => import_api::handle(&self.ctx, u, body, file_name),
             "/api/cancel" => {
                 service::cancel(&s(&j()?, "token")?);
                 Ok(json!({}))
