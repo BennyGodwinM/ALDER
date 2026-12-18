@@ -45,3 +45,28 @@ fn shell_serves_every_screen_and_api_shell() {
         "{s}"
     );
 }
+
+#[test]
+fn open_project_switches_contract_without_restart() {
+    use std::io::Write as _;
+    let (app, server) = App::bind(Ctx::from_env(None), 0).unwrap();
+    let (port, token) = (app.port, app.token.clone());
+    std::thread::spawn(move || app.serve(server));
+    let post = |body: &str| {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(s, "POST /api/project/open HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Alder-Token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        let mut o = String::new();
+        s.read_to_string(&mut o).unwrap();
+        o
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let good = root.join("examples/plugin_light_twin.toml");
+    let bad = post(r#"{"path":"/nonexistent/x.toml"}"#);
+    assert!(
+        bad.contains("400") && bad.contains("Could not read"),
+        "{bad}"
+    );
+    let ok = post(&format!(r#"{{"path":{:?}}}"#, good.to_string_lossy()));
+    assert!(ok.contains("plugin_light_twin.toml"), "{ok}");
+    assert!(get(port, "/api/shell").contains("plugin_light_twin.toml"));
+}
