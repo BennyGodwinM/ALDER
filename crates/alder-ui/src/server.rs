@@ -13,6 +13,8 @@ use tiny_http::{Header, Method, Request, Response, Server};
 mod api_update;
 #[path = "api/overview.rs"]
 mod overview_api;
+#[path = "api/welcome.rs"]
+mod welcome;
 
 const LOGO: &str = include_str!("../../../docs/brand/favicon/favicon.svg");
 const INDEX: &str = include_str!("../assets/index.html");
@@ -146,6 +148,14 @@ impl App {
                 overview_api::overview(self.ctx().contract.as_ref()),
             ));
             return;
+        if method == Method::Get {
+            if let Some(r) = welcome::route_get(&self.ctx(), &url) {
+                let _ = req.respond(match r {
+                    Ok(v) => json_resp(200, v),
+                    Err(e) => json_resp(400, json!({"error": e})),
+                });
+                return;
+            }
         }
         if method == Method::Get && url == "/api/plugins" {
             let s = service::summary(&self.ctx());
@@ -238,7 +248,7 @@ impl App {
                 service::set_param(&self.ctx(), &s(&v, "id")?, &s(&v, "param")?, val)?;
                 Ok(json!({}))
             }
-            _ => Err("Not found.".into()),
+            _ => welcome::route_post(&self.ctx(), url, body).unwrap_or(Err("Not found.".into())),
         }
     }
 
