@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 use std::io::Read;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+#[path = "api/trace.rs"]
+mod trace_api;
+
 const LOGO: &str = include_str!("../../../docs/brand/favicon/favicon.svg");
 const INDEX: &str = include_str!("../assets/index.html");
 
@@ -132,6 +135,11 @@ impl App {
                 200,
                 serde_json::to_value(s).unwrap_or(Value::Null),
             ));
+            return;
+        }
+        if method == Method::Get && url == "/api/trace" {
+            let v = trace_api::trace(self.ctx.contract.as_deref());
+            let _ = req.respond(json_resp(200, v));
             return;
         }
         if method != Method::Post {

@@ -69,6 +69,7 @@ version = "0.0.1"
 dependencies = [
  "alder-core",
  "alder-plugin",
+ "alder-report",
  "rand_core",
  "serde",
  "serde_json",
