@@ -13,6 +13,8 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 #[path = "api/update.rs"]
 mod api_update;
+#[path = "api/welcome.rs"]
+mod welcome;
 
 const LOGO: &str = include_str!("../../../docs/brand/favicon/favicon.svg");
 const INDEX: &str = include_str!("../assets/index.html");
@@ -140,6 +142,15 @@ impl App {
             ));
             return;
         }
+        if method == Method::Get {
+            if let Some(r) = welcome::route_get(&self.ctx(), &url) {
+                let _ = req.respond(match r {
+                    Ok(v) => json_resp(200, v),
+                    Err(e) => json_resp(400, json!({"error": e})),
+                });
+                return;
+            }
+        }
         if method == Method::Get && url == "/api/plugins" {
             let s = service::summary(&self.ctx());
             let _ = req.respond(json_resp(
@@ -149,11 +160,10 @@ impl App {
             return;
         }
         if method == Method::Get && url == "/api/project" {
-            let (status, v) =
-                match project_api::get(&self.ctx.read().unwrap_or_else(|e| e.into_inner())) {
-                    Ok(v) => (200, v),
-                    Err(e) => (400, json!({"error": e})),
-                };
+            let (status, v) = match project_api::get(&self.ctx()) {
+                Ok(v) => (200, v),
+                Err(e) => (400, json!({"error": e})),
+            };
             let _ = req.respond(json_resp(status, v));
             return;
         }
@@ -240,12 +250,9 @@ impl App {
                 service::set_param(&self.ctx(), &s(&v, "id")?, &s(&v, "param")?, val)?;
                 Ok(json!({}))
             }
-            _ => project_api::post(
-                &self.ctx.read().unwrap_or_else(|e| e.into_inner()),
-                url,
-                body,
-            )
-            .unwrap_or_else(|| Err("Not found.".into())),
+            _ => project_api::post(&self.ctx(), url, body)
+                .or_else(|| welcome::route_post(&self.ctx(), url, body))
+                .unwrap_or(Err("Not found.".into())),
         }
     }
 
