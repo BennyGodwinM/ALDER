@@ -37,7 +37,20 @@ adapters that read an export file and merge it into the open contract. It runs t
   AVIDES preview still works, but cannot be applied.
 - A preview is held in memory for the session only; nothing is uploaded anywhere.
 
-## Not yet in this screen
+## AVIDES options
 
-AVIDES native project plus solution import, `--supplement` files, and choosing the certification
-basis. Use `alder import avides --help` for those.
+The AVIDES card has the same options as `alder import avides`:
+
+- **Exchange file** or **Project + solution**. The second reads the files AVIDES writes today: the
+  project `.toml`, `solution.json` from `acd run`, and optionally the V-n JSON from
+  `acd loads --json`. If the project has no `[loads] category`, enter an aircraft category.
+- **Certification basis** and **Amendment**. "Keep current" leaves your contract's basis alone
+  (AVIDES does not state one); choosing a basis replaces it and is shown in the preview.
+- **Supplement file**: a TOML or JSON file of values the export cannot supply (positions,
+  propulsion, ...). It is merged over the import by name and recorded in provenance as `estimated`
+  unless it states its own provenance. Use it to close the gaps listed at the right.
+
+![Project plus solution import with a supplement and a chosen certification basis](../images/ui-import-native.png)
+
+The example in the picture merges an AVIDES import into an unrelated example contract, so
+validation errors are shown at the right; in your own project they are the real result.
