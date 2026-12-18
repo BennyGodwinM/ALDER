@@ -22,8 +22,6 @@ header.title button{padding:3px 10px;font-size:12px;color:var(--dim)}
  nav.tabs .sp{display:none}
  footer{order:4}
  .layout{flex-direction:column;overflow:auto}
- main{overflow:visible;flex:none}
- aside{width:auto;border-left:0;border-top:1px solid var(--border);overflow:visible}
  .row{flex-wrap:wrap}
  footer .hide-s{display:none}
 }
@@ -78,3 +76,5 @@ h1:focus{outline:none}
 header.title a.only-s{display:none;color:var(--dim);text-decoration:none;font-size:12px}
 @media (max-width:1200px){header.title a.only-s{display:inline}}
 nav.tabs[hidden]{display:none}
+/* Narrow layout for main/aside must come after their base rules above. */
+@media (max-width:1200px){main{overflow:visible;flex:none}aside{width:auto;border-left:0;border-top:1px solid var(--border);overflow:visible}}
