@@ -173,6 +173,8 @@ impl App {
         if method == Method::Get && url == "/api/trace" {
             let v = trace_api::trace(self.ctx().contract.as_deref());
             let _ = req.respond(json_resp(200, v));
+            return;
+        }
         if method == Method::Get && url == "/api/project" {
             let (status, v) = match project_api::get(&self.ctx()) {
                 Ok(v) => (200, v),
