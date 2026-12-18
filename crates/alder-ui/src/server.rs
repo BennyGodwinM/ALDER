@@ -10,6 +10,8 @@ mod cases_api;
 mod import_api;
 #[path = "api/project.rs"]
 mod project_api;
+#[path = "api/spanwise.rs"]
+pub mod spanwise_api;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
@@ -188,6 +190,15 @@ impl App {
                     "latest_release_url": alder_core::update::LATEST_RELEASE_URL,
                 }),
             ));
+            return;
+        }
+        if method == Method::Get && url == "/api/spanwise" {
+            let _ = req.respond(
+                match spanwise_api::spanwise(self.ctx().contract.as_deref()) {
+                    Ok(v) => json_resp(200, v),
+                    Err(e) => json_resp(400, json!({"error": e})),
+                },
+            );
             return;
         }
         if method == Method::Get && url == "/api/vn" {

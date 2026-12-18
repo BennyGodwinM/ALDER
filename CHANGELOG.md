@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `alder ui` Spanwise screen: wing shear, bending moment and torque along the semi-span for the critical cases (the numbers of `alder loads`, from `GET /api/spanwise`), with Shear/Bending/Torque tabs, a case selector (default: governing case), an envelope toggle, engine and gear markers, the root component breakdown, the critical-case table, and explicit loading, error and empty states. The aero source is labelled (Schrenk estimate or imported sectional loads). Charts use the shared `ALDER.chart` helpers. Guide page: ui/spanwise.md.
 - `alder ui`: shared inline-SVG chart helpers (`ALDER.chart` in `assets/chart.js`: axes, nice ticks, lines, areas, selectable points, theme colours, PNG export) for the V-n and spanwise screens.
 - `alder ui` project overview screen: contract status and issues, V-n state, loading conditions, report presence, import sources and a workflow list with links, all read from the open contract. Guide page: ui/overview.md.
 - Load cases screen: the scope list now works. Tail surfaces, fuselage, controls, landing gear, engine mounts and a per-component wing root breakdown show their cases with clause citations, computed by `alder-core` like the matching `alder` commands, with a clear message when the contract lacks a needed section.
