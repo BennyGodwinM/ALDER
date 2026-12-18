@@ -9,6 +9,7 @@
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [The ALDER app](ui.md)
   - [Report & FEA export](ui/report.md)
+  - [Load cases screen](ui/cases.md)
   - [Welcome screen](ui/welcome.md)
   - [Update dialog](ui/update.md)
 - [Plugin system](plugins/design.md)

@@ -1,19 +1,123 @@
 "use strict";
-// Load cases screen. Owner: the cases work item. Edit only this file (and tests/cases.rs, docs/src/ui/cases.md).
-// Mockup: /mnt/project-files/loadsdev/ui-mockups-avides/04-load-cases-desktop
-// Contract with the shell: ALDER.register(id, {title, render(ctx)}). ctx = {main, side, el, post, get, state}.
-// Render explicit loading, empty, error and populated states. Data comes from /api/* routes in crates/alder-ui/src/api/cases.rs.
+// Load cases screen (mockup 04). Data: GET /api/cases (src/api/cases.rs), computed by alder-core.
 (() => {
 const { el } = ALDER;
+const CSS = `
+.cases-tbl td.num,.cases-tbl th.num{text-align:right}
+.cases-tbl tbody tr.cases-gov td:first-child{box-shadow:inset 3px 0 0 var(--o)}
+.cases-tbl tbody tr:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.cases-side a{display:block;padding:7px 10px;border-radius:6px;color:var(--dim);text-decoration:none}
+.cases-side a[aria-current=true]{background:var(--hover);color:var(--text)}
+.cases-side a[aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.cases-cl{color:var(--dim);font-size:12px}
+.cases-detail{margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
+.cases-detail dt{color:var(--dim)}
+.cases-staged{margin-top:14px}
+.cases-staged code{font-family:"JetBrains Mono","Cascadia Mono",ui-monospace,monospace}
+.cases-banner{padding:10px 12px;border-radius:6px;border:1px solid var(--border)}
+.cases-banner.e{border-color:var(--bad);color:var(--bad)}.cases-banner.w{border-color:var(--warn);color:var(--warn)}
+`;
+const CATS = {GaNormal: "FAR 23 normal", GaUtility: "FAR 23 utility", GaAerobatic: "FAR 23 aerobatic",
+  Commuter: "FAR 23 commuter", Transport: "FAR 25 transport", Fighter: "Fighter", Uav: "UAV"};
+const f = (x, d) => Number(x).toFixed(d);
+const kN = x => f(x / 1000, 1);
+const SHORT = {"max shear (N)": "Shear +", "min shear (N)": "Shear −", "max bending moment (N m)": "Bending +",
+  "min bending moment (N m)": "Bending −", "max torsion, nose-up (N m)": "Torsion +", "min torsion, nose-down (N m)": "Torsion −"};
+const unit = q => q.includes("shear") ? "kN" : "kN·m";
+
+function state(kind, title, text, extra) {
+  return el("div", {class: "card", role: kind === "error" ? "alert" : "status"}, el("b", {}, title),
+    el("div", {class: "sub"}, text), extra);
+}
+
 ALDER.register("cases", {
   title: "Load cases",
   render(ctx) {
-    ctx.side.replaceChildren();
+    if (!document.getElementById("cases-css")) document.head.append(el("style", {id: "cases-css"}, CSS));
+    const side = el("div", {class: "cases-side"},
+      el("div", {class: "sec-t"}, "Scope"),
+      el("a", {href: "#/cases", "aria-current": "true"}, "Wing"),
+      ...["Horizontal tail", "Vertical tail", "Fuselage", "Components"].map(n =>
+        el("a", {href: "#/cases", "aria-disabled": "true", title: "Use the matching 'alder' command for now (see Other cases)."}, n)),
+      el("div", {class: "sec-t"}, "Category"));
+    ctx.side.replaceChildren(side);
+    const body = el("div", {}, state("loading", "Loading load cases…", "Computing wing root loads from the project."));
     ctx.main.replaceChildren(
-      el("h1", {tabindex: "-1", id: "h"}, "Load cases"),
-      el("div", {class: "sub"}, "The load case table with clauses, factors and the governing case per item."),
-      el("div", {class: "card ph"}, el("b", {}, "Not built yet"),
-        el("span", {class: "sub mock"}, "Placeholder. Design: ui-mockups-avides/04-load-cases-desktop")));
+      el("h1", {tabindex: "-1", id: "h"}, "Load cases & critical cases"),
+      el("div", {class: "sub"}, "All cases, with the clause each comes from and the wing root quantity it governs."), body);
+    ctx.get("/api/cases").then(d => draw(body, side, d), e =>
+      body.replaceChildren(state("error", "Could not compute the load cases.", e.message,
+        el("button", {onclick: () => ALDER.setTheme && location.reload()}, "Reload"))));
   },
 });
+
+function issueList(list) {
+  if (list.length > 1 && list.every(i => i.severity !== "error")) {
+    return [el("details", {class: "cases-banner w"}, el("summary", {}, `${list.length} warnings about the inputs`), ...issueList1(list))];
+  }
+  return issueList1(list);
+}
+function issueList1(list) {
+  return list.map(i => el("div", {class: "cases-banner " + (i.severity === "error" ? "e" : "w"), role: i.severity === "error" ? "alert" : "status"},
+    el("b", {}, (i.severity === "error" ? "Error" : "Warning") + (i.path ? " · " + i.path : "") + ": "), i.message + " ", i.action));
+}
+
+function draw(body, side, d) {
+  if (d.category) side.append(el("span", {class: "pill a"}, CATS[d.category] || d.category));
+  if (d.state === "empty") {
+    return body.replaceChildren(state("empty", "No load cases yet.",
+      "Open a project with 'alder ui <contract.toml>', or import one on the Import screen. Cases appear once the V-n diagram has governing points."));
+  }
+  if (d.state === "needs_limits") return body.replaceChildren(state("empty", "Limit load factors needed", d.message));
+  if (d.state === "invalid") {
+    return body.replaceChildren(state("error", "The project has errors, so no loads were computed.",
+      "Fix these on the Project screen or in the contract file, then reload."), ...issueList(d.issues));
+  }
+  let sel = 0, all = false;
+  const tbody = el("tbody"), crit = el("tbody"), detail = el("div");
+  const governing = new Set(d.critical.map(c => c.case));
+  const shown = () => d.cases.map((k, i) => [k, i]).filter(([k]) => all || governing.has(k.label));
+  const pick = i => { sel = i; paint(); };
+  const toggle = el("button", {"aria-pressed": "false", onclick: () => {
+    all = !all; toggle.setAttribute("aria-pressed", String(all));
+    toggle.textContent = all ? "Show governing only" : `Show all ${d.cases.length} cases`;
+    if (!all && !governing.has(d.cases[sel].label)) sel = d.cases.findIndex(k => governing.has(k.label));
+    paint();
+  }}, `Show all ${d.cases.length} cases`);
+  function paint() {
+    tbody.replaceChildren(...shown().map(([k, i]) => el("tr", {
+      tabindex: "0", "aria-selected": String(i === sel), class: (i === sel ? "sel " : "") + (governing.has(k.label) ? "cases-gov" : ""),
+      onclick: () => pick(i), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(i); } },
+    }, el("td", {}, k.label), el("td", {class: "num mono"}, f(k.n, 2)), el("td", {class: "num mono"}, f(k.v_eas_ms, 1)),
+      el("td", {}, k.condition),
+      el("td", {}, k.governs.length ? k.governs.map(q => SHORT[q] || q).join(", ") : el("span", {class: "sub"}, "—")),
+      el("td", {}, el("span", {class: "cases-cl"}, k.clause)))));
+    const k = d.cases[sel];
+    detail.replaceChildren(el("div", {class: "sec-t"}, "Selected case"),
+      el("dl", {class: "cases-detail"},
+        el("dt", {}, "Case"), el("dd", {}, k.label), el("dt", {}, "Clause"), el("dd", {}, k.clause),
+        el("dt", {}, "Mass"), el("dd", {class: "mono"}, f(k.mass_kg, 0) + " kg · " + k.condition),
+        el("dt", {}, "Shear"), el("dd", {class: "mono"}, kN(k.root.shear_n) + " kN"),
+        el("dt", {}, "Bending"), el("dd", {class: "mono"}, kN(k.root.bending_nm) + " kN·m"),
+        el("dt", {}, "Torsion"), el("dd", {class: "mono"}, kN(k.root.torsion_nm) + " kN·m")));
+  }
+  crit.replaceChildren(...d.critical.map(c => el("tr", {}, el("td", {}, SHORT[c.quantity] || c.quantity), el("td", {}, c.case),
+    el("td", {class: "num mono"}, kN(c.value) + " " + unit(c.quantity)))));
+  sel = d.cases.findIndex(k => governing.has(k.label)); if (sel < 0) sel = 0;
+  paint();
+  const cases = el("div", {class: "card grow", style: "flex:1 1 420px;overflow-x:auto"}, el("h3", {}, "Cases",
+    el("span", {class: "pill"}, `${d.cases.length} computed · ${governing.size} governing · ${d.staged.length} in other commands`)),
+    el("div", {style: "margin-bottom:8px"}, toggle),
+    el("table", {class: "cases-tbl"}, el("caption", {class: "sub", style: "text-align:left;margin-bottom:6px"}, "Wing root limit loads per case. Select a row for details."),
+      el("thead", {}, el("tr", {}, el("th", {}, "Case"), el("th", {class: "num"}, "n (g)"), el("th", {class: "num"}, "V (m/s EAS)"),
+        el("th", {}, "Mass"), el("th", {}, "Governs"), el("th", {}, "Clause"))), tbody));
+  const right = el("div", {class: "card", style: "flex:0 1 360px;min-width:300px"}, el("h3", {}, "Critical-case table · wing root"),
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Quantity"), el("th", {}, "Case"), el("th", {class: "num"}, "Limit value"))), crit),
+    el("div", {class: "sub", style: "margin-top:8px"}, `Limit loads. Ultimate = ${d.ultimate_factor} × limit. ${d.clause_set}.`),
+    detail);
+  const staged = el("div", {class: "card cases-staged"}, el("h3", {}, "Other cases"),
+    el("div", {class: "sub"}, "Not part of the wing root run. Compute them with these commands:"),
+    el("ul", {style: "margin:6px 0 0 18px"}, d.staged.map(s => el("li", {}, s.name + " (" + s.governs + "): ", el("code", {}, s.command + " <contract>")))));
+  body.replaceChildren(...issueList(d.issues), el("div", {class: "row", style: "flex-wrap:wrap"}, cases, right), staged);
+}
 })();

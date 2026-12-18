@@ -4,6 +4,8 @@
 
 use crate::api;
 use crate::assets;
+#[path = "api/cases.rs"]
+mod cases_api;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
@@ -139,6 +141,13 @@ impl App {
                     "latest_release_url": alder_core::update::LATEST_RELEASE_URL,
                 }),
             ));
+            return;
+        }
+        if method == Method::Get && url == "/api/cases" {
+            let _ = req.respond(match cases_api::cases(&self.ctx()) {
+                Ok(v) => json_resp(200, v),
+                Err(e) => json_resp(500, json!({"error": e})),
+            });
             return;
         }
         if method == Method::Get {
