@@ -1,0 +1,29 @@
+# Load cases screen
+
+Open it from the **Load cases** tab of `alder ui <contract.toml>`. It lists the wing root load cases ALDER computes for the project, the clause each one comes from, and the cases that govern each root quantity.
+
+![Load cases, dark](../images/ui-cases-dark.png)
+
+## What you see
+
+- **Cases table.** One row per case: label (mass condition / V-n point), load factor n, equivalent airspeed, mass condition, the root quantities the case governs, and the regulation clause. By default only the governing cases show (marked with an orange bar); *Show all* lists every case. Select a row, or press Enter on it, to see its shear, bending moment and torsion in the detail panel.
+- **Critical-case table.** The largest and smallest limit shear, bending moment and torsion at the wing root, each with the case that produces it. Ultimate loads are the limit values times the ultimate factor shown below the table.
+- **Other cases.** Ground, tail, engine mount, control surface, fuselage (and, for Part 25, dynamic gust) cases are computed by their own commands. The screen names each command. They are not part of the wing root run.
+- **Warnings.** Input warnings (for example an estimated `cm_ac`, or a cert amendment that defers to a consensus standard) appear above the table.
+
+![Load cases, light](../images/ui-cases-light.png)
+
+The values are the same numbers `alder loads` prints: the screen calls `alder-core` on the project file each time it opens. Nothing on it is sample data.
+
+## States
+
+- **Loading:** "Loading load cases…".
+- **Empty:** no project is open, or the V-n diagram has no governing points. The text says how to open a project.
+- **Error:** the contract cannot be read or fails validation. Each issue names the problem and the fix.
+- **Populated:** the tables above.
+
+Projects with `cert_basis = "none"` need user limit factors, which the screen cannot take yet; use `alder loads <contract> --n-pos N --n-neg N`.
+
+![Load cases on iPad width](../images/ui-cases-ipad.png)
+
+Scope entries other than **Wing** (horizontal tail, vertical tail, fuselage, components) are shown but disabled until those screens land.
