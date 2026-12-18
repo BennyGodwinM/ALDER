@@ -62,7 +62,10 @@ fn ready_state_lists_real_sections_parts_and_targets() {
         .iter()
         .map(|t| t["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["nastran", "abaqus", "ansys", "calculix"]);
+    assert_eq!(
+        ids,
+        ["nastran", "abaqus", "ansys", "optistruct", "calculix"]
+    );
 }
 
 #[test]
@@ -162,7 +165,7 @@ fn bad_requests_name_the_problem_and_the_fix() {
     let e = post(
         &ctx,
         "/api/report/fea",
-        json!({"targets": ["optistruct"], "out": out.to_str()}),
+        json!({"targets": ["sesam"], "out": out.to_str()}),
     )
     .unwrap_err();
     assert!(e.contains("Unknown FEA target"), "{e}");

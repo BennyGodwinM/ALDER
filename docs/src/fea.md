@@ -4,7 +4,7 @@
 finite-element model.
 
 ```
-alder fea contract.toml --out fea/ [--format nastran,calculix,abaqus,ansys|all] [--level limit|ultimate]
+alder fea contract.toml --out fea/ [--format nastran,optistruct,calculix,abaqus,ansys|all] [--level limit|ultimate]
           [--part wing|fuselage|htail] [--segments 10] [--first-node-id 1001] [--first-set-id 1] [--check-model]
 ```
 
@@ -45,6 +45,7 @@ transfer the loads to your nodes with your solver's load-mapping tools.
 | Format | File | Content |
 | --- | --- | --- |
 | Nastran bulk data (`nastran`) | `alder_fea_nastran.bdf` | Large-field `GRID*`, `FORCE*`, `MOMENT*`, one `SID` per case, case and clause in comments. MYSTRAN-compatible cards. |
+| OptiStruct (`optistruct`) | `alder_fea_optistruct.fem` | The same large-field `GRID*`, `FORCE*`, `MOMENT*` cards as the Nastran file (OptiStruct reads Nastran bulk data). With `--check-model` the output request is OptiStruct's `SPCFORCES`. Not run in OptiStruct (see below). |
 | CalculiX (`calculix`) | `alder_fea_calculix.inp` | One `*STEP` per case with `*CLOAD, OP=NEW`; dof 3 = Fz, 4 = Mx, 5 = My. Include it after your model. |
 | Abaqus (`abaqus`) | `alder_fea_abaqus.inp` | Same layout in Abaqus keyword syntax (`*Step`, `*Static`, `*Cload`). |
 | ANSYS (`ansys`) | `alder_fea_ansys.mac` | APDL: `F,node,FZ|MX|MY,value`, one load step per case (`LSWRITE`). |
@@ -75,7 +76,7 @@ Three levels, from strongest to weakest. `cargo test` runs no third-party solver
 The MYSTRAN run found one defect, now fixed: the horizontal-tail model dropped the share of the semi-span load that fell
 on the fixed root node, so the reaction was 6 % below the stated load. The root node now carries its share.
 
-**Not verified:** ANSYS (APDL) has no open-source solver and has never been run. Abaqus has not been run in Abaqus, only
+**Not verified:** Altair OptiStruct has not been run either: its file shares every card with the Nastran file that MYSTRAN solved, and differs only in the comment header and the `SPCFORCES` request. ANSYS (APDL) has no open-source solver and has never been run. Abaqus has not been run in Abaqus, only
 read by CalculiX. Nastran has been run in MYSTRAN, not in MSC or NX. Code_Aster geometric nonlinearity (`POU_D_T_GD`) did
 not run: the tangent matrix was singular on this model, cause not found. Torsion (My) is compared only in the MYSTRAN
 reactions; the CalculiX and Code_Aster tip deflection does not see it. These runs check loads and signs on a stick of

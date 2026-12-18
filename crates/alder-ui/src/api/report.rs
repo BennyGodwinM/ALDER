@@ -179,10 +179,11 @@ const REPORT_FORMATS: [(&str, &str); 4] = [
     ("md", "Markdown"),
     ("xlsx", "Excel"),
 ];
-const FEA_TARGETS: [(&str, &str); 4] = [
+const FEA_TARGETS: [(&str, &str); 5] = [
     ("nastran", "Nastran BDF"),
     ("abaqus", "Abaqus INP"),
     ("ansys", "ANSYS APDL"),
+    ("optistruct", "OptiStruct FEM"),
     ("calculix", "CalculiX INP"),
 ];
 

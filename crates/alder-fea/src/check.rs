@@ -29,7 +29,7 @@ impl Parsed {
 /// Check `text`, written for `format` from `m` (with or without `--check-model`). Empty means no problem found.
 pub fn check(m: &NodalLoadModel, format: Format, check_model: bool, text: &str) -> Vec<String> {
     let mut p = match format {
-        Format::NastranBdf => nastran(m, check_model, text),
+        Format::NastranBdf | Format::OptiStructFem => nastran(m, check_model, text),
         Format::CalculixInp => keyword_inp(m, check_model, text, false),
         Format::AbaqusInp => keyword_inp(m, check_model, text, true),
         Format::AnsysApdl => apdl(m, check_model, text),
@@ -62,7 +62,7 @@ fn expected(m: &NodalLoadModel, s: &LoadSet) -> BTreeMap<(u32, u8), f64> {
 
 /// Key of set `i` in the parsed loads: the Nastran SID, or the step / load-step number.
 fn set_key(format: Format, i: usize, s: &LoadSet) -> u32 {
-    if format == Format::NastranBdf {
+    if matches!(format, Format::NastranBdf | Format::OptiStructFem) {
         s.id
     } else {
         i as u32 + 1
@@ -276,7 +276,7 @@ fn nastran(m: &NodalLoadModel, check_model: bool, text: &str) -> Parsed {
                 match k {
                     "LOAD" => case_loads.push((ln, v.parse::<u32>().unwrap_or(0))),
                     "SPC" => case_spcs.push((ln, v.parse::<u32>().unwrap_or(0))),
-                    "TITLE" | "LABEL" | "SPCFORCE" => {}
+                    "TITLE" | "LABEL" | "SPCFORCE" | "SPCFORCES" => {}
                     _ => p.bad(ln, format!("unknown case control command '{k}'")),
                 }
             } else {

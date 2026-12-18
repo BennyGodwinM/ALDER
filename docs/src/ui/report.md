@@ -14,12 +14,12 @@ The screen lists each file written with its size and SHA-256 and links to it. Th
 
 ## FEA export
 
-1. Choose one or more targets: Nastran BDF, Abaqus INP, ANSYS APDL, CalculiX INP.
+1. Choose one or more targets: Nastran BDF, Abaqus INP, ANSYS APDL, OptiStruct FEM, CalculiX INP.
 2. Choose the part (wing root on the elastic axis, horizontal tail, fuselage) and the load level (limit, or ultimate = limit × the ultimate factor). A part the contract cannot support is greyed out and the screen names what is missing.
 3. Optionally add the check model (root fixed) used to verify the decks in a solver.
 4. Select **Export**.
 
-The load set is the critical cases of the part (the count is shown). Targets marked `*` (Abaqus, ANSYS) are checked for static equivalence to the loads only; they were not run in Abaqus or ANSYS. OptiStruct and CSV export, shown in the first mockup, do not exist yet and are not offered.
+The load set is the critical cases of the part (the count is shown). Targets marked `*` (Abaqus, ANSYS, OptiStruct) are checked for static equivalence to the loads only; they were not run in those solvers. CSV export, shown in the first mockup, does not exist yet and is not offered.
 
 ## States
 
