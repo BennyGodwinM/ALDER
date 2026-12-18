@@ -3,6 +3,8 @@
 //! token that is embedded in the page (blocks other web pages from driving it).
 
 use crate::assets;
+#[path = "api/spanwise.rs"]
+pub mod spanwise_api;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
@@ -124,6 +126,13 @@ impl App {
                     "version": env!("CARGO_PKG_VERSION"),
                 }),
             ));
+            return;
+        }
+        if method == Method::Get && url == "/api/spanwise" {
+            let _ = req.respond(match spanwise_api::spanwise(self.ctx.contract.as_deref()) {
+                Ok(v) => json_resp(200, v),
+                Err(e) => json_resp(400, json!({"error": e})),
+            });
             return;
         }
         if method == Method::Get && url == "/api/plugins" {
