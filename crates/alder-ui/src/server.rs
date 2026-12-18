@@ -211,10 +211,7 @@ impl App {
             return;
         }
         if method == Method::Get && url == "/api/overview" {
-            let _ = req.respond(json_resp(
-                200,
-                overview_api::overview(self.ctx().contract.as_ref()),
-            ));
+            let _ = req.respond(json_resp(200, overview_api::overview(&self.ctx())));
             return;
         }
         if method == Method::Get && url == "/api/cases" {

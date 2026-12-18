@@ -5,7 +5,7 @@
 use alder_core::contract::{validate, Contract, Severity};
 use alder_core::{loading, vn};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 fn read(path: &Path) -> Result<Contract, String> {
     let text = std::fs::read_to_string(path).map_err(|e| {
@@ -47,6 +47,29 @@ fn report_files(contract: &Path) -> Vec<String> {
     v
 }
 
+/// Last commits that touched the contract file (empty when it is not in a git repository).
+fn git_activity(path: &Path) -> Vec<Value> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let Some(name) = path.file_name() else {
+        return Vec::new();
+    };
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["log", "-5", "--format=%ct%x09%s", "--"])
+        .arg(name)
+        .output();
+    let Ok(o) = out else { return Vec::new() };
+    if !o.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .filter_map(|(t, m)| Some(json!({"unix": t.parse::<u64>().ok()?, "message": m})))
+        .collect()
+}
+
 fn modified(path: &Path) -> Option<u64> {
     std::fs::metadata(path)
         .ok()?
@@ -58,7 +81,8 @@ fn modified(path: &Path) -> Option<u64> {
 }
 
 /// The overview of the open project, or `{"state":"none"}` / `{"state":"error",...}`.
-pub fn overview(contract: Option<&PathBuf>) -> Value {
+pub fn overview(ctx: &crate::service::Ctx) -> Value {
+    let contract = ctx.contract.as_ref();
     let Some(path) = contract else {
         return json!({"state": "none"});
     };
@@ -118,6 +142,15 @@ pub fn overview(contract: Option<&PathBuf>) -> Value {
         sources.push(json!({"name": format!("{tool} import"), "detail": if covers.is_empty() { "none".to_string() } else { covers.join(", ") }}));
     }
 
+    let loads = match super::cases_api::cases(ctx, "") {
+        Ok(v) if v["state"] == "ok" => {
+            let computed = v["cases"].as_array().map_or(0, |a| a.len());
+            let staged = v["staged"].as_array().map_or(0, |a| a.len());
+            json!({"state": "ok", "computed": computed, "staged": staged})
+        }
+        Ok(v) => json!({"state": v["state"]}),
+        Err(e) => json!({"state": "error", "message": e}),
+    };
     let reports = report_files(path);
     json!({
         "state": "ok",
@@ -134,6 +167,8 @@ pub fn overview(contract: Option<&PathBuf>) -> Value {
         "has_gear": c.gear.is_some(),
         "surfaces": c.surfaces.len(),
         "vn": vn_json,
+        "loads": loads,
+        "activity": git_activity(path),
         "report": {"files": reports},
         "sources": sources,
         "modified_unix": modified(path),

@@ -42,6 +42,7 @@ under **Unreleased**.
 - `alder ui`: shared inline-SVG chart helpers (`ALDER.chart` in `assets/chart.js`: axes, nice ticks, lines, areas, selectable points, theme colours, PNG export) for the V-n and spanwise screens.
 - `alder ui` Report & FEA screen: generates the technical report (PDF, HTML, Markdown, Excel) and the FEA load decks (Nastran, Abaqus, ANSYS, CalculiX; wing, horizontal tail or fuselage; limit or ultimate) from the open contract with the same code as `alder report` and `alder fea`, shows each written file with size and SHA-256, and serves only the files of the last export. Explicit loading, no-project, error and ready states; stacks on iPad widths. Guide page: ui/report.md.
 - Import screen: AVIDES project plus solution (plus V-n) input, a supplement file that closes gaps, and a certification basis and amendment choice, the remaining options of `alder import avides`. New route `/api/import/<source>/run`.
+- Project overview: the loads card shows the real case count (computed wing root cases of all cases) and recent activity lists the git commits that touched the contract.
 
 ### Changed
 - User guide and README describe what is implemented today (they said the CLI only printed its version), add a first-run section and the FEA export page, which was missing from the guide contents.
