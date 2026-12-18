@@ -3,6 +3,8 @@
 //! token that is embedded in the page (blocks other web pages from driving it).
 
 use crate::assets;
+#[path = "api/project.rs"]
+mod project_api;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
@@ -134,6 +136,14 @@ impl App {
             ));
             return;
         }
+        if method == Method::Get && url == "/api/project" {
+            let (status, v) = match project_api::get(&self.ctx) {
+                Ok(v) => (200, v),
+                Err(e) => (400, json!({"error": e})),
+            };
+            let _ = req.respond(json_resp(status, v));
+            return;
+        }
         if method != Method::Post {
             let _ = req.respond(json_resp(404, json!({"error": "Not found."})));
             return;
@@ -201,7 +211,9 @@ impl App {
                 service::set_param(&self.ctx, &s(&v, "id")?, &s(&v, "param")?, val)?;
                 Ok(json!({}))
             }
-            _ => Err("Not found.".into()),
+            _ => {
+                project_api::post(&self.ctx, url, body).unwrap_or_else(|| Err("Not found.".into()))
+            }
         }
     }
 
