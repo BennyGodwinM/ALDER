@@ -20,8 +20,8 @@ use tiny_http::{Header, Method, Request, Response, Server};
 mod api_install;
 #[path = "api/update.rs"]
 mod api_update;
-#[path = "api/trace.rs"]
-mod trace_api;
+#[path = "api/overview.rs"]
+mod overview_api;
 #[path = "api/welcome.rs"]
 mod welcome;
 
@@ -68,6 +68,9 @@ fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
         .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
         .map(|h| h.value.as_str())
 }
+
+#[path = "api/trace.rs"]
+mod trace_api;
 
 impl App {
     /// Bind to an ephemeral (or given) port on 127.0.0.1.
@@ -182,6 +185,13 @@ impl App {
                     "version": env!("CARGO_PKG_VERSION"),
                     "latest_release_url": alder_core::update::LATEST_RELEASE_URL,
                 }),
+            ));
+            return;
+        }
+        if method == Method::Get && url == "/api/overview" {
+            let _ = req.respond(json_resp(
+                200,
+                overview_api::overview(self.ctx().contract.as_ref()),
             ));
             return;
         }

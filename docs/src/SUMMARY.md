@@ -8,6 +8,7 @@
   - [Load cases and clause citations](concepts/load-cases.md)
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [The ALDER app](ui.md)
+  - [Project overview](ui/overview.md)
   - [Import screen](ui/import.md)
   - [Project editor](ui/project.md)
   - [Load cases screen](ui/cases.md)
