@@ -1,0 +1,457 @@
+//! Routes of the Report & FEA screen. They run the same library calls as `alder report` and
+//! `alder fea` (alder-core loads, alder-report, alder-fea), so the files written here are the
+//! files the command line writes. Nothing is invented: a part the contract cannot support is
+//! listed as unavailable with the reason.
+
+use crate::service::Ctx;
+use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
+use alder_core::manifest::RunManifest;
+use alder_core::{fuselage, tail, vn, wing};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Files written by the last export, so "Open last" can serve exactly those and nothing else.
+static LAST: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+pub struct Reply {
+    pub status: u16,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
+fn json_reply(status: u16, v: Value) -> Reply {
+    Reply {
+        status,
+        content_type: "application/json".into(),
+        body: v.to_string().into_bytes(),
+    }
+}
+
+/// Everything one run computes. Parts that cannot be computed carry their reason in `notes`.
+struct Run {
+    contract: Contract,
+    path: PathBuf,
+    manifest: RunManifest,
+    loads: alder_report::LoadsResults,
+    wing: Option<wing::WingLoads>,
+    tail: Option<tail::TailLoads>,
+    fuselage: Option<fuselage::FuselageLoads>,
+    notes: Vec<String>,
+}
+
+fn issues_text(issues: &[alder_core::contract::Issue]) -> String {
+    issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .map(|i| format!("{}: {} {}", i.path, i.message, i.action))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn load(ctx: &Ctx) -> Result<(Contract, Vec<u8>, PathBuf), String> {
+    let path = ctx.contract.clone().ok_or(
+        "No project is open. Start with 'alder ui <contract.toml>' to export a report.".to_string(),
+    )?;
+    let bytes = std::fs::read(&path).map_err(|e| {
+        format!(
+            "cannot read '{}': {e}. Check the path and permissions.",
+            path.display()
+        )
+    })?;
+    let text = String::from_utf8_lossy(&bytes);
+    let c = if path.extension().is_some_and(|e| e == "json") {
+        Contract::from_json_str(&text)
+    } else {
+        Contract::from_toml_str(&text)
+    }
+    .map_err(|e| format!("{e}. Fix the contract file and reload this page."))?;
+    Ok((c, bytes, path))
+}
+
+fn run(ctx: &Ctx) -> Result<Run, String> {
+    let (mut contract, bytes, path) = load(ctx)?;
+    let mut notes = Vec::new();
+    notes.extend(
+        alder_plugin::runtime::apply_factors(&mut contract, &path)
+            .iter()
+            .map(|i| format!("{}: {} {}", i.path, i.message, i.action)),
+    );
+    let issues = validate(&contract);
+    if issues.iter().any(|i| i.severity == Severity::Error) {
+        return Err(format!(
+            "The contract has validation errors: {}. Fix them in the Project screen or run 'alder validate'.",
+            issues_text(&issues)
+        ));
+    }
+    let mut manifest = RunManifest::new(&bytes, SCHEMA_VERSION);
+    let mut loads = alder_report::LoadsResults::default();
+    let vn_r = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Plugin {
+        alder_plugin::runtime::compute_vn_with_use(&contract, &path).map(|(r, used)| {
+            manifest.plugins.push(used.record());
+            r
+        })
+    } else {
+        vn::compute(&contract)
+    }
+    .map_err(|i| format!("The V-n envelope cannot be computed: {}.", issues_text(&i)))?;
+    let est = contract.provenance.iter().any(|p| {
+        matches!(
+            p.basis,
+            alder_core::contract::Basis::Estimated | alder_core::contract::Basis::Digitised
+        )
+    });
+    manifest
+        .results
+        .extend(alder_report::vn_manifest_records(&vn_r, est));
+    alder_report::merge_missing(&mut loads, alder_report::from_vn(&vn_r));
+    let mut wing_o = None;
+    let mut tail_o = None;
+    let mut fus_o = None;
+    match wing::compute(&contract, &vn_r) {
+        Ok(w) => {
+            manifest
+                .results
+                .extend(alder_report::wing_manifest_records(&w, est));
+            alder_report::add_wing(&mut loads, &w);
+            if contract.wing_box.is_some() {
+                match alder_core::wingbox::compute(&contract, &w) {
+                    Ok(bx) => {
+                        manifest
+                            .results
+                            .extend(alder_report::wing_box_manifest_records(est));
+                        alder_report::add_wing_box(&mut loads, &bx);
+                    }
+                    Err(i) => notes.push(format!(
+                        "Wing box margins are not in the report: {}.",
+                        issues_text(&i)
+                    )),
+                }
+            }
+            tail_o = tail::compute(&contract, &vn_r, &w).ok();
+            if contract.fuselage.is_some() {
+                match fuselage::compute(&contract, &w, tail_o.as_ref()) {
+                    Ok(f) => {
+                        manifest
+                            .results
+                            .extend(alder_report::fuselage_manifest_records(&f, est));
+                        alder_report::add_fuselage(&mut loads, &f);
+                        fus_o = Some(f);
+                    }
+                    Err(i) => notes.push(format!(
+                        "Fuselage loads are not in the report: {}.",
+                        issues_text(&i)
+                    )),
+                }
+            }
+            wing_o = Some(w);
+        }
+        Err(i) => notes.push(format!(
+            "Wing loads are not in the report: {}.",
+            issues_text(&i)
+        )),
+    }
+    Ok(Run {
+        contract,
+        path,
+        manifest,
+        loads,
+        wing: wing_o,
+        tail: tail_o,
+        fuselage: fus_o,
+        notes,
+    })
+}
+
+fn default_out(ctx: &Ctx) -> String {
+    let dir = ctx
+        .contract
+        .as_ref()
+        .and_then(|c| c.parent())
+        .unwrap_or(Path::new("."));
+    let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    dir.join("alder_out").to_string_lossy().into_owned()
+}
+
+const REPORT_FORMATS: [(&str, &str); 4] = [
+    ("pdf", "PDF"),
+    ("html", "HTML"),
+    ("md", "Markdown"),
+    ("xlsx", "Excel"),
+];
+const FEA_TARGETS: [(&str, &str); 4] = [
+    ("nastran", "Nastran BDF"),
+    ("abaqus", "Abaqus INP"),
+    ("ansys", "ANSYS APDL"),
+    ("calculix", "CalculiX INP"),
+];
+
+fn status(ctx: &Ctx) -> Value {
+    let base = json!({
+        "report_formats": REPORT_FORMATS.iter().map(|(i, l)| json!({"id": i, "label": l})).collect::<Vec<_>>(),
+        "default_out": default_out(ctx),
+    });
+    let mut v = base;
+    match run(ctx) {
+        Err(e) => {
+            v["state"] = json!(if ctx.contract.is_none() {
+                "empty"
+            } else {
+                "error"
+            });
+            v["error"] = json!(e);
+        }
+        Ok(r) => {
+            let est = r.contract.provenance.iter().any(|p| {
+                matches!(
+                    p.basis,
+                    alder_core::contract::Basis::Estimated | alder_core::contract::Basis::Digitised
+                )
+            });
+            let report = build_report(&r, None);
+            let sections: Vec<String> = report
+                .blocks
+                .iter()
+                .filter_map(|b| match b {
+                    alder_report::Block::Heading { level: 2, text } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect();
+            let wing_sets = r
+                .wing
+                .as_ref()
+                .and_then(|w| alder_fea::from_wing(w, &Default::default()).ok())
+                .map(|m| m.sets.len())
+                .unwrap_or(0);
+            let parts = json!([
+                {"id": "wing", "label": "Wing root, elastic axis", "available": r.wing.is_some(),
+                 "sets": wing_sets, "why": "Wing loads could not be computed; see the notes."},
+                {"id": "htail", "label": "Horizontal tail", "available": r.tail.is_some() && r.wing.is_some(),
+                 "why": "The horizontal tail loads need a [longitudinal] horizontal tail in the contract."},
+                {"id": "fuselage", "label": "Fuselage", "available": r.fuselage.is_some(),
+                 "why": "The fuselage loads need a [fuselage] table in the contract."},
+            ]);
+            v["state"] = json!("ready");
+            v["contract"] = json!(r.path.file_name().map(|n| n.to_string_lossy().into_owned()));
+            v["uses_estimated_inputs"] = json!(est);
+            v["notes"] = json!(r.notes);
+            v["sections"] = json!(sections);
+            v["report_title"] = json!(report.cover.title);
+            v["parts"] = parts;
+            v["targets"] = json!(FEA_TARGETS
+                .iter()
+                .map(|(i, l)| json!({"id": i, "label": l, "verified": matches!(*i, "nastran" | "calculix")}))
+                .collect::<Vec<_>>());
+            let last = LAST.lock().map(|l| l.clone()).unwrap_or_default();
+            v["last"] = json!(last
+                .iter()
+                .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .collect::<Vec<_>>());
+        }
+    }
+    v
+}
+
+fn build_report(r: &Run, fea: Option<Vec<alder_report::FeaExport>>) -> alder_report::Report {
+    let mut loads = r.loads.clone();
+    if let Some(f) = fea {
+        loads.fea_exports.extend(f);
+    }
+    alder_report::build(
+        &alder_report::Input {
+            contract: &r.contract,
+            manifest: &r.manifest,
+            results: Some(&loads),
+        },
+        &alder_report::Options::default(),
+    )
+}
+
+fn out_dir(v: &Value, ctx: &Ctx) -> Result<PathBuf, String> {
+    let s = v
+        .get("out")
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| default_out(ctx));
+    if s.contains('\0') {
+        return Err("The output folder is not a valid path. Enter a folder path.".into());
+    }
+    let p = PathBuf::from(&s);
+    if p.exists() && !p.is_dir() {
+        return Err(format!(
+            "'{s}' is a file, not a folder. Choose a folder for the output."
+        ));
+    }
+    Ok(p)
+}
+
+fn describe(path: &Path) -> Value {
+    let bytes = std::fs::read(path).unwrap_or_default();
+    json!({
+        "file": path.file_name().map(|n| n.to_string_lossy().into_owned()),
+        "path": path.to_string_lossy(),
+        "bytes": bytes.len(),
+        "sha256": alder_core::manifest::sha256_hex(&bytes),
+    })
+}
+
+fn remember(paths: &[PathBuf]) {
+    if let Ok(mut l) = LAST.lock() {
+        l.clear();
+        l.extend(paths.iter().cloned());
+    }
+}
+
+fn generate(ctx: &Ctx, v: &Value) -> Result<Value, String> {
+    let fmt_id = v.get("format").and_then(|x| x.as_str()).unwrap_or("pdf");
+    if !REPORT_FORMATS.iter().any(|(i, _)| *i == fmt_id) {
+        return Err(format!(
+            "Unknown report format '{fmt_id}'. Choose PDF, HTML, Markdown or Excel."
+        ));
+    }
+    let fmt = alder_report::Format::parse(fmt_id).ok_or("Unknown report format.")?;
+    let dir = out_dir(v, ctx)?;
+    let r = run(ctx)?;
+    let report = build_report(&r, None);
+    let mut files = alder_report::write_all(&report, &dir, &[fmt])
+        .map_err(|e| format!("{e}. Choose a writable output folder."))?;
+    let mpath = dir.join("alder_report_manifest.json");
+    std::fs::write(&mpath, r.manifest.to_json_string()).map_err(|e| {
+        format!(
+            "cannot write '{}': {e}. Choose a writable output folder.",
+            mpath.display()
+        )
+    })?;
+    files.push(mpath);
+    remember(&files);
+    Ok(json!({"files": files.iter().map(|p| describe(p)).collect::<Vec<_>>(), "notes": r.notes}))
+}
+
+fn fea(ctx: &Ctx, v: &Value) -> Result<Value, String> {
+    let targets: Vec<alder_fea::Format> = v
+        .get("targets")
+        .and_then(|x| x.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|t| t.as_str())
+                .map(|t| {
+                    alder_fea::Format::parse(t).ok_or_else(|| format!("Unknown FEA target '{t}'."))
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?
+        .unwrap_or_default();
+    if targets.is_empty() {
+        return Err("Choose at least one FEA target.".into());
+    }
+    let part = v.get("part").and_then(|x| x.as_str()).unwrap_or("wing");
+    let level = alder_fea::Level::parse(v.get("level").and_then(|x| x.as_str()).unwrap_or("limit"))
+        .ok_or("The load level is limit or ultimate.")?;
+    let check = v
+        .get("check_model")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
+    let dir = out_dir(v, ctx)?;
+    let r = run(ctx)?;
+    let opts = alder_fea::Options {
+        level,
+        ..Default::default()
+    };
+    let w = r
+        .wing
+        .as_ref()
+        .ok_or("Wing loads are not available, so there is nothing to export. See the notes on this screen.")?;
+    let model = match part {
+        "wing" => alder_fea::from_wing(w, &opts)?,
+        "htail" => alder_fea::from_tail(
+            &r.contract,
+            r.tail
+                .as_ref()
+                .ok_or("The horizontal tail loads are not available for this contract.")?,
+            w.ultimate_factor,
+            &opts,
+        )?,
+        "fuselage" => alder_fea::from_fuselage(
+            r.fuselage
+                .as_ref()
+                .ok_or("The fuselage loads are not available for this contract.")?,
+            &opts,
+        )?,
+        other => {
+            return Err(format!(
+                "Unknown part '{other}'. Choose wing, htail or fuselage."
+            ))
+        }
+    };
+    let written = alder_fea::write_files(&model, &targets, &dir, check)?;
+    let paths: Vec<PathBuf> = written.iter().map(|w| w.path.clone()).collect();
+    remember(&paths);
+    Ok(json!({
+        "sets": model.sets.len(),
+        "nodes": model.nodes.len(),
+        "files": written.iter().map(|w| {
+            let mut d = describe(&w.path);
+            d["format"] = json!(w.format.id());
+            d
+        }).collect::<Vec<_>>(),
+        "notes": model.notes,
+    }))
+}
+
+pub fn get(ctx: &Ctx, url: &str) -> Reply {
+    if url == "/api/report/status" {
+        return json_reply(200, status(ctx));
+    }
+    if let Some(name) = url.strip_prefix("/api/report/file/") {
+        let last = LAST.lock().map(|l| l.clone()).unwrap_or_default();
+        let hit = last
+            .iter()
+            .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == name));
+        let Some(p) = hit else {
+            return json_reply(
+                404,
+                json!({"error": "That file was not written by the last export."}),
+            );
+        };
+        return match std::fs::read(p) {
+            Ok(b) => {
+                let ext = p
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let ct = match ext.as_str() {
+                    "pdf" => "application/pdf",
+                    "html" => "text/html; charset=utf-8",
+                    "json" => "application/json",
+                    "md" | "bdf" | "inp" | "mac" => "text/plain; charset=utf-8",
+                    _ => "application/octet-stream",
+                };
+                Reply {
+                    status: 200,
+                    content_type: ct.into(),
+                    body: b,
+                }
+            }
+            Err(e) => json_reply(
+                404,
+                json!({"error": format!("cannot read the file: {e}. Export again.")}),
+            ),
+        };
+    }
+    json_reply(404, json!({"error": "Not found."}))
+}
+
+pub fn post(ctx: &Ctx, url: &str, body: &[u8]) -> Result<Value, String> {
+    let v: Value = if body.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice(body).map_err(|e| format!("bad request: {e}"))?
+    };
+    match url {
+        "/api/report/generate" => generate(ctx, &v),
+        "/api/report/fea" => fea(ctx, &v),
+        _ => Err("Not found.".into()),
+    }
+}

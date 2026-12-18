@@ -2,9 +2,12 @@
 //! carry the expected Host header (blocks DNS rebinding), and every POST must carry the per-run
 //! token that is embedded in the page (blocks other web pages from driving it).
 
+use crate::api;
 use crate::assets;
 #[path = "api/cases.rs"]
 mod cases_api;
+#[path = "api/import.rs"]
+mod import_api;
 #[path = "api/project.rs"]
 mod project_api;
 use crate::service::{self, Ctx, Scope};
@@ -154,7 +157,8 @@ impl App {
             return;
         }
         if method == Method::Get && url == "/api/cases" {
-            let _ = req.respond(match cases_api::cases(&self.ctx()) {
+            let query = req.url().split_once('?').map_or("", |x| x.1).to_string();
+            let _ = req.respond(match cases_api::cases(&self.ctx(), &query) {
                 Ok(v) => json_resp(200, v),
                 Err(e) => json_resp(500, json!({"error": e})),
             });
@@ -175,6 +179,18 @@ impl App {
                 200,
                 serde_json::to_value(s).unwrap_or(Value::Null),
             ));
+            return;
+        }
+        if method == Method::Get && url.starts_with("/api/report/") {
+            let r = api::report::get(&self.ctx(), &url);
+            let _ = req.respond(
+                Response::from_data(r.body)
+                    .with_status_code(r.status)
+                    .with_header(
+                        Header::from_bytes("Content-Type", r.content_type).expect("header"),
+                    )
+                    .with_header(Header::from_bytes("Cache-Control", "no-store").expect("header")),
+            );
             return;
         }
         if method == Method::Get && url == "/api/project" {
@@ -230,6 +246,9 @@ impl App {
                 let dir = service::install(&self.ctx(), &s(&v, "token")?, scope)?;
                 Ok(json!({"installed": dir}))
             }
+            u if u.starts_with("/api/import/") => {
+                import_api::handle(&self.ctx(), u, body, file_name)
+            }
             "/api/update/check" => {
                 let text = String::from_utf8_lossy(body);
                 api_update::check(env!("CARGO_PKG_VERSION"), &text, api_update::TARGET)
@@ -268,6 +287,7 @@ impl App {
                 service::set_param(&self.ctx(), &s(&v, "id")?, &s(&v, "param")?, val)?;
                 Ok(json!({}))
             }
+            u if u.starts_with("/api/report/") => api::report::post(&self.ctx(), u, body),
             _ => project_api::post(&self.ctx(), url, body)
                 .or_else(|| welcome::route_post(&self.ctx(), url, body))
                 .unwrap_or(Err("Not found.".into())),

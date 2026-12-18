@@ -1,0 +1,35 @@
+# Report & FEA export
+
+The **Report & FEA** tab writes the technical report and the finite-element load decks for the open project. It runs the same code as `alder report` and `alder fea`, so the files are identical to the command-line files.
+
+![Report and FEA export screen](../images/ui-report-desktop.png)
+
+## Technical report
+
+1. Choose a format: PDF, HTML, Markdown or Excel.
+2. Check the section list. It is built from the real report, so a section with no results still appears and says "Pending. Not computed" inside the report.
+3. Choose the output folder (default: `alder_out` next to the contract) and select **Generate report**.
+
+The screen lists each file written with its size and SHA-256 and links to it. The run manifest (`alder_report_manifest.json`) is written with the report so every number stays traceable. If some inputs are estimated or digitised, the screen says so and the report labels every result that depends on them.
+
+## FEA export
+
+1. Choose one or more targets: Nastran BDF, Abaqus INP, ANSYS APDL, CalculiX INP.
+2. Choose the part (wing root on the elastic axis, horizontal tail, fuselage) and the load level (limit, or ultimate = limit × the ultimate factor). A part the contract cannot support is greyed out and the screen names what is missing.
+3. Optionally add the check model (root fixed) used to verify the decks in a solver.
+4. Select **Export**.
+
+The load set is the critical cases of the part (the count is shown). Targets marked `*` (Abaqus, ANSYS) are checked for static equivalence to the loads only; they were not run in Abaqus or ANSYS. OptiStruct and CSV export, shown in the first mockup, do not exist yet and are not offered.
+
+## States
+
+- **Loading**: "Loading report status…".
+- **No project**: asks you to start with `alder ui <contract.toml>`.
+- **Error**: the contract does not parse or validate; the message names the problem and the next step.
+- **Ready**: as above. Errors from an export (unwritable folder, a folder path that is a file, no target chosen) appear next to the field.
+
+On iPad widths the two cards stack and the tab bar is at the bottom.
+
+![iPad layout](../images/ui-report-ipad.png)
+
+"Open last" is the list of files from the last export; only those files can be opened from the page.
