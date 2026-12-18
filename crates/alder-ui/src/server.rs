@@ -254,7 +254,6 @@ impl App {
                 Ok(json!({}))
             }
             u if u.starts_with("/api/report/") => api::report::post(&self.ctx(), u, body),
-            _ => Err("Not found.".into()),
             _ => welcome::route_post(&self.ctx(), url, body).unwrap_or(Err("Not found.".into())),
         }
     }
