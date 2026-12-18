@@ -29,6 +29,7 @@ under **Unreleased**.
 - Contracts and requirements file refreshed (2026-12-17): schema 0.11 to 0.19 recorded, AL-11 to AL-17 added, statuses updated from merged PRs and issues (docs only).
 - `alder ui` Import screen (mockup 02): AVIDES and ORION adapters behind the real importers (`alder-core::import`). Dry run or Import previews every contract field that would change (current, incoming, unit, action) with importer notes, gaps and validation messages; Apply writes the merged contract after saving a `.before-import-<time>` copy. Never overwrites the user's certification basis or schema version; refuses a stale preview. New routes `/api/import/*`. Guide page: ui/import.md.
 - `alder ui`: shared inline-SVG chart helpers (`ALDER.chart` in `assets/chart.js`: axes, nice ticks, lines, areas, selectable points, theme colours, PNG export) for the V-n and spanwise screens.
+- `alder ui` Report & FEA screen: generates the technical report (PDF, HTML, Markdown, Excel) and the FEA load decks (Nastran, Abaqus, ANSYS, CalculiX; wing, horizontal tail or fuselage; limit or ultimate) from the open contract with the same code as `alder report` and `alder fea`, shows each written file with size and SHA-256, and serves only the files of the last export. Explicit loading, no-project, error and ready states; stacks on iPad widths. Guide page: ui/report.md.
 
 ### Changed
 - User guide and README describe what is implemented today (they said the CLI only printed its version), add a first-run section and the FEA export page, which was missing from the guide contents.

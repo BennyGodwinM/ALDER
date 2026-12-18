@@ -17,6 +17,7 @@
   - [Plugin author guide](plugins/author-guide.md)
   - [Plugin manager](plugins/manager.md)
 - [FEA export](fea.md)
+  - [Report & FEA screen](ui/report.md)
 - [Wing box margins](box.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)

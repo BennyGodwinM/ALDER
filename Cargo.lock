@@ -68,7 +68,9 @@ name = "alder-ui"
 version = "0.0.1"
 dependencies = [
  "alder-core",
+ "alder-fea",
  "alder-plugin",
+ "alder-report",
  "rand_core",
  "serde",
  "serde_json",
