@@ -8,11 +8,8 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
-<<<<<<< HEAD
 - `alder ui`: shared inline-SVG chart helpers (`ALDER.chart` in `assets/chart.js`: axes, nice ticks, lines, areas, selectable points, theme colours, PNG export) for the V-n and spanwise screens.
-=======
 - `alder ui` project overview screen: contract status and issues, V-n state, loading conditions, report presence, import sources and a workflow list with links, all read from the open contract. Guide page: ui/overview.md.
->>>>>>> origin/main
 - Load cases screen: the scope list now works. Tail surfaces, fuselage, controls, landing gear, engine mounts and a per-component wing root breakdown show their cases with clause citations, computed by `alder-core` like the matching `alder` commands, with a clear message when the contract lacks a needed section.
 - Load cases screen: projects with `cert_basis = "none"` now get a limit-load-factors form (n+, n-, n at VD, gust velocities) with inline validation, and their cases are computed with the user-defined limits.
 - Project editor: optional fields that are not set collapse under "N optional fields not set", and the section list becomes a row of chips at iPad width (mockup 10).
