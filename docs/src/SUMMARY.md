@@ -12,6 +12,7 @@
   - [Project overview](ui/overview.md)
   - [Import screen](ui/import.md)
   - [Project editor](ui/project.md)
+  - [V-n diagram screen](ui/vn.md)
   - [Load cases screen](ui/cases.md)
   - [Welcome screen](ui/welcome.md)
   - [Update dialog](ui/update.md)
