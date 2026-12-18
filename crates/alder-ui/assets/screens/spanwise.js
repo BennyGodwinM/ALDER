@@ -35,7 +35,7 @@ const CSS = `
 .sw-r{text-align:right}
 .sw-note{color:var(--dim);font-size:12.5px;margin:10px 0}
 .sw-state{padding:40px 16px;text-align:center;color:var(--dim)}
-@media (max-width:1200px){.sw-small{display:none}main{flex:none!important}}
+@media (max-width:1200px){.sw-small{display:none}}
 `;
 function injectCss() {
   if (document.getElementById("sw-css")) return;
