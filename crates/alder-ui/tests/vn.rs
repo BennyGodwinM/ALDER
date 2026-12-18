@@ -102,6 +102,45 @@ fn unreadable_or_invalid_project_is_an_error_with_the_fix() {
 }
 
 #[test]
+fn user_limits_project_needs_limits_then_draws_from_them() {
+    let text = std::fs::read_to_string(root().join("examples/light_twin_far23.toml"))
+        .unwrap()
+        .replace("cert_basis = \"far23\"", "cert_basis = \"none\"");
+    let d = std::env::temp_dir().join(format!("alder-ui-vn-none-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let p = d.join("none.toml");
+    std::fs::write(&p, &text).unwrap();
+    let (_, v) = get(Ctx::from_env(Some(p.clone())), "/api/vn");
+    assert_eq!(v["state"], "needs_limits", "{v}");
+    assert!(v["message"].as_str().unwrap().contains("Load cases"));
+    let (st, v) = get(
+        Ctx::from_env(Some(p.clone())),
+        "/api/vn?n_pos=abc&n_neg=-1.5",
+    );
+    assert!(
+        st.contains("400") && v["error"].as_str().unwrap().contains("number"),
+        "{st} {v}"
+    );
+    let (_, v) = get(
+        Ctx::from_env(Some(p.clone())),
+        "/api/vn?n_pos=3.8&n_neg=-1.5&ude_vc=50&ude_vd=25",
+    );
+    assert_eq!(v["state"], "ok", "{v}");
+    let c = alder_core::contract::Contract::from_toml_str(&text).unwrap();
+    let lim = alder_core::vn_user::UserLimits {
+        n_pos: 3.8,
+        n_neg: -1.5,
+        n_vd_neg: 0.0,
+        ude_vc_fps: Some(50.0),
+        ude_vd_fps: Some(25.0),
+    };
+    let r = alder_core::vn_user::compute(&c, &lim).unwrap();
+    assert!((v["n_pos"].as_f64().unwrap() - r.n_pos).abs() < 1e-12);
+    assert_eq!(v["diagrams"].as_array().unwrap().len(), r.diagrams.len());
+    assert_eq!(v["aircraft"]["cert_basis"], "none");
+}
+
+#[test]
 fn screen_is_the_real_one_not_the_placeholder() {
     let js = alder_ui::assets::get("screens/vn.js").unwrap().1;
     assert!(js.contains("/api/vn") && js.contains("ALDER.chart"));

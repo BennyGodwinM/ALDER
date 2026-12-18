@@ -10,6 +10,8 @@ mod cases_api;
 mod import_api;
 #[path = "api/project.rs"]
 mod project_api;
+#[path = "api/spanwise.rs"]
+pub mod spanwise_api;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
@@ -190,8 +192,18 @@ impl App {
             ));
             return;
         }
+        if method == Method::Get && url == "/api/spanwise" {
+            let _ = req.respond(
+                match spanwise_api::spanwise(self.ctx().contract.as_deref()) {
+                    Ok(v) => json_resp(200, v),
+                    Err(e) => json_resp(400, json!({"error": e})),
+                },
+            );
+            return;
+        }
         if method == Method::Get && url == "/api/vn" {
-            let _ = req.respond(match api_vn::vn(&self.ctx()) {
+            let query = req.url().split_once('?').map_or("", |x| x.1).to_string();
+            let _ = req.respond(match api_vn::vn(&self.ctx(), &query) {
                 Ok(v) => json_resp(200, v),
                 Err(e) => json_resp(400, json!({"error": e})),
             });
@@ -247,7 +259,7 @@ impl App {
             return;
         }
         if method == Method::Get && url == "/api/trace" {
-            let v = trace_api::trace(self.ctx().contract.as_deref());
+            let v = trace_api::trace(&self.ctx());
             let _ = req.respond(json_resp(200, v));
             return;
         }
