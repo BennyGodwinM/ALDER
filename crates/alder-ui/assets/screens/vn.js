@@ -32,7 +32,7 @@ ALDER.register("vn", {
     side.replaceChildren();
     main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "V-n diagram"), el("div", {class: "state", role: "status"}, "Loading the V-n diagram…"));
     let d;
-    try { d = await ctx.get("/api/vn"); }
+    try { const lim = sessionStorage.getItem("alder-cases-limits") || ""; d = await ctx.get("/api/vn" + lim); }
     catch (e) {
       main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "V-n diagram"),
         el("div", {class: "banner e", role: "alert"}, "Could not compute the V-n diagram. " + e.message),
@@ -41,16 +41,16 @@ ALDER.register("vn", {
     }
     if (ALDER.route() !== "vn") return;
     if (d.state === "empty") return empty(main, "No project is open.", "Open a project with 'alder ui <contract.toml>', or import one from AVIDES or ORION, and the V-n diagram appears here.");
-    if (d.state === "needs_limits") return empty(main, "No certification basis.", d.message);
+    if (d.state === "needs_limits") return empty(main, "No certification basis.", d.message, ["#/cases", "Enter limits on Load cases"]);
     populated(ctx, d);
   },
 });
 
-function empty(main, title, text) {
+function empty(main, title, text, link) {
   main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "V-n diagram"),
     el("div", {class: "sub"}, "Manoeuvre and gust envelope with the governing point and its working."),
     el("div", {class: "card state"}, el("p", {}, el("b", {}, "Empty. " + title)), el("p", {class: "sub"}, text),
-      el("p", {}, el("a", {href: "#/import"}, "Go to Import"))));
+      el("p", {}, el("a", {href: link ? link[0] : "#/import"}, link ? link[1] : "Go to Import"))));
 }
 
 function populated({ main, side }, d) {
