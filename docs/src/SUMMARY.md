@@ -9,6 +9,7 @@
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [The ALDER app](ui.md)
   - [Project overview](ui/overview.md)
+  - [Update dialog](ui/update.md)
 - [Plugin system](plugins/design.md)
   - [Plugin author guide](plugins/author-guide.md)
   - [Plugin manager](plugins/manager.md)
