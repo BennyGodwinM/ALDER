@@ -2,6 +2,7 @@
 //! case of the open project, computed by `alder_core::wing` (the same numbers as `alder loads`).
 
 use alder_core::contract::{CertBasis, Contract, MassGroup, Severity, SurfaceKind};
+use alder_core::vn_user::UserLimits;
 use alder_core::wing::{Resultant, WingLoads};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -130,7 +131,7 @@ fn payload(c: &Contract, project: &str, w: &WingLoads, vn_issues: &[Value]) -> V
 }
 
 /// The data for the spanwise screen. `Err` is a message that names the problem and the next step.
-pub fn spanwise(contract_path: Option<&Path>) -> Result<Value, String> {
+pub fn spanwise(contract_path: Option<&Path>, query: &str) -> Result<Value, String> {
     let path = contract_path.ok_or(
         "No project is open. Start 'alder ui <contract.toml>' or open a project from the Welcome screen.",
     )?;
@@ -152,16 +153,15 @@ pub fn spanwise(contract_path: Option<&Path>) -> Result<Value, String> {
         .collect();
     let vn = match c.aircraft.cert_basis {
         CertBasis::Plugin => alder_plugin::runtime::compute_vn(&c, path),
-        CertBasis::None => Err(vec![alder_core::contract::Issue {
-            severity: Severity::Error,
-            path: "aircraft.cert_basis".into(),
-            message:
-                "cert_basis \"none\" needs user-defined limits, which this screen cannot take yet"
-                    .into(),
-            action:
-                "Run 'alder loads' with --n-pos and --n-neg, or set cert_basis to far23 or far25."
-                    .into(),
-        }]),
+        CertBasis::None => match parse_limits(query)? {
+            Some(l) => alder_core::vn_user::compute(&c, &l),
+            None => {
+                return Ok(json!({
+                    "state": "needs_limits",
+                    "message": "This project has no certification basis, so no regulation supplies the limits. Enter your limit load factors on the Load cases screen and the spanwise loads appear here.",
+                }))
+            }
+        },
         _ => alder_core::vn::compute(&c),
     }
     .map_err(|i| first_error(&i))?;
@@ -172,6 +172,46 @@ pub fn spanwise(contract_path: Option<&Path>) -> Result<Value, String> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     Ok(payload(&c, &name, &w, &issues))
+}
+
+/// User limits from the query string (`n_pos`, `n_neg`, `n_vd_neg`, `ude_vc`, `ude_vd`), as the
+/// Load cases screen stores them. `Ok(None)` when none are given.
+fn parse_limits(query: &str) -> Result<Option<UserLimits>, String> {
+    let m: std::collections::BTreeMap<&str, &str> = query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .collect();
+    if !m.contains_key("n_pos") && !m.contains_key("n_neg") {
+        return Ok(None);
+    }
+    let num = |k: &str, req: bool| -> Result<Option<f64>, String> {
+        match m.get(k).map(|v| v.trim()).filter(|v| !v.is_empty()) {
+            None if req => Err(format!(
+                "Limit '{k}' is missing. Enter it on the Load cases screen."
+            )),
+            None => Ok(None),
+            Some(v) => v
+                .parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite())
+                .map(Some)
+                .ok_or(format!(
+                    "Limit '{k}' is not a number. Correct it on the Load cases screen."
+                )),
+        }
+    };
+    let n_pos = num("n_pos", true)?.unwrap_or(0.0);
+    let n_neg = num("n_neg", true)?.unwrap_or(0.0);
+    if n_pos <= 1.0 || n_neg >= 0.0 {
+        return Err("The limit load factors must be n+ above 1 and n- below 0. Correct them on the Load cases screen.".into());
+    }
+    Ok(Some(UserLimits {
+        n_pos,
+        n_neg,
+        n_vd_neg: num("n_vd_neg", false)?.unwrap_or(0.0),
+        ude_vc_fps: num("ude_vc", false)?,
+        ude_vd_fps: num("ude_vd", false)?,
+    }))
 }
 
 fn first_error(i: &[alder_core::contract::Issue]) -> String {

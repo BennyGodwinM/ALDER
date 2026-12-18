@@ -193,8 +193,9 @@ impl App {
             return;
         }
         if method == Method::Get && url == "/api/spanwise" {
+            let query = req.url().split_once('?').map_or("", |x| x.1).to_string();
             let _ = req.respond(
-                match spanwise_api::spanwise(self.ctx().contract.as_deref()) {
+                match spanwise_api::spanwise(self.ctx().contract.as_deref(), &query) {
                     Ok(v) => json_resp(200, v),
                     Err(e) => json_resp(400, json!({"error": e})),
                 },
