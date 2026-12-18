@@ -8,3 +8,5 @@
 - **Welcome.** Shown when no project is open. Start with `alder ui <contract.toml>` to open one.
 
 Most screens are placeholders while they are built one at a time; the [plugin manager](plugins/manager.md) is complete.
+
+Charts in the app are drawn as inline SVG by a small shared helper (`ALDER.chart`), so they follow the theme and export as PNG.
