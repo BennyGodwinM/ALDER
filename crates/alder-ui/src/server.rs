@@ -148,6 +148,7 @@ impl App {
                 overview_api::overview(self.ctx().contract.as_ref()),
             ));
             return;
+        }
         if method == Method::Get {
             if let Some(r) = welcome::route_get(&self.ctx(), &url) {
                 let _ = req.respond(match r {
