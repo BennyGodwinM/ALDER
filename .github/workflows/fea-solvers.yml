@@ -28,7 +28,7 @@ jobs:
           X=examples/light_twin_far23.toml
           $A loads $X --json "$RUNNER_TEMP/loads.json" > /dev/null
           for part in wing htail; do
-            $A fea $X --out "$RUNNER_TEMP/$part" --part $part --format nastran,calculix --check-model > /dev/null
+            $A fea $X --out "$RUNNER_TEMP/$part" --part $part --format nastran,calculix,abaqus --check-model > /dev/null
           done
           $A fea examples/transport_far25.toml --out "$RUNNER_TEMP/fus" --part fuselage --format nastran --check-model > /dev/null
           python3 scripts/verify_mystran.py "$RUNNER_TEMP/wing/alder_fea_nastran.bdf" "$RUNNER_TEMP/loads.json" --mystran "$MYSTRAN"
@@ -36,3 +36,4 @@ jobs:
           python3 scripts/verify_mystran.py "$RUNNER_TEMP/fus/alder_fea_nastran.bdf" --mystran "$MYSTRAN"
           python3 scripts/verify_calculix.py "$RUNNER_TEMP/wing/alder_fea_calculix.inp"
           python3 scripts/verify_calculix.py "$RUNNER_TEMP/wing/alder_fea_calculix.inp" --nlgeom
+          python3 scripts/verify_calculix.py "$RUNNER_TEMP/wing/alder_fea_abaqus.inp"
