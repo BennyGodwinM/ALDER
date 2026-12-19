@@ -824,10 +824,9 @@ pub fn gust_u(uds: f64, v: f64, h_m: f64, t: f64) -> f64 {
     }
 }
 
-/// Response of the model to the gust of gradient `h_ft`. `uds_ms` is the design velocity in m/s
-/// (true airspeed). Time stepping covers the gust, the longest delay of a gust input and then a
-/// ringing allowance.
-pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
+/// Time step and end time (s) that [`respond`] uses for the gust of gradient `h_ft`: the gust, the
+/// longest delay of a gust input and then a ringing allowance.
+pub fn time_grid(model: &Model, v_tas_ms: f64, h_ft: f64) -> (f64, f64) {
     let h = ft_to_m(h_ft);
     let t_gust = 2.0 * h / v_tas_ms;
     let f_hi = model.freqs_hz.iter().cloned().fold(0.0, f64::max);
@@ -846,7 +845,56 @@ pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
     if model.slowest_lag_rate > 0.0 {
         ring = ring.max(5.0 / model.slowest_lag_rate);
     }
-    let t_end = t_gust + model.max_delay() + ring;
+    (dt, t_gust + model.max_delay() + ring)
+}
+
+/// Response of the model to the gust of gradient `h_ft`. `uds_ms` is the design velocity in m/s
+/// (true airspeed). Time stepping covers the gust, the longest delay of a gust input and then a
+/// ringing allowance.
+pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
+    let (dt, t_end) = time_grid(model, v_tas_ms, h_ft);
+    let no = model.outputs.len();
+    let mut mx = vec![f64::MIN; no];
+    let mut mn = vec![f64::MAX; no];
+    simulate(model, uds_ms, v_tas_ms, h_ft, dt, t_end, |_, y| {
+        for o in 0..no {
+            mx[o] = mx[o].max(y[o]);
+            mn[o] = mn[o].min(y[o]);
+        }
+    });
+    Peaks { max: mx, min: mn }
+}
+
+/// Time histories of every output on a given grid: `y[o][k]` at `t = (k + 1) dt`, `k` up to `ceil(t_end / dt)`
+/// steps of `t_end / steps`. Returns the actual step. Two models run with the same `(dt, t_end)` share their time axis.
+pub fn respond_history(
+    model: &Model,
+    uds_ms: f64,
+    v_tas_ms: f64,
+    h_ft: f64,
+    grid: (f64, f64),
+) -> (f64, Vec<Vec<f64>>) {
+    let no = model.outputs.len();
+    let mut y = vec![Vec::new(); no];
+    let dt = simulate(model, uds_ms, v_tas_ms, h_ft, grid.0, grid.1, |_, v| {
+        for o in 0..no {
+            y[o].push(v[o]);
+        }
+    });
+    (dt, y)
+}
+
+/// Step the model through the gust; `sink(k, outputs)` is called after every step. Returns the step used.
+fn simulate(
+    model: &Model,
+    uds_ms: f64,
+    v_tas_ms: f64,
+    h_ft: f64,
+    dt: f64,
+    t_end: f64,
+    mut sink: impl FnMut(usize, &[f64]),
+) -> f64 {
+    let h = ft_to_m(h_ft);
     let steps = ((t_end / dt).ceil() as usize).clamp(1, 200_000);
     let dt = t_end / steps as f64;
     let nx = model.nx();
@@ -868,9 +916,8 @@ pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
     let e = expm(&m, d);
     let no = model.outputs.len();
     let mut x = vec![0.0; nx];
-    let mut mx = vec![f64::MIN; no];
-    let mut mn = vec![f64::MAX; no];
     let mut u1 = vec![0.0; nin];
+    let mut y = vec![0.0; no];
     for k in 0..steps {
         let t0 = k as f64 * dt;
         let mut xn = vec![0.0; nx];
@@ -891,13 +938,12 @@ pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
         }
         x = xn;
         for (o, out) in model.outputs.iter().enumerate() {
-            let y: f64 = out.c.iter().zip(x.iter()).map(|(c, x)| c * x).sum::<f64>()
+            y[o] = out.c.iter().zip(x.iter()).map(|(c, x)| c * x).sum::<f64>()
                 + out.d.iter().zip(u1.iter()).map(|(d, u)| d * u).sum::<f64>();
-            mx[o] = mx[o].max(y);
-            mn[o] = mn[o].min(y);
         }
+        sink(k, &y);
     }
-    Peaks { max: mx, min: mn }
+    dt
 }
 
 /// Squared magnitude of the frequency response of every output to a sinusoidal gust of angular

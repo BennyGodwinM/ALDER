@@ -174,7 +174,18 @@ bending modes (the shape is the lateral displacement along the height). The symm
 separately tuned vertical increment `L_V` (from the vertical gust model of the same wing, rigid or with the symmetric modes) and the
 lateral increment `L_L` give `P_I = 0.85 sqrt(L_V^2 + L_L^2)`. 25.341(c) applies to the engine mounts, pylons and wing supporting structure of
 airplanes with wing-mounted engines, and the output says whether the contract has engines off the centreline. The vertical gust of
-25.341(a) still has to be checked on its own, because the combination can be smaller than `L_V`. The round-the-clock gust of para 6.2.3 is not computed.
+25.341(a) still has to be checked on its own, because the combination can be smaller than `L_V`. The round-the-clock gust of para 6.2.3 is `--round-clock` (below).
+
+`--round-clock` (instead of `--multi-axis`) computes the round-the-clock gust of AC 25.341-1 para 6.2.3 for the
+wing root shear and bending: one gust of the design velocity at any angle in the plane normal to the flight
+path, its vertical and lateral components sharing the gradient distance and start. The vertical component
+acts on the symmetric model of `alder gust` and the lateral one on the lateral model; for each gradient distance
+and altitude both are run on one time grid and the load is `max over t of sqrt(P_V(t)^2 + P_L(t)^2)`, the peak over
+gust angle at each instant. The result lists the gradient distance, the vertical and lateral peaks at it, the
+combined limit increment and the gust angle at the peak (0 deg = vertical). Checks: the combined value is at
+least each component and at most their sum, and each component is at most its separately tuned peak. The two
+models are linear and separate (no coupling between them), the engine mounts and pylons of 25.341(c) are not
+computed, and the result is not independently verified.
 
 The data beyond the planform are in `[directional]` (contract 0.18, all optional): the yaw and roll inertia `izz_kgm2`, `ixx_kgm2`
 (otherwise summed from the mass items, which under-estimates them, with a warning), the effective dihedral `wing_effective_dihedral_deg`
@@ -187,7 +198,7 @@ sway, yaw and roll with the dihedral effect, match independent RK4 integrations 
 left rolls the airplane to the right; a stiff antisymmetric mode approaches the rigid response and a soft one does not; a gust delay changes the phase and
 not the gain. **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional, the sweep contribution to the
 dihedral effect is only in through `wing_effective_dihedral_deg`, there are no products of inertia, fuselage flexibility, rudder or stability
-augmentation, and no round-the-clock gust.
+augmentation.
 
 ### Continuous turbulence, 25.341(b): `alder turbulence`
 

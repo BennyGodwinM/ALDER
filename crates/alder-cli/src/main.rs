@@ -18,7 +18,7 @@ const USAGE: &str = "Usage:
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
   alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
-  alder gust <contract.toml|.json> [--quasi-steady] [--lateral [--multi-axis]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination)
+  alder gust <contract.toml|.json> [--quasi-steady] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
@@ -1271,13 +1271,16 @@ fn gust_lateral_cmd(
     contract: &alder_core::contract::Contract,
     quasi_steady: bool,
     multi_axis: bool,
+    round_clock: bool,
     json_out: Option<String>,
 ) -> i32 {
     if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
         eprintln!("Error: alder gust --lateral applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
         return 1;
     }
-    let r = match if multi_axis {
+    let r = match if round_clock {
+        alder_core::gustlat::compute_round_clock(contract, !quasi_steady)
+    } else if multi_axis {
         alder_core::gustlat::compute_multi_axis(contract, !quasi_steady)
     } else if quasi_steady {
         alder_core::gustlat::compute_quasi_steady(contract)
@@ -1329,6 +1332,16 @@ fn gust_lateral_cmd(
             );
         }
     }
+    if !r.round_clock.is_empty() {
+        println!("\nRound-the-clock gust, 25.341(a): one gust at any angle, limit increment = max over time of sqrt(P_V^2 + P_L^2)");
+        println!("  condition        pt  V_EAS  quantity            alt m   H ft  vertical        lateral         combined      angle deg");
+        for m in &r.round_clock {
+            println!(
+                "  {:<16} {:<3} {:>5.1}  {:<17} {:>7.0} {:>6.1} {:>10.4e} {:>14.4e} {:>14.4e} {:>8.1} {}",
+                m.condition, m.label, m.v_eas_ms, m.quantity, m.altitude_m, m.h_ft, m.vertical, m.lateral, m.combined, m.angle_deg, m.unit
+            );
+        }
+    }
     if !r.multi_axis.is_empty() {
         println!("\nMulti-axis gust, 25.341(c): P_I = 0.85 sqrt(L_V^2 + L_L^2) of the separately tuned vertical and lateral wing root increments");
         println!("  condition        pt  V_EAS  quantity            vertical         lateral        combined");
@@ -1372,6 +1385,7 @@ fn gust_cmd(args: &[String]) -> i32 {
     let mut quasi_steady = false;
     let mut lateral = false;
     let mut multi_axis = false;
+    let mut round_clock = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -1386,6 +1400,7 @@ fn gust_cmd(args: &[String]) -> i32 {
             "--quasi-steady" => quasi_steady = true,
             "--lateral" => lateral = true,
             "--multi-axis" => multi_axis = true,
+            "--round-clock" => round_clock = true,
             other => usage_error(&format!("unknown argument '{other}'")),
         }
         i += 1;
@@ -1403,8 +1418,11 @@ fn gust_cmd(args: &[String]) -> i32 {
     if multi_axis && !lateral {
         usage_error("--multi-axis goes with --lateral");
     }
+    if round_clock && !lateral {
+        usage_error("--round-clock goes with --lateral");
+    }
     if lateral {
-        return gust_lateral_cmd(&contract, quasi_steady, multi_axis, json_out);
+        return gust_lateral_cmd(&contract, quasi_steady, multi_axis, round_clock, json_out);
     }
     if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
         eprintln!("Error: alder gust applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
