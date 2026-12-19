@@ -176,3 +176,57 @@ fn lateral_turbulence_has_b_c_cd_d_rows_and_a_bar_below_the_quasi_static_gain() 
     let j: serde_json::Value = serde_json::from_str(&gustlat::to_json(&r)).unwrap();
     assert_eq!(j["turbulence"].as_array().unwrap().len(), 4);
 }
+
+#[test]
+fn round_the_clock_is_between_the_vertical_peak_and_the_vector_sum_and_never_above_the_separate_tuned_peaks_combined(
+) {
+    let c = light();
+    let r = gustlat::compute_round_clock(&c, true).unwrap();
+    assert!(r.rows.is_empty());
+    // B, C, D of the one condition, wing root shear and bending
+    assert_eq!(r.round_clock.len(), 6);
+    let v = alder_core::gust25::compute(&c).unwrap();
+    let lat = cached();
+    for m in &r.round_clock {
+        assert!(m.combined >= m.vertical * (1.0 - 1e-12), "{}", m.quantity);
+        assert!(m.combined >= m.lateral * (1.0 - 1e-12));
+        assert!(m.combined <= m.vertical + m.lateral);
+        assert!((-180.0..=180.0).contains(&m.angle_deg));
+        // The vertical peak at this H cannot exceed the separately tuned vertical peak of `alder gust`
+        // (same model, tuned over H), nor the lateral one the tuned lateral peak.
+        let vname = if m.quantity == "wing_root_shear" {
+            "root_shear"
+        } else {
+            "root_bending"
+        };
+        let tuned_v = v
+            .dynamic
+            .iter()
+            .find(|d| d.condition == m.condition && d.label == m.label)
+            .and_then(|d| d.channels.iter().find(|ch| ch.flexible.name == vname))
+            .map(|ch| ch.flexible.peak());
+        if let Some(tv) = tuned_v {
+            assert!(
+                m.vertical <= tv * 1.001,
+                "{} {} vs {tv}",
+                m.quantity,
+                m.vertical
+            );
+        }
+        let tuned_l = lat
+            .rows
+            .iter()
+            .find(|d| d.condition == m.condition && d.label == m.label)
+            .and_then(|d| d.channels.iter().find(|ch| ch.result.name == m.quantity))
+            .map(|ch| ch.result.peak())
+            .unwrap();
+        assert!(
+            m.lateral <= tuned_l * 1.001,
+            "{} {} vs {tuned_l}",
+            m.quantity,
+            m.lateral
+        );
+    }
+    let j: serde_json::Value = serde_json::from_str(&gustlat::to_json(&r)).unwrap();
+    assert_eq!(j["round_clock"].as_array().unwrap().len(), 6);
+}
