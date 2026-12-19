@@ -562,3 +562,15 @@ clause. The table values were checked against the page image. Read these limits:
 - Above the basic flight design gross weight (`--mil-basic-kg`, default MTOW so the rule is off) the limit load factors
   fall with constant n.W per loading condition, not below the maximum-design-gross-weight values of Table I (3.1.1).
 - Explicit limits (`--n-pos` and so on) override the preset's numbers.
+
+### MIL-A-8863C(AS) landing sinking speed
+
+    alder mil-landing --type lbt --vpa-kn 80
+
+Prints the extreme (design) sinking speed of MIL-A-8863C(AS) 3.11.3.1 Table I (Navy version, table read from the page
+image) for the landing types `cb-a`, `cb-bc`, `cb-d`, `flared`, `lbt` and `stol`: mean, standard deviation, skewness
+and `P0`, and `mean + K sigma`. For skewness zero `K` is the normal deviate (3.090 for P0 = 1e-3). The flared field
+landing uses a Pearson Type III with skewness 0.5, which ALDER approximates by Wilson-Hilferty: an estimate. `P0` is
+read as a one-sided exceedance probability, which is an interpretation. Not done: the joint envelope of eight variables
+at constant joint probability PT, the drop-test geometry, and the carrier arresting cases. Use the speed in your own
+drop-test value for `alder ground --n-inertia`.
