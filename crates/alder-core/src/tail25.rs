@@ -314,7 +314,8 @@ pub fn yaw_mil(
     let ad = r.cl_delta_per_rad;
     let k = r.sideslip_per_deflection;
     // (clause, name, speed, force per q S) before the sign of the direction.
-    let mut list: Vec<(&str, &str, f64, f64)> = Vec::new();
+    type Row<'a> = (&'a str, &'a str, f64, f64);
+    let mut list: Vec<Row> = Vec::new();
     let b = k * d300;
     list.push((
         "3.3.3.1",
