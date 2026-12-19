@@ -135,7 +135,13 @@ pub fn limits_at_mass(class: MilClass, basic_kg: f64, mass_kg: f64) -> UserLimit
 }
 
 /// Relabel a user-defined V-n result as MIL-A-8861B(AS) and add the assumptions.
-pub fn label(r: &mut crate::vn::VnResult, class: MilClass, basic_kg: f64, vg_given: bool) {
+pub fn label(
+    r: &mut crate::vn::VnResult,
+    class: MilClass,
+    basic_kg: f64,
+    vg_given: bool,
+    vlf_eas_ms: Option<f64>,
+) {
     r.clause_set = format!("{CLAUSE_SET}, class {}", class.name());
     for d in &mut r.diagrams {
         for p in &mut d.points {
@@ -145,6 +151,26 @@ pub fn label(r: &mut crate::vn::VnResult, class: MilClass, basic_kg: f64, vg_giv
                 format!("{SOURCE} 3.1.1 Table I")
             };
         }
+    }
+    if let Some(v) = vlf_eas_ms {
+        // 3.2.3: pull-outs at VLF with take-off / approach devices extended, load factors 0 to 2.0.
+        for d in &mut r.diagrams {
+            d.points.push(crate::vn::VnPoint {
+                label: "LF".into(),
+                kind: crate::vn::PointKind::Maneuver,
+                v_eas_ms: v,
+                n: 2.0,
+                clause: format!("{SOURCE} 3.2.3"),
+                description: "Take-off and landing approach pull-out at VLF (speeds.vf_eas_ms), load factor 2.0".into(),
+                governs: false,
+                altitude_m: 0.0,
+            });
+        }
+        r.assumptions.push("3.2.3 pull-out point LF (n = 2.0 at VLF = speeds.vf_eas_ms) is listed for the record. The flap-extended airloads are not modelled, so it is not among the critical-case wing loads; the maximum landing design weight (approach) and the maximum take-off design weight (take-off) are not selected separately.".into());
+    } else {
+        r.assumptions.push(
+            "3.2.3 pull-outs at VLF are not listed because speeds.vf_eas_ms is not set.".into(),
+        );
     }
     r.assumptions
         .retain(|a| !a.starts_with("Limit load factors, VC"));

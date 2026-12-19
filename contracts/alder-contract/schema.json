@@ -1342,7 +1342,7 @@
           ]
         },
         "vg_eas_ms": {
-          "description": "Speed for the maximum-intensity gust (MIL-A-8861B 3.5.1a \"VG\"). Only the military preset\nuses it; when absent that gust is not drawn and the result says so.",
+          "description": "Gust limit speed, the maximum authorized speed for continued operation in turbulent air\n(JSSG-2006 3.2.7.9; MIL-A-8861B(AS) 3.5.1a \"VG\", 66 ft/s). Only the military preset uses\nit; when absent that gust is not drawn and the result says so.",
           "format": "double",
           "type": [
             "number",
