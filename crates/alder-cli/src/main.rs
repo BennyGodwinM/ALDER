@@ -727,6 +727,23 @@ fn report_cmd(args: &[String]) -> i32 {
                                 }
                             }
                         }
+                        if !contract.flexible.is_empty()
+                            && contract.aircraft.cert_basis
+                                == alder_core::contract::CertBasis::Far25
+                        {
+                            match alder_core::gust25::compute(&contract) {
+                                Ok(g) => {
+                                    manifest
+                                        .results
+                                        .extend(alder_report::gust_dynamic_manifest_records(est));
+                                    alder_report::add_gust_dynamic(&mut loads, &g);
+                                }
+                                Err(issues) => {
+                                    eprintln!("Note: dynamic gust not included in the report:");
+                                    print_issues_to_stderr(&issues);
+                                }
+                            }
+                        }
                         if contract.fuselage.is_some() {
                             let tail = alder_core::tail::compute(&contract, &r, &w).ok();
                             match alder_core::fuselage::compute(&contract, &w, tail.as_ref()) {

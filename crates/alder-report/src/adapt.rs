@@ -594,3 +594,50 @@ pub fn wing_box_manifest_records(uses_estimated_inputs: bool) -> Vec<ResultRecor
         verification: "computed by alder box; hand-calculated in tests; formulas E-B4 to E-B6 and E-B8 compared with NACA TN 3781 and TN 3784 pages, others unverified".into(),
     }]
 }
+
+/// Add the dynamic gust response (modal strip model) to the report results.
+pub fn add_gust_dynamic(out: &mut LoadsResults, g: &alder_core::gust25::GustResult) {
+    if g.dynamic.is_empty() {
+        return;
+    }
+    out.gust_dynamic = Some(GustDynamic {
+        clause_set: g.clause_set.clone(),
+        rows: g
+            .dynamic
+            .iter()
+            .map(|d| GustDynRow {
+                condition: d.condition.clone(),
+                mass_kg: d.mass_kg,
+                label: d.label.clone(),
+                v_eas_ms: d.v_eas_ms,
+                source: d.source.clone(),
+                channels: d
+                    .channels
+                    .iter()
+                    .map(|c| GustDynChannel {
+                        quantity: c.flexible.name.to_string(),
+                        unit: c.flexible.unit.to_string(),
+                        altitude_m: c.altitude_m,
+                        h_ft: c.flexible.h_ft,
+                        uds_fps: c.flexible.uds_fps,
+                        flexible_peak: c.flexible.peak(),
+                        rigid_peak: c.rigid.peak(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        assumptions: g.assumptions.clone(),
+    });
+}
+
+/// Manifest record for the dynamic gust response.
+pub fn gust_dynamic_manifest_records(uses_estimated_inputs: bool) -> Vec<ResultRecord> {
+    vec![ResultRecord {
+        id: "gust.dynamic".into(),
+        source: "14 CFR 25.341(a) and AC 25.341-1 (12/12/14), modal strip model with indicial lift"
+            .into(),
+        uses_estimated_inputs,
+        verification: "computed by alder gust; not independently verified; not a compliance method"
+            .into(),
+    }]
+}

@@ -30,20 +30,21 @@ fn pending(r: &Report) -> usize {
 fn twelve_numbered_sections_and_three_appendices() {
     let r = report(false);
     let c = r.contents();
-    assert_eq!(c.len(), 16);
+    assert_eq!(c.len(), 17);
     assert!(c[0].starts_with("1 Introduction"));
     assert!(c[1].starts_with("2 Governing equations"));
     assert!(c[2].starts_with("3 Assumptions and limitations"));
     assert!(c[9].starts_with("10 Wing box margins"));
-    assert!(c[12].starts_with("13 Open items"));
-    assert!(c[13].starts_with("Appendix A"));
+    assert!(c[10].starts_with("11 Dynamic gust response"));
+    assert!(c[13].starts_with("14 Open items"));
+    assert!(c[14].starts_with("Appendix A"));
 }
 
 #[test]
 fn without_results_load_sections_say_not_computed_and_invent_nothing() {
     let r = report(false);
     // load cases, V-n, components, critical cases, wing box margins, load-method equations
-    assert_eq!(pending(&r), 6);
+    assert_eq!(pending(&r), 7);
     assert_eq!(r.figures().count(), 0);
     assert!(r.cover.abstract_text.contains("not been computed"));
     // the always-present equations are only the report's own
@@ -54,8 +55,8 @@ fn without_results_load_sections_say_not_computed_and_invent_nothing() {
 #[test]
 fn with_results_sections_fill_and_critical_case_is_the_maximum() {
     let r = report(true);
-    // only the wing box margins stay pending: the contract has no [wing_box]
-    assert_eq!(pending(&r), 1);
+    // only the wing box margins and the dynamic gust stay pending: no [wing_box], no [[flexible]]
+    assert_eq!(pending(&r), 2);
     assert_eq!(r.figures().count(), 4); // V-n + wing shear/bending/torque
     let res: LoadsResults = serde_json::from_str(RESULTS).unwrap();
     let max_shear = res
@@ -291,7 +292,7 @@ fn wing_loads_fill_sections_8_and_9_with_matching_case_ids() {
         },
         &Options::default(),
     );
-    assert_eq!(pending(&r), 1);
+    assert_eq!(pending(&r), 2);
     // 25 cases: figures show the envelope; critical table has wing shear, bending and torque
     let (_, _, _, rows) = r.tables().find(|t| t.0 == "T9-1").unwrap();
     assert_eq!(rows.len(), 3);
@@ -399,7 +400,7 @@ fn box_report() -> (Report, LoadsResults) {
 #[test]
 fn wing_box_margins_fill_section_10_and_say_preliminary() {
     let (r, loads) = box_report();
-    assert_eq!(pending(&r), 0);
+    assert_eq!(pending(&r), 1);
     let bx = loads.wing_box.as_ref().unwrap();
     // every box check appears in the full table, with its margin to two decimals
     let (_, _, _, rows) = r.tables().find(|t| t.0 == "T10-2").unwrap();
@@ -456,4 +457,34 @@ fn wing_box_report_is_deterministic_in_every_format() {
     assert_eq!(html(&a), html(&b));
     assert_eq!(pdf(&a), pdf(&b));
     assert!(latex(&a).contains("PRELIMINARY SIZING"));
+}
+
+#[test]
+fn dynamic_gust_fills_section_11() {
+    const FLEX: &str = include_str!("../../../examples/transport_far25_flexible.toml");
+    let c = Contract::from_toml_str(FLEX).unwrap();
+    let g = alder_core::gust25::compute(&c).unwrap();
+    assert!(!g.dynamic.is_empty());
+    let mut loads = LoadsResults::default();
+    add_gust_dynamic(&mut loads, &g);
+    let gd = loads.gust_dynamic.as_ref().unwrap();
+    assert_eq!(gd.rows.len(), g.dynamic.len());
+    assert_eq!(
+        gd.rows[0].channels[0].flexible_peak,
+        g.dynamic[0].channels[0].flexible.peak()
+    );
+    let m = RunManifest::new(FLEX.as_bytes(), SCHEMA_VERSION);
+    let r = build(
+        &Input {
+            contract: &c,
+            manifest: &m,
+            results: Some(&loads),
+        },
+        &Options::default(),
+    );
+    let (_, _, _, rows) = r.tables().find(|t| t.0 == "T11-1").unwrap();
+    assert_eq!(
+        rows.len(),
+        g.dynamic.iter().map(|d| d.channels.len()).sum::<usize>()
+    );
 }
