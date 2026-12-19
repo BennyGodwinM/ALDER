@@ -22,6 +22,7 @@ const USAGE: &str = "Usage:
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
+  alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
@@ -37,6 +38,72 @@ const USAGE: &str = "Usage:
   alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]
                [--fea nastran,optistruct,calculix,abaqus,ansys,csv|all] [--fea-level limit|ultimate]";
+
+/// `alder mil-check`: compare flutter, freeplay and fatigue numbers with MIL-A-8870C(AS) and
+/// MIL-A-8866C(AS) limits. ALDER computes none of them.
+fn mil_check_cmd(args: &[String]) -> i32 {
+    use alder_core::milspec_check as mc;
+    let num = |flag: &str| -> Option<f64> {
+        args.iter().position(|a| a == flag).map(|i| {
+            args.get(i + 1)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or_else(|| usage_error(&format!("{flag} needs a number")))
+        })
+    };
+    let pair = |a: &str, b: &str| match (num(a), num(b)) {
+        (Some(x), Some(y)) => Some((x, y)),
+        (None, None) => None,
+        _ => usage_error(&format!("{a} and {b} go together")),
+    };
+    let mut checks = Vec::new();
+    if let Some((vf, vl)) = pair("--vflutter", "--vl") {
+        checks.push(mc::airspeed_margin(vf, vl));
+    }
+    if let Some(g) = num("--g") {
+        checks.push(mc::damping(g));
+    }
+    if let Some((g, p)) = pair("--gain-db", "--phase-deg") {
+        checks.extend(mc::servo_margins(g, p));
+    }
+    if let Some(i) = args.iter().position(|a| a == "--surface") {
+        let kind = args
+            .get(i + 1)
+            .and_then(|v| mc::Freeplay::parse(v))
+            .unwrap_or_else(|| usage_error("--surface needs a surface kind, see usage"));
+        let d =
+            num("--freeplay-deg").unwrap_or_else(|| usage_error("--surface needs --freeplay-deg"));
+        checks.push(mc::freeplay(kind, d));
+    }
+    if let (Some(l), Some(a), Some(t)) = (
+        num("--service-life"),
+        num("--analysis-life"),
+        num("--test-life"),
+    ) {
+        if l <= 0.0 {
+            usage_error("--service-life must be positive");
+        }
+        checks.extend(mc::fatigue_lives(l, a, t));
+    } else if num("--service-life").is_some() {
+        usage_error("--service-life needs --analysis-life and --test-life");
+    }
+    if checks.is_empty() {
+        usage_error("give at least one item to check");
+    }
+    let mut failed = 0;
+    for c in &checks {
+        println!(
+            "{}: {} = {} (limit {}) [{}]",
+            if c.pass { "PASS" } else { "FAIL" },
+            c.item,
+            c.value,
+            c.limit,
+            c.clause
+        );
+        failed += usize::from(!c.pass);
+    }
+    eprintln!("note: ALDER computed none of these values. It only compares what you supply with the Navy (AS) version limits. Check the limits against your program specification.");
+    i32::from(failed > 0)
+}
 
 /// `alder mil-landing`: MIL-A-8863C(AS) Table I design sinking speed.
 fn mil_landing_cmd(args: &[String]) -> i32 {
@@ -2255,6 +2322,7 @@ fn main() {
         Some("roll") => std::process::exit(roll_cmd(&args[1..])),
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
+        Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("controls") => std::process::exit(controls_cmd(&args[1..])),

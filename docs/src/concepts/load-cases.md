@@ -595,3 +595,15 @@ when you use `--mil-class`). The clauses that carry inputs, and where they go:
 
 Citing a JSSG clause in a report means "the program specification filled this clause with the value shown"; it does not
 mean ALDER checked the value against JSSG, because JSSG has none.
+
+### MIL-A-8870C(AS) and MIL-A-8866C(AS): record and check only
+
+    alder mil-check --vflutter 120 --vl 100 --g 0.04 --surface all-movable --freeplay-deg 0.03 \
+        --service-life 6000 --analysis-life 24000 --test-life 12000
+
+ALDER does not compute flutter, divergence or fatigue. `alder mil-check` compares numbers you obtained elsewhere with
+the limits of the Navy (AS) versions, each with its clause (values read from the page images): airspeed margin of at
+least 15 percent over VL and damping g of at least 0.03 (8870C 3.1.1); gain margin 6 dB and phase margin 60 degrees
+(3.1.1.1); total freeplay by surface kind (3.2.1.1.4); and, for fatigue, no defects within 4 service lives by analysis and
+2 by full-scale test (8866C 3.3.2). The service life itself is set by the contracting activity (8866C 3.2). The command
+exits 1 when any item fails. Check the limits against your program specification.

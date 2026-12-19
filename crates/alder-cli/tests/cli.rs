@@ -301,3 +301,37 @@ fn mil_landing_prints_the_design_sink_speed() {
         Some(2)
     );
 }
+
+#[test]
+fn mil_check_passes_and_fails_with_exit_codes() {
+    let ok = alder()
+        .args([
+            "mil-check",
+            "--vflutter",
+            "120",
+            "--vl",
+            "100",
+            "--g",
+            "0.04",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(ok.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&ok.stdout).contains("MIL-A-8870C(AS) 3.1.1a"));
+    let bad = alder()
+        .args([
+            "mil-check",
+            "--surface",
+            "all-movable",
+            "--freeplay-deg",
+            "0.05",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stdout).contains("FAIL"));
+    assert_eq!(
+        alder().args(["mil-check"]).output().unwrap().status.code(),
+        Some(2)
+    );
+}

@@ -8,7 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
-- Technical report Section 11 "Dynamic gust response (25.341(a))": the modal strip model results of `alder gust` (critical flexible and rigid response per condition, speed point and quantity), written by `alder report` when the contract has `[[flexible]]` and `cert_basis = "far25"`; otherwise the section says it is not computed. FEA references, traceability and open items move to Sections 12 to 14.
+- `alder mil-check`: record and check flutter, divergence, damping, aeroservoelastic margins and control-surface freeplay (MIL-A-8870C(AS) 3.1.1, 3.1.1.1, 3.2.1.1.4) and fatigue analysis/test lives (MIL-A-8866C(AS) 3.3.2) that you computed elsewhere. ALDER computes none of them. Exit 1 if any fails.
 - `--mil-class` lists the MIL-A-8861B(AS) 3.2.3 pull-out point `LF` (n = 2.0 at `speeds.vf_eas_ms`) for the record, not among the critical-case wing loads. Docs map the blanks of JSSG-2006 clauses (a template with no values of its own) to ALDER inputs.
 - `alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>`: MIL-A-8863C(AS) Table I design sinking speed (mean, sigma, skewness, P0, extreme value). Navy version; Pearson III by Wilson-Hilferty (estimate); joint envelope and drop-test geometry not computed.
 - Contract 0.20: optional `speeds.vg_eas_ms`. With `--mil-class` ALDER draws the MIL-A-8861B(AS) 3.5.1a gust of 66 ft/s at VG (points `VG+` and `VG-`) and says so; without it the result states that this gust is not drawn. The contracts session must publish 0.20.
@@ -52,6 +52,7 @@ under **Unreleased**.
 - Project overview: the loads card shows the real case count (computed wing root cases of all cases) and recent activity lists the git commits that touched the contract.
 - Contracts and requirements file refreshed (2026-12-18): CR-06 complete (0.19.0 published), AL-18 (`alder ui`) and AL-19 (schema reading rule) added, AL-11 and AL-09 notes updated (docs only).
 - `alder fea --format csv` (and `all`) writes `alder_fea_loads.csv`: the nodal loads as a table, one row per node per load set, checked and round-tripped like the deck formats. Also a target on the Report & FEA screen.
+- Technical report Section 11 "Dynamic gust response (25.341(a))": the modal strip model results of `alder gust` (critical flexible and rigid response per condition, speed point and quantity), written by `alder report` when the contract has `[[flexible]]` and `cert_basis = "far25"`; otherwise the section says it is not computed. FEA references, traceability and open items move to Sections 12 to 14.
 
 ### Changed
 - User guide and README describe what is implemented today (they said the CLI only printed its version), add a first-run section and the FEA export page, which was missing from the guide contents.
