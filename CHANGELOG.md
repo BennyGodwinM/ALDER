@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>`: MIL-A-8863C(AS) Table I design sinking speed (mean, sigma, skewness, P0, extreme value). Navy version; Pearson III by Wilson-Hilferty (estimate); joint envelope and drop-test geometry not computed.
 - Contract 0.20: optional `speeds.vg_eas_ms`. With `--mil-class` ALDER draws the MIL-A-8861B(AS) 3.5.1a gust of 66 ft/s at VG (points `VG+` and `VG-`) and says so; without it the result states that this gust is not drawn. The contracts session must publish 0.20.
 - `--mil-basic-kg <kg>` with `--mil-class`: the constant n.W rule of MIL-A-8861B(AS) 3.1.1 per loading condition above the basic flight design gross weight, floored at the Table I maximum-design-gross-weight values. `vn_user::compute_with` takes per-condition limits.
 - `--mil-class <VF|VT|VO|VU|VS|VP>` for `alder vn`, `loads` and the spanwise commands: MIL-A-8861B(AS) Table I limit load factors and 3.5.1 gust velocities as a labelled preset on `cert_basis = "none"` contracts (Navy version, stated assumptions: VH=VC, VL=VD, Kw=1, basic design weight). Guide: concepts/load-cases.md.
