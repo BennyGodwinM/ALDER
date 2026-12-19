@@ -38,6 +38,13 @@ one it works on your own and your organisation's plugin folders only.
 
 ![Install screen: validation result, trust warning and install location](../images/plugins-install.png)
 
+## Click-through test
+
+`NODE_PATH=$(npm root -g) node scripts/ui_e2e_plugins.js target/release/alder shots/` drives the manager in
+headless Chromium: it installs two versions of the example plugin, uses one, overrides a parameter (and
+checks the range message), switches to the other version, removes the old one and checks the contract file.
+It needs Node and Playwright and is not part of CI.
+
 ## What it does not do yet
 
 - No WebAssembly compute plugins yet (Tier 3 of the [design](design.md)), so there is no

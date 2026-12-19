@@ -58,6 +58,7 @@ under **Unreleased**.
 - Technical report Section 11 "Dynamic gust response (25.341(a))": the modal strip model results of `alder gust` (critical flexible and rigid response per condition, speed point and quantity), written by `alder report` when the contract has `[[flexible]]` and `cert_basis = "far25"`; otherwise the section says it is not computed. FEA references, traceability and open items move to Sections 12 to 14.
 - `alder turbulence --lateral`: continuous lateral turbulence of 25.341(b) on the lateral gust model (fin and wing root loads, lateral load factor, yaw and roll acceleration) at VB, VC, CD and VD. `--json` gains a `turbulence` list. Preliminary, not a means of compliance.
 - Plugin manager: "Use version X in this project" switches a pinned plugin to another installed version and keeps parameter overrides that the new version still allows; "Remove this version" deletes an installed plugin folder (refused while the project uses it, and for the organisation folder). New routes `/api/update` and `/api/remove`.
+- `scripts/ui_e2e_plugins.js`: headless Playwright click-through of the plugin manager (install, use, override, update, remove) with optional screenshots. Not part of CI.
 
 ### Changed
 - `scripts/verify_calculix.py` also runs the Abaqus `--check-model` deck in CalculiX and compares the tip deflection with the closed form; the optional `FEA solvers` workflow runs it. It checks loads, signs and keywords, not that Abaqus accepts the file.
@@ -66,6 +67,7 @@ under **Unreleased**.
 - User guide and roadmap page restyled to match AVIDES: OLED black dark theme (now the default), Paper light theme, one blue accent, Inter and JetBrains Mono, hairline borders. Colours follow the AVIDES design system tokens.
 
 ### Fixed
+- Plugin manager (found by a headless browser click-through): a parameter override was sent twice (Enter and leaving the field); the older version of a plugin said to select the newer one even when the project already used it; plugin parameters with unit "1" showed a stray "1"; the "already installed" message pointed at deleting the folder by hand.
 - Technical report: a section heading is no longer left at the bottom of a PDF page with its figure on the next page (the V-n diagram heading), and the first column of HTML tables no longer wraps short ids such as `R-1` onto two lines.
 - `alder fea --part htail`: the load share that falls on the fixed root node was left out, so the support reaction was about 6 % below the stated semi-span load. Found by solving the Nastran deck in MYSTRAN. The nodal loads now add up to the stated load.
 - `alder flaps` (Part 25): the 25.335(e)(3)(iii) check of 1.8 VS0 now uses the maximum landing weight (the heaviest `mass.conditions` entry whose name contains "landing") and reports a shortfall as an error; without one it still evaluates the heaviest condition and warns. The `flaps` warning now lists 25.335(e)(1), (e)(2) and (e)(3)(ii) as not checked. Read from printed p. 427.
