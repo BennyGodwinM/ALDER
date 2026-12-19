@@ -33,6 +33,17 @@ pub struct UserLimits {
 pub const CLAUSE_SET: &str = "user-defined limits (no regulation applied)";
 
 pub fn compute(c: &Contract, lim: &UserLimits) -> Result<VnResult, Vec<Issue>> {
+    compute_with(c, lim, &|_| *lim)
+}
+
+/// Like [`compute`], but the limits for each loading condition come from `at_mass(mass_kg)`
+/// (for example the constant n.W rule of MIL-A-8861B(AS) 3.1.1). `lim` is the basic set, used
+/// for validation and the headline values.
+pub fn compute_with(
+    c: &Contract,
+    lim: &UserLimits,
+    at_mass: &dyn Fn(f64) -> UserLimits,
+) -> Result<VnResult, Vec<Issue>> {
     let mut errs = Vec::new();
     if lim.n_pos <= 1.0 {
         errs.push(err(
@@ -85,11 +96,12 @@ pub fn compute(c: &Contract, lim: &UserLimits) -> Result<VnResult, Vec<Issue>> {
     }
     let s_m2: f64 = wings.iter().map(|w| w.area_m2).sum();
     let cbar = s_m2 / wings[0].span_m;
-    let (n1, n_neg, n_e) = (lim.n_pos, lim.n_neg, lim.n_vd_neg);
     let rho_sl = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
     let mut diagrams = Vec::new();
     for cond in conditions(c) {
         let w = cond.mass_kg;
+        let lim = &at_mass(w);
+        let (n1, n_neg, n_e) = (lim.n_pos, lim.n_neg, lim.n_vd_neg);
         let ws_pa = w * G0 / s_m2;
         let vs1 = (2.0 * ws_pa / (RHO0 * aero.cl_max_clean)).sqrt();
         let vs_neg = (2.0 * ws_pa / (RHO0 * cl_neg)).sqrt();
@@ -225,9 +237,9 @@ pub fn compute(c: &Contract, lim: &UserLimits) -> Result<VnResult, Vec<Issue>> {
         clause_set: CLAUSE_SET.to_string(),
         category: c.aircraft.category,
         part: "user",
-        n_pos: n1,
-        n_neg,
-        n_at_vd_neg: n_e,
+        n_pos: lim.n_pos,
+        n_neg: lim.n_neg,
+        n_at_vd_neg: lim.n_vd_neg,
         vc_min_eas_ms: 0.0,
         vd_min_eas_ms: 0.0,
         diagrams,

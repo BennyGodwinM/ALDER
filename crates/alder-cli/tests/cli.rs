@@ -221,3 +221,32 @@ fn mil_class_labels_points_with_the_clause() {
         .unwrap();
     assert_eq!(bad.status.code(), Some(2));
 }
+
+#[test]
+fn mil_basic_weight_applies_constant_nw() {
+    let text = std::fs::read_to_string(EXAMPLE)
+        .unwrap()
+        .replace("cert_basis = \"far23\"", "cert_basis = \"none\"")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let path = std::env::temp_dir().join("alder-test-mil-nw.toml");
+    std::fs::write(&path, text).unwrap();
+    // Basic weight 1000 kg, heaviest condition 2000 kg: class VO 6.0 x 1000/2000 = 3.0 (floor 3.0).
+    let o = alder()
+        .args([
+            "vn",
+            path.to_str().unwrap(),
+            "--mil-class",
+            "VO",
+            "--mil-basic-kg",
+            "1000",
+        ])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(out.contains("[full load] 2000 kg"), "{out}");
+    assert!(out.contains("  A") && out.contains("3.000"), "{out}");
+}
