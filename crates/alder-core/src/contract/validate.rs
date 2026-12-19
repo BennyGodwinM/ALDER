@@ -289,6 +289,28 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             );
         }
     }
+    if let Some(pc) = &c.pitch_control {
+        v.pos(
+            "pitch_control.max_deflection_deg",
+            pc.max_deflection_deg,
+            "degrees",
+        );
+        v.pos(
+            "pitch_control.cm_delta_per_rad",
+            pc.cm_delta_per_rad,
+            "per radian",
+        );
+        v.pos(
+            "pitch_control.cm_alpha_per_rad",
+            -pc.cm_alpha_per_rad,
+            "per radian (give a negative value: statically stable)",
+        );
+        v.pos(
+            "pitch_control.cm_q_per_rad",
+            -pc.cm_q_per_rad,
+            "(give a negative value: damped)",
+        );
+    }
     if let Some(r) = &c.rudder {
         v.pos("rudder.max_deflection_deg", r.max_deflection_deg, "degrees");
         v.pos("rudder.cl_delta_per_rad", r.cl_delta_per_rad, "per radian");

@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `alder pitch <contract> --mil-class <class>`: MIL-A-8861B(AS) 3.2.2 accelerated pitch manoeuvre as a linear short-period estimate. New optional `[pitch_control]` (contract 0.21, additive: stop deflection, `cm_delta`, `cm_alpha`, `cm_q`, optional `cl_alpha`, `cl_delta`, all yours). Drives the control shapes of Figure 3a, b and c (read from the page image) with `t1` from Table I at VA and VC; reports the deflection, hold time, load factor reached, peak pitch acceleration and the pitch-inertia tail force, and says when the stops cannot reach the load factor. ESTIMATE: needs your derivatives, no pilot force or control system, 3.2.2.1, 3.2.2.2, 3.2.2d and 3.2.2e not modelled. The contracts session must publish 0.21.
 - `alder roll --mil-class` adds the MIL-A-8861B(AS) 3.3.2 landing-approach roll (VF, n = 1.0, same lateral control, needs `speeds.vf_eas_ms`). Clean-wing strips, flap airloads not modelled; stated in the output.
 - `alder yaw <contract> --mil-class <class>`: MIL-A-8861B(AS) 3.3.3 vertical-tail cases (steady sideslip, low- and high-speed rudder kick, reversed rudder for VF/VA/VT) from the 25.351 rudder model, n = 1, sudden control. ESTIMATE; take-off/landing speeds and engine failure (3.3.3.5, 3.3.3.6) not modelled. Needs `[rudder]`, `va_eas_ms`.
 - `alder roll --mil-class <class>`: MIL-A-8861B(AS) 3.3.1 rolling cases (steady-roll strip model shared with 25.349(a)) at VA, VC and VD with full lateral control, roll rate capped at 270 deg/s, load factors 0.8 and 1.0 times the positive limit (3.3.1.1), 1.0 (3.3.1.2) and -1.0 for classes VF, VA and VT. Needs `[aileron]`. Rolling acceleration and yaw not modelled; stated in the output.
@@ -59,6 +60,7 @@ under **Unreleased**.
 - `alder turbulence --lateral`: continuous lateral turbulence of 25.341(b) on the lateral gust model (fin and wing root loads, lateral load factor, yaw and roll acceleration) at VB, VC, CD and VD. `--json` gains a `turbulence` list. Preliminary, not a means of compliance.
 - Plugin manager: "Use version X in this project" switches a pinned plugin to another installed version and keeps parameter overrides that the new version still allows; "Remove this version" deletes an installed plugin folder (refused while the project uses it, and for the organisation folder). New routes `/api/update` and `/api/remove`.
 - `alder gust --lateral --round-clock`: round-the-clock gust (AC 25.341-1 para 6.2.3) for the wing root shear and bending, the vertical and lateral gust acting together with a common gradient distance, the combined load being the peak over time and gust angle. `--json` gains `round_clock`. `gustdyn` gains `time_grid` and `respond_history`. Preliminary, not a means of compliance.
+- `scripts/ui_e2e_plugins.js`: headless Playwright click-through of the plugin manager (install, use, override, update, remove) with optional screenshots. Not part of CI.
 
 ### Changed
 - `scripts/verify_calculix.py` also runs the Abaqus `--check-model` deck in CalculiX and compares the tip deflection with the closed form; the optional `FEA solvers` workflow runs it. It checks loads, signs and keywords, not that Abaqus accepts the file.
@@ -67,6 +69,7 @@ under **Unreleased**.
 - User guide and roadmap page restyled to match AVIDES: OLED black dark theme (now the default), Paper light theme, one blue accent, Inter and JetBrains Mono, hairline borders. Colours follow the AVIDES design system tokens.
 
 ### Fixed
+- Plugin manager (found by a headless browser click-through): a parameter override was sent twice (Enter and leaving the field); the older version of a plugin said to select the newer one even when the project already used it; plugin parameters with unit "1" showed a stray "1"; the "already installed" message pointed at deleting the folder by hand.
 - Technical report: a section heading is no longer left at the bottom of a PDF page with its figure on the next page (the V-n diagram heading), and the first column of HTML tables no longer wraps short ids such as `R-1` onto two lines.
 - `alder fea --part htail`: the load share that falls on the fixed root node was left out, so the support reaction was about 6 % below the stated semi-span load. Found by solving the Nastran deck in MYSTRAN. The nodal loads now add up to the stated load.
 - `alder flaps` (Part 25): the 25.335(e)(3)(iii) check of 1.8 VS0 now uses the maximum landing weight (the heaviest `mass.conditions` entry whose name contains "landing") and reports a shortfall as an error; without one it still evaluates the heaviest condition and warns. The `flaps` warning now lists 25.335(e)(1), (e)(2) and (e)(3)(ii) as not checked. Read from printed p. 427.
