@@ -139,6 +139,20 @@ pub struct Used {
     pub pinned_sha256: Option<String>,
 }
 
+/// A sandboxed WebAssembly module the plugin asks to run (Tier 3).
+#[derive(Debug, Serialize)]
+pub struct ComputeOut {
+    pub id: String,
+    pub module: String,
+    pub source: Option<String>,
+    pub bytes: usize,
+    pub inputs: Vec<String>,
+    /// `id (unit)` for each output.
+    pub outputs: Vec<String>,
+    pub fuel: u64,
+    pub memory_kib: u32,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Installed {
     pub id: String,
@@ -159,6 +173,10 @@ pub struct Installed {
     pub used: Used,
     pub parameters: Vec<ParamOut>,
     pub update: Option<String>,
+    pub compute: Vec<ComputeOut>,
+    /// True when this exact id, version and content hash was approved on this computer.
+    /// Meaningful only when `compute` is not empty.
+    pub compute_approved: bool,
 }
 
 #[derive(Serialize)]
@@ -278,6 +296,29 @@ fn describe(pl: &Plugin, store: &TrustStore, scope: Scope, pins: &Pins) -> Optio
             })
             .collect(),
         update: None,
+        compute: pl
+            .compute
+            .iter()
+            .map(|(d, w)| ComputeOut {
+                id: d.id.clone(),
+                module: d.module.clone(),
+                source: d.source.clone(),
+                bytes: w.len(),
+                inputs: d.inputs.clone(),
+                outputs: d
+                    .outputs
+                    .iter()
+                    .map(|o| format!("{} ({})", o.id, o.unit))
+                    .collect(),
+                fuel: alder_plugin::compute::fuel_of(d),
+                memory_kib: alder_plugin::compute::memory_kib_of(d),
+            })
+            .collect(),
+        compute_approved: alder_plugin::approve::Approvals::load().is_approved(
+            &m.plugin.id,
+            &m.plugin.version,
+            &pl.sha256,
+        ),
     })
 }
 
@@ -485,6 +526,17 @@ pub fn inspect(
                 "fail".into()
             },
         });
+        if !pl.compute.is_empty() {
+            rows.push(CheckRow {
+                check: "Runs code".into(),
+                result: "warning",
+                detail: format!(
+                    "Contains {} sandboxed WebAssembly module(s): {}. It cannot be used in a project until you approve the code on the Plugins screen.",
+                    pl.compute.len(),
+                    pl.compute.iter().map(|(d, _)| d.id.as_str()).collect::<Vec<_>>().join(", ")
+                ),
+            });
+        }
         let (sig_res, sig_detail) = match &t {
             Trust::Unsigned => ("warning", "none. Author cannot be identified.".to_string()),
             Trust::Invalid(why) => ("error", format!("invalid: {why}.")),
@@ -589,7 +641,10 @@ fn open_contract(ctx: &Ctx) -> Result<(PathBuf, toml_edit::DocumentMut), String>
         "No project is open. Start the interface with 'alder ui <contract.toml>'.".to_string(),
     )?;
     if path.extension().is_some_and(|e| e == "json") {
-        return Err("Pinning edits a TOML contract. Convert the contract to TOML, or add [[plugins]] to the JSON by hand.".into());
+        return Err(
+            "This contract is JSON; it is edited by the JSON path. Reload the page and try again."
+                .into(),
+        );
     }
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("cannot read '{}': {e}. Check the path.", path.display()))?;
@@ -625,11 +680,47 @@ fn find_installed(ctx: &Ctx, id: &str, version: &str) -> Option<Plugin> {
     })
 }
 
+/// Approve (or withdraw approval of) the compute modules of an installed plugin version. The
+/// approval is for the content hash read from disk now, so a plugin changed after review needs
+/// approving again.
+pub fn set_compute_approval(
+    ctx: &Ctx,
+    id: &str,
+    version: &str,
+    approve: bool,
+) -> Result<(), String> {
+    let pl = find_installed(ctx, id, version).ok_or_else(|| {
+        format!("{id} {version} is not installed. Reload the page and try again.")
+    })?;
+    if pl.compute.is_empty() {
+        return Err("This plugin has no code to approve.".into());
+    }
+    let mut a = alder_plugin::approve::Approvals::load();
+    if approve {
+        if let Some(i) = alder_plugin::validate(&pl)
+            .into_iter()
+            .find(|i| i.severity == alder_plugin::Severity::Error)
+        {
+            return Err(format!(
+                "Fix the validation errors before approving the code: {}: {}. {}",
+                i.path, i.message, i.action
+            ));
+        }
+        a.approve(id, version, &pl.sha256)
+    } else {
+        a.revoke(id, version)
+    }
+    .map_err(|e| format!("{e}. Check that the folder is writable, then try again."))
+}
+
 /// Add `[[plugins]]` for an installed plugin (pinned by version and content hash). Any other
 /// version of the same plugin already pinned is replaced, keeping its parameter overrides out.
 pub fn pin(ctx: &Ctx, id: &str, version: &str) -> Result<(), String> {
     let pl = find_installed(ctx, id, version)
         .ok_or_else(|| format!("plugin {id} {version} is not installed. Install it first."))?;
+    if is_json(ctx) {
+        return pin_json(ctx, id, version, &pl.sha256);
+    }
     let (path, mut doc) = open_contract(ctx)?;
     let arr = doc
         .entry("plugins")
@@ -659,6 +750,9 @@ pub fn pin(ctx: &Ctx, id: &str, version: &str) -> Result<(), String> {
 
 /// Remove the project's pin of a plugin.
 pub fn unpin(ctx: &Ctx, id: &str) -> Result<(), String> {
+    if is_json(ctx) {
+        return unpin_json(ctx, id);
+    }
     let (path, mut doc) = open_contract(ctx)?;
     let Some(arr) = doc
         .get_mut("plugins")
@@ -688,18 +782,9 @@ pub fn unpin(ctx: &Ctx, id: &str) -> Result<(), String> {
 
 /// Set (or with `None` clear) a parameter override of a pinned plugin, within the plugin's range.
 pub fn set_param(ctx: &Ctx, id: &str, param: &str, value: Option<f64>) -> Result<(), String> {
-    let (path, mut doc) = open_contract(ctx)?;
-    let version = doc
-        .get("plugins")
-        .and_then(|i| i.as_array_of_tables())
-        .and_then(|a| {
-            a.iter()
-                .find(|t| t.get("id").and_then(|v| v.as_str()) == Some(id))
-                .and_then(|t| t.get("version").and_then(|v| v.as_str()).map(String::from))
-        })
-        .ok_or_else(|| {
-            format!("{id} is not pinned in this project. Use it in this project first.")
-        })?;
+    let version = pins_of(ctx)?.get(id).map(|p| p.0.clone()).ok_or_else(|| {
+        format!("{id} is not pinned in this project. Use it in this project first.")
+    })?;
     if let Some(v) = value {
         let pl = find_installed(ctx, id, &version)
             .ok_or_else(|| format!("plugin {id} {version} is not installed."))?;
@@ -715,6 +800,10 @@ pub fn set_param(ctx: &Ctx, id: &str, param: &str, value: Option<f64>) -> Result
             ));
         }
     }
+    if is_json(ctx) {
+        return set_param_json(ctx, id, param, value);
+    }
+    let (path, mut doc) = open_contract(ctx)?;
     let arr = doc
         .get_mut("plugins")
         .and_then(|i| i.as_array_of_tables_mut())
@@ -811,4 +900,105 @@ pub fn update(ctx: &Ctx, id: &str, version: &str) -> Result<Vec<String>, String>
         }
     }
     Ok(dropped)
+}
+
+// ---------------------------------------------------------------- JSON contracts
+
+fn is_json(ctx: &Ctx) -> bool {
+    ctx.contract
+        .as_ref()
+        .is_some_and(|p| p.extension().is_some_and(|e| e == "json"))
+}
+
+/// Read, edit and write a JSON contract. serde_json keeps object keys sorted, so a JSON contract is
+/// rewritten with sorted keys and 2-space indentation (its values are unchanged). The result must
+/// parse as a contract or nothing is written.
+fn edit_json(
+    ctx: &Ctx,
+    f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), String>,
+) -> Result<(), String> {
+    let path = ctx.contract.clone().ok_or(
+        "No project is open. Start the interface with 'alder ui <contract.json>'.".to_string(),
+    )?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read '{}': {e}. Check the path.", path.display()))?;
+    let mut v: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| format!("the contract is not valid JSON: {e}. Fix the file."))?;
+    let obj = v
+        .as_object_mut()
+        .ok_or("the contract is not a JSON object. Fix the file.")?;
+    f(obj)?;
+    let out = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n";
+    Contract::from_json_str(&out).map_err(|e| {
+        format!("the edit would make the contract invalid ({e}). Nothing was changed.")
+    })?;
+    std::fs::write(&path, out)
+        .map_err(|e| format!("cannot write '{}': {e}. Check permissions.", path.display()))
+}
+
+fn json_plugins(
+    obj: &mut serde_json::Map<String, serde_json::Value>,
+) -> Result<&mut Vec<serde_json::Value>, String> {
+    obj.entry("plugins")
+        .or_insert_with(|| serde_json::Value::Array(Vec::new()))
+        .as_array_mut()
+        .ok_or_else(|| "'plugins' in the contract is not a list. Fix the contract file.".into())
+}
+
+fn pin_json(ctx: &Ctx, id: &str, version: &str, sha256: &str) -> Result<(), String> {
+    edit_json(ctx, |obj| {
+        let arr = json_plugins(obj)?;
+        arr.retain(|p| p.get("id").and_then(|v| v.as_str()) != Some(id));
+        arr.push(serde_json::json!({"id": id, "version": version, "sha256": sha256}));
+        Ok(())
+    })
+}
+
+fn unpin_json(ctx: &Ctx, id: &str) -> Result<(), String> {
+    edit_json(ctx, |obj| {
+        let arr = json_plugins(obj)?;
+        let before = arr.len();
+        arr.retain(|p| p.get("id").and_then(|v| v.as_str()) != Some(id));
+        if arr.len() == before {
+            return Err(format!("{id} is not pinned in this project."));
+        }
+        if arr.is_empty() {
+            obj.remove("plugins");
+        }
+        Ok(())
+    })
+}
+
+fn set_param_json(ctx: &Ctx, id: &str, param: &str, value: Option<f64>) -> Result<(), String> {
+    edit_json(ctx, |obj| {
+        let arr = json_plugins(obj)?;
+        let p = arr
+            .iter_mut()
+            .find(|p| p.get("id").and_then(|v| v.as_str()) == Some(id))
+            .ok_or_else(|| {
+                format!("{id} is not pinned in this project. Use it in this project first.")
+            })?;
+        let po = p
+            .as_object_mut()
+            .ok_or("a plugin entry is not an object.")?;
+        match value {
+            Some(v) => {
+                let n = serde_json::Number::from_f64(v).ok_or("Enter a finite number.")?;
+                po.entry("params")
+                    .or_insert_with(|| serde_json::json!({}))
+                    .as_object_mut()
+                    .ok_or("'params' is not an object. Fix the contract file.")?
+                    .insert(param.to_string(), serde_json::Value::Number(n));
+            }
+            None => {
+                if let Some(m) = po.get_mut("params").and_then(|m| m.as_object_mut()) {
+                    m.remove(param);
+                    if m.is_empty() {
+                        po.remove("params");
+                    }
+                }
+            }
+        }
+        Ok(())
+    })
 }

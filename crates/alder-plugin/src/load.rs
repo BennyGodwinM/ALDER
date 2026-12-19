@@ -17,6 +17,8 @@ pub struct Plugin {
     pub loadcases: Vec<LoadCase>,
     pub checks: Vec<Check>,
     pub tests: Vec<Test>,
+    /// Declared compute modules with their bytes (hashed with the plugin).
+    pub compute: Vec<(ComputeDecl, Vec<u8>)>,
     /// Contents of `plugin.sig`, if present. Not part of the hash.
     pub signature: Option<crate::sign::Sig>,
     /// SHA-256 over the manifest and every listed file (path and bytes), hex.
@@ -142,6 +144,50 @@ pub fn load_dir(dir: &Path) -> Plugin {
                 .extend(v.test)),
             _ => {}
         }
+    }
+    for d in &manifest.compute {
+        let mut paths = vec![d.module.as_str()];
+        paths.extend(d.source.as_deref());
+        let mut wasm = Vec::new();
+        for (i, rel) in paths.into_iter().enumerate() {
+            if !is_safe_relative(rel) {
+                pl.read_errors.push((
+                    rel.into(),
+                    "path must be relative and stay inside the plugin folder".into(),
+                    "Use a path such as compute/gust.wasm.".into(),
+                ));
+                continue;
+            }
+            let p = dir.join(rel);
+            match std::fs::metadata(&p).map(|m| m.len()) {
+                Ok(n) if n > MAX_FILE_BYTES => pl.read_errors.push((
+                    rel.into(),
+                    format!("file is larger than {MAX_FILE_BYTES} bytes"),
+                    "Make the module smaller (build in release mode, strip).".into(),
+                )),
+                Ok(_) => match std::fs::read(&p) {
+                    Ok(b) => {
+                        hasher.update(rel.as_bytes());
+                        hasher.update(b"\0");
+                        hasher.update(&b);
+                        if i == 0 {
+                            wasm = b;
+                        }
+                    }
+                    Err(e) => pl.read_errors.push((
+                        rel.into(),
+                        format!("cannot read: {e}"),
+                        "Create the file or fix the path in [[compute]].".into(),
+                    )),
+                },
+                Err(e) => pl.read_errors.push((
+                    rel.into(),
+                    format!("cannot read: {e}"),
+                    "Create the file or fix the path in [[compute]].".into(),
+                )),
+            }
+        }
+        pl.compute.push((d.clone(), wasm));
     }
     if let Ok(t) = std::fs::read_to_string(dir.join("plugin.sig")) {
         match toml::from_str(&t) {

@@ -174,7 +174,18 @@ bending modes (the shape is the lateral displacement along the height). The symm
 separately tuned vertical increment `L_V` (from the vertical gust model of the same wing, rigid or with the symmetric modes) and the
 lateral increment `L_L` give `P_I = 0.85 sqrt(L_V^2 + L_L^2)`. 25.341(c) applies to the engine mounts, pylons and wing supporting structure of
 airplanes with wing-mounted engines, and the output says whether the contract has engines off the centreline. The vertical gust of
-25.341(a) still has to be checked on its own, because the combination can be smaller than `L_V`. The round-the-clock gust of para 6.2.3 is not computed.
+25.341(a) still has to be checked on its own, because the combination can be smaller than `L_V`. The round-the-clock gust of para 6.2.3 is `--round-clock` (below).
+
+`--round-clock` (instead of `--multi-axis`) computes the round-the-clock gust of AC 25.341-1 para 6.2.3 for the
+wing root shear and bending: one gust of the design velocity at any angle in the plane normal to the flight
+path, its vertical and lateral components sharing the gradient distance and start. The vertical component
+acts on the symmetric model of `alder gust` and the lateral one on the lateral model; for each gradient distance
+and altitude both are run on one time grid and the load is `max over t of sqrt(P_V(t)^2 + P_L(t)^2)`, the peak over
+gust angle at each instant. The result lists the gradient distance, the vertical and lateral peaks at it, the
+combined limit increment and the gust angle at the peak (0 deg = vertical). Checks: the combined value is at
+least each component and at most their sum, and each component is at most its separately tuned peak. The two
+models are linear and separate (no coupling between them), the engine mounts and pylons of 25.341(c) are not
+computed, and the result is not independently verified.
 
 The data beyond the planform are in `[directional]` (contract 0.18, all optional): the yaw and roll inertia `izz_kgm2`, `ixx_kgm2`
 (otherwise summed from the mass items, which under-estimates them, with a warning), the effective dihedral `wing_effective_dihedral_deg`
@@ -187,7 +198,7 @@ sway, yaw and roll with the dihedral effect, match independent RK4 integrations 
 left rolls the airplane to the right; a stiff antisymmetric mode approaches the rigid response and a soft one does not; a gust delay changes the phase and
 not the gain. **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional, the sweep contribution to the
 dihedral effect is only in through `wing_effective_dihedral_deg`, there are no products of inertia, fuselage flexibility, rudder or stability
-augmentation, and no round-the-clock gust.
+augmentation.
 
 ### Continuous turbulence, 25.341(b): `alder turbulence`
 
@@ -639,3 +650,55 @@ high-speed rudder kick with 180 lb (3.3.3.3) and, for classes VF, VA and VT, the
 300 lb deflection is `deflection_va_deg`; the 180 lb deflection is `deflection_vc_deg` (a 200 lb value, so slightly
 high). The 0.2 s control application is treated as sudden, which is conservative. The result is an estimate. Take-off
 and landing speeds, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.
+
+### MIL-A-8861B(AS) accelerated pitch manoeuvre (3.2.2)
+
+    alder pitch aircraft.toml --mil-class VT
+
+ALDER has no flight-dynamics model, so this is an **estimate** from the linear short-period model (angle of attack and
+pitch rate at constant speed, started from trim). It needs `[pitch_control]`, which you fill from your stability and
+control data: `max_deflection_deg` (the stops), `cm_delta_per_rad` (positive for the nose-up command), `cm_alpha_per_rad`
+(negative), `cm_q_per_rad` (negative, per `q c / 2V`) and, optionally, `cl_alpha_per_rad` and `cl_delta_per_rad`. The pitch
+inertia is `longitudinal.iyy_kgm2` or summed from the mass items (an under-estimate, with a warning).
+
+The control movements are those of Figure 3 with `t1` from Table I: (a) the triangle with the deflection that just reaches
+the load factor, or, when that exceeds the stops, the ramp with the stop deflection held for the least time `t2`; (b) the
+ramp held for `t3` (ALDER uses the stop deflection, because the clause leaves it open); (c) the ramp that runs through
+minus half the peak and reaches the load factor at that moment. The corners are VA and VC at the positive limit and VC at the
+negative limit, for every loading condition (clause 3.2.2c names the maximum-aft CG only). The table gives the deflection,
+the hold time, the load factor reached, the peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia
+part; add the balancing load). "NO (stops)" means the stops cannot reach the load factor in the model (for shape (c) the
+load factor at the end moment, which can be below the peak shown). The deflection is the surface deflection: pilot force and the control
+system are not modelled, nor 3.2.2.2 (DLC and thrust vectoring: apply your own control-system loads) and 3.2.2e augmented controls.
+
+Two more tables follow. **3.2.2d recovery**: from the moment of the largest load factor of each 3.2.2a case the opposite stop is
+applied in 0.2 s (the clause says abrupt and gives no time); the table gives the load factor at the far end (capped at
+`K CN_max` when `[aero]` is given, because the linear model has no stall) and the peak pitch acceleration. **3.2.2.1 speed
+of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K = 1.25 (M below 0.6) and CN_max taken as
+`cl_max_clean`, and by (b) the least speed at which the stop applied in 0.5 s reaches the limit load factor in the model, with the same
+stall cap. The clause says V_e is either speed; the table puts both next to your `va_eas_ms`.
+
+### MIL-A-8861B(AS) engine-out cases (3.3.3.5, 3.3.3.6)
+
+    alder oei aircraft.toml --mil-class VP
+
+For each propulsor off the centreline (with `thrust_n`, or `power_w` for a propeller, taken as 0.8 P / V), the lost thrust
+times its lateral position is the yawing moment. The table gives the vertical-tail force: with the rudder holding the heading
+at n = max(2.25, 0.5 n_z) (3.3.3.5); with the rudder neutral until the maximum sideslip (3.3.3.6a); and with the 300 lb
+restoring deflection (`deflection_va_deg`) added at that moment (3.3.3.6b). Sideslip per unit yawing moment follows from your
+`[rudder]` data (`sideslip_per_deflection`, rudder slope) and the fin arm. The result is an estimate: windmilling drag and
+slipstream, automatic feathering and reverse thrust, the rolling moment and the other restoring start times between the failure and the
+maximum sideslip are not modelled. The wing loads of the pull-out lie inside the Table I envelope and are not repeated.
+
+### MIL-A-8861B(AS) spins (3.4)
+
+    alder spin aircraft.toml --mil-class VT --engines fuselage
+
+Table II gives, for the steep spins (rows 1 to 4, pitch velocity of either sign) and the flat spins (rows 5 to 8), the roll,
+pitch and yaw velocities and the load factor. The yaw velocity is 5.0 rad/s for fuselage-mounted engines (VA, VF, VT), 3.5 for
+wing-mounted engines and 2.0 for VU and VO. `--engines` sets the mounting; by default engines farther from the centreline than
+half the fuselage width count as wing-mounted. For each mass item ALDER computes the attachment load
+`m (n g z + w x (w x d))` for every row and reports the governing one. Only the **inertia values** are computed. The clause
+asks for net loads, airloads plus inertia, or limits from spin data approved by the acquiring activity: ALDER has no spin
+aerodynamics, so add your own airloads. The sign of the yaw velocity (right spin positive) is ALDER's reading, because the table prints the
+magnitude once. Classes VS, VW, VR and VP have no spin requirement and are refused.

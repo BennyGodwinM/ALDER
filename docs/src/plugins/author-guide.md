@@ -4,7 +4,7 @@
 > (schema, citations, ids, ranges, load case references, expression parsing and unit checks,
 > golden tests evaluated, compatibility, content hash), and `alder vn` / `alder loads` use a
 > plugin envelope (`cert_basis = "plugin"`). Reports carry a "Plugins used" table (id, version, hash, source documents, trust, licence)
-> and the not-verified statement. `alder plugin test`, `pack` and `install` work. Plugin load cases and the `ultimate` factor take effect in runs. Every factor is available to checks as `factor_<id>`, and reports list each factor and check with what the run did with it. Signing and trust work. Not yet: compute modules. See [the design](design.md).
+> and the not-verified statement. `alder plugin test`, `pack` and `install` work. Plugin load cases and the `ultimate` factor take effect in runs. Every factor is available to checks as `factor_<id>`, and reports list each factor and check with what the run did with it. Signing and trust work. Compute modules (WebAssembly, section 10) work. See [the design](design.md).
 > The worked example in `examples/plugins/example-spec/` passes the validator. The
 > example is **fictional**: the standard "EX-STR-001" and its numbers do not exist.
 
@@ -161,9 +161,45 @@ an existing report silently; users upgrade on purpose and see a diff.
 
 ## 10. When expressions are not enough
 
-A `compute` module is a WebAssembly function: JSON in, JSON out, no I/O. Declare it under
-`[compute]` in `plugin.toml`; ALDER asks the user to approve it once per version. Keep the
-source in the package so it can be audited.
+A `compute` module is a WebAssembly function: JSON in, JSON out, no I/O. Declare it in
+`plugin.toml`:
+
+```toml
+[[compute]]
+id = "vc_floor"                      # lower-case letters, digits, _
+module = "compute/vc_min.wasm"       # at most 1 MB
+source = "compute/vc_min.wat"        # kept in the package so it can be audited (warning if absent)
+clause = "4.3"
+cite = "EX-STR-002 rev A, section 4.3"
+inputs = ["mtow_kg", "wing_area_m2"] # aircraft inputs or your parameters
+outputs = [{ id = "vc_min_ms", unit = "m/s" }]
+fuel = 5000000                       # optional instruction budget per call (default 5 million, max 100 million)
+memory_kib = 4096                    # optional memory cap (default 4096, max 65536)
+```
+
+**ABI.** The module imports nothing (a module with an import is refused) and exports:
+
+* `memory`
+* `alloc(len: i32) -> i32`, which returns where ALDER may write `len` bytes
+* `compute(ptr: i32, len: i32) -> i64`, which returns `(out_ptr << 32) | out_len`
+
+ALDER writes UTF-8 JSON `{"inputs": {"mtow_kg": 2000.0, ...}}` (SI base units: kg, m, s, Pa, rad)
+and reads back `{"outputs": {"vc_min_ms": 60.0}}`. Every declared output must be a finite number
+in SI base units; ALDER attaches the declared unit, so the unit check still works. Each call
+starts a fresh instance, so the answer depends only on the inputs. Build for
+`wasm32-unknown-unknown` from Rust, C or AssemblyScript, or write WAT; keep the source.
+
+The outputs are the names `compute_<id>_<output>` (for example `compute_vc_floor_vc_min_ms`) in
+checks and golden tests. Golden tests run your module without any approval, because the sandbox
+can do nothing but compute.
+
+**Approval.** A run refuses a plugin with compute modules until the user has approved that exact
+plugin id, version and content hash: `alder plugin approve <folder>` shows the module, source
+file, inputs, outputs and limits, and approves with `--yes`; `alder plugin revoke <folder>`
+withdraws it. Approvals are kept in `~/.alder/approved_compute.toml` (or the file named by
+`ALDER_APPROVALS`). Changing anything in the plugin, the module included, needs a new approval.
+Signing does not replace approval. The worked example is `examples/plugins/example-compute` (its
+module is a fixed answer, standing in for a company algorithm).
 
 ## What your plugin cannot do
 

@@ -91,18 +91,22 @@ function renderSide() {
     for (const i of nonOk) kids.push(el("div", {class: "msg " + (i.severity === "error" ? "e" : "w")}, i.path + ": " + i.message + ". " + i.action));
   }
   if (p.trust.kind !== "signed_trusted") kids.push(el("div", {class: "msg w", style: "margin-top:8px"}, "Trust: " + p.trust.label + "."));
+  if (p.compute.length) kids.push(...codeSection(p));
   kids.push(el("div", {class: "sec-t"}, "This project"));
+  const needsCode = p.compute.length > 0 && !p.compute_approved;
   if (!S.project) kids.push(el("div", {class: "sub"}, "No project is open. Start with 'alder ui <contract.toml>' to use plugins in a project."));
-  else if (p.used.state === "not_used") kids.push(el("button", {class: "primary", onclick: () => act(() => post("/api/pin", {id: p.id, version: p.version}), "Pinned " + p.id + " " + p.version + " in the contract."), disabled: p.errors > 0}, "Use in this project"), p.errors > 0 ? el("div", {class: "msg e"}, "Fix the validation errors before using this plugin.") : null);
+  else if (p.used.state === "not_used") kids.push(el("button", {class: "primary", onclick: () => act(() => post("/api/pin", {id: p.id, version: p.version}), "Pinned " + p.id + " " + p.version + " in the contract."), disabled: p.errors > 0 || needsCode}, "Use in this project"), p.errors > 0 ? el("div", {class: "msg e"}, "Fix the validation errors before using this plugin.") : null, needsCode ? el("div", {class: "msg w"}, "Approve the code above before using this plugin.") : null);
   else kids.push(el("button", {onclick: () => act(() => post("/api/unpin", {id: p.id}), "Removed " + p.id + " from the contract.")}, "Stop using in this project"));
   if (p.used.state === "pinned" && p.parameters.length) {
     kids.push(el("div", {class: "sec-t"}, "Parameters (project override)"));
     for (const q of p.parameters) kids.push(paramField(p, q));
   } else if (p.parameters.length) {
     kids.push(el("div", {class: "sec-t"}, "Parameters"));
-    for (const q of p.parameters) kids.push(el("div", {class: "sub mono"}, q.id + " = " + q.default + " " + q.unit + " (range " + q.min + " to " + q.max + ")"));
+    for (const q of p.parameters) kids.push(el("div", {class: "sub mono"}, q.id + " = " + q.default + (q.unit === "1" ? "" : " " + q.unit) + " (range " + q.min + " to " + q.max + ")"));
   }
-  if (p.update) {
+  const newerPinned = p.update && S.plugins.some(q => q.id === p.id && q.version === p.update && q.used.state === "pinned");
+  if (newerPinned) kids.push(el("div", {class: "sec-t"}, "Update"), el("div", {class: "sub"}, "Version " + p.update + " is installed and this project uses it. This older version can be removed."));
+  else if (p.update) {
     kids.push(el("div", {class: "sec-t"}, "Update"));
     if (p.used.state === "pinned") kids.push(el("div", {class: "sub"}, "Version " + p.update + " is also installed. Review it, then switch this project to it. Parameter overrides are kept where the new version allows them."),
       el("button", {onclick: async () => { try { const r = await post("/api/update", {id: p.id, version: p.update}); await load(); toast("This project now uses " + p.id + " " + p.update + "." + (r.dropped && r.dropped.length ? " Overrides not carried over: " + r.dropped.join(", ") + "." : ""), false); } catch (e) { toast(e.message, true); } }}, "Use version " + p.update + " in this project"));
@@ -114,6 +118,28 @@ function renderSide() {
     else kids.push(el("button", {onclick: () => { if (confirm("Remove " + p.name + " " + p.version + " from your " + p.source + " plugins? The folder is deleted.")) act(() => post("/api/remove", {scope: p.scope, id: p.id, version: p.version}), "Removed " + p.id + " " + p.version + "."); }}, "Remove this version…"));
   }
   a.replaceChildren(...kids.filter(Boolean));
+}
+function codeSection(p) {
+  const kids = [el("div", {class: "sec-t"}, "Runs code")];
+  kids.push(el("div", {class: "sub"}, "This plugin contains sandboxed WebAssembly. It can only compute from the inputs listed; it cannot read files, use the network or the clock, and it stops when it exceeds its limits."));
+  for (const c of p.compute) {
+    kids.push(el("div", {class: "mono sub", style: "line-height:1.7; margin-top:8px"},
+      el("b", {}, c.id), " · " + c.module + " (" + c.bytes + " bytes)", el("br"),
+      "source: " + (c.source || "not provided"), el("br"),
+      "reads: " + c.inputs.join(", "), el("br"),
+      "answers: " + c.outputs.join(", "), el("br"),
+      "limits: " + c.fuel.toLocaleString("en-US") + " fuel, " + c.memory_kib + " KiB"));
+  }
+  kids.push(el("div", {class: "sub mono", style: "margin-top:6px"}, "Approval covers version " + p.version + " with content " + p.sha256.slice(0, 8) + "… only."));
+  if (p.compute_approved) {
+    kids.push(el("div", {class: "pill g", style: "margin-top:8px"}, "Code approved"),
+      el("div", {}, el("button", {class: "link", onclick: () => act(() => post("/api/revoke", {id: p.id, version: p.version}), "Withdrew approval of " + p.id + " " + p.version + ".")}, "Withdraw approval")));
+  } else {
+    kids.push(el("div", {class: "msg w", style: "margin-top:8px"}, "Not approved. Runs that use this plugin are refused until you approve it."),
+      el("button", {class: "primary", disabled: p.errors > 0, onclick: () => { if (confirm("Approve the code in " + p.name + " " + p.version + "? You have reviewed it (the source file is in the plugin folder). It is approved only for this exact version and content.")) act(() => post("/api/approve", {id: p.id, version: p.version}), "Approved the code in " + p.id + " " + p.version + "."); }}, "Review and approve code…"));
+    if (p.errors > 0) kids.push(el("div", {class: "msg e"}, "Fix the validation errors before approving."));
+  }
+  return kids;
 }
 function paramField(p, q) {
   const id = "pf-" + q.id;
@@ -130,7 +156,7 @@ function paramField(p, q) {
     catch (e) { f.classList.add("err"); msg.className = "msg e"; msg.textContent = e.message; inp.focus(); }
   };
   inp.addEventListener("change", commit);
-  inp.addEventListener("keydown", e => { if (e.key === "Enter") commit(); });
+  // A text input fires "change" on Enter and on leaving the field, so one handler covers both.
   if (q.value != null) f.append(el("button", {class: "link", onclick: () => act(() => post("/api/param", {id: p.id, param: q.id, value: null}), "Cleared the override of " + q.id + ".")}, "Reset to default"));
   return f;
 }
@@ -162,6 +188,7 @@ function renderInstall() {
     el("div", {class: "card"}, el("h3", {}, "Validation", el("span", {class: "pill " + verdict[0]}, verdict[1])),
       el("table", {}, el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Check"), el("th", {scope: "col"}, "Result"))), el("tbody", {}, rows))),
     i.plugin ? el("div", {class: "card"}, el("h3", {}, "Plugin"), el("b", {}, i.plugin.name), el("div", {class: "sub mono"}, i.plugin.id + " " + i.plugin.version + " · " + i.plugin.license),
+      i.plugin.compute.length ? el("div", {class: "msg w", style: "margin-top:6px"}, "This plugin runs code (" + i.plugin.compute.map(c => c.id).join(", ") + "). After installing, review and approve it on the Plugins screen before using it.") : null,
       el("div", {class: "sub", style: "margin-top:6px"}, "Content is declared by its author. Its results are labelled “plugin” in every report; ALDER never marks it verified.")) : null,
     i.blocked_by_policy ? el("div", {class: "banner e", role: "alert"}, i.blocked_by_policy) : null,
     el("div", {class: "row"}, el("button", {onclick: async () => { try { await post("/api/cancel", {token: i.token}); } catch (_) {} install = null; render(); }}, "Cancel"),
@@ -174,7 +201,7 @@ function renderInstall() {
   a.replaceChildren(...[el("div", {class: "sec-t", style: "margin-top:0"}, "Where to install"), seg,
     el("div", {class: "sub", style: "margin-top:10px"}, NOTE[install.scope]),
     S.can_install.length < 3 ? el("div", {class: "sub", style: "margin-top:10px"}, "Greyed locations are unavailable: " + (S.can_install.includes("project") ? "" : "no project is open (start with 'alder ui <contract.toml>'). ") + (S.can_install.includes("organisation") ? "" : "ALDER_PLUGIN_PATH is not set.")) : null,
-    i.already_installed.includes(install.scope) ? el("div", {class: "msg e", style: "margin-top:10px"}, "This version is already installed there. Remove its folder first if you mean to replace it.") : null].filter(Boolean));
+    i.already_installed.includes(install.scope) ? el("div", {class: "msg e", style: "margin-top:10px"}, "This version is already installed there. Choose \u201cRemove this version\u201d on the Plugins screen first if you mean to replace it.") : null].filter(Boolean));
   $("h").focus();
 }
 ALDER.register("plugins", {

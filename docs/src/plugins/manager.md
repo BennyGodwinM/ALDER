@@ -38,11 +38,31 @@ one it works on your own and your organisation's plugin folders only.
 
 ![Install screen: validation result, trust warning and install location](../images/plugins-install.png)
 
+## JSON contracts
+
+Using, stopping use of, switching version of and overriding parameters of a plugin also work when the
+project contract is a `.json` file. A JSON file is rewritten with its keys sorted alphabetically and
+two-space indentation (the values are unchanged); a TOML file keeps its comments and layout. In both cases the edit
+is parsed as a contract before it is written, and nothing is written if that fails.
+
+## Click-through test
+
+`NODE_PATH=$(npm root -g) node scripts/ui_e2e_plugins.js target/release/alder shots/` drives the manager in
+headless Chromium: it installs two versions of the example plugin, uses one, overrides a parameter (and
+checks the range message), switches to the other version, removes the old one and checks the contract file.
+It needs Node and Playwright and is not part of CI.
+
+## Plugins that run code
+
+A plugin with a WebAssembly `compute` module (Tier 3 of the [design](design.md)) shows a warning
+row "Runs code" when you inspect the package. After installing, select it: the side panel lists
+each module with its source file, inputs, outputs and limits. "Use in this project" stays
+disabled until you choose "Review and approve code…" and confirm. The approval covers that plugin
+id, version and content hash only, and "Withdraw approval" removes it. It is the same approval as
+`alder plugin approve` (`~/.alder/approved_compute.toml`).
+
 ## What it does not do yet
 
-- No WebAssembly compute plugins yet (Tier 3 of the [design](design.md)), so there is no
-  "runs code" approval step; the mockup's third example is not buildable until Tier 3 exists.
-- Pinning edits TOML contracts only. A JSON contract is read but not edited.
 - The other screens in the mockups (V-n, load cases, spanwise, report) are not part of this
   interface yet; use the command line for those.
 - Not verified on Mac, iPad or a hosted web build. The manager is plain HTML and JavaScript over a

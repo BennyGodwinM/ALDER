@@ -395,3 +395,96 @@ fn mil_yaw_lists_the_3_3_3_cases() {
     }
     assert!(!run("VP").contains("3.3.3.4"));
 }
+
+#[test]
+fn mil_pitch_reports_the_three_shapes() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let mut text = std::fs::read_to_string(ex)
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"none\"")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text.push_str("\n[pitch_control]\nmax_deflection_deg = 20.0\ncm_delta_per_rad = 1.3\ncm_alpha_per_rad = -1.2\ncm_q_per_rad = -15.0\ncl_alpha_per_rad = 5.2\n");
+    let path = std::env::temp_dir().join("alder-test-mil-pitch.toml");
+    std::fs::write(&path, text).unwrap();
+    let o = alder()
+        .args(["pitch", path.to_str().unwrap(), "--mil-class", "VT"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    for sh in [
+        "(a)",
+        "(b)",
+        "(c)",
+        "ESTIMATE",
+        "3.2.2d recovery",
+        "3.2.2.1 speed V_e",
+        "3.2.2.2 vertical translation",
+    ] {
+        assert!(out.contains(sh), "{sh}: {out}");
+    }
+}
+
+#[test]
+fn mil_oei_lists_the_engine_out_cases() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let text = std::fs::read_to_string(ex)
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"none\"")
+        .replace("mass_kg = 2500.0", "mass_kg = 2500.0\nthrust_n = 120000.0")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let path = std::env::temp_dir().join("alder-test-mil-oei.toml");
+    std::fs::write(&path, text).unwrap();
+    let o = alder()
+        .args(["oei", path.to_str().unwrap(), "--mil-class", "VP"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    for c in ["3.3.3.5", "3.3.3.6a", "3.3.3.6b", "n = 2.25"] {
+        assert!(out.contains(c), "{c}: {out}");
+    }
+}
+
+#[test]
+fn mil_spin_gives_inertia_loads_and_says_airloads_are_open() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let text = std::fs::read_to_string(ex)
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"none\"")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let path = std::env::temp_dir().join("alder-test-mil-spin.toml");
+    std::fs::write(&path, text).unwrap();
+    let run = |class: &str| {
+        alder()
+            .args(["spin", path.to_str().unwrap(), "--mil-class", class])
+            .output()
+            .unwrap()
+    };
+    let o = run("VT");
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(
+        out.contains("INERTIA values only") && out.contains("airloads"),
+        "{out}"
+    );
+    assert!(!run("VP").status.success());
+}
