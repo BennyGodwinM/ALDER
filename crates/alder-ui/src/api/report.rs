@@ -14,6 +14,11 @@ use std::sync::Mutex;
 /// Files written by the last export, so "Open last" can serve exactly those and nothing else.
 static LAST: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+/// Paths written by the last export (the Traceability screen hashes them).
+pub fn last_files() -> Vec<PathBuf> {
+    LAST.lock().map(|l| l.clone()).unwrap_or_default()
+}
+
 pub struct Reply {
     pub status: u16,
     pub content_type: String,

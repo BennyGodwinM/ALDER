@@ -17,7 +17,7 @@ Every release is on the [Releases page](https://github.com/BennyGodwinM/ALDER/re
 
 The app compares its own version with the latest release, shows the release notes, and installs only after you accept. Stable builds are never offered pre-releases, drafts are ignored, and the download is verified against `SHA256SUMS` before it is installed.
 
-Status: the version comparison and release parsing are in place and tested (`alder-core::update`). The desktop installer step and the in-app dialog arrive with the first app shell (M1).
+Status: the version comparison, release parsing, the in-app dialog and the install step (download, checksum check, replace, restart) are in place for `alder ui`. See [the update dialog](src/ui/update.md).
 
 From the command line you can try the logic today:
 
