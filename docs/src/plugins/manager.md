@@ -42,7 +42,6 @@ one it works on your own and your organisation's plugin folders only.
 
 - No WebAssembly compute plugins yet (Tier 3 of the [design](design.md)), so there is no
   "runs code" approval step; the mockup's third example is not buildable until Tier 3 exists.
-- Pinning edits TOML contracts only. A JSON contract is read but not edited.
 - The other screens in the mockups (V-n, load cases, spanwise, report) are not part of this
   interface yet; use the command line for those.
 - Not verified on Mac, iPad or a hosted web build. The manager is plain HTML and JavaScript over a

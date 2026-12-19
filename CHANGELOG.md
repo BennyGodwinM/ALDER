@@ -58,6 +58,7 @@ under **Unreleased**.
 - Technical report Section 11 "Dynamic gust response (25.341(a))": the modal strip model results of `alder gust` (critical flexible and rigid response per condition, speed point and quantity), written by `alder report` when the contract has `[[flexible]]` and `cert_basis = "far25"`; otherwise the section says it is not computed. FEA references, traceability and open items move to Sections 12 to 14.
 - `alder turbulence --lateral`: continuous lateral turbulence of 25.341(b) on the lateral gust model (fin and wing root loads, lateral load factor, yaw and roll acceleration) at VB, VC, CD and VD. `--json` gains a `turbulence` list. Preliminary, not a means of compliance.
 - Plugin manager: "Use version X in this project" switches a pinned plugin to another installed version and keeps parameter overrides that the new version still allows; "Remove this version" deletes an installed plugin folder (refused while the project uses it, and for the organisation folder). New routes `/api/update` and `/api/remove`.
+- Plugin manager edits JSON contracts too (use, stop using, switch version, parameter overrides); the file is rewritten with sorted keys, and the edit is parsed as a contract before it is written.
 
 ### Changed
 - `scripts/verify_calculix.py` also runs the Abaqus `--check-model` deck in CalculiX and compares the tip deflection with the closed form; the optional `FEA solvers` workflow runs it. It checks loads, signs and keywords, not that Abaqus accepts the file.
