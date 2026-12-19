@@ -245,3 +245,34 @@ fn json_contract_can_be_pinned_overridden_updated_and_unpinned() {
     assert!(v.get("plugins").is_none());
     assert!(service::unpin(&ctx, id).unwrap_err().contains("not pinned"));
 }
+
+#[test]
+fn compute_plugin_shows_its_code_and_is_approved_per_hash() {
+    const TOKEN: &str = "c0de0000c0de0000c0de0000c0de0000";
+    let (ctx, _, d) = setup("compute");
+    std::env::set_var("ALDER_APPROVALS", d.join("approved.toml"));
+    let (pkg, _) =
+        alder_plugin::package::pack(&root().join("examples/plugins/example-compute"), &d, None)
+            .unwrap();
+    let bytes = std::fs::read(pkg).unwrap();
+    let i = service::inspect(&ctx, "c.alderplugin", &bytes, TOKEN.into()).unwrap();
+    let row = i.rows.iter().find(|r| r.check == "Runs code").unwrap();
+    assert_eq!(row.result, "warning");
+    assert!(row.detail.contains("vc_floor"), "{}", row.detail);
+    service::install(&ctx, TOKEN, Scope::Project).unwrap();
+
+    let p = &service::summary(&ctx).plugins[0];
+    assert_eq!(p.compute.len(), 1);
+    assert_eq!(p.compute[0].outputs, ["vc_min_ms (m/s)"]);
+    assert_eq!(p.compute[0].source.as_deref(), Some("compute/vc_min.wat"));
+    assert!(!p.compute_approved);
+
+    service::set_compute_approval(&ctx, "com.example.str-002", "1.0.0", true).unwrap();
+    assert!(service::summary(&ctx).plugins[0].compute_approved);
+    service::set_compute_approval(&ctx, "com.example.str-002", "1.0.0", false).unwrap();
+    assert!(!service::summary(&ctx).plugins[0].compute_approved);
+
+    // A plugin without code has nothing to approve; an unknown one is reported.
+    assert!(service::set_compute_approval(&ctx, "com.example.nope", "1.0.0", true).is_err());
+    let _ = std::fs::remove_dir_all(&d);
+}

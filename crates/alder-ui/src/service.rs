@@ -139,6 +139,20 @@ pub struct Used {
     pub pinned_sha256: Option<String>,
 }
 
+/// A sandboxed WebAssembly module the plugin asks to run (Tier 3).
+#[derive(Debug, Serialize)]
+pub struct ComputeOut {
+    pub id: String,
+    pub module: String,
+    pub source: Option<String>,
+    pub bytes: usize,
+    pub inputs: Vec<String>,
+    /// `id (unit)` for each output.
+    pub outputs: Vec<String>,
+    pub fuel: u64,
+    pub memory_kib: u32,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Installed {
     pub id: String,
@@ -159,6 +173,10 @@ pub struct Installed {
     pub used: Used,
     pub parameters: Vec<ParamOut>,
     pub update: Option<String>,
+    pub compute: Vec<ComputeOut>,
+    /// True when this exact id, version and content hash was approved on this computer.
+    /// Meaningful only when `compute` is not empty.
+    pub compute_approved: bool,
 }
 
 #[derive(Serialize)]
@@ -278,6 +296,29 @@ fn describe(pl: &Plugin, store: &TrustStore, scope: Scope, pins: &Pins) -> Optio
             })
             .collect(),
         update: None,
+        compute: pl
+            .compute
+            .iter()
+            .map(|(d, w)| ComputeOut {
+                id: d.id.clone(),
+                module: d.module.clone(),
+                source: d.source.clone(),
+                bytes: w.len(),
+                inputs: d.inputs.clone(),
+                outputs: d
+                    .outputs
+                    .iter()
+                    .map(|o| format!("{} ({})", o.id, o.unit))
+                    .collect(),
+                fuel: alder_plugin::compute::fuel_of(d),
+                memory_kib: alder_plugin::compute::memory_kib_of(d),
+            })
+            .collect(),
+        compute_approved: alder_plugin::approve::Approvals::load().is_approved(
+            &m.plugin.id,
+            &m.plugin.version,
+            &pl.sha256,
+        ),
     })
 }
 
@@ -485,6 +526,17 @@ pub fn inspect(
                 "fail".into()
             },
         });
+        if !pl.compute.is_empty() {
+            rows.push(CheckRow {
+                check: "Runs code".into(),
+                result: "warning",
+                detail: format!(
+                    "Contains {} sandboxed WebAssembly module(s): {}. It cannot be used in a project until you approve the code on the Plugins screen.",
+                    pl.compute.len(),
+                    pl.compute.iter().map(|(d, _)| d.id.as_str()).collect::<Vec<_>>().join(", ")
+                ),
+            });
+        }
         let (sig_res, sig_detail) = match &t {
             Trust::Unsigned => ("warning", "none. Author cannot be identified.".to_string()),
             Trust::Invalid(why) => ("error", format!("invalid: {why}.")),
@@ -626,6 +678,39 @@ fn find_installed(ctx: &Ctx, id: &str, version: &str) -> Option<Plugin> {
                     .is_some_and(|m| m.plugin.id == id && m.plugin.version == version)
             })
     })
+}
+
+/// Approve (or withdraw approval of) the compute modules of an installed plugin version. The
+/// approval is for the content hash read from disk now, so a plugin changed after review needs
+/// approving again.
+pub fn set_compute_approval(
+    ctx: &Ctx,
+    id: &str,
+    version: &str,
+    approve: bool,
+) -> Result<(), String> {
+    let pl = find_installed(ctx, id, version).ok_or_else(|| {
+        format!("{id} {version} is not installed. Reload the page and try again.")
+    })?;
+    if pl.compute.is_empty() {
+        return Err("This plugin has no code to approve.".into());
+    }
+    let mut a = alder_plugin::approve::Approvals::load();
+    if approve {
+        if let Some(i) = alder_plugin::validate(&pl)
+            .into_iter()
+            .find(|i| i.severity == alder_plugin::Severity::Error)
+        {
+            return Err(format!(
+                "Fix the validation errors before approving the code: {}: {}. {}",
+                i.path, i.message, i.action
+            ));
+        }
+        a.approve(id, version, &pl.sha256)
+    } else {
+        a.revoke(id, version)
+    }
+    .map_err(|e| format!("{e}. Check that the folder is writable, then try again."))
 }
 
 /// Add `[[plugins]]` for an installed plugin (pinned by version and content hash). Any other

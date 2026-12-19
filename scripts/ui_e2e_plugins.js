@@ -14,12 +14,13 @@ const ex = path.join(root, 'examples/plugins/example-spec');
 const v11 = path.join(tmp, 'v11');
 fs.cpSync(ex, v11, { recursive: true });
 fs.writeFileSync(path.join(v11, 'plugin.toml'), fs.readFileSync(path.join(v11, 'plugin.toml'), 'utf8').replace('1.0.0', '1.1.0'));
-for (const d of [ex, v11]) execFileSync(alder, ['plugin', 'pack', d, '--out', tmp], { stdio: 'ignore' });
+const exc = path.join(root, 'examples/plugins/example-compute');
+for (const d of [ex, v11, exc]) execFileSync(alder, ['plugin', 'pack', d, '--out', tmp], { stdio: 'ignore' });
 const t = fs.readFileSync(path.join(root, 'examples/plugin_light_twin.toml'), 'utf8');
 const contract = path.join(tmp, 'c.toml');
 fs.writeFileSync(contract, t.slice(0, t.indexOf('[[plugins]]')) + t.slice(t.indexOf('[aircraft]')));
 const port = 20000 + Math.floor(Math.random() * 20000);
-const srv = spawn(alder, ['ui', contract, '--port', String(port)], { env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: 'ignore' });
+const srv = spawn(alder, ['ui', contract, '--port', String(port)], { env: { ...process.env, HOME: home, USERPROFILE: home, ALDER_APPROVALS: path.join(home, 'approved.toml') }, stdio: 'ignore' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   let failed = null; const errs = [];
@@ -50,6 +51,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await p.click('tr:has-text("1.0.0")'); await p.waitForSelector('button:has-text("Remove this version")'); await shot('5-remove-offer');
     await p.click('button:has-text("Remove this version")'); await p.waitForSelector('text=1 plugin installed'); await shot('6-removed');
     if (await p.locator('button:has-text("Remove this version")').count() !== 0) throw new Error('a pinned plugin offers Remove');
+    // Tier 3: a plugin with a WebAssembly module must be approved before it can be used.
+    await up('com.example.str-002-1.0.0.alderplugin');
+    await p.waitForSelector('text=This plugin runs code'); await shot('7-inspect-code');
+    await p.click('button.primary:has-text("Install")'); await p.waitForSelector('text=2 plugins installed');
+    await p.click('tr:has-text("EX-STR-002"), tr:has-text("compute module")'); await p.waitForSelector('text=Runs code'); await shot('8-approve-offer');
+    if (!(await p.locator('button:has-text("Use in this project")').isDisabled())) throw new Error('unapproved code can be used');
+    await p.click('button:has-text("Review and approve code")'); await p.waitForSelector('text=Code approved'); await shot('9-approved');
+    if (await p.locator('button:has-text("Use in this project")').isDisabled()) throw new Error('approved code cannot be used');
     if (errs.length) throw new Error('unexpected errors: ' + JSON.stringify(errs));
     console.log('plugin manager click-through: ok');
   } catch (e) { failed = e; console.error('FAIL', e.message); }
