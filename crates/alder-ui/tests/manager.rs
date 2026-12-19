@@ -107,6 +107,63 @@ fn reinstalling_the_same_version_is_refused_and_bad_packages_fail() {
     assert!(service::install(&ctx, "../../etc", Scope::User).is_err());
 }
 
+#[test]
+fn update_carries_overrides_and_remove_refuses_pinned_and_org() {
+    let (ctx, bytes, d) = setup("upd");
+    service::inspect(&ctx, "x", &bytes, "7777777777777777777777777777777a".into()).unwrap();
+    service::install(&ctx, "7777777777777777777777777777777a", Scope::Project).unwrap();
+    // A second version of the same plugin, made from the example with a new version number.
+    let src = d.join("v11");
+    copy_dir(&root().join("examples/plugins/example-spec"), &src);
+    let m = std::fs::read_to_string(src.join("plugin.toml")).unwrap();
+    std::fs::write(src.join("plugin.toml"), m.replacen("1.0.0", "1.1.0", 1)).unwrap();
+    let (pkg, _) = alder_plugin::package::pack(&src, &d, None).unwrap();
+    let b2 = std::fs::read(pkg).unwrap();
+    let t2 = "7777777777777777777777777777777b";
+    service::inspect(&ctx, "y", &b2, t2.into()).unwrap();
+    service::install(&ctx, t2, Scope::Project).unwrap();
+
+    let id = "com.example.str-001";
+    service::pin(&ctx, id, "1.0.0").unwrap();
+    service::set_param(&ctx, id, "n_pos", Some(4.2)).unwrap();
+    let e = service::remove(&ctx, Scope::Project, id, "1.0.0").unwrap_err();
+    assert!(e.contains("Stop using"), "{e}");
+    let s = service::summary(&ctx);
+    assert!(s
+        .plugins
+        .iter()
+        .any(|p| p.version == "1.0.0" && p.update.as_deref() == Some("1.1.0")));
+
+    let dropped = service::update(&ctx, id, "1.1.0").unwrap();
+    assert!(dropped.is_empty(), "{dropped:?}");
+    let s = service::summary(&ctx);
+    let p = s.plugins.iter().find(|p| p.version == "1.1.0").unwrap();
+    assert_eq!(p.used.state, "pinned");
+    assert_eq!(
+        p.parameters.iter().find(|q| q.id == "n_pos").unwrap().value,
+        Some(4.2)
+    );
+    service::remove(&ctx, Scope::Project, id, "1.0.0").unwrap();
+    assert_eq!(service::summary(&ctx).plugins.len(), 1);
+    assert!(service::remove(&ctx, Scope::Project, id, "1.0.0").is_err());
+    assert!(service::remove(&ctx, Scope::Organisation, id, "1.1.0")
+        .unwrap_err()
+        .contains("administrator"));
+    assert!(service::update(&ctx, id, "9.9.9").is_err());
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let dest = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
 fn request(port: u16, head: &str, body: &[u8]) -> String {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let h = format!(
