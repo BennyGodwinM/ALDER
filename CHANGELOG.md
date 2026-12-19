@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `alder mil-check`: record and check flutter, divergence, damping, aeroservoelastic margins and control-surface freeplay (MIL-A-8870C(AS) 3.1.1, 3.1.1.1, 3.2.1.1.4) and fatigue analysis/test lives (MIL-A-8866C(AS) 3.3.2) that you computed elsewhere. ALDER computes none of them. Exit 1 if any fails.
 - `--mil-class` lists the MIL-A-8861B(AS) 3.2.3 pull-out point `LF` (n = 2.0 at `speeds.vf_eas_ms`) for the record, not among the critical-case wing loads. Docs map the blanks of JSSG-2006 clauses (a template with no values of its own) to ALDER inputs.
 - `alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>`: MIL-A-8863C(AS) Table I design sinking speed (mean, sigma, skewness, P0, extreme value). Navy version; Pearson III by Wilson-Hilferty (estimate); joint envelope and drop-test geometry not computed.
 - Contract 0.20: optional `speeds.vg_eas_ms`. With `--mil-class` ALDER draws the MIL-A-8861B(AS) 3.5.1a gust of 66 ft/s at VG (points `VG+` and `VG-`) and says so; without it the result states that this gust is not drawn. The contracts session must publish 0.20.
