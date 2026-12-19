@@ -257,6 +257,9 @@ fn yaw_manoeuvre(
     assumptions.push(format!("25.351 yaw: rudder deflection is the stop or the designer's pilot-force-limited value; sideslip at equilibrium is {} rad per rad of rudder (designer's value); overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad ({}); no yaw velocity in the tail loads (as 25.351 allows); the airplane inertia reaction is applied by `alder fuselage`.", r.sideslip_per_deflection, if r.yaw_damping_ratio.is_some() { "from the given damping ratio" } else { "undamped, conservative" }, if r.cl_alpha_per_rad.is_some() { "given" } else { "Helmbold estimate" }));
 }
 
+/// Cases, assumptions and issues of [`yaw_mil`].
+pub type YawMil = (Vec<TailCase>, Vec<String>, Vec<Issue>);
+
 /// MIL-A-8861B(AS) 3.3.3 sideslip and yaw cases on the vertical tail (printed pages 16-17 of the Navy text, read from
 /// the page images). Reuses the 25.351 model of [`yaw_manoeuvre`]: `[rudder]` data, overswing factor from the damping
 /// ratio, zero bank and `n = 1` (3.3.3). ESTIMATE, not a time history: the 0.2 s control application is taken as
@@ -264,10 +267,7 @@ fn yaw_manoeuvre(
 /// for the take-off and landing speeds, which the contract does not hold); 3.3.3.3 high-speed rudder kick (180 lb, VC);
 /// 3.3.3.4 reversed rudder (180 lb, VC, only when `reversed` = classes VF, VA, VT). The 180 lb deflection is
 /// `deflection_vc_deg` (a 200 lb value, so slightly high) or the stop. Engine-out (3.3.3.5, 3.3.3.6) is not modelled.
-pub fn yaw_mil(
-    c: &Contract,
-    reversed: bool,
-) -> Result<(Vec<TailCase>, Vec<String>, Vec<Issue>), Vec<Issue>> {
+pub fn yaw_mil(c: &Contract, reversed: bool) -> Result<YawMil, Vec<Issue>> {
     use crate::tail::helmbold_slope;
     let err = |path: &str, m: &str, a: &str| {
         vec![Issue {
