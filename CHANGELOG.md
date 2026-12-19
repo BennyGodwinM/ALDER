@@ -9,6 +9,7 @@ under **Unreleased**.
 
 ### Added
 - Technical report Section 11 "Dynamic gust response (25.341(a))": the modal strip model results of `alder gust` (critical flexible and rigid response per condition, speed point and quantity), written by `alder report` when the contract has `[[flexible]]` and `cert_basis = "far25"`; otherwise the section says it is not computed. FEA references, traceability and open items move to Sections 12 to 14.
+- `--mil-class` lists the MIL-A-8861B(AS) 3.2.3 pull-out point `LF` (n = 2.0 at `speeds.vf_eas_ms`) for the record, not among the critical-case wing loads. Docs map the blanks of JSSG-2006 clauses (a template with no values of its own) to ALDER inputs.
 - `alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>`: MIL-A-8863C(AS) Table I design sinking speed (mean, sigma, skewness, P0, extreme value). Navy version; Pearson III by Wilson-Hilferty (estimate); joint envelope and drop-test geometry not computed.
 - Contract 0.20: optional `speeds.vg_eas_ms`. With `--mil-class` ALDER draws the MIL-A-8861B(AS) 3.5.1a gust of 66 ft/s at VG (points `VG+` and `VG-`) and says so; without it the result states that this gust is not drawn. The contracts session must publish 0.20.
 - `--mil-basic-kg <kg>` with `--mil-class`: the constant n.W rule of MIL-A-8861B(AS) 3.1.1 per loading condition above the basic flight design gross weight, floored at the Table I maximum-design-gross-weight values. `vn_user::compute_with` takes per-condition limits.

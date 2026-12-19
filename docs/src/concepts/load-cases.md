@@ -574,3 +574,24 @@ landing uses a Pearson Type III with skewness 0.5, which ALDER approximates by W
 read as a one-sided exceedance probability, which is an interpretation. Not done: the joint envelope of eight variables
 at constant joint probability PT, the drop-test geometry, and the carrier arresting cases. Use the speed in your own
 drop-test value for `alder ground --n-inertia`.
+
+### JSSG-2006 and how its blanks map to ALDER inputs
+
+JSSG-2006 (Aircraft Structures, 1998) is a template: its requirement text has blanks that the procuring activity fills
+for each program, so it holds almost no numbers of its own. ALDER therefore does not hard-code JSSG values. You supply
+what the program specification says, and ALDER labels the results `user-defined` (or with the MIL-A-8861B(AS) clause
+when you use `--mil-class`). The clauses that carry inputs, and where they go:
+
+| JSSG-2006 clause | Content, filled per program | ALDER input |
+| --- | --- | --- |
+| 3.2.5.4, 3.2.5.5 | Basic flight design gross weight, maximum flight weight | `[[mass.conditions]]` / `--mil-basic-kg` |
+| 3.2.7.4 | Maneuver speed VA | `speeds.va_eas_ms` |
+| 3.2.7.5 | Take-off, approach, landing limit speed VLF | `speeds.vf_eas_ms` |
+| 3.2.7.9 | Gust limit speed VG | `speeds.vg_eas_ms` (contract 0.20) |
+| 3.2.9.1, 3.2.9.2 | Maximum and minimum load factors at basic and maximum weight | `--n-pos`, `--n-neg`, `--n-vd-neg`, or `--mil-class` |
+| 3.2.9.3, 3.2.9.4 | Take-off, approach, landing and high-drag load factors | not modelled (flap and drag-device airloads) |
+| 3.2.12 | Factors of uncertainty for ultimate loads | `structure.ultimate_factor` (default 1.5) |
+| 3.2.14.7 | Design damage tolerance spectrum | not modelled (see MIL-A-8866C, record only) |
+
+Citing a JSSG clause in a report means "the program specification filled this clause with the value shown"; it does not
+mean ALDER checked the value against JSSG, because JSSG has none.
