@@ -1,0 +1,181 @@
+//! MIL-A-8861B(AS) symmetric flight limits (preset for the user-defined V-n envelope).
+//!
+//! Source: MIL-A-8861B(AS), 7 February 1986 (Navy version, Distribution A), clause 3.1.1 Table I
+//! and clause 3.5.1. Table I values were read from the page image, not from OCR text. This is the
+//! **Navy (AS) version**: the USAF MIL-A-8861 text and MIL-A-8860/8862/8864/8865/8867 are not
+//! held yet. Add them as further `MilSource` variants when supplied.
+//!
+//! Speed mapping (assumption, stated in every result): Table I `VH` (maximum level-flight speed)
+//! is taken as the contract's VC and `VL` (limit speed) as VD. The negative limit factor holds to
+//! VC and runs linearly to its value at VD, which is the shape `vn_user` draws.
+//! Weights: the limits are those of the basic flight design gross weight (clause 3.1.1). The
+//! constant n.W rule for heavier weights is available as [`n_at_weight`] but is not applied to
+//! the loading conditions yet.
+
+use crate::vn_user::UserLimits;
+
+pub const SOURCE: &str = "MIL-A-8861B(AS) (Navy version)";
+pub const CLAUSE_SET: &str = "MIL-A-8861B(AS) 3.1.1 Table I, 3.5.1 (Navy version)";
+
+/// Class of airplane (Table I column 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MilClass {
+    /// Attack and fighter (VA, VF).
+    Vf,
+    /// Trainer (VT).
+    Vt,
+    /// Observation (VO).
+    Vo,
+    /// Utility (VU).
+    Vu,
+    /// Antisubmarine (VS).
+    Vs,
+    /// Weather, reconnaissance, patrol (VW, VR, VP).
+    Vp,
+}
+
+/// One row of Table I.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TableIRow {
+    /// Max positive, basic flight design gross weight (col. 2).
+    pub n_max_basic: f64,
+    /// Min at VH, basic weight (col. 3).
+    pub n_min_vh_basic: f64,
+    /// Min at VL, all gross weights (col. 4).
+    pub n_min_vl: f64,
+    /// Max positive at maximum design gross weight (col. 5).
+    pub n_max_mdgw: f64,
+    /// Min at VH, maximum design gross weight (col. 6).
+    pub n_min_vh_mdgw: f64,
+    /// Time for abrupt control displacement, s (col. 8).
+    pub t1_s: f64,
+}
+
+impl MilClass {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "vf" | "va" => Some(Self::Vf),
+            "vt" => Some(Self::Vt),
+            "vo" => Some(Self::Vo),
+            "vu" => Some(Self::Vu),
+            "vs" => Some(Self::Vs),
+            "vw" | "vr" | "vp" => Some(Self::Vp),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Vf => "VF/VA",
+            Self::Vt => "VT",
+            Self::Vo => "VO",
+            Self::Vu => "VU",
+            Self::Vs => "VS",
+            Self::Vp => "VW/VR/VP",
+        }
+    }
+    /// MIL-A-8861B(AS) Table I (digitised from the page image).
+    pub fn table_i(self) -> TableIRow {
+        let r = |a, b, c, d, e, t| TableIRow {
+            n_max_basic: a,
+            n_min_vh_basic: b,
+            n_min_vl: c,
+            n_max_mdgw: d,
+            n_min_vh_mdgw: e,
+            t1_s: t,
+        };
+        match self {
+            Self::Vf => r(7.5, -3.0, -1.0, 5.5, -2.0, 0.2),
+            Self::Vt => r(7.5, -3.0, -1.0, 4.0, -2.0, 0.2),
+            Self::Vo => r(6.0, -3.0, 0.0, 3.0, -1.0, 0.3),
+            Self::Vu => r(4.0, -2.0, 0.0, 2.5, -1.0, 0.3),
+            Self::Vs => r(3.5, -1.0, 0.0, 2.5, 0.0, 0.4),
+            Self::Vp => r(3.0, -1.0, 0.0, 2.5, 0.0, 0.4),
+        }
+    }
+}
+
+/// Limits at the basic flight design gross weight, with the 3.5.1 gust velocities
+/// (50 ft/s at VH, 25 ft/s at VL).
+pub fn limits(class: MilClass) -> UserLimits {
+    let t = class.table_i();
+    UserLimits {
+        n_pos: t.n_max_basic,
+        n_neg: t.n_min_vh_basic,
+        n_vd_neg: t.n_min_vl,
+        ude_vc_fps: Some(50.0),
+        ude_vd_fps: Some(25.0),
+    }
+}
+
+/// Positive and negative limit factor (at VH) at gross weight `w` (clause 3.1.1): up to the basic
+/// flight design gross weight `w_basic` the basic values hold; above it n.W is constant, but not
+/// below the maximum-design-gross-weight value of Table I.
+pub fn n_at_weight(class: MilClass, w_basic: f64, w: f64) -> (f64, f64) {
+    let t = class.table_i();
+    if w <= w_basic {
+        return (t.n_max_basic, t.n_min_vh_basic);
+    }
+    let k = w_basic / w;
+    (
+        (t.n_max_basic * k).max(t.n_max_mdgw),
+        (t.n_min_vh_basic * k).min(t.n_min_vh_mdgw),
+    )
+}
+
+/// Relabel a user-defined V-n result as MIL-A-8861B(AS) and add the assumptions.
+pub fn label(r: &mut crate::vn::VnResult, class: MilClass) {
+    r.clause_set = format!("{CLAUSE_SET}, class {}", class.name());
+    for d in &mut r.diagrams {
+        for p in &mut d.points {
+            p.clause = if matches!(p.kind, crate::vn::PointKind::Gust) {
+                format!("{SOURCE} 3.5.1")
+            } else {
+                format!("{SOURCE} 3.1.1 Table I")
+            };
+        }
+    }
+    r.assumptions
+        .retain(|a| !a.starts_with("Limit load factors, VC"));
+    r.assumptions.extend([
+        format!("Limit load factors are Table I of {SOURCE} for class {} at the basic flight design gross weight; the constant n.W rule above it (3.1.1) is not applied to the loading conditions.", class.name()),
+        "Table I speeds are mapped to the contract: VH (max level-flight speed) = VC, VL (limit speed) = VD.".into(),
+        "Gust velocities 50 ft/s at VH and 25 ft/s at VL (3.5.1 b, c). The 66 ft/s gust at VG (3.5.1 a) and the 50 ft/s landing-approach gust (3.5.1 d) are not represented because the contract has no VG; check them separately.".into(),
+        "Gust factor Kw (Figure 4) is taken as 1.0, conservative; no alleviation.".into(),
+        "Source is the Navy (AS) version; the USAF MIL-A-8861 text and MIL-A-8860/8862/8864/8865/8867 are not yet applied.".into(),
+    ]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_rows() {
+        let f = MilClass::Vf.table_i();
+        assert_eq!(
+            (f.n_max_basic, f.n_min_vh_basic, f.n_min_vl),
+            (7.5, -3.0, -1.0)
+        );
+        let p = MilClass::parse("VR").unwrap().table_i();
+        assert_eq!((p.n_max_basic, p.n_max_mdgw, p.t1_s), (3.0, 2.5, 0.4));
+        assert!(MilClass::parse("xx").is_none());
+    }
+
+    #[test]
+    fn constant_nw_above_basic() {
+        // Class VF at 1.2 x basic weight: 7.5 / 1.2 = 6.25 (above 5.5 floor).
+        let (p, n) = n_at_weight(MilClass::Vf, 10_000.0, 12_000.0);
+        assert!((p - 6.25).abs() < 1e-12 && (n + 2.5).abs() < 1e-12);
+        // At twice the weight the floor of Table I governs.
+        let (p, n) = n_at_weight(MilClass::Vf, 10_000.0, 20_000.0);
+        assert_eq!((p, n), (5.5, -2.0));
+        assert_eq!(n_at_weight(MilClass::Vf, 10_000.0, 9_000.0), (7.5, -3.0));
+    }
+
+    #[test]
+    fn limits_carry_gust() {
+        let l = limits(MilClass::Vo);
+        assert_eq!((l.n_pos, l.n_neg, l.n_vd_neg), (6.0, -3.0, 0.0));
+        assert_eq!((l.ude_vc_fps, l.ude_vd_fps), (Some(50.0), Some(25.0)));
+    }
+}

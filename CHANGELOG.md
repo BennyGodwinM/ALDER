@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `--mil-class <VF|VT|VO|VU|VS|VP>` for `alder vn`, `loads` and the spanwise commands: MIL-A-8861B(AS) Table I limit load factors and 3.5.1 gust velocities as a labelled preset on `cert_basis = "none"` contracts (Navy version, stated assumptions: VH=VC, VL=VD, Kw=1, basic design weight). Guide: concepts/load-cases.md.
 - `alder ui` Spanwise screen: projects with `cert_basis = "none"` now draw charts from the limit load factors entered on Load cases (the same stored limits as V-n); until then the screen links to Load cases instead of showing an error.
 - `alder ui` Spanwise screen: wing shear, bending moment and torque along the semi-span for the critical cases (the numbers of `alder loads`, from `GET /api/spanwise`), with Shear/Bending/Torque tabs, a case selector (default: governing case), an envelope toggle, engine and gear markers, the root component breakdown, the critical-case table, and explicit loading, error and empty states. The aero source is labelled (Schrenk estimate or imported sectional loads). Charts use the shared `ALDER.chart` helpers. Guide page: ui/spanwise.md.
 - `alder ui`: shared inline-SVG chart helpers (`ALDER.chart` in `assets/chart.js`: axes, nice ticks, lines, areas, selectable points, theme colours, PNG export) for the V-n and spanwise screens.

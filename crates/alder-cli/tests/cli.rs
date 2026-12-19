@@ -196,3 +196,28 @@ fn import_stokesfoam_adds_sectional_loads_and_result_validates() {
         .unwrap();
     assert_eq!(bad.status.code(), Some(1));
 }
+
+#[test]
+fn mil_class_labels_points_with_the_clause() {
+    let text = std::fs::read_to_string(EXAMPLE)
+        .unwrap()
+        .replace("cert_basis = \"far23\"", "cert_basis = \"none\"")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let path = std::env::temp_dir().join("alder-test-mil.toml");
+    std::fs::write(&path, text).unwrap();
+    let o = alder()
+        .args(["vn", path.to_str().unwrap(), "--mil-class", "VO"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(out.contains("MIL-A-8861B(AS)") && out.contains("Table I") && out.contains("6.000"));
+    let bad = alder()
+        .args(["vn", path.to_str().unwrap(), "--mil-class", "XX"])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+}

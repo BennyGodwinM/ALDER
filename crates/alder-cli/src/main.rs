@@ -11,6 +11,7 @@ const USAGE: &str = "Usage:
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
     cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
+    or --mil-class <VF|VT|VO|VU|VS|VP>   (MIL-A-8861B(AS) Table I limits, Navy version)
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing box stresses and margins of safety from the critical-case loads; needs [wing_box])
   alder tail <contract.toml|.json> [--json <out.json>]
@@ -130,6 +131,39 @@ fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
 /// Pull the user-defined limit flags out of `args`: returns the remaining arguments and the limits
 /// (present when `--n-pos` and `--n-neg` are given). For `cert_basis = "none"` contracts.
 fn extract_limits(args: &[String]) -> (Vec<String>, Option<alder_core::vn_user::UserLimits>) {
+    let (rest, lim, _) = extract_limits_mil(args);
+    (rest, lim)
+}
+
+static MIL_CLASS: std::sync::OnceLock<alder_core::milspec::MilClass> = std::sync::OnceLock::new();
+
+/// Like [`extract_limits`], plus `--mil-class <VF|VT|VO|VU|VS|VP>`: MIL-A-8861B(AS) Table I limits.
+fn extract_limits_mil(
+    args: &[String],
+) -> (
+    Vec<String>,
+    Option<alder_core::vn_user::UserLimits>,
+    Option<alder_core::milspec::MilClass>,
+) {
+    let mut mil = None;
+    let mut filtered = Vec::new();
+    let mut k = 0;
+    while k < args.len() {
+        if args[k] == "--mil-class" {
+            let v = args.get(k + 1).map(|s| s.as_str()).unwrap_or("");
+            mil = Some(alder_core::milspec::MilClass::parse(v).unwrap_or_else(|| {
+                usage_error("--mil-class needs one of VF, VA, VT, VO, VU, VS, VW, VR, VP")
+            }));
+            k += 2;
+        } else {
+            filtered.push(args[k].clone());
+            k += 1;
+        }
+    }
+    if let Some(c) = mil {
+        let _ = MIL_CLASS.set(c);
+    }
+    let args = &filtered[..];
     let mut rest = Vec::new();
     let (mut n_pos, mut n_neg, mut n_e, mut u_c, mut u_d) = (None, None, 0.0, None, None);
     let mut i = 0;
@@ -166,7 +200,10 @@ fn extract_limits(args: &[String]) -> (Vec<String>, Option<alder_core::vn_user::
         }),
         _ => None,
     };
-    (rest, lim)
+    match (mil, lim) {
+        (Some(c), None) => (rest, Some(alder_core::milspec::limits(c)), mil),
+        (m, l) => (rest, l, m),
+    }
 }
 
 /// V-n for a contract: Part 23 or 25 by `cert_basis`, the user-defined limits for `none`, or the
@@ -180,7 +217,13 @@ fn compute_vn(
         (alder_core::contract::CertBasis::Plugin, _) => {
             alder_plugin::runtime::compute_vn(c, std::path::Path::new(contract_path))
         }
-        (alder_core::contract::CertBasis::None, Some(l)) => alder_core::vn_user::compute(c, l),
+        (alder_core::contract::CertBasis::None, Some(l)) => {
+            let mut r = alder_core::vn_user::compute(c, l)?;
+            if let Some(mc) = MIL_CLASS.get() {
+                alder_core::milspec::label(&mut r, *mc);
+            }
+            Ok(r)
+        }
         (alder_core::contract::CertBasis::None, None) => Err(vec![alder_core::contract::Issue {
             severity: alder_core::contract::Severity::Error,
             path: "aircraft.cert_basis".into(),
