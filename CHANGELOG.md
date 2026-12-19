@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `alder yaw <contract> --mil-class <class>`: MIL-A-8861B(AS) 3.3.3 vertical-tail cases (steady sideslip, low- and high-speed rudder kick, reversed rudder for VF/VA/VT) from the 25.351 rudder model, n = 1, sudden control. ESTIMATE; take-off/landing speeds and engine failure (3.3.3.5, 3.3.3.6) not modelled. Needs `[rudder]`, `va_eas_ms`.
 - `alder roll --mil-class <class>`: MIL-A-8861B(AS) 3.3.1 rolling cases (steady-roll strip model shared with 25.349(a)) at VA, VC and VD with full lateral control, roll rate capped at 270 deg/s, load factors 0.8 and 1.0 times the positive limit (3.3.1.1), 1.0 (3.3.1.2) and -1.0 for classes VF, VA and VT. Needs `[aileron]`. Rolling acceleration and yaw not modelled; stated in the output.
 - `alder mil-check`: record and check flutter, divergence, damping, aeroservoelastic margins and control-surface freeplay (MIL-A-8870C(AS) 3.1.1, 3.1.1.1, 3.2.1.1.4) and fatigue analysis/test lives (MIL-A-8866C(AS) 3.3.2) that you computed elsewhere. ALDER computes none of them. Exit 1 if any fails.
 - `--mil-class` lists the MIL-A-8861B(AS) 3.2.3 pull-out point `LF` (n = 2.0 at `speeds.vf_eas_ms`) for the record, not among the critical-case wing loads. Docs map the blanks of JSSG-2006 clauses (a template with no values of its own) to ALDER inputs.
@@ -54,9 +55,10 @@ under **Unreleased**.
 - Contracts and requirements file refreshed (2026-12-18): CR-06 complete (0.19.0 published), AL-18 (`alder ui`) and AL-19 (schema reading rule) added, AL-11 and AL-09 notes updated (docs only).
 - `alder fea --format csv` (and `all`) writes `alder_fea_loads.csv`: the nodal loads as a table, one row per node per load set, checked and round-tripped like the deck formats. Also a target on the Report & FEA screen.
 - Technical report Section 11 "Dynamic gust response (25.341(a))": the modal strip model results of `alder gust` (critical flexible and rigid response per condition, speed point and quantity), written by `alder report` when the contract has `[[flexible]]` and `cert_basis = "far25"`; otherwise the section says it is not computed. FEA references, traceability and open items move to Sections 12 to 14.
-- `scripts/verify_calculix.py` also runs the Abaqus `--check-model` deck in CalculiX and compares the tip deflection with the closed form; the optional `FEA solvers` workflow runs it. It checks loads, signs and keywords, not that Abaqus accepts the file.
+- Plugin manager: "Use version X in this project" switches a pinned plugin to another installed version and keeps parameter overrides that the new version still allows; "Remove this version" deletes an installed plugin folder (refused while the project uses it, and for the organisation folder). New routes `/api/update` and `/api/remove`.
 
 ### Changed
+- `scripts/verify_calculix.py` also runs the Abaqus `--check-model` deck in CalculiX and compares the tip deflection with the closed form; the optional `FEA solvers` workflow runs it. It checks loads, signs and keywords, not that Abaqus accepts the file.
 - User guide and README describe what is implemented today (they said the CLI only printed its version), add a first-run section and the FEA export page, which was missing from the guide contents.
 - Technical report (HTML and PDF) uses the AVIDES Paper palette: ink #11151b, accent #1f5fd6, hairline #d8dee7, with Inter first in the HTML font stack. Content is unchanged.
 - User guide and roadmap page restyled to match AVIDES: OLED black dark theme (now the default), Paper light theme, one blue accent, Inter and JetBrains Mono, hairline borders. Colours follow the AVIDES design system tokens.

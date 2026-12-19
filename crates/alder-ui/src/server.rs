@@ -411,6 +411,18 @@ impl App {
                 service::unpin(&self.ctx(), &s(&j()?, "id")?)?;
                 Ok(json!({}))
             }
+            "/api/remove" => {
+                let v = j()?;
+                let scope = Scope::parse(&s(&v, "scope")?)
+                    .ok_or("Unknown plugin folder. Reload the page and try again.")?;
+                service::remove(&self.ctx(), scope, &s(&v, "id")?, &s(&v, "version")?)?;
+                Ok(json!({}))
+            }
+            "/api/update" => {
+                let v = j()?;
+                let dropped = service::update(&self.ctx(), &s(&v, "id")?, &s(&v, "version")?)?;
+                Ok(json!({"dropped": dropped}))
+            }
             "/api/param" => {
                 let v = j()?;
                 let val = match v.get("value") {

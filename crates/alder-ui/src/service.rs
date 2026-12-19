@@ -741,3 +741,74 @@ pub fn set_param(ctx: &Ctx, id: &str, param: &str, value: Option<f64>) -> Result
     }
     save_contract(&path, &doc)
 }
+
+/// Remove an installed plugin folder. Refused for the organisation folder (its administrator owns
+/// it) and for a version the project still pins, so a contract never points at a missing plugin.
+pub fn remove(ctx: &Ctx, scope: Scope, id: &str, version: &str) -> Result<(), String> {
+    if scope == Scope::Organisation {
+        return Err(
+            "This plugin is in your organisation's folder. Ask the administrator to remove it."
+                .into(),
+        );
+    }
+    if let Ok(pins) = pins_of(ctx) {
+        if pins.get(id).is_some_and(|p| p.0 == version) {
+            return Err(format!(
+                "{id} {version} is used by this project. Choose \"Stop using in this project\" first, then remove it."
+            ));
+        }
+    }
+    let (_, root) = ctx
+        .roots()
+        .into_iter()
+        .find(|(s, _)| *s == scope)
+        .ok_or_else(|| "That plugin folder is not available.".to_string())?;
+    let rd = std::fs::read_dir(&root)
+        .map_err(|e| format!("cannot read '{}': {e}. Check the folder.", root.display()))?;
+    for sub in rd.flatten().map(|e| e.path()) {
+        if !sub.join("plugin.toml").is_file() {
+            continue;
+        }
+        let pl = load_dir(&sub);
+        if pl
+            .manifest
+            .as_ref()
+            .is_some_and(|m| m.plugin.id == id && m.plugin.version == version)
+        {
+            return std::fs::remove_dir_all(&sub).map_err(|e| {
+                format!(
+                    "cannot remove '{}': {e}. Close programs using it and try again.",
+                    sub.display()
+                )
+            });
+        }
+    }
+    Err(format!(
+        "plugin {id} {version} is not installed in that folder."
+    ))
+}
+
+/// Switch the project's pin of `id` to another installed version. Parameter overrides carry over
+/// where the new version has the parameter and the value is in its range; the names of the ones
+/// that could not carry over are returned.
+pub fn update(ctx: &Ctx, id: &str, version: &str) -> Result<Vec<String>, String> {
+    let old = pins_of(ctx)?.get(id).map(|p| p.2.clone()).ok_or_else(|| {
+        format!("{id} is not used by this project. Use it in this project first.")
+    })?;
+    let pl = find_installed(ctx, id, version)
+        .ok_or_else(|| format!("plugin {id} {version} is not installed. Install it first."))?;
+    pin(ctx, id, version)?;
+    let mut dropped = Vec::new();
+    for (name, v) in old {
+        let ok = pl
+            .parameters
+            .iter()
+            .any(|q| q.id == name && v >= q.range[0] && v <= q.range[1]);
+        if ok {
+            set_param(ctx, id, &name, Some(v))?;
+        } else {
+            dropped.push(name);
+        }
+    }
+    Ok(dropped)
+}
