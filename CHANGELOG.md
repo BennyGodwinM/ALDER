@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- `alder roll --mil-class <class>`: MIL-A-8861B(AS) 3.3.1 rolling cases (steady-roll strip model shared with 25.349(a)) at VA, VC and VD with full lateral control, roll rate capped at 270 deg/s, load factors 0.8 and 1.0 times the positive limit (3.3.1.1), 1.0 (3.3.1.2) and -1.0 for classes VF, VA and VT. Needs `[aileron]`. Rolling acceleration and yaw not modelled; stated in the output.
 - `alder mil-check`: record and check flutter, divergence, damping, aeroservoelastic margins and control-surface freeplay (MIL-A-8870C(AS) 3.1.1, 3.1.1.1, 3.2.1.1.4) and fatigue analysis/test lives (MIL-A-8866C(AS) 3.3.2) that you computed elsewhere. ALDER computes none of them. Exit 1 if any fails.
 - `--mil-class` lists the MIL-A-8861B(AS) 3.2.3 pull-out point `LF` (n = 2.0 at `speeds.vf_eas_ms`) for the record, not among the critical-case wing loads. Docs map the blanks of JSSG-2006 clauses (a template with no values of its own) to ALDER inputs.
 - `alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>`: MIL-A-8863C(AS) Table I design sinking speed (mean, sigma, skewness, P0, extreme value). Navy version; Pearson III by Wilson-Hilferty (estimate); joint envelope and drop-test geometry not computed.
