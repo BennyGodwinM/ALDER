@@ -18,9 +18,18 @@ fn field(s: &str) -> String {
     format!("{s:>16}")
 }
 
+/// Input-deck dialect. OptiStruct reads Nastran bulk data; the cards are the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dialect {
+    #[default]
+    Nastran,
+    OptiStruct,
+}
+
 /// Options for the Nastran writer.
 #[derive(Clone, Debug, Default)]
 pub struct NastranOptions {
+    pub dialect: Dialect,
     /// Also write case control, a beam stick, material and root constraint so the file runs on
     /// its own (a reaction check, not a structural model).
     pub check_model: bool,
@@ -28,14 +37,24 @@ pub struct NastranOptions {
 
 pub fn write(m: &NodalLoadModel, o: &NastranOptions) -> String {
     let mut t = String::new();
-    for l in header_lines(m, "Nastran bulk data, large-field format") {
+    let tool = match o.dialect {
+        Dialect::Nastran => "Nastran bulk data, large-field format",
+        Dialect::OptiStruct => {
+            "Altair OptiStruct input (Nastran bulk data format), large-field cards"
+        }
+    };
+    for l in header_lines(m, tool) {
         t.push_str(&format!("$ {l}\n"));
     }
     if o.check_model {
         t.push_str("ID ALDER,CHECK\nSOL 101\nCEND\nTITLE = ALDER nodal-load reaction check\n");
+        let spc_out = match o.dialect {
+            Dialect::Nastran => "SPCFORCE",
+            Dialect::OptiStruct => "SPCFORCES",
+        };
         for (i, s) in m.sets.iter().enumerate() {
             t.push_str(&format!(
-                "SUBCASE {}\n  LABEL = {}\n  SPC = 1\n  LOAD = {}\n  SPCFORCE = ALL\n",
+                "SUBCASE {}\n  LABEL = {}\n  SPC = 1\n  LOAD = {}\n  {spc_out} = ALL\n",
                 i + 1,
                 s.label,
                 s.id

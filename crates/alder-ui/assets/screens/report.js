@@ -74,7 +74,7 @@ function feaCard() {
   card.append(el("div", {class: "sub"}, "Target"), el("div", {class: "rf-chips", role: "group", "aria-label": "FEA targets"}, S.targets.map(t =>
     el("button", {class: "rf-chip", "aria-pressed": ui.targets.has(t.id) ? "true" : "false", title: t.verified ? "Checked in an open-source solver" : "Statically checked only; not run in this solver",
       onclick: () => { ui.targets.has(t.id) ? ui.targets.delete(t.id) : ui.targets.add(t.id); draw(); }}, t.label + (t.verified ? "" : " *")))));
-  if (S.targets.some(t => !t.verified)) card.append(el("div", {class: "sub", style: "margin:-6px 0 10px"}, "* The Abaqus and ANSYS decks are checked for static equivalence to the loads only; they were not run in Abaqus or ANSYS."));
+  if (S.targets.some(t => !t.verified)) card.append(el("div", {class: "sub", style: "margin:-6px 0 10px"}, "* The Abaqus, ANSYS and OptiStruct decks are checked for static equivalence to the loads only; they were not run in those solvers."));
   const part = el("select", {id: "rf-part", class: "rf-sel", onchange: e => { ui.part = e.target.value; draw(); }},
     S.parts.map(p => el("option", {value: p.id, selected: ui.part === p.id, disabled: !p.available}, p.label + (p.available ? "" : " (not available)"))));
   card.append(el("div", {class: "field"}, el("label", {for: "rf-part"}, "Part and reference node"), part));

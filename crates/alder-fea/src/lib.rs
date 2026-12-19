@@ -486,14 +486,16 @@ pub enum Format {
     CalculixInp,
     AbaqusInp,
     AnsysApdl,
+    OptiStructFem,
 }
 
 impl Format {
-    pub const ALL: [Format; 4] = [
+    pub const ALL: [Format; 5] = [
         Format::NastranBdf,
         Format::CalculixInp,
         Format::AbaqusInp,
         Format::AnsysApdl,
+        Format::OptiStructFem,
     ];
     /// Id used in the report (`FeaExport.format`).
     pub fn id(self) -> &'static str {
@@ -502,6 +504,7 @@ impl Format {
             Format::CalculixInp => "calculix_inp",
             Format::AbaqusInp => "abaqus_inp",
             Format::AnsysApdl => "ansys",
+            Format::OptiStructFem => "optistruct_fem",
         }
     }
     pub fn file_name(self) -> &'static str {
@@ -510,6 +513,7 @@ impl Format {
             Format::CalculixInp => "alder_fea_calculix.inp",
             Format::AbaqusInp => "alder_fea_abaqus.inp",
             Format::AnsysApdl => "alder_fea_ansys.mac",
+            Format::OptiStructFem => "alder_fea_optistruct.fem",
         }
     }
     pub fn parse(s: &str) -> Option<Format> {
@@ -518,6 +522,7 @@ impl Format {
             "calculix" | "ccx" | "calculix_inp" => Some(Format::CalculixInp),
             "abaqus" | "abaqus_inp" => Some(Format::AbaqusInp),
             "ansys" | "apdl" => Some(Format::AnsysApdl),
+            "optistruct" | "fem" | "optistruct_fem" => Some(Format::OptiStructFem),
             _ => None,
         }
     }
@@ -534,7 +539,20 @@ pub struct Written {
 /// Render one format to text.
 pub fn render(m: &NodalLoadModel, f: Format, check_model: bool) -> String {
     match f {
-        Format::NastranBdf => nastran::write(m, &nastran::NastranOptions { check_model }),
+        Format::NastranBdf => nastran::write(
+            m,
+            &nastran::NastranOptions {
+                check_model,
+                ..Default::default()
+            },
+        ),
+        Format::OptiStructFem => nastran::write(
+            m,
+            &nastran::NastranOptions {
+                check_model,
+                dialect: nastran::Dialect::OptiStruct,
+            },
+        ),
         Format::CalculixInp => inp::write(m, inp::Dialect::CalculiX, check_model),
         Format::AbaqusInp => inp::write(m, inp::Dialect::Abaqus, check_model),
         Format::AnsysApdl => ansys::write(m, check_model),

@@ -231,13 +231,14 @@ fn round_trip_catches_a_changed_value_or_a_lost_load() {
     let m = hand();
     for f in [
         Format::NastranBdf,
+        Format::OptiStructFem,
         Format::CalculixInp,
         Format::AbaqusInp,
         Format::AnsysApdl,
     ] {
         let t = render(&m, f, false);
         let (from, to) = match f {
-            Format::NastranBdf => ("1.000000000E+03", "1.100000000E+03"),
+            Format::NastranBdf | Format::OptiStructFem => ("1.000000000E+03", "1.100000000E+03"),
             Format::AnsysApdl => ("FZ,1.000000000e3", "FZ,1.100000000e3"),
             _ => ("3, 1.000000000e3", "3, 1.100000000e3"),
         };
@@ -245,7 +246,7 @@ fn round_trip_catches_a_changed_value_or_a_lost_load() {
         assert!(has(&p, "round trip"), "{f:?}: {p:?}");
         // Drop the Mx load line/card entirely.
         let dropped: String = match f {
-            Format::NastranBdf => {
+            Format::NastranBdf | Format::OptiStructFem => {
                 let ls: Vec<&str> = t.lines().collect();
                 let k = ls.iter().position(|l| l.starts_with("MOMENT*")).unwrap();
                 ls.iter()
@@ -406,4 +407,31 @@ fn ansys_syntax_defects_are_caught() {
         &c(&mutate(&t, "N,1002,", "N,1001,")),
         "duplicate node id"
     ));
+}
+
+#[test]
+fn optistruct_deck_is_the_nastran_cards_with_its_own_output_request() {
+    let m = hand();
+    let nas = render(&m, Format::NastranBdf, true);
+    let opt = render(&m, Format::OptiStructFem, true);
+    assert!(opt.contains("SPCFORCES = ALL") && !opt.contains("SPCFORCE = ALL"));
+    assert!(nas.contains("SPCFORCE = ALL"));
+    assert!(opt.contains("OptiStruct"));
+    // the same loads and nodes: strip comments and the output request and compare
+    let strip = |t: &str| -> Vec<String> {
+        t.lines()
+            .filter(|l| !l.starts_with('$') && !l.contains("SPCFORCE"))
+            .map(String::from)
+            .collect()
+    };
+    assert_eq!(strip(&nas), strip(&opt));
+    assert!(check(&m, Format::OptiStructFem, true, &opt).is_empty());
+    let inc = render(&m, Format::OptiStructFem, false);
+    assert!(!inc.contains("ENDDATA"));
+    assert!(check(&m, Format::OptiStructFem, false, &inc).is_empty());
+    assert_eq!(Format::parse("optistruct"), Some(Format::OptiStructFem));
+    assert_eq!(
+        Format::OptiStructFem.file_name(),
+        "alder_fea_optistruct.fem"
+    );
 }
