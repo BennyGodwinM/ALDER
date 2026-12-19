@@ -104,6 +104,7 @@ pub fn limits(class: MilClass) -> UserLimits {
         n_vd_neg: t.n_min_vl,
         ude_vc_fps: Some(50.0),
         ude_vd_fps: Some(25.0),
+        ude_vg_fps: Some(66.0),
     }
 }
 
@@ -134,7 +135,7 @@ pub fn limits_at_mass(class: MilClass, basic_kg: f64, mass_kg: f64) -> UserLimit
 }
 
 /// Relabel a user-defined V-n result as MIL-A-8861B(AS) and add the assumptions.
-pub fn label(r: &mut crate::vn::VnResult, class: MilClass, basic_kg: f64) {
+pub fn label(r: &mut crate::vn::VnResult, class: MilClass, basic_kg: f64, vg_given: bool) {
     r.clause_set = format!("{CLAUSE_SET}, class {}", class.name());
     for d in &mut r.diagrams {
         for p in &mut d.points {
@@ -150,7 +151,11 @@ pub fn label(r: &mut crate::vn::VnResult, class: MilClass, basic_kg: f64) {
     r.assumptions.extend([
         format!("Basic flight design gross weight is {basic_kg:.0} kg. Limit load factors are Table I of {SOURCE} for class {} at or below it; above the basic weight the constant n.W rule (3.1.1) applies per loading condition, with a floor at the maximum-design-gross-weight values.", class.name()),
         "Table I speeds are mapped to the contract: VH (max level-flight speed) = VC, VL (limit speed) = VD.".into(),
-        "Gust velocities 50 ft/s at VH and 25 ft/s at VL (3.5.1 b, c). The 66 ft/s gust at VG (3.5.1 a) and the 50 ft/s landing-approach gust (3.5.1 d) are not represented because the contract has no VG; check them separately.".into(),
+        if vg_given {
+            "Gust velocities 66 ft/s at VG (speeds.vg_eas_ms), 50 ft/s at VH and 25 ft/s at VL (3.5.1 a, b, c). The 50 ft/s landing-approach gust (3.5.1 d) is not drawn; check it separately.".into()
+        } else {
+            "Gust velocities 50 ft/s at VH and 25 ft/s at VL (3.5.1 b, c). The 66 ft/s gust at VG (3.5.1 a) is NOT drawn because speeds.vg_eas_ms is not set; set it. The 50 ft/s landing-approach gust (3.5.1 d) is not drawn either.".into()
+        },
         "Gust factor Kw (Figure 4) is taken as 1.0, conservative; no alleviation.".into(),
         "Source is the Navy (AS) version; the USAF MIL-A-8861 text and MIL-A-8860/8862/8864/8865/8867 are not yet applied.".into(),
     ]);
@@ -188,5 +193,6 @@ mod tests {
         let l = limits(MilClass::Vo);
         assert_eq!((l.n_pos, l.n_neg, l.n_vd_neg), (6.0, -3.0, 0.0));
         assert_eq!((l.ude_vc_fps, l.ude_vd_fps), (Some(50.0), Some(25.0)));
+        assert_eq!(l.ude_vg_fps, Some(66.0));
     }
 }

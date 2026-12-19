@@ -1341,6 +1341,14 @@
             "null"
           ]
         },
+        "vg_eas_ms": {
+          "description": "Speed for the maximum-intensity gust (MIL-A-8861B 3.5.1a \"VG\"). Only the military preset\nuses it; when absent that gust is not drawn and the result says so.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "vs0_eas_ms": {
           "format": "double",
           "type": [
@@ -1849,5 +1857,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.19"
+  "x-schema-version": "0.20"
 }

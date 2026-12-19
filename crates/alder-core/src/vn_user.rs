@@ -28,6 +28,8 @@ pub struct UserLimits {
     pub ude_vc_fps: Option<f64>,
     /// Derived gust velocity at VD (ft/s).
     pub ude_vd_fps: Option<f64>,
+    /// Derived gust velocity at `speeds.vg_eas_ms` (ft/s); needs that speed, else ignored.
+    pub ude_vg_fps: Option<f64>,
 }
 
 pub const CLAUSE_SET: &str = "user-defined limits (no regulation applied)";
@@ -111,12 +113,18 @@ pub fn compute_with(
             gust_load_factor_us(ws_psf, rho_sl, m_to_ft(cbar), a, ms_to_kt(v), ude).0
         };
         let mut up = vec![(0.0, 1.0)];
+        let vg = sp.vg_eas_ms.filter(|v| *v > 0.0 && *v <= sp.vd_eas_ms);
+        let vg_gust = lim.ude_vg_fps.zip(vg);
+        if let Some((u, v)) = vg_gust {
+            up.push((v, gust(v, u)));
+        }
         if let Some(u) = lim.ude_vc_fps {
             up.push((sp.vc_eas_ms, gust(sp.vc_eas_ms, u)));
         }
         if let Some(u) = lim.ude_vd_fps {
             up.push((sp.vd_eas_ms, gust(sp.vd_eas_ms, u)));
         }
+        up.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         let dn: Vec<(f64, f64)> = up.iter().map(|p| (p.0, 2.0 - p.1)).collect();
         let has_gust = up.len() > 1;
         let stall_pos = |v: f64| RHO0 * v * v * aero.cl_max_clean / (2.0 * ws_pa);
@@ -200,6 +208,17 @@ pub fn compute_with(
                 sp.vc_eas_ms,
                 2.0 - n,
                 "User-defined down-gust at VC",
+            );
+        }
+        if let Some((u, v)) = vg_gust {
+            let n = gust(v, u);
+            add("VG+", PointKind::Gust, v, n, "User-defined up-gust at VG");
+            add(
+                "VG-",
+                PointKind::Gust,
+                v,
+                2.0 - n,
+                "User-defined down-gust at VG",
             );
         }
         if let Some(u) = lim.ude_vd_fps {

@@ -250,3 +250,30 @@ fn mil_basic_weight_applies_constant_nw() {
     assert!(out.contains("[full load] 2000 kg"), "{out}");
     assert!(out.contains("  A") && out.contains("3.000"), "{out}");
 }
+
+#[test]
+fn mil_class_draws_the_vg_gust_when_vg_is_set() {
+    let text = std::fs::read_to_string(EXAMPLE)
+        .unwrap()
+        .replace("cert_basis = \"far23\"", "cert_basis = \"none\"")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .map(|l| {
+            if l.starts_with("vc_eas_ms") {
+                format!("vg_eas_ms = 70.0\n{l}")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let path = std::env::temp_dir().join("alder-test-mil-vg.toml");
+    std::fs::write(&path, text).unwrap();
+    let o = alder()
+        .args(["vn", path.to_str().unwrap(), "--mil-class", "VO"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(out.contains("VG+") && out.contains("VG-"), "{out}");
+}

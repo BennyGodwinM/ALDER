@@ -206,6 +206,7 @@ fn extract_limits_mil(
             n_vd_neg: n_e,
             ude_vc_fps: u_c,
             ude_vd_fps: u_d,
+            ude_vg_fps: None,
         }),
         _ => None,
     };
@@ -233,7 +234,7 @@ fn compute_vn(
                 let mut r = alder_core::vn_user::compute_with(c, l, &|m| {
                     alder_core::milspec::limits_at_mass(mc, basic, m)
                 })?;
-                alder_core::milspec::label(&mut r, mc, basic);
+                alder_core::milspec::label(&mut r, mc, basic, c.speeds.vg_eas_ms.is_some());
                 Ok(r)
             } else {
                 alder_core::vn_user::compute(c, l)
