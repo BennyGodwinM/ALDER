@@ -545,5 +545,19 @@ Specifications such as the MIL-A-8861 family take limit load factors and speeds 
 specification rather than from a formula, so ALDER takes them as input. The envelope uses the stall lines up to the
 limit load factors, flat to VD, the negative side held to VC and then linear to `--n-vd-neg` at VD; the optional gust
 lines use the rigid quasi-static formula. Every point is labelled `user-defined` and no regulation is cited: the
-result is not a compliance result, and ALDER says so. Clause-by-clause military requirements will be added once the
-source pages have been checked.
+result is not a compliance result, and ALDER says so.
+
+### MIL-A-8861B(AS) preset
+
+    alder vn aircraft.toml --mil-class VF
+
+`--mil-class <VF|VT|VO|VU|VS|VP>` fills the limits from Table I of MIL-A-8861B(AS) (clause 3.1.1, basic flight
+design gross weight) and the gust velocities of 3.5.1 (50 ft/s at VH, 25 ft/s at VL), and labels every point with the
+clause. The table values were checked against the page image. Read these limits:
+
+- This is the **Navy (AS) version**. The USAF text and MIL-A-8860, 8862, 8864, 8865 and 8867 are not applied yet.
+- VH is mapped to the contract's VC and VL to VD. The 66 ft/s gust at VG (3.5.1a) and the landing-approach gust
+  (3.5.1d) are not drawn; check them separately. Kw is taken as 1.0.
+- The constant n.W rule for weights above the basic design weight (3.1.1) is coded (`milspec::n_at_weight`) but not
+  yet applied to the loading conditions.
+- Explicit limits (`--n-pos` and so on) override the preset's numbers.
