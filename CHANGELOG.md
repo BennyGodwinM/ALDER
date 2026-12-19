@@ -56,6 +56,7 @@ under **Unreleased**.
 - Contracts and requirements file refreshed (2026-12-18): CR-06 complete (0.19.0 published), AL-18 (`alder ui`) and AL-19 (schema reading rule) added, AL-11 and AL-09 notes updated (docs only).
 - `alder fea --format csv` (and `all`) writes `alder_fea_loads.csv`: the nodal loads as a table, one row per node per load set, checked and round-tripped like the deck formats. Also a target on the Report & FEA screen.
 - Technical report Section 11 "Dynamic gust response (25.341(a))": the modal strip model results of `alder gust` (critical flexible and rigid response per condition, speed point and quantity), written by `alder report` when the contract has `[[flexible]]` and `cert_basis = "far25"`; otherwise the section says it is not computed. FEA references, traceability and open items move to Sections 12 to 14.
+- `alder turbulence --lateral`: continuous lateral turbulence of 25.341(b) on the lateral gust model (fin and wing root loads, lateral load factor, yaw and roll acceleration) at VB, VC, CD and VD. `--json` gains a `turbulence` list. Preliminary, not a means of compliance.
 - Plugin manager: "Use version X in this project" switches a pinned plugin to another installed version and keeps parameter overrides that the new version still allows; "Remove this version" deletes an installed plugin folder (refused while the project uses it, and for the organisation folder). New routes `/api/update` and `/api/remove`.
 
 ### Changed

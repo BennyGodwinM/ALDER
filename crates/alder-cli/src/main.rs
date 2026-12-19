@@ -17,7 +17,7 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
-  alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
+  alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
   alder gust <contract.toml|.json> [--quasi-steady] [--lateral [--multi-axis]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination)
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
@@ -1015,6 +1015,61 @@ fn flaps_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn turbulence_lateral_cmd(
+    contract: &alder_core::contract::Contract,
+    quasi_steady: bool,
+    json_out: Option<String>,
+) -> i32 {
+    let r = match alder_core::gustlat::compute_turbulence(contract, !quasi_steady) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!("{}", r.clause_set);
+    println!("Lateral continuous turbulence, 25.341(b): von Karman spectrum, sway, yaw and roll model ({}); P = P_1g +/- U_sigma A_bar", if r.unsteady { "indicial unsteady lift, gust delay" } else { "quasi-steady lift" });
+    let mut last = String::new();
+    for d in &r.turbulence {
+        if d.condition != last {
+            println!("\n[{}] {:.0} kg (increments over level flight; the opposite sign is the mirror image)", d.condition, d.mass_kg);
+            println!("  pt  V_EAS  quantity        alt m  Fg     U_sigma ft/s  A_bar per ft/s   limit increment");
+            last = d.condition.clone();
+        }
+        for ch in &d.channels {
+            println!(
+                "  {:<3} {:>5.1}  {:<14} {:>6.0} {:>6.3} {:>9.2} {:>16.4e} {:>16.4e} {}",
+                d.label,
+                d.v_eas_ms,
+                ch.name,
+                ch.altitude_m,
+                ch.fg,
+                ch.u_sigma_fps,
+                ch.a_bar,
+                ch.limit_increment,
+                ch.unit
+            );
+        }
+    }
+    println!();
+    for a in &r.assumptions {
+        println!("note: {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = std::fs::write(&out, alder_core::gustlat::to_json(&r)) {
+            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn turbulence_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("turbulence needs a contract file")
@@ -1023,6 +1078,7 @@ fn turbulence_cmd(args: &[String]) -> i32 {
     let mut discrete = false;
     let mut quasi_steady = false;
     let mut correlated = false;
+    let mut lateral = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -1034,6 +1090,7 @@ fn turbulence_cmd(args: &[String]) -> i32 {
                 );
                 i += 1;
             }
+            "--lateral" => lateral = true,
             "--discrete" => discrete = true,
             "--quasi-steady" => quasi_steady = true,
             "--correlated" => correlated = true,
@@ -1054,6 +1111,9 @@ fn turbulence_cmd(args: &[String]) -> i32 {
     if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
         eprintln!("Error: alder turbulence applies to cert_basis = \"far25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" in the contract.");
         return 1;
+    }
+    if lateral {
+        return turbulence_lateral_cmd(&contract, quasi_steady, json_out);
     }
     let r = match alder_core::turbulence::compute(&contract, discrete, !quasi_steady) {
         Ok(r) => r,

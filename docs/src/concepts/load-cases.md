@@ -224,6 +224,15 @@ quadrature of that filter to 0.2 %. **Same limits as the discrete gust** (the un
 tail, pitch, lateral turbulence or system non-linearities (25.341(b)(4), (5)), so it is not a 25.341(b)
 means of compliance.
 
+**Lateral turbulence.** `alder turbulence <contract> --lateral` applies the same spectrum and `U_sigma`
+(VB, VC, CD, VD; sea level, design altitude, Zmo) to the lateral model of `alder gust --lateral`
+(sway, yaw and roll, the vertical tail and the wing with the dihedral effect, antisymmetric modes when
+the contract has them) and gives the limit increment `U_sigma A_bar` of the lateral load factor, yaw and
+roll acceleration, the fin shear, bending and torque and the wing root shear and bending. The rule gives
+one spectrum and no separate transverse form, so the same one is used; the run does not compute the
+discrete lateral rows. Check: the fin shear `A_bar` is a fraction of, and below, the steady gain of the
+fin lift to a side gust. Not independently verified; the limits of the lateral gust model apply.
+
 ### What is not covered yet
 
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The

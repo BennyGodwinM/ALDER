@@ -414,8 +414,36 @@ pub struct MultiAxisRow {
     pub combined: f64,
 }
 
+/// Continuous lateral turbulence of one load quantity at one speed point (25.341(b)): the governing altitude.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LatTurbChannel {
+    pub name: &'static str,
+    pub unit: &'static str,
+    pub altitude_m: f64,
+    pub fg: f64,
+    /// Limit turbulence intensity (ft/s TAS).
+    pub u_sigma_fps: f64,
+    /// RMS ratio of the load to the turbulence velocity (unit per ft/s).
+    pub a_bar: f64,
+    /// `U_sigma A_bar`: the limit increment, positive and negative.
+    pub limit_increment: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LatTurbRow {
+    pub condition: String,
+    pub mass_kg: f64,
+    pub modes_source: String,
+    /// "B", "C", "CD" (halfway between VC and VD) or "D".
+    pub label: String,
+    pub v_eas_ms: f64,
+    pub channels: Vec<LatTurbChannel>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LatResult {
+    /// Lateral continuous turbulence rows, only from [`compute_turbulence`].
+    pub turbulence: Vec<LatTurbRow>,
     pub multi_axis: Vec<MultiAxisRow>,
     pub clause_set: String,
     pub fg_sea_level: f64,
@@ -497,21 +525,33 @@ fn lat_modes<'a>(
 }
 
 pub fn compute(c: &Contract) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, true, false)
+    compute_with(c, true, false, false)
 }
 
 /// As [`compute`] with quasi-steady lift and no gust delay as the primary result.
 pub fn compute_quasi_steady(c: &Contract) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, false, false)
+    compute_with(c, false, false, false)
 }
 
 /// As [`compute`] (or the quasi-steady run) and with the multi-axis combination of the wing root loads of
 /// 25.341(c) added, which needs the vertical gust analysis of the same wing as well.
 pub fn compute_multi_axis(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, unsteady, true)
+    compute_with(c, unsteady, true, false)
 }
 
-fn compute_with(c: &Contract, unsteady: bool, multi_axis: bool) -> Result<LatResult, Vec<Issue>> {
+/// Continuous lateral turbulence of 25.341(b): `P = P_1g +/- U_sigma A_bar` on the lateral model, with
+/// the same von Karman spectrum and `U_sigma` as the vertical analysis of [`crate::turbulence`]. The
+/// discrete lateral gust rows are not computed in this mode.
+pub fn compute_turbulence(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    compute_with(c, unsteady, false, true)
+}
+
+fn compute_with(
+    c: &Contract,
+    unsteady: bool,
+    multi_axis: bool,
+    turb: bool,
+) -> Result<LatResult, Vec<Issue>> {
     let vn = crate::vn25::compute(c)?;
     let Some(fin) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) else {
         return Err(vec![err(
@@ -595,6 +635,7 @@ fn compute_with(c: &Contract, unsteady: bool, multi_axis: bool) -> Result<LatRes
     alts.dedup_by(|x, y| (*x - *y).abs() < 1.0);
     let conds = conditions(c);
     let mut rows = Vec::new();
+    let mut turb_rows: Vec<LatTurbRow> = Vec::new();
     let mut warned_mass = false;
     let mut warned_izz = false;
     let mut warned_ixx = false;
@@ -719,6 +760,62 @@ fn compute_with(c: &Contract, unsteady: bool, multi_axis: bool) -> Result<LatRes
                 .iter()
                 .find(|p| p.label == prefix && p.kind == PointKind::Gust)
         };
+        if turb {
+            let (vb, vc, vd) = (find("B+"), find("C+"), find("D+"));
+            let mid = match (vc, vd) {
+                (Some(c1), Some(d1)) => Some(0.5 * (c1.v_eas_ms + d1.v_eas_ms)),
+                _ => None,
+            };
+            for (label, v_eas) in [
+                ("B", vb.map(|p| p.v_eas_ms)),
+                ("C", vc.map(|p| p.v_eas_ms)),
+                ("CD", mid),
+                ("D", vd.map(|p| p.v_eas_ms)),
+            ] {
+                let Some(v_eas) = v_eas else { continue };
+                let mut best: Vec<Option<LatTurbChannel>> = Vec::new();
+                for &h in &alts {
+                    let iso = isa(h);
+                    let sigma = iso.density_kgm3 / crate::atmosphere::RHO0;
+                    let v_tas = v_eas / sigma.sqrt();
+                    let fg = fg_at(fg0, m_to_ft(h), zmo_ft);
+                    let u_sigma = crate::turbulence::u_sigma_ref_fps(m_to_ft(h))
+                        * fg
+                        * crate::turbulence::speed_factor(label);
+                    let model = build_model(&ap, iso.density_kgm3, v_tas, unsteady);
+                    let ab = crate::turbulence::a_bar(&model, v_tas);
+                    if best.is_empty() {
+                        best = vec![None; ab.len()];
+                    }
+                    for (i, slot) in best.iter_mut().enumerate() {
+                        let ch = LatTurbChannel {
+                            name: model.outputs[i].name,
+                            unit: model.outputs[i].unit,
+                            altitude_m: h,
+                            fg,
+                            u_sigma_fps: u_sigma,
+                            a_bar: ab[i],
+                            limit_increment: u_sigma * ab[i],
+                        };
+                        if slot
+                            .as_ref()
+                            .is_none_or(|b| ch.limit_increment > b.limit_increment)
+                        {
+                            *slot = Some(ch);
+                        }
+                    }
+                }
+                turb_rows.push(LatTurbRow {
+                    condition: cond.name.clone(),
+                    mass_kg: cond.mass_kg,
+                    modes_source: modes_source.clone(),
+                    label: label.into(),
+                    v_eas_ms: v_eas,
+                    channels: best.into_iter().flatten().collect(),
+                });
+            }
+            continue;
+        }
         for (label, prefix, scale) in [("B", "B+", 1.0), ("C", "C+", 1.0), ("D", "D+", 0.5)] {
             let Some(p) = find(prefix) else { continue };
             let mut best: Vec<Option<LatChannel>> = Vec::new();
@@ -757,7 +854,7 @@ fn compute_with(c: &Contract, unsteady: bool, multi_axis: bool) -> Result<LatRes
             });
         }
     }
-    if rows.is_empty() {
+    if rows.is_empty() && turb_rows.is_empty() {
         return Err(errors);
     }
     issues.extend(errors);
@@ -808,7 +905,11 @@ fn compute_with(c: &Contract, unsteady: bool, multi_axis: bool) -> Result<LatRes
         let wing_engines = c.propulsion.iter().any(|p| p.position_m[1].abs() >= 1.0);
         assumptions.push(format!("Multi-axis gust, 25.341(c) and AC 25.341-1 para 6.2.4.2: the separately tuned vertical and lateral limit increments of the wing root loads (the vertical one from `alder gust`'s model of the same wing, rigid or with the symmetric modes) are combined as 0.85 sqrt(L_V^2 + L_L^2) and added to the 1 g load. Each is taken at its own governing altitude and gradient, as the AC allows. 25.341(c) applies to the engine mounts, pylons and wing supporting structure of airplanes with wing-mounted engines; {}. The vertical gust of 25.341(a) is analysed separately and may govern, because 0.85 sqrt(L_V^2 + L_L^2) can be smaller than L_V. The round-the-clock gust of para 6.2.3 (a single gust at any angle, with the same gradient and start for both components) is not computed.", if wing_engines { "this contract has engines off the centreline" } else { "no engine is more than 1 m off the centreline in this contract, so the combination is shown for information" }));
     }
+    if turb {
+        assumptions.push("Continuous lateral turbulence, 25.341(b): A_bar = sqrt(integral |H|^2 Phi dOmega) of the lateral model (frozen turbulence, the fin and wing gust inputs delayed as for the discrete gust) with the von Karman spectrum, L = 2500 ft, and U_sigma = U_sigma_ref Fg of 25.341(b)(3) (the same as for vertical turbulence; the spectrum and intensity are those the rule gives, with no separate transverse form), half at VD, 0.75 at the point CD halfway between VC and VD. Evaluated at sea level, the design altitude and Zmo; the largest limit increment governs. Positive and negative loads are equal (linear model). The gust rows above (tuned discrete gust) are not part of this mode. Not independently verified; not a means of compliance.".into());
+    }
     Ok(LatResult {
+        turbulence: turb_rows,
         multi_axis: multi,
         clause_set: CLAUSE_SET.to_string(),
         fg_sea_level: fg0,
@@ -835,6 +936,16 @@ pub fn to_json(r: &LatResult) -> String {
             "quantity": m.quantity, "unit": m.unit, "vertical_limit_increment": m.vertical,
             "lateral_limit_increment": m.lateral, "combined_limit_increment": m.combined,
             "clause": "25.341(c), AC 25.341-1 6.2.4.2",
+        })).collect::<Vec<_>>(),
+        "turbulence": r.turbulence.iter().map(|d| json!({
+            "condition": d.condition, "mass_kg": d.mass_kg, "point": d.label,
+            "v_eas_ms": d.v_eas_ms, "modes_source": d.modes_source,
+            "clause": "25.341(b), lateral continuous turbulence",
+            "channels": d.channels.iter().map(|ch| json!({
+                "quantity": ch.name, "unit": ch.unit, "altitude_m": ch.altitude_m,
+                "fg": ch.fg, "u_sigma_fps": ch.u_sigma_fps, "a_bar": ch.a_bar,
+                "limit_increment": ch.limit_increment,
+            })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "rows": r.rows.iter().map(|d| json!({
             "condition": d.condition, "mass_kg": d.mass_kg, "izz_kgm2": d.izz_kgm2,

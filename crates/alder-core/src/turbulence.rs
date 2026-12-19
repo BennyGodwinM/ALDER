@@ -18,7 +18,7 @@
 //! `[[flexible]]`) at `omega = Omega V` with `V` the true airspeed, and is integrated by the
 //! trapezoid rule on a logarithmic grid refined around each elastic frequency. The model is
 //! quasi-steady and wing-only, so this is not a 25.341(b) means of compliance (no unsteady
-//! aerodynamics, no tail or pitch, no lateral turbulence, no system non-linearities (b)(4)/(5)).
+//! aerodynamics, no tail or pitch, no lateral turbulence here (see [`crate::gustlat::compute_turbulence`]), no system non-linearities (b)(4)/(5)).
 //! The correlated (equiprobable) load set of AC 25.341-1 (12/12/14) para 6.3.2.3 is also given:
 //! `rho_ij = integral Phi Re[h_i h_j*] dOmega / (A_i A_j)` and `P_Lj = P_1g +/- U_sigma rho_ij A_j`.
 //! The speeds are VB, VC, VD and the point halfway between VC and VD (`CD`), where

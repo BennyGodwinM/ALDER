@@ -130,3 +130,49 @@ fn antisymmetric_modes_are_left_out_of_the_vertical_gust_and_used_in_the_lateral
         |w| w.modes_source.contains("antisymmetric") && w.modes_source.contains("fin bending")
     ));
 }
+
+#[test]
+fn lateral_turbulence_has_b_c_cd_d_rows_and_a_bar_below_the_quasi_static_gain() {
+    let c = light();
+    let r = gustlat::compute_turbulence(&c, true).unwrap();
+    assert!(r.rows.is_empty());
+    let labels: Vec<&str> = r.turbulence.iter().map(|w| w.label.as_str()).collect();
+    assert_eq!(labels, ["B", "C", "CD", "D"]);
+    // U_sigma factors 1, 1, 0.75, 0.5 of the same altitude's reference value
+    let us = |l: &str| {
+        let row = r.turbulence.iter().find(|w| w.label == l).unwrap();
+        let ch = &row.channels[0];
+        ch.u_sigma_fps / alder_core::turbulence::u_sigma_ref_fps(ch.altitude_m / 0.3048) / ch.fg
+    };
+    assert!(
+        (us("B") - 1.0).abs() < 1e-9
+            && (us("CD") - 0.75).abs() < 1e-9
+            && (us("D") - 0.5).abs() < 1e-9
+    );
+    // The RMS fin shear per ft/s of turbulence cannot exceed the steady gain of the fin lift to a
+    // sustained side gust (rho V S a / 2 per m/s), and the von Karman filtering leaves a real fraction of it.
+    let fin = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == SurfaceKind::Vtail)
+        .unwrap();
+    let a_eff = helmbold_slope(fin.span_m * fin.span_m / fin.area_m2) * 0.95 * 0.85;
+    let row = r.turbulence.iter().find(|w| w.label == "C").unwrap();
+    let sh = row
+        .channels
+        .iter()
+        .find(|ch| ch.name == "fin_shear")
+        .unwrap();
+    assert_eq!(row.channels.len(), 8);
+    // F = rho V_tas S a w with rho V_tas = rho0 sqrt(sigma) V_eas
+    let sigma = alder_core::atmosphere::isa(sh.altitude_m).density_kgm3 / 1.225;
+    let gain = 0.5 * 1.225 * sigma.sqrt() * row.v_eas_ms * fin.area_m2 * a_eff * 0.3048;
+    let ratio = sh.a_bar / gain;
+    assert!(
+        ratio > 0.1 && ratio < 1.0,
+        "ratio {ratio}, a_bar {}, gain {gain}",
+        sh.a_bar
+    );
+    let j: serde_json::Value = serde_json::from_str(&gustlat::to_json(&r)).unwrap();
+    assert_eq!(j["turbulence"].as_array().unwrap().len(), 4);
+}
