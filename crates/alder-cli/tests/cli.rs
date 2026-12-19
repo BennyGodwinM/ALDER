@@ -457,3 +457,34 @@ fn mil_oei_lists_the_engine_out_cases() {
         assert!(out.contains(c), "{c}: {out}");
     }
 }
+
+#[test]
+fn mil_spin_gives_inertia_loads_and_says_airloads_are_open() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let text = std::fs::read_to_string(ex)
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"none\"")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let path = std::env::temp_dir().join("alder-test-mil-spin.toml");
+    std::fs::write(&path, text).unwrap();
+    let run = |class: &str| {
+        alder()
+            .args(["spin", path.to_str().unwrap(), "--mil-class", class])
+            .output()
+            .unwrap()
+    };
+    let o = run("VT");
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(
+        out.contains("INERTIA values only") && out.contains("airloads"),
+        "{out}"
+    );
+    assert!(!run("VP").status.success());
+}
