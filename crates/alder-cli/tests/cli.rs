@@ -395,3 +395,30 @@ fn mil_yaw_lists_the_3_3_3_cases() {
     }
     assert!(!run("VP").contains("3.3.3.4"));
 }
+
+#[test]
+fn mil_pitch_reports_the_three_shapes() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let mut text = std::fs::read_to_string(ex)
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"none\"")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text.push_str("\n[pitch_control]\nmax_deflection_deg = 20.0\ncm_delta_per_rad = 1.3\ncm_alpha_per_rad = -1.2\ncm_q_per_rad = -15.0\ncl_alpha_per_rad = 5.2\n");
+    let path = std::env::temp_dir().join("alder-test-mil-pitch.toml");
+    std::fs::write(&path, text).unwrap();
+    let o = alder()
+        .args(["pitch", path.to_str().unwrap(), "--mil-class", "VT"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    for sh in ["(a)", "(b)", "(c)", "ESTIMATE"] {
+        assert!(out.contains(sh), "{sh}: {out}");
+    }
+}
