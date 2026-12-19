@@ -6,6 +6,7 @@
 
 pub use alder_core::contract::{Issue, Severity};
 
+use crate::compute;
 use crate::expr::{self, Env, Scope, Ty, Val};
 use crate::load::Plugin;
 use crate::units::{parse_unit, Dim};
@@ -45,6 +46,10 @@ pub(crate) fn is_ident(s: &str) -> bool {
 }
 
 /// The name a factor has in expressions.
+pub fn compute_name(id: &str, out: &str) -> String {
+    format!("compute_{id}_{out}")
+}
+
 pub fn factor_name(id: &str) -> String {
     format!("factor_{id}")
 }
@@ -312,6 +317,89 @@ pub fn validate(pl: &Plugin) -> Vec<Issue> {
             );
         }
     }
+    // Tier 3 compute modules: their outputs are visible to expressions as `compute_<id>_<out>`.
+    unique(
+        &mut v,
+        "compute",
+        pl.compute.iter().map(|(d, _)| d.id.as_str()),
+    );
+    for (d, wasm) in &pl.compute {
+        let at = format!("compute.{}", d.id);
+        if !is_ident(&d.id) {
+            v.err(
+                &at,
+                "a compute id is used in the names compute_<id>_<output>, so it may only use lower-case letters, digits and '_', starting with a letter",
+                "Rename it, e.g. gust_alleviation.",
+            );
+            continue;
+        }
+        need_clause(&mut v, "compute", &d.id, &d.clause, &d.cite);
+        if d.source.is_none() {
+            v.warn(
+                &at,
+                "no source file listed",
+                "Add 'source' so reviewers can audit what the module does.",
+            );
+        }
+        if d.fuel.is_some_and(|f| f == 0 || f > compute::MAX_FUEL) {
+            v.err(
+                &at,
+                format!("fuel must be from 1 to {}", compute::MAX_FUEL),
+                "Lower 'fuel'.",
+            );
+        }
+        if d.memory_kib
+            .is_some_and(|m| m == 0 || m > compute::MAX_MEMORY_KIB)
+        {
+            v.err(
+                &at,
+                format!("memory_kib must be from 1 to {}", compute::MAX_MEMORY_KIB),
+                "Lower 'memory_kib'.",
+            );
+        }
+        for i in &d.inputs {
+            if !units.contains_key(i) {
+                v.err(
+                    &at,
+                    format!("input '{i}' is not an aircraft input or a parameter"),
+                    "Name one of the aircraft inputs or the plugin's parameters.",
+                );
+            }
+        }
+        if d.outputs.is_empty() {
+            v.err(&at, "no outputs", "List at least one [[compute.outputs]].");
+        }
+        for o in &d.outputs {
+            let name = compute_name(&d.id, &o.id);
+            match parse_unit(&o.unit) {
+                Ok((_, dim)) if is_ident(&o.id) => {
+                    if scope.insert(name.clone(), dim).is_some() {
+                        v.err(&at, format!("the name {name} clashes with another name"), "Rename the output.");
+                    }
+                }
+                Ok(_) => v.err(
+                    &at,
+                    format!("output id '{}' may only use lower-case letters, digits and '_', starting with a letter", o.id),
+                    "Rename it.",
+                ),
+                Err(e) => v.err(&at, format!("output '{}' unit: {e}", o.id), "Use a unit such as m, kg or 1."),
+            }
+        }
+        if !wasm.is_empty() {
+            if let Err(e) = compute::check_module(d, wasm) {
+                v.err(
+                    &at,
+                    e,
+                    "Rebuild the module following the author guide's compute ABI.",
+                );
+            }
+        }
+        v.warn(
+            &at,
+            "compute modules need the user's explicit approval before a run uses them",
+            "Users approve with 'alder plugin approve' or in 'alder ui'.",
+        );
+    }
     for p in &pl.parameters {
         need_clause(&mut v, "parameter", &p.id, &p.clause, &p.cite);
         if p.unit.trim().is_empty() {
@@ -559,10 +647,41 @@ fn run_test(
         let (sc, d) = parse_unit(u)?;
         env.insert(k.clone(), Val::Num(x * sc, d));
     }
+    insert_compute(pl, &mut env)?;
     match expr::eval(&expr::parse(&c.expr)?, &env)? {
         Val::Bool(b) => Ok(b),
         _ => Err("check did not give true/false".into()),
     }
+}
+
+/// Run each compute module on the inputs in `env` and add its outputs as
+/// `compute_<id>_<output>` (SI base values). The caller decides whether the user has approved
+/// the modules; this function only runs them, inside the sandbox.
+pub fn insert_compute(pl: &Plugin, env: &mut Env) -> Result<(), String> {
+    for (d, wasm) in &pl.compute {
+        let mut ins = BTreeMap::new();
+        for i in &d.inputs {
+            match env.get(i) {
+                Some(Val::Num(x, _)) => {
+                    ins.insert(i.clone(), *x);
+                }
+                _ => {
+                    return Err(format!(
+                        "compute '{}' needs '{i}', which this contract does not provide",
+                        d.id
+                    ))
+                }
+            }
+        }
+        let out = compute::run(d, wasm, &ins).map_err(|e| format!("compute '{}': {e}", d.id))?;
+        for o in &d.outputs {
+            let (_, dim) = parse_unit(&o.unit)?;
+            if let Some(x) = out.get(&o.id) {
+                env.insert(compute_name(&d.id, &o.id), Val::Num(*x, dim));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Make the plugin's factors visible to expressions as `factor_<id>`.

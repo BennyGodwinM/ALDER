@@ -57,6 +57,10 @@ pub fn pack(
             .into_iter()
             .map(|(_, p)| p.to_string()),
     );
+    for d in &pl.manifest.as_ref().expect("validated").compute {
+        files.push(d.module.clone());
+        files.extend(d.source.clone());
+    }
     for extra in ["README.md", "LICENSE"] {
         if dir.join(extra).is_file() {
             files.push(extra.into());
@@ -226,6 +230,20 @@ mod tests {
         assert!(install(&f1, &d.join("installed"))
             .unwrap_err()
             .contains("already exists"));
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn compute_module_and_source_travel_in_the_package() {
+        let d = tmp("c");
+        let src =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins/example-compute");
+        let (f, info) = pack(&src, &d, None).unwrap();
+        let (dest, inst) = install(&f, &d.join("installed")).unwrap();
+        assert_eq!(inst.sha256, info.sha256);
+        assert!(dest.join("compute/vc_min.wasm").is_file());
+        assert!(dest.join("compute/vc_min.wat").is_file());
+        assert_eq!(load_dir(&dest).sha256, load_dir(&src).sha256);
         std::fs::remove_dir_all(&d).ok();
     }
 

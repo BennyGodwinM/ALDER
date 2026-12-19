@@ -54,8 +54,8 @@ It needs Node and Playwright and is not part of CI.
 
 ## What it does not do yet
 
-- No WebAssembly compute plugins yet (Tier 3 of the [design](design.md)), so there is no
-  "runs code" approval step; the mockup's third example is not buildable until Tier 3 exists.
+- The "runs code" approval step is not in the manager yet. Compute plugins (Tier 3 of the
+  [design](design.md)) are approved on the command line with `alder plugin approve`.
 - The other screens in the mockups (V-n, load cases, spanwise, report) are not part of this
   interface yet; use the command line for those.
 - Not verified on Mac, iPad or a hosted web build. The manager is plain HTML and JavaScript over a

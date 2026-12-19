@@ -3,6 +3,8 @@
 //! This crate reads a plugin folder, checks it against the plugin schema and rules, and hashes
 //! its content. Expressions (`expr`) are parsed, unit-checked and evaluated, so golden tests run.
 
+pub mod approve;
+pub mod compute;
 pub mod expr;
 pub mod load;
 pub mod model;

@@ -3040,8 +3040,86 @@ fn plugin_cmd(args: &[String]) -> i32 {
                 }
             }
         }
+        Some(cmd @ ("approve" | "revoke")) => {
+            let Some(dir) = args.get(1) else {
+                usage_error(&format!("plugin {cmd} needs a plugin folder"))
+            };
+            let pl = load_dir(std::path::Path::new(dir));
+            if let Some((p, m, a)) = pl.read_errors.first() {
+                eprintln!("Error: {p}: {m}. {a}");
+                return 1;
+            }
+            let Some(m) = pl.manifest.as_ref().map(|m| m.plugin.clone()) else {
+                eprintln!("Error: no manifest. Point at the plugin folder.");
+                return 1;
+            };
+            let mut store = alder_plugin::approve::Approvals::load();
+            if cmd == "revoke" {
+                return match store.revoke(&m.id, &m.version) {
+                    Ok(()) => {
+                        eprintln!("Withdrew approval of {} {}.", m.id, m.version);
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                };
+            }
+            if pl.compute.is_empty() {
+                eprintln!(
+                    "{} {} has no compute modules, so nothing needs approval.",
+                    m.id, m.version
+                );
+                return 0;
+            }
+            let errs: Vec<_> = alder_plugin::validate(&pl)
+                .into_iter()
+                .filter(|i| i.severity == alder_plugin::Severity::Error)
+                .collect();
+            if let Some(i) = errs.first() {
+                eprintln!("Error: {}: {}. {}", i.path, i.message, i.action);
+                return 1;
+            }
+            eprintln!(
+                "{} {} (content {}) wants to run sandboxed WebAssembly:",
+                m.id, m.version, pl.sha256
+            );
+            for (d, w) in &pl.compute {
+                eprintln!(
+                    "  {}: {} ({} bytes), source {}, reads {}, answers {}; limits {} fuel, {} KiB memory; no file, network or clock access",
+                    d.id,
+                    d.module,
+                    w.len(),
+                    d.source.as_deref().unwrap_or("not provided"),
+                    d.inputs.join(", "),
+                    d.outputs.iter().map(|o| o.id.as_str()).collect::<Vec<_>>().join(", "),
+                    alder_plugin::compute::fuel_of(d),
+                    alder_plugin::compute::memory_kib_of(d)
+                );
+            }
+            if !args.iter().any(|a| a == "--yes") {
+                eprintln!("Review the module source, then run again with --yes to approve this exact version and content.");
+                return 2;
+            }
+            match store.approve(&m.id, &m.version, &pl.sha256) {
+                Ok(()) => {
+                    eprintln!(
+                        "Approved {} {}. Any change to the plugin needs a new approval.",
+                        m.id, m.version
+                    );
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
         Some(x) => usage_error(&format!("unknown plugin command '{x}'")),
-        None => usage_error("plugin needs a command: new, validate, test, pack, install or keygen"),
+        None => usage_error(
+            "plugin needs a command: new, validate, test, approve, revoke, pack, install or keygen",
+        ),
     }
 }
 

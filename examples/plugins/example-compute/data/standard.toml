@@ -1,0 +1,18 @@
+[standard]
+id = "EX-STR-002"
+title = "Structural design criteria with a company algorithm"
+issuer = "Example Aerospace (fictional)"
+revision = "A"
+
+[[clause]]
+id = "4.1"
+title = "Limit manoeuvre load factors"
+cite = "EX-STR-002 rev A, section 4.1"
+[[clause]]
+id = "4.2"
+title = "Gust load factor"
+cite = "EX-STR-002 rev A, section 4.2"
+[[clause]]
+id = "4.3"
+title = "Minimum design cruise speed"
+cite = "EX-STR-002 rev A, section 4.3"

@@ -1,0 +1,28 @@
+# FICTIONAL example with a Tier 3 compute module. "EX-STR-002" is not a real document.
+[plugin]
+id = "com.example.str-002"
+name = "Example plugin with a compute module (fictional)"
+version = "1.0.0"
+alder_plugin_api = "1"
+requires_contract = ">=0.10"
+license = "MIT"
+
+[provenance]
+author = "ALDER documentation (fictional company)"
+source_documents = ["EX-STR-002 rev A (fictional)"]
+
+[content]
+standards = ["data/standard.toml"]
+parameters = ["data/parameters.toml"]
+envelopes = ["data/envelope.toml"]
+checks = ["data/checks.toml"]
+tests = ["tests/golden.toml"]
+
+[[compute]]
+id = "vc_floor"
+module = "compute/vc_min.wasm"
+source = "compute/vc_min.wat"
+clause = "4.3"
+cite = "EX-STR-002 rev A, section 4.3 (fictional)"
+inputs = ["mtow_kg", "wing_area_m2"]
+outputs = [{ id = "vc_min_ms", unit = "m/s" }]
