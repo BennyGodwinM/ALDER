@@ -312,6 +312,38 @@ pub struct RollManoeuvre {
 /// `n` and `V` is the wing's point A case scaled linearly: lift and inertia terms with `n / n_A`, the
 /// section pitching moment with `(V / V_A)^2` (the tail-load share of the balance is not re-solved).
 pub fn manoeuvres(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
+    steady_rolls(c, wing, None)
+}
+
+/// Options of the MIL-A-8861B(AS) 3.3.1 rolling cases (`cert_basis = "none"`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MilRoll {
+    /// Roll-rate cap (rad/s): 270 deg/s, 3.3.1. The aileron is lessened to hold it.
+    pub max_roll_rate_rad_s: f64,
+    /// Also load factor -1.0 (3.3.1.1: classes VF, VA and VT roll through 180 degrees from level flight).
+    pub include_neg_one: bool,
+}
+
+/// MIL-A-8861B(AS) 3.3.1 rolling cases with the same steady-roll strip model as [`manoeuvres`]:
+/// at the speed of point A, VC and VD (the limit speed), full lateral control (the `[aileron]` stop, or its
+/// pilot-limited value `max_deflection_va_deg` when given, at every speed), roll rate capped at 270 deg/s,
+/// load factors 0.8 and 1.0 times the positive limit factor (3.3.1.1), 1.0 (3.3.1.2) and, for classes
+/// VF, VA and VT, -1.0. The directional control is assumed to hold zero sideslip (3.3.1b), so no yawing effects
+/// are added. The 60 lb force and 0.1 s / 0.3 s application times of 3.3.1 set the control rate, which the
+/// steady-roll model does not use: the rolling acceleration phase is not modelled.
+pub fn mil_manoeuvres(
+    c: &Contract,
+    wing: &WingLoads,
+    opt: MilRoll,
+) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
+    steady_rolls(c, wing, Some(opt))
+}
+
+fn steady_rolls(
+    c: &Contract,
+    wing: &WingLoads,
+    mil: Option<MilRoll>,
+) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
     use crate::atmosphere::RHO0;
     let err = |path: &str, m: &str, a: &str| {
         vec![Issue {
@@ -321,7 +353,7 @@ pub fn manoeuvres(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, 
             action: a.into(),
         }]
     };
-    if c.aircraft.cert_basis != CertBasis::Far25 {
+    if mil.is_none() && c.aircraft.cert_basis != CertBasis::Far25 {
         return Err(err(
             "aircraft.cert_basis",
             "the steady-roll cases are implemented for 25.349(a) (far25)",
@@ -386,13 +418,30 @@ pub fn manoeuvres(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, 
             }
             (sh, mx)
         };
-        let speeds = [
-            ("VA", "25.349(a)(2)", va, d_stop, p_a),
-            ("VC", "25.349(a)(3)", c.speeds.vc_eas_ms, 0.0, p_a),
-            ("VD", "25.349(a)(4)", c.speeds.vd_eas_ms, 0.0, p_a / 3.0),
-        ];
+        let speeds: Vec<(&str, &str, f64, f64, f64)> = if let Some(m) = mil {
+            let clause = "MIL-A-8861B(AS) 3.3.1";
+            [
+                ("VA", va),
+                ("VC", c.speeds.vc_eas_ms),
+                ("VD", c.speeds.vd_eas_ms),
+            ]
+            .into_iter()
+            .map(|(name, v)| {
+                let p_full = 2.0 * v / ws.span_m * a.cl_delta_per_rad * d_stop / a.cl_p.abs();
+                let p = p_full.min(m.max_roll_rate_rad_s);
+                let d = p * ws.span_m / (2.0 * v) * a.cl_p.abs() / a.cl_delta_per_rad;
+                (name, clause, v, d, p)
+            })
+            .collect()
+        } else {
+            vec![
+                ("VA", "25.349(a)(2)", va, d_stop, p_a),
+                ("VC", "25.349(a)(3)", c.speeds.vc_eas_ms, 0.0, p_a),
+                ("VD", "25.349(a)(4)", c.speeds.vd_eas_ms, 0.0, p_a / 3.0),
+            ]
+        };
         for (name, clause, v, d_given, p) in speeds {
-            let d = if name == "VA" {
+            let d = if name == "VA" || mil.is_some() {
                 d_given
             } else {
                 p * ws.span_m / (2.0 * v) * a.cl_p.abs() / a.cl_delta_per_rad
@@ -414,7 +463,20 @@ pub fn manoeuvres(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, 
                 ail - kappa * q * chord(y) * y
             };
             let bend = integ(&|y| net(y) * (y - ya), ya, semi);
-            for (nf, nlab) in [(0.0, "n = 0"), (2.0 / 3.0 * n1, "n = 2/3 n_pos")] {
+            let n_list: Vec<(f64, &str)> = if let Some(m) = mil {
+                let mut l = vec![
+                    (0.8 * n1, "n = 0.8 n_pos (3.3.1.1)"),
+                    (n1, "n = n_pos (3.3.1.1)"),
+                    (1.0, "n = 1 (3.3.1.2)"),
+                ];
+                if m.include_neg_one {
+                    l.push((-1.0, "n = -1 (3.3.1.1)"));
+                }
+                l
+            } else {
+                vec![(0.0, "n = 0"), (2.0 / 3.0 * n1, "n = 2/3 n_pos")]
+            };
+            for (nf, nlab) in n_list {
                 let (ss, sm) = sym(nf, v);
                 let dsh = l_a - l_d;
                 out.push(RollManoeuvre {

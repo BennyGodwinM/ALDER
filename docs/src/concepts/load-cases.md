@@ -607,3 +607,15 @@ least 15 percent over VL and damping g of at least 0.03 (8870C 3.1.1); gain marg
 (3.1.1.1); total freeplay by surface kind (3.2.1.1.4); and, for fatigue, no defects within 4 service lives by analysis and
 2 by full-scale test (8866C 3.3.2). The service life itself is set by the contracting activity (8866C 3.2). The command
 exits 1 when any item fails. Check the limits against your program specification.
+
+### MIL-A-8861B(AS) rolling cases (3.3.1)
+
+    alder roll aircraft.toml --mil-class VF
+
+Uses the same steady-roll strip model as 25.349(a) and needs `[aileron]` (the stop, or the pilot-limited value
+`max_deflection_va_deg`, is used as full lateral control at every speed, because ALDER has no 60 lb stick-force
+model). The cases are VA, VC and VD (the limit speed), roll rate capped at 270 degrees per second by lessening the
+aileron (3.3.1), load factors 0.8 and 1.0 times the positive limit factor (3.3.1.1), 1.0 (3.3.1.2) and, for classes VF,
+VA and VT, -1.0. The result is an estimate. The rolling acceleration phase (control applied in 0.1 s or 0.3 s), the
+yawing effects (zero sideslip is assumed held, 3.3.1b) and the 3.3.2 landing-approach roll are not modelled. The
+symmetric part is the wing's point A case scaled linearly, as for 25.349(a).

@@ -335,3 +335,32 @@ fn mil_check_passes_and_fails_with_exit_codes() {
         Some(2)
     );
 }
+
+#[test]
+fn mil_roll_caps_the_roll_rate_at_270_deg_per_s() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let text = std::fs::read_to_string(ex)
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"none\"")
+        .replace("cl_delta_per_rad = 0.14", "cl_delta_per_rad = 1.4")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let path = std::env::temp_dir().join("alder-test-mil-roll.toml");
+    std::fs::write(&path, text).unwrap();
+    let o = alder()
+        .args(["roll", path.to_str().unwrap(), "--mil-class", "VF"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(
+        out.contains("MIL-A-8861B(AS) 3.3.1") && out.contains("270.00"),
+        "{out}"
+    );
+    assert!(out.contains("n = -1 (3.3.1.1)"), "{out}");
+}

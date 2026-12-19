@@ -22,6 +22,7 @@ const USAGE: &str = "Usage:
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
+  alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -1309,6 +1310,8 @@ fn gust_cmd(args: &[String]) -> i32 {
 }
 
 fn roll_cmd(args: &[String]) -> i32 {
+    let (args, user_limits) = extract_limits(args);
+    let args = &args[..];
     let Some(path) = args.first() else {
         usage_error("roll needs a contract file")
     };
@@ -1354,7 +1357,7 @@ fn roll_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let vn = match alder_core::vn::compute(&contract) {
+    let vn = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -1368,41 +1371,73 @@ fn roll_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let r = match alder_core::rolling::compute(&contract, &w) {
-        Ok(r) => r,
-        Err(issues) => {
-            print_issues(&issues);
-            return 1;
+    let mil_only = MIL_CLASS.get().is_some()
+        && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None;
+    let r = if mil_only {
+        alder_core::rolling::RollingLoads {
+            cases: Vec::new(),
+            assumptions: Vec::new(),
+            issues: Vec::new(),
+        }
+    } else {
+        match alder_core::rolling::compute(&contract, &w) {
+            Ok(r) => r,
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
         }
     };
     let errors = print_issues(&r.issues);
-    println!(
-        "Unsymmetrical (rolling) wing loads, limit, {}",
-        if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
-            "25.349(b) unsymmetrical gust"
-        } else {
-            "23.349(a)"
-        }
-    );
-    println!("\n  case                         side fraction   loaded root Mx kNm   other root Mx kNm   net roll kNm   net shear kN");
-    for k in &r.cases {
+    if !mil_only {
         println!(
-            "  {:<28}{:>13.2}{:>21.1}{:>20.1}{:>15.1}{:>15.1}",
-            k.label,
-            k.other_side_fraction,
-            k.loaded_side.mx_nm / 1000.0,
-            k.other_side.mx_nm / 1000.0,
-            k.net_rolling_moment_nm / 1000.0,
-            k.net_shear_n / 1000.0
+            "Unsymmetrical (rolling) wing loads, limit, {}",
+            if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+                "25.349(b) unsymmetrical gust"
+            } else {
+                "23.349(a)"
+            }
         );
     }
+    if !mil_only {
+        println!("\n  case                         side fraction   loaded root Mx kNm   other root Mx kNm   net roll kNm   net shear kN");
+        for k in &r.cases {
+            println!(
+                "  {:<28}{:>13.2}{:>21.1}{:>20.1}{:>15.1}{:>15.1}",
+                k.label,
+                k.other_side_fraction,
+                k.loaded_side.mx_nm / 1000.0,
+                k.other_side.mx_nm / 1000.0,
+                k.net_rolling_moment_nm / 1000.0,
+                k.net_shear_n / 1000.0
+            );
+        }
+    }
     let mut man_json = None;
-    if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25
+    let mil_roll = MIL_CLASS.get().map(|mc| alder_core::rolling::MilRoll {
+        max_roll_rate_rad_s: 270.0_f64.to_radians(),
+        include_neg_one: matches!(
+            mc,
+            alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
+        ),
+    });
+    let far25_roll = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
+    if (far25_roll
+        || (mil_roll.is_some()
+            && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None))
         && contract.aileron.is_some()
     {
-        match alder_core::rolling::manoeuvres(&contract, &w) {
+        let res = match (far25_roll, mil_roll) {
+            (false, Some(o)) => alder_core::rolling::mil_manoeuvres(&contract, &w, o),
+            _ => alder_core::rolling::manoeuvres(&contract, &w),
+        };
+        match res {
             Ok(m) => {
-                println!("\n25.349(a) steady rolling manoeuvres, limit (ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A)");
+                if far25_roll {
+                    println!("\n25.349(a) steady rolling manoeuvres, limit (ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A)");
+                } else {
+                    println!("\nMIL-A-8861B(AS) 3.3.1 rolling manoeuvres, limit (ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A; rolling acceleration and yaw not modelled)");
+                }
                 println!("  case                                   V m/s   n    aileron deg  p deg/s  shear incr kN   bend incr kNm  down-wing root kN / kNm   other-wing root kN / kNm");
                 for k in &m {
                     println!(
