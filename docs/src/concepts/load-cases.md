@@ -617,7 +617,7 @@ Uses the same steady-roll strip model as 25.349(a) and needs `[aileron]` (the st
 model). The cases are VA, VC and VD (the limit speed), roll rate capped at 270 degrees per second by lessening the
 aileron (3.3.1), load factors 0.8 and 1.0 times the positive limit factor (3.3.1.1), 1.0 (3.3.1.2) and, for classes VF,
 VA and VT, -1.0. The result is an estimate. The rolling acceleration phase (control applied in 0.1 s or 0.3 s), the
-yawing effects (zero sideslip is assumed held, 3.3.1b) and the 3.3.2 landing-approach roll are not modelled. The
+yawing effects (zero sideslip is assumed held, 3.3.1b) are not modelled. When `speeds.vf_eas_ms` is set the 3.3.2 landing-approach roll is added at VF with n = 1.0 and the same lateral control (the roll need not pass 90 degrees of bank); it uses the clean wing's strips and the point A loads scaled to VF, so flap airloads are not modelled (estimate). The
 symmetric part is the wing's point A case scaled linearly, as for 25.349(a).
 
 ### MIL-A-8861B(AS) sideslip and yawing (3.3.3)

@@ -1504,7 +1504,7 @@ fn roll_cmd(args: &[String]) -> i32 {
                 if far25_roll {
                     println!("\n25.349(a) steady rolling manoeuvres, limit (ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A)");
                 } else {
-                    println!("\nMIL-A-8861B(AS) 3.3.1 rolling manoeuvres, limit (ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A; rolling acceleration and yaw not modelled)");
+                    println!("\nMIL-A-8861B(AS) 3.3.1 rolling manoeuvres, limit (ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A; rolling acceleration and yaw not modelled; 3.3.2 landing approach at VF uses the clean-wing strips, flap airloads not modelled)");
                 }
                 println!("  case                                   V m/s   n    aileron deg  p deg/s  shear incr kN   bend incr kNm  down-wing root kN / kNm   other-wing root kN / kNm");
                 for k in &m {

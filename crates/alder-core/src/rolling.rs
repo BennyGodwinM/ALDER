@@ -329,7 +329,9 @@ pub struct MilRoll {
 /// pilot-limited value `max_deflection_va_deg` when given, at every speed), roll rate capped at 270 deg/s,
 /// load factors 0.8 and 1.0 times the positive limit factor (3.3.1.1), 1.0 (3.3.1.2) and, for classes
 /// VF, VA and VT, -1.0. The directional control is assumed to hold zero sideslip (3.3.1b), so no yawing effects
-/// are added. The 60 lb force and 0.1 s / 0.3 s application times of 3.3.1 set the control rate, which the
+/// are added. With `speeds.vf_eas_ms` the 3.3.2 landing-approach roll (VF, n = 1.0, same lateral control, 90 degrees of bank
+/// at most) is added; the flap-extended airloads and wing are not modelled, so it uses the clean wing's strips and the
+/// point A symmetric loads scaled to VF (ESTIMATE, stated in the output). The 60 lb force and 0.1 s / 0.3 s application times of 3.3.1 set the control rate, which the
 /// steady-roll model does not use: the rolling acceleration phase is not modelled.
 pub fn mil_manoeuvres(
     c: &Contract,
@@ -419,20 +421,28 @@ fn steady_rolls(
             (sh, mx)
         };
         let speeds: Vec<(&str, &str, f64, f64, f64)> = if let Some(m) = mil {
-            let clause = "MIL-A-8861B(AS) 3.3.1";
-            [
+            let mut sp = vec![
                 ("VA", va),
                 ("VC", c.speeds.vc_eas_ms),
                 ("VD", c.speeds.vd_eas_ms),
-            ]
-            .into_iter()
-            .map(|(name, v)| {
-                let p_full = 2.0 * v / ws.span_m * a.cl_delta_per_rad * d_stop / a.cl_p.abs();
-                let p = p_full.min(m.max_roll_rate_rad_s);
-                let d = p * ws.span_m / (2.0 * v) * a.cl_p.abs() / a.cl_delta_per_rad;
-                (name, clause, v, d, p)
-            })
-            .collect()
+            ];
+            // 3.3.2: landing-approach configuration at VF, load factor 1.0, same lateral control.
+            if let Some(vf) = c.speeds.vf_eas_ms {
+                sp.push(("VF", vf));
+            }
+            sp.into_iter()
+                .map(|(name, v)| {
+                    let clause = if name == "VF" {
+                        "MIL-A-8861B(AS) 3.3.2"
+                    } else {
+                        "MIL-A-8861B(AS) 3.3.1"
+                    };
+                    let p_full = 2.0 * v / ws.span_m * a.cl_delta_per_rad * d_stop / a.cl_p.abs();
+                    let p = p_full.min(m.max_roll_rate_rad_s);
+                    let d = p * ws.span_m / (2.0 * v) * a.cl_p.abs() / a.cl_delta_per_rad;
+                    (name, clause, v, d, p)
+                })
+                .collect()
         } else {
             vec![
                 ("VA", "25.349(a)(2)", va, d_stop, p_a),
@@ -463,7 +473,9 @@ fn steady_rolls(
                 ail - kappa * q * chord(y) * y
             };
             let bend = integ(&|y| net(y) * (y - ya), ya, semi);
-            let n_list: Vec<(f64, &str)> = if let Some(m) = mil {
+            let n_list: Vec<(f64, &str)> = if mil.is_some() && name == "VF" {
+                vec![(1.0, "n = 1 (3.3.2)")]
+            } else if let Some(m) = mil {
                 let mut l = vec![
                     (0.8 * n1, "n = 0.8 n_pos (3.3.1.1)"),
                     (n1, "n = n_pos (3.3.1.1)"),
