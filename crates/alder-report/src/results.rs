@@ -23,6 +23,9 @@ pub struct LoadsResults {
     /// Preliminary wing box margins of safety (`alder box`), if the contract defines a box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wing_box: Option<BoxMargins>,
+    /// Dynamic gust response of the modal strip model (`alder gust`), if the contract has `[[flexible]]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gust_dynamic: Option<GustDynamic>,
     /// The methods the load engine used, with their governing equations, assumptions and
     /// limitations. The report states only what is listed here, never more.
     #[serde(default)]
@@ -193,5 +196,44 @@ impl LoadsResults {
             && self.fea_exports.is_empty()
             && self.methods.is_empty()
             && self.wing_box.is_none()
+            && self.gust_dynamic.is_none()
     }
+}
+
+/// Dynamic gust response at the speed points of 25.341(a), flexible and rigid.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GustDynamic {
+    pub clause_set: String,
+    #[serde(default)]
+    pub rows: Vec<GustDynRow>,
+    #[serde(default)]
+    pub assumptions: Vec<String>,
+}
+
+/// One speed point of one condition.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GustDynRow {
+    pub condition: String,
+    pub mass_kg: f64,
+    /// "B", "C" or "D".
+    pub label: String,
+    pub v_eas_ms: f64,
+    /// Where the modes came from (`flexible[].source`).
+    pub source: String,
+    pub channels: Vec<GustDynChannel>,
+}
+
+/// Critical response of one quantity. Increments over 1 g; the down gust is the mirror image.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GustDynChannel {
+    pub quantity: String,
+    pub unit: String,
+    pub altitude_m: f64,
+    pub h_ft: f64,
+    pub uds_fps: f64,
+    pub flexible_peak: f64,
+    pub rigid_peak: f64,
 }
