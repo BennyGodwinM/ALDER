@@ -11,7 +11,7 @@ const USAGE: &str = "Usage:
   alder validate <contract.toml|.json> [--manifest <out.json>]
   alder vn <contract.toml|.json> [--svg <dir>] [--json <out.json>]
     cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
-    or --mil-class <VF|VT|VO|VU|VS|VP>   (MIL-A-8861B(AS) Table I limits, Navy version)
+    or --mil-class <VF|VT|VO|VU|VS|VP> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) Table I limits, Navy version; constant n.W above the basic weight)
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
   alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing box stresses and margins of safety from the critical-case loads; needs [wing_box])
   alder tail <contract.toml|.json> [--json <out.json>]
@@ -136,6 +136,7 @@ fn extract_limits(args: &[String]) -> (Vec<String>, Option<alder_core::vn_user::
 }
 
 static MIL_CLASS: std::sync::OnceLock<alder_core::milspec::MilClass> = std::sync::OnceLock::new();
+static MIL_BASIC_KG: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
 /// Like [`extract_limits`], plus `--mil-class <VF|VT|VO|VU|VS|VP>`: MIL-A-8861B(AS) Table I limits.
 fn extract_limits_mil(
@@ -154,6 +155,14 @@ fn extract_limits_mil(
             mil = Some(alder_core::milspec::MilClass::parse(v).unwrap_or_else(|| {
                 usage_error("--mil-class needs one of VF, VA, VT, VO, VU, VS, VW, VR, VP")
             }));
+            k += 2;
+        } else if args[k] == "--mil-basic-kg" {
+            let v = args
+                .get(k + 1)
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| *v > 0.0)
+                .unwrap_or_else(|| usage_error("--mil-basic-kg needs a positive number (kg)"));
+            let _ = MIL_BASIC_KG.set(v);
             k += 2;
         } else {
             filtered.push(args[k].clone());
@@ -218,11 +227,17 @@ fn compute_vn(
             alder_plugin::runtime::compute_vn(c, std::path::Path::new(contract_path))
         }
         (alder_core::contract::CertBasis::None, Some(l)) => {
-            let mut r = alder_core::vn_user::compute(c, l)?;
             if let Some(mc) = MIL_CLASS.get() {
-                alder_core::milspec::label(&mut r, *mc);
+                let basic = MIL_BASIC_KG.get().copied().unwrap_or(c.aircraft.mtow_kg);
+                let mc = *mc;
+                let mut r = alder_core::vn_user::compute_with(c, l, &|m| {
+                    alder_core::milspec::limits_at_mass(mc, basic, m)
+                })?;
+                alder_core::milspec::label(&mut r, mc, basic);
+                Ok(r)
+            } else {
+                alder_core::vn_user::compute(c, l)
             }
-            Ok(r)
         }
         (alder_core::contract::CertBasis::None, None) => Err(vec![alder_core::contract::Issue {
             severity: alder_core::contract::Severity::Error,

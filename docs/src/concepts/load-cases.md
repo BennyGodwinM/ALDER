@@ -558,6 +558,6 @@ clause. The table values were checked against the page image. Read these limits:
 - This is the **Navy (AS) version**. The USAF text and MIL-A-8860, 8862, 8864, 8865 and 8867 are not applied yet.
 - VH is mapped to the contract's VC and VL to VD. The 66 ft/s gust at VG (3.5.1a) and the landing-approach gust
   (3.5.1d) are not drawn; check them separately. Kw is taken as 1.0.
-- The constant n.W rule for weights above the basic design weight (3.1.1) is coded (`milspec::n_at_weight`) but not
-  yet applied to the loading conditions.
+- Above the basic flight design gross weight (`--mil-basic-kg`, default MTOW so the rule is off) the limit load factors
+  fall with constant n.W per loading condition, not below the maximum-design-gross-weight values of Table I (3.1.1).
 - Explicit limits (`--n-pos` and so on) override the preset's numbers.
