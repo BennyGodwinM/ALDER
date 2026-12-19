@@ -418,6 +418,16 @@ impl App {
                 service::remove(&self.ctx(), scope, &s(&v, "id")?, &s(&v, "version")?)?;
                 Ok(json!({}))
             }
+            "/api/approve" | "/api/revoke" => {
+                let v = j()?;
+                service::set_compute_approval(
+                    &self.ctx(),
+                    &s(&v, "id")?,
+                    &s(&v, "version")?,
+                    url == "/api/approve",
+                )?;
+                Ok(json!({}))
+            }
             "/api/update" => {
                 let v = j()?;
                 let dropped = service::update(&self.ctx(), &s(&v, "id")?, &s(&v, "version")?)?;

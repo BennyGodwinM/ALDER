@@ -52,10 +52,17 @@ headless Chromium: it installs two versions of the example plugin, uses one, ove
 checks the range message), switches to the other version, removes the old one and checks the contract file.
 It needs Node and Playwright and is not part of CI.
 
+## Plugins that run code
+
+A plugin with a WebAssembly `compute` module (Tier 3 of the [design](design.md)) shows a warning
+row "Runs code" when you inspect the package. After installing, select it: the side panel lists
+each module with its source file, inputs, outputs and limits. "Use in this project" stays
+disabled until you choose "Review and approve code…" and confirm. The approval covers that plugin
+id, version and content hash only, and "Withdraw approval" removes it. It is the same approval as
+`alder plugin approve` (`~/.alder/approved_compute.toml`).
+
 ## What it does not do yet
 
-- The "runs code" approval step is not in the manager yet. Compute plugins (Tier 3 of the
-  [design](design.md)) are approved on the command line with `alder plugin approve`.
 - The other screens in the mockups (V-n, load cases, spanwise, report) are not part of this
   interface yet; use the command line for those.
 - Not verified on Mac, iPad or a hosted web build. The manager is plain HTML and JavaScript over a
