@@ -25,6 +25,8 @@ const USAGE: &str = "Usage:
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
   alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
+  alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
+  alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -140,6 +142,156 @@ fn pitch_cmd(args: &[String]) -> i32 {
         println!("  3.2.2.1 says V_e is either speed; compare your VA with both.");
     }
     println!("\n3.2.2.2 vertical translation (DLC or thrust vectoring) is not computed: apply your own control-system loads if the airplane has such controls.");
+    for a in &r.assumptions {
+        println!("\nAssumption: {a}");
+    }
+    0
+}
+
+fn oei_cmd(args: &[String]) -> i32 {
+    let (args, _) = extract_limits(args);
+    let Some(path) = args.first() else {
+        usage_error("oei needs a contract file")
+    };
+    if args.len() > 1 {
+        usage_error(&format!("unknown argument '{}'", args[1]));
+    }
+    let Some(class) = MIL_CLASS.get().copied() else {
+        usage_error("oei needs --mil-class <VF|VT|VO|VU|VS|VP>")
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
+    let lim = move |m: f64| {
+        let l = alder_core::milspec::limits_at_mass(class, basic, m);
+        (l.n_pos, l.n_neg)
+    };
+    let r = match alder_core::milspec_oei::compute(&contract, &lim) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "MIL-A-8861B(AS) 3.3.3.5 and 3.3.3.6 engine-out vertical-tail loads, limit (ESTIMATE)"
+    );
+    println!("\n  condition / engine / case                                                         V m/s     n  yaw Nm   fin force N  clause");
+    for k in &r.cases {
+        println!(
+            "  {:<80} {:>6.1} {:>5.2} {:>8.0} {:>12.0}  {}",
+            format!("{} / {} / {}", k.condition, k.engine, k.label),
+            k.v_eas_ms,
+            k.n,
+            k.yaw_moment_nm,
+            k.fin_force_n,
+            k.clause
+        );
+    }
+    for a in &r.assumptions {
+        println!("\nAssumption: {a}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+fn spin_cmd(args: &[String]) -> i32 {
+    let (args, _) = extract_limits(args);
+    let Some(path) = args.first() else {
+        usage_error("spin needs a contract file")
+    };
+    let mut engines: Option<bool> = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--engines" => {
+                engines = Some(match args.get(i + 1).map(|s| s.as_str()) {
+                    Some("wing") => true,
+                    Some("fuselage") => false,
+                    _ => usage_error("--engines needs wing or fuselage"),
+                })
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let Some(class) = MIL_CLASS.get().copied() else {
+        usage_error("spin needs --mil-class <VF|VT|VO|VU>")
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    // Wing-mounted unless the engines sit within half the fuselage width of the centreline.
+    let wing_mounted = engines.unwrap_or_else(|| {
+        let w = contract
+            .fuselage
+            .as_ref()
+            .map(|f| f.max_width_m)
+            .unwrap_or(2.0);
+        contract
+            .propulsion
+            .iter()
+            .any(|p| p.position_m[1].abs() > 0.5 * w)
+    });
+    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
+    let lim = move |m: f64| {
+        let l = alder_core::milspec::limits_at_mass(class, basic, m);
+        (l.n_pos, l.n_neg)
+    };
+    let r = match alder_core::milspec_spin::compute(&contract, class, wing_mounted, &lim) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&r.issues);
+    println!("MIL-A-8861B(AS) 3.4 spins, Table II parameters (INERTIA values only: airloads are input-driven)");
+    println!(
+        "\n  row  type                      roll   pitch    yaw     n   (first loading condition)"
+    );
+    for k in &r.rows {
+        println!(
+            "  {:>3}  {:<24} {:>5.1} {:>7.1} {:>6.1} {:>6.2}",
+            k.no, k.kind, k.roll, k.pitch, k.yaw, k.n
+        );
+    }
+    println!(
+        "\n  attachment inertia load per mass item, governing row (N, frame x aft, y right, z up)"
+    );
+    println!("  condition / item                                  mass kg  row  q rad/s       Fx          Fy          Fz    resultant");
+    for k in &r.loads {
+        println!(
+            "  {:<48} {:>8.1} {:>4} {:>6.1} {:>10.0} {:>11.0} {:>11.0} {:>11.0}",
+            format!("{} / {}", k.condition, k.item),
+            k.mass_kg,
+            k.row,
+            k.pitch_rad_s,
+            k.force_n[0],
+            k.force_n[1],
+            k.force_n[2],
+            k.resultant_n
+        );
+    }
     for a in &r.assumptions {
         println!("\nAssumption: {a}");
     }
@@ -2590,6 +2742,8 @@ fn main() {
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
         Some("pitch") => std::process::exit(pitch_cmd(&args[1..])),
+        Some("oei") => std::process::exit(oei_cmd(&args[1..])),
+        Some("spin") => std::process::exit(spin_cmd(&args[1..])),
         Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
