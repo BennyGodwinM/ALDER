@@ -658,4 +658,11 @@ negative limit, for every loading condition (clause 3.2.2c names the maximum-aft
 the hold time, the load factor reached, the peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia
 part; add the balancing load). "NO (stops)" means the stops cannot reach the load factor in the model (for shape (c) the
 load factor at the end moment, which can be below the peak shown). The deflection is the surface deflection: pilot force and the control
-system are not modelled, nor 3.2.2.1, 3.2.2.2, 3.2.2d recovery and 3.2.2e augmented controls.
+system are not modelled, nor 3.2.2.2 (DLC and thrust vectoring: apply your own control-system loads) and 3.2.2e augmented controls.
+
+Two more tables follow. **3.2.2d recovery**: from the moment of the largest load factor of each 3.2.2a case the opposite stop is
+applied in 0.2 s (the clause says abrupt and gives no time); the table gives the load factor at the far end (capped at
+`K CN_max` when `[aero]` is given, because the linear model has no stall) and the peak pitch acceleration. **3.2.2.1 speed
+of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K = 1.25 (M below 0.6) and CN_max taken as
+`cl_max_clean`, and by (b) the least speed at which the stop applied in 0.5 s reaches the limit load factor in the model, with the same
+stall cap. The clause says V_e is either speed; the table puts both next to your `va_eas_ms`.

@@ -418,7 +418,15 @@ fn mil_pitch_reports_the_three_shapes() {
         .unwrap();
     let out = String::from_utf8_lossy(&o.stdout);
     assert!(o.status.success(), "{out}");
-    for sh in ["(a)", "(b)", "(c)", "ESTIMATE"] {
+    for sh in [
+        "(a)",
+        "(b)",
+        "(c)",
+        "ESTIMATE",
+        "3.2.2d recovery",
+        "3.2.2.1 speed V_e",
+        "3.2.2.2 vertical translation",
+    ] {
         assert!(out.contains(sh), "{sh}: {out}");
     }
 }
