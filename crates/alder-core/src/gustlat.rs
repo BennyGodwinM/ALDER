@@ -415,6 +415,18 @@ pub struct MultiAxisRow {
 }
 
 /// Continuous lateral turbulence of one load quantity at one speed point (25.341(b)): the governing altitude.
+/// Vertical and lateral wing-root outputs combined by [`compute_round_clock`]: (vertical output, lateral output, name, unit).
+const ROUND_QUANTITIES: [(&str, &str, &str, &str); 2] = [
+    ("root_shear", "wing_root_shear", "wing_root_shear", "N"),
+    (
+        "root_bending",
+        "wing_root_bending",
+        "wing_root_bending",
+        "N m",
+    ),
+];
+
+/// Continuous lateral turbulence of one load quantity at one speed point (25.341(b)): the governing altitude.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LatTurbChannel {
     pub name: &'static str,
@@ -440,8 +452,32 @@ pub struct LatTurbRow {
     pub channels: Vec<LatTurbChannel>,
 }
 
+/// Round-the-clock gust (25.341(a), AC 25.341-1 para 6.2.3) of one wing root load at one speed point: a single
+/// gust of the design velocity at any angle in the plane normal to the flight path, with its vertical and lateral
+/// components sharing the gradient distance and the start. The combined load is the peak over time and gust angle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoundClockRow {
+    pub condition: String,
+    pub label: String,
+    pub v_eas_ms: f64,
+    pub quantity: &'static str,
+    pub unit: &'static str,
+    pub altitude_m: f64,
+    pub h_ft: f64,
+    pub uds_fps: f64,
+    /// Peak of the purely vertical gust at the same `H` and altitude, and of the purely lateral one.
+    pub vertical: f64,
+    pub lateral: f64,
+    /// `max over t of sqrt(P_V(t)^2 + P_L(t)^2)`: the limit increment of the round-the-clock gust.
+    pub combined: f64,
+    /// Gust angle from the vertical (deg, 0 = vertical up, 90 = lateral) at the peak.
+    pub angle_deg: f64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LatResult {
+    /// Round-the-clock rows, only from [`compute_round_clock`].
+    pub round_clock: Vec<RoundClockRow>,
     /// Lateral continuous turbulence rows, only from [`compute_turbulence`].
     pub turbulence: Vec<LatTurbRow>,
     pub multi_axis: Vec<MultiAxisRow>,
@@ -525,25 +561,33 @@ fn lat_modes<'a>(
 }
 
 pub fn compute(c: &Contract) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, true, false, false)
+    compute_with(c, true, false, false, false)
 }
 
 /// As [`compute`] with quasi-steady lift and no gust delay as the primary result.
 pub fn compute_quasi_steady(c: &Contract) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, false, false, false)
+    compute_with(c, false, false, false, false)
 }
 
 /// As [`compute`] (or the quasi-steady run) and with the multi-axis combination of the wing root loads of
 /// 25.341(c) added, which needs the vertical gust analysis of the same wing as well.
 pub fn compute_multi_axis(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, unsteady, true, false)
+    compute_with(c, unsteady, true, false, false)
 }
 
 /// Continuous lateral turbulence of 25.341(b): `P = P_1g +/- U_sigma A_bar` on the lateral model, with
 /// the same von Karman spectrum and `U_sigma` as the vertical analysis of [`crate::turbulence`]. The
 /// discrete lateral gust rows are not computed in this mode.
 pub fn compute_turbulence(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, unsteady, false, true)
+    compute_with(c, unsteady, false, true, false)
+}
+
+/// Round-the-clock gust (25.341(a), AC 25.341-1 para 6.2.3) of the wing root shear and bending moment: the vertical
+/// gust of the symmetric model and the lateral gust of this model act together with a common gradient distance and
+/// start, and the combined load is `max_t sqrt(P_V^2 + P_L^2)` (the peak over gust angle at each instant), taken at the
+/// gradient distance, altitude and instant that give the largest value.
+pub fn compute_round_clock(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    compute_with(c, unsteady, false, false, true)
 }
 
 fn compute_with(
@@ -551,6 +595,7 @@ fn compute_with(
     unsteady: bool,
     multi_axis: bool,
     turb: bool,
+    round: bool,
 ) -> Result<LatResult, Vec<Issue>> {
     let vn = crate::vn25::compute(c)?;
     let Some(fin) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) else {
@@ -636,6 +681,12 @@ fn compute_with(
     let conds = conditions(c);
     let mut rows = Vec::new();
     let mut turb_rows: Vec<LatTurbRow> = Vec::new();
+    let mut round_rows: Vec<RoundClockRow> = Vec::new();
+    let vert = if round {
+        Some(crate::gust25::compute_with_cases(c, unsteady)?)
+    } else {
+        None
+    };
     let mut warned_mass = false;
     let mut warned_izz = false;
     let mut warned_ixx = false;
@@ -760,6 +811,122 @@ fn compute_with(
                 .iter()
                 .find(|p| p.label == prefix && p.kind == PointKind::Gust)
         };
+        if round {
+            for (label, prefix, scale) in [("B", "B+", 1.0), ("C", "C+", 1.0), ("D", "D+", 0.5)] {
+                let Some(p) = find(prefix) else { continue };
+                let Some(vcase) = vert.as_ref().and_then(|g| {
+                    g.cases
+                        .iter()
+                        .find(|k| k.condition == cond.name && k.label == label)
+                }) else {
+                    continue;
+                };
+                let mut best: Vec<Option<RoundClockRow>> = vec![None; ROUND_QUANTITIES.len()];
+                for &h in &alts {
+                    let iso = isa(h);
+                    let sigma = iso.density_kgm3 / crate::atmosphere::RHO0;
+                    let v_tas = p.v_eas_ms / sigma.sqrt();
+                    let uref = uref_fps(m_to_ft(h)) * scale;
+                    let fg = fg_at(fg0, m_to_ft(h), zmo_ft);
+                    let Some(valt) = vcase
+                        .altitudes
+                        .iter()
+                        .find(|a| (a.altitude_m - h).abs() < 1.0)
+                    else {
+                        continue;
+                    };
+                    let vmodel = gustdyn::build(&valt.inputs);
+                    let lmodel = build_model(&ap, iso.density_kgm3, v_tas, unsteady);
+                    let idx = |m: &Model, n: &str| m.outputs.iter().position(|o| o.name == n);
+                    let eval = |h_ft: f64| -> Vec<(f64, f64, f64, f64, f64)> {
+                        let u_eas = uds_fps(uref, fg, h_ft);
+                        let u_tas = ft_to_m(u_eas) / sigma.sqrt();
+                        let (g1, g2) = (
+                            gustdyn::time_grid(&vmodel, v_tas, h_ft),
+                            gustdyn::time_grid(&lmodel, v_tas, h_ft),
+                        );
+                        let grid = (g1.0.min(g2.0), g1.1.max(g2.1));
+                        let (_, yv) = gustdyn::respond_history(&vmodel, u_tas, v_tas, h_ft, grid);
+                        let (_, yl) = gustdyn::respond_history(&lmodel, u_tas, v_tas, h_ft, grid);
+                        ROUND_QUANTITIES
+                            .iter()
+                            .map(|(vn, ln, _, _)| {
+                                let (Some(iv), Some(il)) = (idx(&vmodel, vn), idx(&lmodel, ln))
+                                else {
+                                    return (0.0, 0.0, 0.0, 0.0, u_eas);
+                                };
+                                let (mut pk, mut ang, mut pv, mut pl) =
+                                    (0.0_f64, 0.0, 0.0_f64, 0.0_f64);
+                                let n = yv[iv].len().min(yl[il].len());
+                                for k in 0..n {
+                                    let r = yv[iv][k].hypot(yl[il][k]);
+                                    if r > pk {
+                                        pk = r;
+                                        ang = yl[il][k].atan2(yv[iv][k]).to_degrees();
+                                    }
+                                    pv = pv.max(yv[iv][k].abs());
+                                    pl = pl.max(yl[il][k].abs());
+                                }
+                                (pk, ang, pv, pl, u_eas)
+                            })
+                            .collect()
+                    };
+                    let consider =
+                        |best: &mut Vec<Option<RoundClockRow>>,
+                         h_ft: f64,
+                         r: Vec<(f64, f64, f64, f64, f64)>| {
+                            for (q, ((vn, _, qname, unit), (pk, ang, pv, pl, u))) in
+                                ROUND_QUANTITIES.iter().zip(r).enumerate()
+                            {
+                                let _ = vn;
+                                if pk > 0.0 && best[q].as_ref().is_none_or(|b| pk > b.combined) {
+                                    best[q] = Some(RoundClockRow {
+                                        condition: cond.name.clone(),
+                                        label: label.into(),
+                                        v_eas_ms: p.v_eas_ms,
+                                        quantity: qname,
+                                        unit,
+                                        altitude_m: h,
+                                        h_ft,
+                                        uds_fps: u,
+                                        vertical: pv,
+                                        lateral: pl,
+                                        combined: pk,
+                                        angle_deg: ang,
+                                    });
+                                }
+                            }
+                        };
+                    let mut hh = 30.0;
+                    while hh <= 350.0 + 1e-9 {
+                        consider(&mut best, hh, eval(hh));
+                        hh += 5.0;
+                    }
+                    let centres: Vec<f64> = best
+                        .iter()
+                        .flatten()
+                        .filter(|b| b.altitude_m == h)
+                        .map(|b| b.h_ft)
+                        .collect();
+                    let mut done: Vec<f64> = Vec::new();
+                    for ctr in centres {
+                        for d in -4..=4 {
+                            let hf = ctr + d as f64;
+                            if !(30.0..=350.0).contains(&hf)
+                                || hf % 5.0 == 0.0
+                                || done.contains(&hf)
+                            {
+                                continue;
+                            }
+                            done.push(hf);
+                            consider(&mut best, hf, eval(hf));
+                        }
+                    }
+                }
+                round_rows.extend(best.into_iter().flatten());
+            }
+            continue;
+        }
         if turb {
             let (vb, vc, vd) = (find("B+"), find("C+"), find("D+"));
             let mid = match (vc, vd) {
@@ -854,7 +1021,7 @@ fn compute_with(
             });
         }
     }
-    if rows.is_empty() && turb_rows.is_empty() {
+    if rows.is_empty() && turb_rows.is_empty() && round_rows.is_empty() {
         return Err(errors);
     }
     issues.extend(errors);
@@ -908,7 +1075,11 @@ fn compute_with(
     if turb {
         assumptions.push("Continuous lateral turbulence, 25.341(b): A_bar = sqrt(integral |H|^2 Phi dOmega) of the lateral model (frozen turbulence, the fin and wing gust inputs delayed as for the discrete gust) with the von Karman spectrum, L = 2500 ft, and U_sigma = U_sigma_ref Fg of 25.341(b)(3) (the same as for vertical turbulence; the spectrum and intensity are those the rule gives, with no separate transverse form), half at VD, 0.75 at the point CD halfway between VC and VD. Evaluated at sea level, the design altitude and Zmo; the largest limit increment governs. Positive and negative loads are equal (linear model). The gust rows above (tuned discrete gust) are not part of this mode. Not independently verified; not a means of compliance.".into());
     }
+    if round {
+        assumptions.push("Round-the-clock gust, 25.341(a) and AC 25.341-1 para 6.2.3: one gust of the design velocity at any angle in the plane normal to the flight path; its vertical and lateral components have the same gradient distance and start. The vertical component acts on the symmetric model of `alder gust` (rigid or with the symmetric modes) and the lateral one on this model, the load being the sum, so the combined wing root load is max over time of sqrt(P_V(t)^2 + P_L(t)^2), which is the peak over gust angle at each instant (the models are linear and separate; the coupling of the two is not modelled). It is taken at the gradient distance, altitude and instant that give the largest value, so it is never below the separately tuned vertical or lateral peak at that H. Not independently verified; not a means of compliance.".into());
+    }
     Ok(LatResult {
+        round_clock: round_rows,
         turbulence: turb_rows,
         multi_axis: multi,
         clause_set: CLAUSE_SET.to_string(),
@@ -936,6 +1107,14 @@ pub fn to_json(r: &LatResult) -> String {
             "quantity": m.quantity, "unit": m.unit, "vertical_limit_increment": m.vertical,
             "lateral_limit_increment": m.lateral, "combined_limit_increment": m.combined,
             "clause": "25.341(c), AC 25.341-1 6.2.4.2",
+        })).collect::<Vec<_>>(),
+        "round_clock": r.round_clock.iter().map(|m| json!({
+            "condition": m.condition, "point": m.label, "v_eas_ms": m.v_eas_ms,
+            "quantity": m.quantity, "unit": m.unit, "altitude_m": m.altitude_m,
+            "critical_h_ft": m.h_ft, "uds_fps": m.uds_fps,
+            "vertical_peak": m.vertical, "lateral_peak": m.lateral,
+            "combined_limit_increment": m.combined, "gust_angle_deg": m.angle_deg,
+            "clause": "25.341(a), AC 25.341-1 6.2.3",
         })).collect::<Vec<_>>(),
         "turbulence": r.turbulence.iter().map(|d| json!({
             "condition": d.condition, "mass_kg": d.mass_kg, "point": d.label,

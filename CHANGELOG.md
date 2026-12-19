@@ -60,6 +60,7 @@ under **Unreleased**.
 - `alder turbulence --lateral`: continuous lateral turbulence of 25.341(b) on the lateral gust model (fin and wing root loads, lateral load factor, yaw and roll acceleration) at VB, VC, CD and VD. `--json` gains a `turbulence` list. Preliminary, not a means of compliance.
 - Plugin manager: "Use version X in this project" switches a pinned plugin to another installed version and keeps parameter overrides that the new version still allows; "Remove this version" deletes an installed plugin folder (refused while the project uses it, and for the organisation folder). New routes `/api/update` and `/api/remove`.
 - Plugin manager edits JSON contracts too (use, stop using, switch version, parameter overrides); the file is rewritten with sorted keys, and the edit is parsed as a contract before it is written.
+- `alder gust --lateral --round-clock`: round-the-clock gust (AC 25.341-1 para 6.2.3) for the wing root shear and bending, the vertical and lateral gust acting together with a common gradient distance, the combined load being the peak over time and gust angle. `--json` gains `round_clock`. `gustdyn` gains `time_grid` and `respond_history`. Preliminary, not a means of compliance.
 - `scripts/ui_e2e_plugins.js`: headless Playwright click-through of the plugin manager (install, use, override, update, remove) with optional screenshots. Not part of CI.
 
 ### Changed
