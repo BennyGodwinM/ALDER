@@ -98,6 +98,48 @@ fn pitch_cmd(args: &[String]) -> i32 {
             if k.attainable { "yes" } else { "NO (stops)" }
         );
     }
+    if !r.recoveries.is_empty() {
+        println!("\n3.2.2d recovery: abrupt opposite stop from the largest load factor of the 3.2.2a case");
+        println!("  case                                         V m/s  n target  reversal s  n at far end  q' rad/s2  tail inertia N");
+        for k in &r.recoveries {
+            println!(
+                "  {:<44} {:>5.1} {:>8.2} {:>11.2} {:>13.2} {:>10.2} {:>15}",
+                k.condition,
+                k.v_eas_ms,
+                k.n_target,
+                k.reversal_s,
+                k.n_recovery,
+                k.pitch_accel_rad_s2,
+                k.tail_inertia_n
+                    .map(|x| format!("{x:.0}"))
+                    .unwrap_or_else(|| "-".into())
+            );
+        }
+    }
+    if r.entry_speeds.is_empty() {
+        println!("\n3.2.2.1 speed of point A not computed: add [aero] (cl_max_clean).");
+    } else {
+        println!(
+            "\n3.2.2.1 speed V_e at which point A (design limit load factor) is attained, m/s EAS"
+        );
+        println!("  condition                                    n limit  (a) formula  (b) pull-out  contract VA");
+        for k in &r.entry_speeds {
+            println!(
+                "  {:<44} {:>7.2} {:>12.1} {:>13} {:>12.1}",
+                k.condition,
+                k.n_limit,
+                k.v_a_ms,
+                if k.v_b_ms.is_nan() {
+                    "not reached".to_string()
+                } else {
+                    format!("{:.1}", k.v_b_ms)
+                },
+                k.contract_va_ms
+            );
+        }
+        println!("  3.2.2.1 says V_e is either speed; compare your VA with both.");
+    }
+    println!("\n3.2.2.2 vertical translation (DLC or thrust vectoring) is not computed: apply your own control-system loads if the airplane has such controls.");
     for a in &r.assumptions {
         println!("\nAssumption: {a}");
     }

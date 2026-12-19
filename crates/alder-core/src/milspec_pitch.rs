@@ -30,6 +30,10 @@
 use crate::contract::{Contract, Issue, PitchControl, Severity, SurfaceKind};
 
 const G: f64 = 9.80665;
+/// 3.2.2.1 K for M < 0.6.
+const K_BUFFET: f64 = 1.25;
+/// Time to apply the opposite control in 3.2.2d ("abrupt"; the clause gives no time, ALDER uses 0.2 s as 3.3.3).
+const T_ABRUPT: f64 = 0.2;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PitchCase {
@@ -54,8 +58,42 @@ pub struct PitchCase {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PitchResult {
     pub cases: Vec<PitchCase>,
+    /// 3.2.2d recovery after each 3.2.2a case.
+    pub recoveries: Vec<RecoveryCase>,
+    /// 3.2.2.1 speed of point A per loading condition (needs `[aero]`).
+    pub entry_speeds: Vec<EntrySpeed>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
+}
+
+/// 3.2.2d: abrupt opposite control from the moment of the largest load factor of the 3.2.2a case.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecoveryCase {
+    pub condition: String,
+    pub clause: String,
+    pub v_eas_ms: f64,
+    pub n_target: f64,
+    /// Opposite stop deflection applied (degrees, signed as the command).
+    pub recovery_delta_deg: f64,
+    /// Time of the reversal after the start of the manoeuvre (s).
+    pub reversal_s: f64,
+    /// Load factor at the far end of the recovery (the opposite extreme) and peak pitch acceleration after the reversal.
+    pub n_recovery: f64,
+    pub pitch_accel_rad_s2: f64,
+    pub tail_inertia_n: Option<f64>,
+}
+
+/// 3.2.2.1 speed `V_e` at which point A (the design limit load factor) is attained, by the two clause options.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EntrySpeed {
+    pub condition: String,
+    pub n_limit: f64,
+    /// (a) `sqrt(2 n W / (rho0 S K CN_max))`, K = 1.25, CN_max taken as `aero.cl_max_clean` (m/s EAS).
+    pub v_a_ms: f64,
+    /// (b) least speed at which the stop deflection applied in 0.5 s reaches `n` in the model, within the same stall cap.
+    pub v_b_ms: f64,
+    /// The contract's VA, for comparison.
+    pub contract_va_ms: f64,
 }
 
 struct Model {
@@ -185,6 +223,8 @@ pub fn compute(
     let stop = pc.max_deflection_deg.to_radians();
     let ht = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail);
     let mut cases = Vec::new();
+    let mut recoveries = Vec::new();
+    let mut entry_speeds = Vec::new();
     let mut warned_iyy = false;
     for cond in crate::loading::conditions(c) {
         let iyy = match c.longitudinal.as_ref().and_then(|l| l.iyy_kgm2) {
@@ -203,6 +243,51 @@ pub fn compute(
             }
         };
         let (n_pos, n_neg) = limits(cond.mass_kg);
+        if let Some(aero) = c.aero.as_ref() {
+            let s = wing.area_m2;
+            let w = cond.mass_kg * G;
+            let cn = aero.cl_max_clean;
+            let rho = crate::atmosphere::RHO0;
+            let v_a = (2.0 * n_pos * w / (rho * s * K_BUFFET * cn)).sqrt();
+            // (b): least speed at which the stop deflection, applied in 0.5 s and held, reaches n_pos (capped by CN_max).
+            let reach = |v: f64| {
+                let qbar = 0.5 * rho * v * v;
+                let mdl = Model {
+                    qs_mv: qbar * s / (cond.mass_kg * v),
+                    qsc_i: qbar * s * cbar / iyy,
+                    qs_mg: qbar * s / (cond.mass_kg * G),
+                    cla,
+                    cld,
+                    cma: pc.cm_alpha_per_rad,
+                    cmq_c2v: pc.cm_q_per_rad * cbar / (2.0 * v),
+                    cmd: pc.cm_delta_per_rad,
+                };
+                let r = mdl.run(&|t| (t / 0.5).min(1.0) * stop, 8.0);
+                let lin = 1.0 + peaks(&r, f64::MAX, 1.0).0;
+                lin.min(qbar * s * K_BUFFET * cn / w)
+            };
+            let (mut lo, mut hi) = (10.0, 2.0 * v_a.max(va));
+            let v_b = if reach(hi) < n_pos {
+                f64::NAN
+            } else {
+                for _ in 0..30 {
+                    let mid = 0.5 * (lo + hi);
+                    if reach(mid) >= n_pos {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                hi
+            };
+            entry_speeds.push(EntrySpeed {
+                condition: cond.name.clone(),
+                n_limit: n_pos,
+                v_a_ms: v_a,
+                v_b_ms: v_b,
+                contract_va_ms: va,
+            });
+        }
         let tail_arm = ht.map(|h| h.root_le_m[0] + 0.25 * (h.area_m2 / h.span_m) - cond.cg_m[0]);
         let list = [
             ("VA", va, n_pos, "3.2.2 (Figure 2 point A)"),
@@ -225,6 +310,7 @@ pub fn compute(
             let sign = (n_t - 1.0).signum();
             let target = (n_t - 1.0).abs();
             let t_tail = 8.0;
+            let a_shape: Option<(f64, f64)>;
             let mut push = |shape: &str,
                             cl: &str,
                             delta: f64,
@@ -260,6 +346,7 @@ pub fn compute(
                     2.0 * t1_s + t_tail,
                 );
                 push("(a) triangle", "3.2.2a", d_tri, 0.0, true, &r, f64::MAX);
+                a_shape = Some((d_tri, 0.0));
             } else {
                 // Ramp style: stop deflection held for the least time that reaches the load factor.
                 let mut lo = 0.0;
@@ -274,6 +361,7 @@ pub fn compute(
                 if reach(hi) < target {
                     let r = run_hold(hi);
                     push("(a) ramp, stops", "3.2.2a", stop, hi, false, &r, f64::MAX);
+                    a_shape = Some((stop, hi));
                 } else {
                     for _ in 0..30 {
                         let mid = 0.5 * (lo + hi);
@@ -285,7 +373,65 @@ pub fn compute(
                     }
                     let r = run_hold(hi);
                     push("(a) ramp, stops", "3.2.2a", stop, hi, true, &r, f64::MAX);
+                    a_shape = Some((stop, hi));
                 }
+            }
+            // 3.2.2d: from the largest load factor of the 3.2.2a case, abrupt full opposite deflection.
+            if let Some((pk, hold)) = a_shape {
+                let t_end = 2.0 * t1_s + hold + t_tail;
+                let base = m.run(&|t| trapezoid(t, t1_s, hold, pk, 0.0), t_end);
+                let k_pk = base
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.n.partial_cmp(&b.1.n).unwrap())
+                    .map(|x| x.0)
+                    .unwrap_or(0);
+                let t_pk = k_pk as f64 * 0.001;
+                let d_pk = trapezoid(t_pk, t1_s, hold, pk, 0.0);
+                let rec = |t: f64| {
+                    if t <= t_pk {
+                        trapezoid(t, t1_s, hold, pk, 0.0)
+                    } else {
+                        let f = ((t - t_pk) / T_ABRUPT).min(1.0);
+                        d_pk + f * (-stop - d_pk)
+                    }
+                };
+                let r = m.run(&rec, t_pk + 6.0);
+                let after = &r[k_pk..];
+                let dn_min = after.iter().map(|x| x.n).fold(f64::MAX, f64::min);
+                let qd = after.iter().map(|x| x.qdot.abs()).fold(0.0, f64::max);
+                recoveries.push(RecoveryCase {
+                    condition: cond.name.clone(),
+                    clause: "MIL-A-8861B(AS) 3.2.2d".into(),
+                    v_eas_ms: v,
+                    n_target: n_t,
+                    recovery_delta_deg: (-sign * stop).to_degrees(),
+                    reversal_s: t_pk,
+                    n_recovery: {
+                        let n_lin = 1.0 + sign * dn_min;
+                        match c.aero.as_ref() {
+                            // The linear model has no stall: cap at the normal-force limit (3.2.2.1 K and CN_max).
+                            Some(a) => {
+                                let cap = |cn: f64| {
+                                    0.5 * crate::atmosphere::RHO0
+                                        * v
+                                        * v
+                                        * wing.area_m2
+                                        * K_BUFFET
+                                        * cn
+                                        / (cond.mass_kg * G)
+                                };
+                                n_lin.clamp(
+                                    -cap(a.cl_max_neg.map(f64::abs).unwrap_or(a.cl_max_clean)),
+                                    cap(a.cl_max_clean),
+                                )
+                            }
+                            None => n_lin,
+                        }
+                    },
+                    pitch_accel_rad_s2: qd,
+                    tail_inertia_n: tail_arm.filter(|a| *a > 0.1).map(|a| iyy * qd / a),
+                });
             }
             // (b) stop deflection, least hold t3 so that the load factor is reached by the end of 2 t1 + t3.
             let n_at_end = |t3: f64| {
@@ -363,11 +509,13 @@ pub fn compute(
         }
     }
     let assumptions = vec![format!(
-        "MIL-A-8861B(AS) 3.2.2 (ESTIMATE): linear two-degree-of-freedom short-period model at constant speed, started from trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}); sea-level density with the equivalent speed; mean chord {cbar:.2} m (area over span); control shapes of Figure 3 with t1 = {t1_s} s (Table I); the deflection is the surface deflection (no pilot force or control system); the clause's maximum-aft-CG limit for shape (c) is not applied (every condition is run); positive and negative stops are equal; the limit pull-up and push-over corners are those the preset draws (VA and VC at n+, VC at n-). Tail force shown is Iyy q' over the tail arm: the inertia part only, to be added to the balancing load. Not modelled: 3.2.2.1, 3.2.2.2, 3.2.2d abrupt recovery, 3.2.2e augmented systems.",
+        "MIL-A-8861B(AS) 3.2.2 (ESTIMATE): linear two-degree-of-freedom short-period model at constant speed, started from trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}); sea-level density with the equivalent speed; mean chord {cbar:.2} m (area over span); control shapes of Figure 3 with t1 = {t1_s} s (Table I); the deflection is the surface deflection (no pilot force or control system); the clause's maximum-aft-CG limit for shape (c) is not applied (every condition is run); positive and negative stops are equal; the limit pull-up and push-over corners are those the preset draws (VA and VC at n+, VC at n-). Tail force shown is Iyy q' over the tail arm: the inertia part only, to be added to the balancing load. 3.2.2d: the opposite stop is applied in 0.2 s (the clause says abrupt, no time) from the largest load factor of the 3.2.2a case; the far-end load factor (capped at K CN_max when `[aero]` is given, the linear model has no stall) and the peak pitch acceleration are shown. 3.2.2.1: V_e by (a) uses K = 1.25 (M < 0.6) and CN_max = aero.cl_max_clean; by (b) the stop applied in 0.5 s with the same stall cap. 3.2.2.2 (DLC or thrust vectoring) is not computed. Not modelled: 3.2.2e augmented systems.",
         pc.cm_alpha_per_rad, pc.cm_q_per_rad, pc.cm_delta_per_rad
     )];
     Ok(PitchResult {
         cases,
+        recoveries,
+        entry_speeds,
         assumptions,
         issues,
     })
