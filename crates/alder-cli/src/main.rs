@@ -23,6 +23,7 @@ const USAGE: &str = "Usage:
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
+  alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -42,6 +43,56 @@ const USAGE: &str = "Usage:
 
 /// `alder mil-check`: compare flutter, freeplay and fatigue numbers with MIL-A-8870C(AS) and
 /// MIL-A-8866C(AS) limits. ALDER computes none of them.
+fn yaw_cmd(args: &[String]) -> i32 {
+    let (args, _) = extract_limits(args);
+    let Some(path) = args.first() else {
+        usage_error("yaw needs a contract file")
+    };
+    if args.len() > 1 {
+        usage_error(&format!("unknown argument '{}'", args[1]));
+    }
+    let Some(class) = MIL_CLASS.get().copied() else {
+        usage_error("yaw needs --mil-class <VF|VT|VO|VU|VS|VP>")
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let reversed = matches!(
+        class,
+        alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
+    );
+    let (cases, assumptions, issues) = match alder_core::tail25::yaw_mil(&contract, reversed) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&issues);
+    println!("MIL-A-8861B(AS) 3.3.3 sideslip and yaw cases, vertical tail, limit (ESTIMATE: 25.351 rudder model, sudden control, n = 1)");
+    println!("\n  case                                                       V m/s   side force N  clause");
+    for k in &cases {
+        println!(
+            "  {:<56} {:>6.1} {:>14.0}  {}",
+            format!("{} {}", k.surface, k.label),
+            k.v_eas_ms,
+            k.total_n,
+            k.clause
+        );
+    }
+    for a in &assumptions {
+        println!("\nAssumption: {a}");
+    }
+    0
+}
+
 fn mil_check_cmd(args: &[String]) -> i32 {
     use alder_core::milspec_check as mc;
     let num = |flag: &str| -> Option<f64> {
@@ -2417,6 +2468,7 @@ fn main() {
         Some("roll") => std::process::exit(roll_cmd(&args[1..])),
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
+        Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),

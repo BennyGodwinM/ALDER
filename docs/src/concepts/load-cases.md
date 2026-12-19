@@ -628,3 +628,14 @@ aileron (3.3.1), load factors 0.8 and 1.0 times the positive limit factor (3.3.1
 VA and VT, -1.0. The result is an estimate. The rolling acceleration phase (control applied in 0.1 s or 0.3 s), the
 yawing effects (zero sideslip is assumed held, 3.3.1b) and the 3.3.2 landing-approach roll are not modelled. The
 symmetric part is the wing's point A case scaled linearly, as for 25.349(a).
+
+### MIL-A-8861B(AS) sideslip and yawing (3.3.3)
+
+    alder yaw aircraft.toml --mil-class VF
+
+Vertical-tail side force from the same rudder model as 25.351 (needs `[rudder]` and `speeds.va_eas_ms`), with n = 1 and
+no bank. Cases: steady sideslip with a 300 lb pedal force (3.3.3.1) and the low-speed rudder kick (3.3.3.2) at VA, the
+high-speed rudder kick with 180 lb (3.3.3.3) and, for classes VF, VA and VT, the reversed rudder (3.3.3.4) at VC. The
+300 lb deflection is `deflection_va_deg`; the 180 lb deflection is `deflection_vc_deg` (a 200 lb value, so slightly
+high). The 0.2 s control application is treated as sudden, which is conservative. The result is an estimate. Take-off
+and landing speeds, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.

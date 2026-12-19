@@ -28,6 +28,13 @@ one it works on your own and your organisation's plugin folders only.
 - **Override parameters.** Pinned plugins list their parameters with the allowed range. A value
   outside the range is refused with the range in the message. "Reset to default" removes the
   override. Every edit is checked by the contract parser before it is written.
+- **Update.** When another version of a pinned plugin is installed, "Use version X in this
+  project" switches the pin to it (install the new version first, it is added alongside). Parameter
+  overrides carry over where the new version has the parameter and the value is in its range; the
+  message names any that did not.
+- **Remove.** "Remove this version" deletes the plugin folder from your plugins or the project's
+  plugin folder after a confirmation. It is refused while the project uses that version, and for
+  the organisation folder, which its administrator owns.
 
 ![Install screen: validation result, trust warning and install location](../images/plugins-install.png)
 
@@ -35,8 +42,6 @@ one it works on your own and your organisation's plugin folders only.
 
 - No WebAssembly compute plugins yet (Tier 3 of the [design](design.md)), so there is no
   "runs code" approval step; the mockup's third example is not buildable until Tier 3 exists.
-- No update flow beyond a note that another version is installed, and no plugin removal button
-  (delete the folder).
 - Pinning edits TOML contracts only. A JSON contract is read but not edited.
 - The other screens in the mockups (V-n, load cases, spanwise, report) are not part of this
   interface yet; use the command line for those.
