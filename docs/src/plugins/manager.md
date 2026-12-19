@@ -38,6 +38,13 @@ one it works on your own and your organisation's plugin folders only.
 
 ![Install screen: validation result, trust warning and install location](../images/plugins-install.png)
 
+## JSON contracts
+
+Using, stopping use of, switching version of and overriding parameters of a plugin also work when the
+project contract is a `.json` file. A JSON file is rewritten with its keys sorted alphabetically and
+two-space indentation (the values are unchanged); a TOML file keeps its comments and layout. In both cases the edit
+is parsed as a contract before it is written, and nothing is written if that fails.
+
 ## What it does not do yet
 
 - No WebAssembly compute plugins yet (Tier 3 of the [design](design.md)), so there is no
