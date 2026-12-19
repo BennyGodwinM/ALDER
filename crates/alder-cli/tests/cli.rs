@@ -430,3 +430,30 @@ fn mil_pitch_reports_the_three_shapes() {
         assert!(out.contains(sh), "{sh}: {out}");
     }
 }
+
+#[test]
+fn mil_oei_lists_the_engine_out_cases() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let text = std::fs::read_to_string(ex)
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"none\"")
+        .replace("mass_kg = 2500.0", "mass_kg = 2500.0\nthrust_n = 120000.0")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let path = std::env::temp_dir().join("alder-test-mil-oei.toml");
+    std::fs::write(&path, text).unwrap();
+    let o = alder()
+        .args(["oei", path.to_str().unwrap(), "--mil-class", "VP"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    for c in ["3.3.3.5", "3.3.3.6a", "3.3.3.6b", "n = 2.25"] {
+        assert!(out.contains(c), "{c}: {out}");
+    }
+}
