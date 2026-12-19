@@ -253,6 +253,28 @@ pub fn vn_limits(
     let mut env = inputs(c);
     params(&pl, r, &mut env)?;
     crate::validate::insert_factors(&pl, &mut env);
+    if !pl.compute.is_empty() {
+        let m = &pl.manifest.as_ref().expect("validated").plugin;
+        if !crate::approve::Approvals::load().is_approved(&m.id, &m.version, &pl.sha256) {
+            return Err(vec![err(
+                format!("plugins[{}]", r.id),
+                format!(
+                    "{} {} runs WebAssembly compute modules and has not been approved on this computer (content {})",
+                    m.id,
+                    m.version,
+                    &pl.sha256[..12.min(pl.sha256.len())]
+                ),
+                "Review the plugin, then approve it with 'alder plugin approve <plugin folder>' or in 'alder ui'.",
+            )]);
+        }
+        crate::validate::insert_compute(&pl, &mut env).map_err(|m| {
+            vec![err(
+                format!("plugins[{}].compute", r.id),
+                m,
+                "Fix the plugin or the contract inputs it needs.",
+            )]
+        })?;
+    }
     let ev = |name: &str, t: &str, per: &str| -> Result<f64, Issue> {
         let path = format!("plugins[{}].envelope.{env_id}.{name}", r.id);
         let a = expr::parse(t).map_err(|m| err(&path, m, "Fix the plugin."))?;

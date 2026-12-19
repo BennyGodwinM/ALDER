@@ -1,0 +1,8 @@
+[[test]]
+check = "vc-floor"
+inputs = { vc_eas_ms = 65.0, mtow_kg = 2000.0, wing_area_m2 = 16.0 }
+expect = "pass"
+[[test]]
+check = "vc-floor"
+inputs = { vc_eas_ms = 55.0, mtow_kg = 2000.0, wing_area_m2 = 16.0 }
+expect = "fail"

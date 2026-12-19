@@ -1,0 +1,6 @@
+[[check]]
+id = "vc-floor"
+clause = "4.3"
+cite = "EX-STR-002 rev A, section 4.3 (fictional)"
+expr = "vc_eas_ms >= compute_vc_floor_vc_min_ms"
+message = "VC is below the company minimum design cruise speed from the compute module. Raise VC."

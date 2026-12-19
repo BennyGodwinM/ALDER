@@ -10,6 +10,39 @@ pub struct Manifest {
     pub provenance: Provenance,
     #[serde(default)]
     pub content: Content,
+    /// Tier 3 sandboxed WebAssembly modules (`[[compute]]`).
+    #[serde(default)]
+    pub compute: Vec<ComputeDecl>,
+}
+
+/// A sandboxed WebAssembly function declared in the manifest. ABI: the module exports
+/// `memory`, `alloc(len: i32) -> i32` and `compute(ptr: i32, len: i32) -> i64`; the result is
+/// `(out_ptr << 32) | out_len`. It reads UTF-8 JSON `{"inputs": {name: number}}` and writes JSON
+/// `{"outputs": {id: number}}`, all in SI base units. It imports nothing.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ComputeDecl {
+    pub id: String,
+    /// Path of the `.wasm` file, relative to the plugin folder.
+    pub module: String,
+    /// Path of the source the module was built from (kept so it can be audited).
+    pub source: Option<String>,
+    pub clause: String,
+    pub cite: String,
+    /// Names from the aircraft inputs or the plugin's parameters, passed to the module.
+    pub inputs: Vec<String>,
+    pub outputs: Vec<ComputeOutput>,
+    /// Instruction budget per call (default 5 000 000, at most 100 000 000).
+    pub fuel: Option<u64>,
+    /// Linear memory cap in KiB (default 4096, at most 65536).
+    pub memory_kib: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ComputeOutput {
+    pub id: String,
+    pub unit: String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

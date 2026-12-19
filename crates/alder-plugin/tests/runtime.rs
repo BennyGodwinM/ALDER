@@ -255,3 +255,45 @@ fn report_lists_factors_and_checks() {
     assert!(text.contains("Plugin factors") && text.contains("factor_fitting"));
     assert!(text.contains("Plugin checks") && text.contains("fitting-factor"));
 }
+
+#[test]
+fn compute_plugin_needs_approval_then_drives_a_check() {
+    let dir = std::env::temp_dir().join(format!("alder-approvals-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = dir.join("approved.toml");
+    let _ = std::fs::remove_file(&store);
+    std::env::set_var("ALDER_APPROVALS", &store);
+
+    let p = root().join("plugin_compute_twin.toml");
+    let c = Contract::from_toml_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+
+    // The plugin validates and its golden tests pass without any approval (sandbox only).
+    let pl = alder_plugin::load_dir(&root().join("plugins/example-compute"));
+    assert!(alder_plugin::validate(&pl)
+        .iter()
+        .all(|i| i.severity != alder_plugin::Severity::Error));
+    let t = alder_plugin::validate::test_results(&pl);
+    assert_eq!(t.len(), 2);
+    assert!(t.iter().all(|r| r.passed()), "{t:?}");
+
+    // A run is refused until the user approves this exact content.
+    let e = compute_vn(&c, &p).unwrap_err();
+    assert!(
+        e[0].message.contains("not been approved"),
+        "{}",
+        e[0].message
+    );
+
+    let mut a = alder_plugin::approve::Approvals::load();
+    a.approve("com.example.str-002", "1.0.0", &pl.sha256)
+        .unwrap();
+    let r = compute_vn(&c, &p).unwrap();
+    assert!(errors(&r.issues).is_empty(), "{:?}", r.issues);
+
+    // Approving some other content does not count.
+    let mut b = alder_plugin::approve::Approvals::default();
+    b.approve("com.example.str-002", "1.0.0", "deadbeef")
+        .unwrap();
+    assert!(compute_vn(&c, &p).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
