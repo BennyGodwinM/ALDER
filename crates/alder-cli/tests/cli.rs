@@ -260,7 +260,7 @@ fn mil_class_draws_the_vg_gust_when_vg_is_set() {
         .filter(|l| !l.contains("cert_amendment"))
         .map(|l| {
             if l.starts_with("vc_eas_ms") {
-                format!("vg_eas_ms = 70.0\n{l}")
+                format!("vg_eas_ms = 70.0\nvf_eas_ms = 60.0\n{l}")
             } else {
                 l.to_string()
             }
@@ -276,6 +276,7 @@ fn mil_class_draws_the_vg_gust_when_vg_is_set() {
     let out = String::from_utf8_lossy(&o.stdout);
     assert!(o.status.success(), "{out}");
     assert!(out.contains("VG+") && out.contains("VG-"), "{out}");
+    assert!(out.contains("3.2.3"), "{out}");
 }
 
 #[test]

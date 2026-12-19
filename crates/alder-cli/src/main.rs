@@ -273,7 +273,13 @@ fn compute_vn(
                 let mut r = alder_core::vn_user::compute_with(c, l, &|m| {
                     alder_core::milspec::limits_at_mass(mc, basic, m)
                 })?;
-                alder_core::milspec::label(&mut r, mc, basic, c.speeds.vg_eas_ms.is_some());
+                alder_core::milspec::label(
+                    &mut r,
+                    mc,
+                    basic,
+                    c.speeds.vg_eas_ms.is_some(),
+                    c.speeds.vf_eas_ms,
+                );
                 Ok(r)
             } else {
                 alder_core::vn_user::compute(c, l)
