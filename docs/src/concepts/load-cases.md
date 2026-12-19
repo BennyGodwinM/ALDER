@@ -677,3 +677,15 @@ applied in 0.2 s (the clause says abrupt and gives no time); the table gives the
 of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K = 1.25 (M below 0.6) and CN_max taken as
 `cl_max_clean`, and by (b) the least speed at which the stop applied in 0.5 s reaches the limit load factor in the model, with the same
 stall cap. The clause says V_e is either speed; the table puts both next to your `va_eas_ms`.
+
+### MIL-A-8861B(AS) engine-out cases (3.3.3.5, 3.3.3.6)
+
+    alder oei aircraft.toml --mil-class VP
+
+For each propulsor off the centreline (with `thrust_n`, or `power_w` for a propeller, taken as 0.8 P / V), the lost thrust
+times its lateral position is the yawing moment. The table gives the vertical-tail force: with the rudder holding the heading
+at n = max(2.25, 0.5 n_z) (3.3.3.5); with the rudder neutral until the maximum sideslip (3.3.3.6a); and with the 300 lb
+restoring deflection (`deflection_va_deg`) added at that moment (3.3.3.6b). Sideslip per unit yawing moment follows from your
+`[rudder]` data (`sideslip_per_deflection`, rudder slope) and the fin arm. The result is an estimate: windmilling drag and
+slipstream, automatic feathering and reverse thrust, the rolling moment and the other restoring start times between the failure and the
+maximum sideslip are not modelled. The wing loads of the pull-out lie inside the Table I envelope and are not repeated.

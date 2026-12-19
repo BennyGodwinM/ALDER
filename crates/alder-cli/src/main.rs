@@ -25,6 +25,7 @@ const USAGE: &str = "Usage:
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
   alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
+  alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -144,6 +145,65 @@ fn pitch_cmd(args: &[String]) -> i32 {
         println!("\nAssumption: {a}");
     }
     0
+}
+
+fn oei_cmd(args: &[String]) -> i32 {
+    let (args, _) = extract_limits(args);
+    let Some(path) = args.first() else {
+        usage_error("oei needs a contract file")
+    };
+    if args.len() > 1 {
+        usage_error(&format!("unknown argument '{}'", args[1]));
+    }
+    let Some(class) = MIL_CLASS.get().copied() else {
+        usage_error("oei needs --mil-class <VF|VT|VO|VU|VS|VP>")
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
+    let lim = move |m: f64| {
+        let l = alder_core::milspec::limits_at_mass(class, basic, m);
+        (l.n_pos, l.n_neg)
+    };
+    let r = match alder_core::milspec_oei::compute(&contract, &lim) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "MIL-A-8861B(AS) 3.3.3.5 and 3.3.3.6 engine-out vertical-tail loads, limit (ESTIMATE)"
+    );
+    println!("\n  condition / engine / case                                                         V m/s     n  yaw Nm   fin force N  clause");
+    for k in &r.cases {
+        println!(
+            "  {:<80} {:>6.1} {:>5.2} {:>8.0} {:>12.0}  {}",
+            format!("{} / {} / {}", k.condition, k.engine, k.label),
+            k.v_eas_ms,
+            k.n,
+            k.yaw_moment_nm,
+            k.fin_force_n,
+            k.clause
+        );
+    }
+    for a in &r.assumptions {
+        println!("\nAssumption: {a}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
 }
 
 fn yaw_cmd(args: &[String]) -> i32 {
@@ -2590,6 +2650,7 @@ fn main() {
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
         Some("pitch") => std::process::exit(pitch_cmd(&args[1..])),
+        Some("oei") => std::process::exit(oei_cmd(&args[1..])),
         Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
