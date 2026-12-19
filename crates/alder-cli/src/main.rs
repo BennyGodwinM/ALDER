@@ -31,11 +31,11 @@ const USAGE: &str = "Usage:
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
              --cert-amendment <text>
-  alder fea <contract.toml|.json> --out <dir> [--format nastran,optistruct,calculix,abaqus,ansys|all] [--level limit|ultimate]
+  alder fea <contract.toml|.json> --out <dir> [--format nastran,optistruct,calculix,abaqus,ansys,csv|all] [--level limit|ultimate]
             [--part wing|fuselage|htail] [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
   alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]
-               [--fea nastran,optistruct,calculix,abaqus,ansys|all] [--fea-level limit|ultimate]";
+               [--fea nastran,optistruct,calculix,abaqus,ansys,csv|all] [--fea-level limit|ultimate]";
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Error: {msg}\n{USAGE}");
@@ -2653,6 +2653,7 @@ fn write_fea_for_report(
         let verification = match f.format {
             alder_fea::Format::CalculixInp => "statically equivalent to the wing loads (tested); the --check-model deck was run in CalculiX 2.21 (tip deflection within 1 % of the closed form) and Code_Aster 18.1.8 (linear); this file itself was not run",
             alder_fea::Format::NastranBdf => "statically equivalent to the wing loads (tested); the --check-model deck was run in MYSTRAN 18.0.0 and its root reactions matched alder loads; not run in MSC or NX Nastran",
+            alder_fea::Format::Csv => "the nodal loads of the wing loads model as a table (tested to round-trip and to sum to the wing root loads); no solver reads it",
             alder_fea::Format::OptiStructFem => "statically equivalent to the wing loads (tested); the same Nastran cards as the Nastran file, whose --check-model deck was run in MYSTRAN 18.0.0; not run in Altair OptiStruct",
             _ => "statically equivalent to the wing loads (tested); Abaqus keywords read without error by CalculiX only; not run in Abaqus or ANSYS",
         };

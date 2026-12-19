@@ -33,6 +33,7 @@ pub fn check(m: &NodalLoadModel, format: Format, check_model: bool, text: &str) 
         Format::CalculixInp => keyword_inp(m, check_model, text, false),
         Format::AbaqusInp => keyword_inp(m, check_model, text, true),
         Format::AnsysApdl => apdl(m, check_model, text),
+        Format::Csv => csv_file(m, text),
     };
     round_trip(m, format, &mut p);
     p.problems
@@ -62,7 +63,10 @@ fn expected(m: &NodalLoadModel, s: &LoadSet) -> BTreeMap<(u32, u8), f64> {
 
 /// Key of set `i` in the parsed loads: the Nastran SID, or the step / load-step number.
 fn set_key(format: Format, i: usize, s: &LoadSet) -> u32 {
-    if matches!(format, Format::NastranBdf | Format::OptiStructFem) {
+    if matches!(
+        format,
+        Format::NastranBdf | Format::OptiStructFem | Format::Csv
+    ) {
         s.id
     } else {
         i as u32 + 1
@@ -1157,6 +1161,98 @@ fn apdl(m: &NodalLoadModel, check_model: bool, text: &str) -> Parsed {
         p.bad(
             1,
             "a load-only file must not define nodes (it is run after your model)",
+        );
+    }
+    p
+}
+
+/// CSV: header, 12 fields per row, numbers that parse, a known set id, node ids and coordinates
+/// that agree with the model, one row per node per set. Loads and nodes are read back for the round trip.
+fn csv_file(m: &NodalLoadModel, text: &str) -> Parsed {
+    use crate::csv::{split, HEADER};
+    let mut p = Parsed::default();
+    let mut lines = text.lines().enumerate();
+    match lines.next() {
+        Some((_, h)) if h == HEADER => {}
+        _ => {
+            p.bad(1, format!("the header must be exactly '{HEADER}'"));
+            return p;
+        }
+    }
+    let set_ids: BTreeSet<u32> = m.sets.iter().map(|s| s.id).collect();
+    let node_ids: BTreeMap<u32, &crate::Node> = m.nodes.iter().map(|n| (n.id, n)).collect();
+    let mut seen = BTreeSet::new();
+    for (i, l) in lines {
+        let ln = i + 1;
+        if l.trim().is_empty() {
+            continue;
+        }
+        let Some(f) = split(l) else {
+            p.bad(ln, "unbalanced quote");
+            continue;
+        };
+        if f.len() != 12 {
+            p.bad(ln, format!("{} fields; a row has 12", f.len()));
+            continue;
+        }
+        let (Ok(set), Ok(node)) = (f[0].parse::<u32>(), f[5].parse::<u32>()) else {
+            p.bad(ln, "set_id and node_id must be whole numbers");
+            continue;
+        };
+        let mut v = [0.0f64; 6];
+        let mut ok = true;
+        for (k, slot) in v.iter_mut().enumerate() {
+            match f[6 + k].parse::<f64>() {
+                Ok(x) if x.is_finite() => *slot = x,
+                _ => {
+                    p.bad(ln, format!("'{}' is not a finite number", f[6 + k]));
+                    ok = false;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        if !set_ids.contains(&set) {
+            p.bad(ln, format!("set {set} is not in the model"));
+            continue;
+        }
+        if f[4] != m.level.name() {
+            p.bad(
+                ln,
+                format!(
+                    "level '{}' differs from the model's '{}'",
+                    f[4],
+                    m.level.name()
+                ),
+            );
+        }
+        let Some(n) = node_ids.get(&node) else {
+            p.bad(ln, format!("node {node} is not in the model"));
+            continue;
+        };
+        if !(close(v[0], n.x) && close(v[1], n.y) && close(v[2], n.z)) {
+            p.bad(ln, format!("node {node} coordinates differ from the model"));
+        }
+        if !seen.insert((set, node)) {
+            p.bad(ln, format!("set {set} node {node} appears twice"));
+            continue;
+        }
+        p.nodes.insert(node, [v[0], v[1], v[2]]);
+        for (dof, val) in [(3u8, v[3]), (4, v[4]), (5, v[5])] {
+            if val != 0.0 {
+                p.loads.entry(set).or_default().insert((node, dof), val);
+            }
+        }
+    }
+    if seen.len() != m.sets.len() * m.nodes.len() && p.problems.is_empty() {
+        p.bad(
+            1,
+            format!(
+                "{} rows; every node in every set needs one ({} expected)",
+                seen.len(),
+                m.sets.len() * m.nodes.len()
+            ),
         );
     }
     p

@@ -184,12 +184,13 @@ const REPORT_FORMATS: [(&str, &str); 4] = [
     ("md", "Markdown"),
     ("xlsx", "Excel"),
 ];
-const FEA_TARGETS: [(&str, &str); 5] = [
+const FEA_TARGETS: [(&str, &str); 6] = [
     ("nastran", "Nastran BDF"),
     ("abaqus", "Abaqus INP"),
     ("ansys", "ANSYS APDL"),
     ("optistruct", "OptiStruct FEM"),
     ("calculix", "CalculiX INP"),
+    ("csv", "CSV table"),
 ];
 
 fn status(ctx: &Ctx) -> Value {
@@ -246,7 +247,7 @@ fn status(ctx: &Ctx) -> Value {
             v["parts"] = parts;
             v["targets"] = json!(FEA_TARGETS
                 .iter()
-                .map(|(i, l)| json!({"id": i, "label": l, "verified": matches!(*i, "nastran" | "calculix")}))
+                .map(|(i, l)| json!({"id": i, "label": l, "verified": matches!(*i, "nastran" | "calculix" | "csv")}))
                 .collect::<Vec<_>>());
             let last = LAST.lock().map(|l| l.clone()).unwrap_or_default();
             v["last"] = json!(last
