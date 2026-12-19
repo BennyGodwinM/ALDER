@@ -64,7 +64,14 @@ fn ready_state_lists_real_sections_parts_and_targets() {
         .collect();
     assert_eq!(
         ids,
-        ["nastran", "abaqus", "ansys", "optistruct", "calculix"]
+        [
+            "nastran",
+            "abaqus",
+            "ansys",
+            "optistruct",
+            "calculix",
+            "csv"
+        ]
     );
 }
 

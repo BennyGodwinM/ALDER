@@ -17,6 +17,7 @@ use alder_core::wing::WingLoads;
 
 pub mod ansys;
 pub mod check;
+pub mod csv;
 pub mod inp;
 pub mod nastran;
 
@@ -487,15 +488,17 @@ pub enum Format {
     AbaqusInp,
     AnsysApdl,
     OptiStructFem,
+    Csv,
 }
 
 impl Format {
-    pub const ALL: [Format; 5] = [
+    pub const ALL: [Format; 6] = [
         Format::NastranBdf,
         Format::CalculixInp,
         Format::AbaqusInp,
         Format::AnsysApdl,
         Format::OptiStructFem,
+        Format::Csv,
     ];
     /// Id used in the report (`FeaExport.format`).
     pub fn id(self) -> &'static str {
@@ -505,6 +508,7 @@ impl Format {
             Format::AbaqusInp => "abaqus_inp",
             Format::AnsysApdl => "ansys",
             Format::OptiStructFem => "optistruct_fem",
+            Format::Csv => "csv",
         }
     }
     pub fn file_name(self) -> &'static str {
@@ -514,6 +518,7 @@ impl Format {
             Format::AbaqusInp => "alder_fea_abaqus.inp",
             Format::AnsysApdl => "alder_fea_ansys.mac",
             Format::OptiStructFem => "alder_fea_optistruct.fem",
+            Format::Csv => "alder_fea_loads.csv",
         }
     }
     pub fn parse(s: &str) -> Option<Format> {
@@ -523,6 +528,7 @@ impl Format {
             "abaqus" | "abaqus_inp" => Some(Format::AbaqusInp),
             "ansys" | "apdl" => Some(Format::AnsysApdl),
             "optistruct" | "fem" | "optistruct_fem" => Some(Format::OptiStructFem),
+            "csv" => Some(Format::Csv),
             _ => None,
         }
     }
@@ -546,6 +552,7 @@ pub fn render(m: &NodalLoadModel, f: Format, check_model: bool) -> String {
                 ..Default::default()
             },
         ),
+        Format::Csv => csv::write(m),
         Format::OptiStructFem => nastran::write(
             m,
             &nastran::NastranOptions {

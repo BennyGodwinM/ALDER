@@ -435,3 +435,43 @@ fn optistruct_deck_is_the_nastran_cards_with_its_own_output_request() {
         "alder_fea_optistruct.fem"
     );
 }
+
+#[test]
+fn csv_has_one_row_per_node_per_set_and_defects_are_caught() {
+    let mut m = hand();
+    m.sets[0].label = "gust, \"up\"".into();
+    let t = render(&m, Format::Csv, false);
+    assert_eq!(
+        render(&m, Format::Csv, true),
+        t,
+        "check model does not apply to CSV"
+    );
+    assert_eq!(t.lines().count(), 1 + m.sets.len() * m.nodes.len());
+    assert!(t.contains("\"gust, \"\"up\"\"\""));
+    assert!(
+        check(&m, Format::Csv, false, &t).is_empty(),
+        "{:?}",
+        check(&m, Format::Csv, false, &t)
+    );
+    let c = |s: &str| check(&m, Format::Csv, false, s);
+    assert!(has(&c(&t.replacen("set_id", "set", 1)), "header"));
+    assert!(has(
+        &c(&mutate(&t, "1.000000000e3", "1.100000000e3")),
+        "round trip"
+    ));
+    let dropped: String = t
+        .lines()
+        .skip(0)
+        .enumerate()
+        .filter(|(i, _)| *i != 2)
+        .map(|(_, l)| format!("{l}\n"))
+        .collect();
+    assert!(has(&c(&dropped), "rows"));
+    let first_row = t.lines().nth(1).unwrap().to_string();
+    assert!(has(&c(&format!("{t}{first_row}\n")), "twice"));
+    assert!(has(&c(&mutate(&t, ",1001,", ",9999,")), "not in the model"));
+    assert!(has(&c(&format!("{t}1,x\n")), "fields"));
+    assert!(has(&c(&mutate(&t, "e3", "eX")), "finite number"));
+    assert_eq!(Format::parse("csv"), Some(Format::Csv));
+    assert_eq!(Format::Csv.file_name(), "alder_fea_loads.csv");
+}

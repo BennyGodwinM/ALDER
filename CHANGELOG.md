@@ -45,6 +45,7 @@ under **Unreleased**.
 - Import screen: AVIDES project plus solution (plus V-n) input, a supplement file that closes gaps, and a certification basis and amendment choice, the remaining options of `alder import avides`. New route `/api/import/<source>/run`.
 - Project overview: the loads card shows the real case count (computed wing root cases of all cases) and recent activity lists the git commits that touched the contract.
 - Contracts and requirements file refreshed (2026-12-18): CR-06 complete (0.19.0 published), AL-18 (`alder ui`) and AL-19 (schema reading rule) added, AL-11 and AL-09 notes updated (docs only).
+- `alder fea --format csv` (and `all`) writes `alder_fea_loads.csv`: the nodal loads as a table, one row per node per load set, checked and round-tripped like the deck formats. Also a target on the Report & FEA screen.
 
 ### Changed
 - User guide and README describe what is implemented today (they said the CLI only printed its version), add a first-run section and the FEA export page, which was missing from the guide contents.

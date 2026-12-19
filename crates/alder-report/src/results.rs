@@ -142,7 +142,7 @@ pub struct RootBreakdown {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FeaExport {
-    /// "nastran_bdf", "optistruct_fem", "calculix_inp", "abaqus_inp" or "ansys".
+    /// "nastran_bdf", "optistruct_fem", "calculix_inp", "abaqus_inp", "ansys" or "csv".
     pub format: String,
     pub file: String,
     pub sha256: String,
