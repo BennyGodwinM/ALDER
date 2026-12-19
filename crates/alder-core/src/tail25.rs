@@ -257,6 +257,141 @@ fn yaw_manoeuvre(
     assumptions.push(format!("25.351 yaw: rudder deflection is the stop or the designer's pilot-force-limited value; sideslip at equilibrium is {} rad per rad of rudder (designer's value); overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad ({}); no yaw velocity in the tail loads (as 25.351 allows); the airplane inertia reaction is applied by `alder fuselage`.", r.sideslip_per_deflection, if r.yaw_damping_ratio.is_some() { "from the given damping ratio" } else { "undamped, conservative" }, if r.cl_alpha_per_rad.is_some() { "given" } else { "Helmbold estimate" }));
 }
 
+/// MIL-A-8861B(AS) 3.3.3 sideslip and yaw cases on the vertical tail (printed pages 16-17 of the Navy text, read from
+/// the page images). Reuses the 25.351 model of [`yaw_manoeuvre`]: `[rudder]` data, overswing factor from the damping
+/// ratio, zero bank and `n = 1` (3.3.3). ESTIMATE, not a time history: the 0.2 s control application is taken as
+/// sudden (conservative). Cases: 3.3.3.1 steady sideslip (300 lb, VA); 3.3.3.2 low-speed rudder kick (300 lb, VA, stand-in
+/// for the take-off and landing speeds, which the contract does not hold); 3.3.3.3 high-speed rudder kick (180 lb, VC);
+/// 3.3.3.4 reversed rudder (180 lb, VC, only when `reversed` = classes VF, VA, VT). The 180 lb deflection is
+/// `deflection_vc_deg` (a 200 lb value, so slightly high) or the stop. Engine-out (3.3.3.5, 3.3.3.6) is not modelled.
+pub fn yaw_mil(
+    c: &Contract,
+    reversed: bool,
+) -> Result<(Vec<TailCase>, Vec<String>, Vec<Issue>), Vec<Issue>> {
+    use crate::tail::helmbold_slope;
+    let err = |path: &str, m: &str, a: &str| {
+        vec![Issue {
+            severity: Severity::Error,
+            path: path.into(),
+            message: m.into(),
+            action: a.into(),
+        }]
+    };
+    let vt = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == SurfaceKind::Vtail)
+        .ok_or_else(|| {
+            err(
+                "surfaces",
+                "no vertical tail",
+                "Add the vertical tail to [[surfaces]].",
+            )
+        })?;
+    let r = c.rudder.as_ref().ok_or_else(|| {
+        err(
+            "rudder",
+            "MIL-A-8861B 3.3.3 needs [rudder] data",
+            "Add [rudder] (stop deflection, side-force slope, sideslip per deflection).",
+        )
+    })?;
+    let va = c.speeds.va_eas_ms.ok_or_else(|| {
+        err(
+            "speeds.va_eas_ms",
+            "MIL-A-8861B 3.3.3 needs va_eas_ms",
+            "Give VA in [speeds].",
+        )
+    })?;
+    let rho0 = crate::atmosphere::isa(0.0).density_kgm3;
+    let a_fin = r
+        .cl_alpha_per_rad
+        .unwrap_or_else(|| helmbold_slope(vt.span_m * vt.span_m / vt.area_m2));
+    let z = r.yaw_damping_ratio.unwrap_or(0.0);
+    let f_os = 1.0 + (-std::f64::consts::PI * z / (1.0 - z * z).sqrt()).exp();
+    let stop = r.max_deflection_deg;
+    let d300 = r.deflection_va_deg.unwrap_or(stop).min(stop).to_radians();
+    let d180 = r.deflection_vc_deg.unwrap_or(stop).min(stop).to_radians();
+    let ad = r.cl_delta_per_rad;
+    let k = r.sideslip_per_deflection;
+    // (clause, name, speed, force per q S) before the sign of the direction.
+    let mut list: Vec<(&str, &str, f64, f64)> = Vec::new();
+    let b = k * d300;
+    list.push((
+        "3.3.3.1",
+        "steady sideslip, 300 lb",
+        va,
+        ad * d300 - a_fin * b,
+    ));
+    list.push((
+        "3.3.3.2",
+        "low-speed rudder kick, 300 lb, initial",
+        va,
+        ad * d300,
+    ));
+    list.push((
+        "3.3.3.2",
+        "low-speed rudder kick, 300 lb, overswing",
+        va,
+        ad * d300 - a_fin * f_os * b,
+    ));
+    let vc = c.speeds.vc_eas_ms;
+    let b = k * d180;
+    list.push((
+        "3.3.3.3",
+        "high-speed rudder kick, 180 lb, initial",
+        vc,
+        ad * d180,
+    ));
+    list.push((
+        "3.3.3.3",
+        "high-speed rudder kick, 180 lb, overswing",
+        vc,
+        ad * d180 - a_fin * f_os * b,
+    ));
+    if reversed {
+        // From steady sideslip b = k d the rudder goes to -d: the force at the instant of reversal, then at the
+        // opposite overswing (step of 2 k d in sideslip).
+        list.push((
+            "3.3.3.4",
+            "reversed rudder, 180 lb, at reversal",
+            vc,
+            -(ad * d180 + a_fin * b),
+        ));
+        list.push((
+            "3.3.3.4",
+            "reversed rudder, 180 lb, overswing",
+            vc,
+            -ad * d180 + a_fin * b * (2.0 * f_os - 1.0),
+        ));
+    }
+    let mut cases = Vec::new();
+    for cond in crate::loading::conditions(c) {
+        for (clause, name, v, f_per_qs) in &list {
+            let f = 0.5 * rho0 * v * v * vt.area_m2 * f_per_qs;
+            for (sgn, side) in [(1.0, "right"), (-1.0, "left")] {
+                cases.push(TailCase {
+                    label: format!("{} / {name}, {side}", cond.name),
+                    surface: vt.name.clone(),
+                    condition: cond.name.clone(),
+                    clause: format!("MIL-A-8861B {clause}"),
+                    v_eas_ms: *v,
+                    n: 1.0,
+                    balancing_n: 0.0,
+                    increment_n: sgn * f,
+                    total_n: sgn * f,
+                    side_loaded_n: 0.0,
+                    side_opposite_n: 0.0,
+                });
+            }
+        }
+    }
+    let assumptions = vec![format!(
+        "MIL-A-8861B(AS) 3.3.3 (ESTIMATE): vertical-tail side force from the 25.351 rudder model; n = 1, zero bank; control applied suddenly (spec: 0.2 s); 300 lb deflection `deflection_va_deg` at VA; 180 lb deflection taken as `deflection_vc_deg` (a 200 lb value) at VC; overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad. Take-off and landing speeds, engine failure (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.",
+        if r.yaw_damping_ratio.is_some() { "from the damping ratio" } else { "undamped, conservative" }
+    )];
+    Ok((cases, assumptions, Vec::new()))
+}
+
 /// Largest lateral load factor of the 25.351 yaw conditions, for the side load of 25.363(a): the
 /// vertical-tail force of each yaw case divided by the weight of its loading condition. ALDER's reading:
 /// the net lateral force is the fin force (fuselage side force and yaw-acceleration terms at the engine

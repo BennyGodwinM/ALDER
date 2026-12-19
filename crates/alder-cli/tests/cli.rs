@@ -364,3 +364,33 @@ fn mil_roll_caps_the_roll_rate_at_270_deg_per_s() {
     );
     assert!(out.contains("n = -1 (3.3.1.1)"), "{out}");
 }
+
+#[test]
+fn mil_yaw_lists_the_3_3_3_cases() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let text = std::fs::read_to_string(ex)
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"none\"")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let path = std::env::temp_dir().join("alder-test-mil-yaw.toml");
+    std::fs::write(&path, text).unwrap();
+    let run = |class: &str| {
+        let o = alder()
+            .args(["yaw", path.to_str().unwrap(), "--mil-class", class])
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    let vf = run("VF");
+    for c in ["3.3.3.1", "3.3.3.2", "3.3.3.3", "3.3.3.4"] {
+        assert!(vf.contains(c), "{c}: {vf}");
+    }
+    assert!(!run("VP").contains("3.3.3.4"));
+}
