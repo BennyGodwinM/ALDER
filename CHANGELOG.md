@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Docs: `docs/contracts/REQUIREMENTS.md` refreshed (2026-12-19): MIL and JSSG-2006 work marked in progress (P2), FEA exporters, plugin update flow and lateral turbulence statuses updated, contract 0.20 and 0.21 flagged for publishing.
 - `alder roll --mil-class` adds the MIL-A-8861B(AS) 3.3.2 landing-approach roll (VF, n = 1.0, same lateral control, needs `speeds.vf_eas_ms`). Clean-wing strips, flap airloads not modelled; stated in the output.
 - `alder yaw <contract> --mil-class <class>`: MIL-A-8861B(AS) 3.3.3 vertical-tail cases (steady sideslip, low- and high-speed rudder kick, reversed rudder for VF/VA/VT) from the 25.351 rudder model, n = 1, sudden control. ESTIMATE; take-off/landing speeds and engine failure (3.3.3.5, 3.3.3.6) not modelled. Needs `[rudder]`, `va_eas_ms`.
 - `alder roll --mil-class <class>`: MIL-A-8861B(AS) 3.3.1 rolling cases (steady-roll strip model shared with 25.349(a)) at VA, VC and VD with full lateral control, roll rate capped at 270 deg/s, load factors 0.8 and 1.0 times the positive limit (3.3.1.1), 1.0 (3.3.1.2) and -1.0 for classes VF, VA and VT. Needs `[aileron]`. Rolling acceleration and yaw not modelled; stated in the output.
