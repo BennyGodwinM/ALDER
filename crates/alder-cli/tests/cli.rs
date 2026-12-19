@@ -277,3 +277,26 @@ fn mil_class_draws_the_vg_gust_when_vg_is_set() {
     assert!(o.status.success(), "{out}");
     assert!(out.contains("VG+") && out.contains("VG-"), "{out}");
 }
+
+#[test]
+fn mil_landing_prints_the_design_sink_speed() {
+    let o = alder()
+        .args(["mil-landing", "--type", "lbt", "--vpa-kn", "80"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(
+        out.contains("MIL-A-8863C(AS)") && out.contains("17.15 ft/s"),
+        "{out}"
+    );
+    assert_eq!(
+        alder()
+            .args(["mil-landing"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+}

@@ -22,6 +22,7 @@ const USAGE: &str = "Usage:
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
+  alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
   alder import avides <export.toml|.json> -o <contract.toml> [options]
@@ -36,6 +37,44 @@ const USAGE: &str = "Usage:
   alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]
                [--fea nastran,optistruct,calculix,abaqus,ansys,csv|all] [--fea-level limit|ultimate]";
+
+/// `alder mil-landing`: MIL-A-8863C(AS) Table I design sinking speed.
+fn mil_landing_cmd(args: &[String]) -> i32 {
+    let get = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+    };
+    let t = get("--type")
+        .and_then(|v| alder_core::milspec_landing::LandingType::parse(v))
+        .unwrap_or_else(|| usage_error("--type needs cb-a, cb-bc, cb-d, flared, lbt or stol"));
+    let vpa: f64 = get("--vpa-kn")
+        .and_then(|v| v.parse().ok())
+        .filter(|v: &f64| *v > 0.0)
+        .unwrap_or_else(|| usage_error("--vpa-kn needs the power approach speed in knots"));
+    let s = alder_core::milspec_landing::sink_speed(t, 1.05 * vpa);
+    println!(
+        "MIL-A-8863C(AS) Table I (Navy version), 3.11.3.1: mean touchdown speed 1.05 VPA = {:.1} kn",
+        1.05 * vpa
+    );
+    println!(
+        "sinking speed: mean {:.2} ft/s, sigma {:.2}, skewness {}, P0 {:e}",
+        s.mean_fps, s.sigma_fps, s.skew, s.p0
+    );
+    println!(
+        "design (extreme) sinking speed = mean + {:.3} sigma = {:.2} ft/s ({:.2} m/s){}",
+        s.k,
+        s.design_fps,
+        s.design_fps * 0.3048,
+        if s.skew != 0.0 {
+            "  [Pearson III by the Wilson-Hilferty approximation, an estimate]"
+        } else {
+            ""
+        }
+    );
+    eprintln!("note: the joint multivariate envelope, drop-test geometry and arresting cases are not computed; use this speed in your own drop-test value for `alder ground --n-inertia`.");
+    0
+}
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Error: {msg}\n{USAGE}");
@@ -2193,6 +2232,7 @@ fn main() {
         Some("roll") => std::process::exit(roll_cmd(&args[1..])),
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
+        Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("controls") => std::process::exit(controls_cmd(&args[1..])),
         Some("fuselage") => std::process::exit(fuselage_cmd(&args[1..])),
