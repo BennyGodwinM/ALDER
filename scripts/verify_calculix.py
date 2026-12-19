@@ -2,7 +2,10 @@
 """Run the ALDER CalculiX check deck through ccx and compare tip deflections with the closed-form
 cantilever solution for the same nodal loads (Euler-Bernoulli, constant EI).
 
-usage: verify_calculix.py <alder_fea_calculix.inp made with --check-model> [--nlgeom]  (ccx on the PATH)
+usage: verify_calculix.py <alder_fea_calculix.inp or alder_fea_abaqus.inp made with --check-model> [--nlgeom]  (ccx on the PATH)
+An Abaqus deck is detected by its `*Step, name=` lines; its keywords are upper-cased and its Abaqus output
+request replaced by the CalculiX tip displacement print, then it is run in ccx. That checks the loads and
+keywords of the Abaqus file against the closed form; it does not show that Abaqus itself accepts the file.
 --nlgeom reruns every step with geometric nonlinearity (*STEP, NLGEOM, 20 increments): the tip result must stay within
 the tolerance of the linear closed form (stiffening of a few percent at most for these loads).
 Needs CalculiX (`ccx`) on the PATH. Not part of CI. Exits 1 on a mismatch above 5 %.
@@ -15,6 +18,11 @@ E, I = 7.0e10, 0.1**4 / 12.0  # as written by `--check-model`
 
 def main(path, nlgeom=False):
     text = open(path).read()
+    if re.search(r"^\*Step,", text, re.M):
+        # Abaqus dialect: keywords are case-insensitive in ccx, but the parsing below is not.
+        text = text.replace("*Output, field\n*Node Output, nset=ALDERROOT\nRF\n", "*NODE PRINT, NSET=ALDERROOT\nRF\n")
+        text = "\n".join(l.upper() if l.startswith("*") else l for l in text.splitlines()) + "\n"
+        nlgeom = False
     if nlgeom:
         text = text.replace("\n*STEP\n*STATIC\n", "\n*STEP, NLGEOM, INC=100\n*STATIC\n0.05, 1.0\n")
     nodes = {}
