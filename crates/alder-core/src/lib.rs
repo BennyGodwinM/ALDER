@@ -20,6 +20,7 @@ pub mod manifest;
 pub mod milspec;
 pub mod milspec_check;
 pub mod milspec_landing;
+pub mod milspec_pitch;
 pub mod plot;
 pub mod rolling;
 pub mod tail;

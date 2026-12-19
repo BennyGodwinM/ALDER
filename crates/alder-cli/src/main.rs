@@ -24,6 +24,7 @@ const USAGE: &str = "Usage:
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
+  alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -43,6 +44,66 @@ const USAGE: &str = "Usage:
 
 /// `alder mil-check`: compare flutter, freeplay and fatigue numbers with MIL-A-8870C(AS) and
 /// MIL-A-8866C(AS) limits. ALDER computes none of them.
+fn pitch_cmd(args: &[String]) -> i32 {
+    let (args, _) = extract_limits(args);
+    let Some(path) = args.first() else {
+        usage_error("pitch needs a contract file")
+    };
+    if args.len() > 1 {
+        usage_error(&format!("unknown argument '{}'", args[1]));
+    }
+    let Some(class) = MIL_CLASS.get().copied() else {
+        usage_error("pitch needs --mil-class <VF|VT|VO|VU|VS|VP>")
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
+    let t1 = class.table_i().t1_s;
+    let lim = move |m: f64| {
+        let l = alder_core::milspec::limits_at_mass(class, basic, m);
+        (l.n_pos, l.n_neg)
+    };
+    let r = match alder_core::milspec_pitch::compute(&contract, t1, &lim, true) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&r.issues);
+    println!("MIL-A-8861B(AS) 3.2.2 accelerated pitch manoeuvres (ESTIMATE: linear short-period model, designer's derivatives)");
+    println!("\n  case                                         V m/s  n target  shape                 d deg  hold s  n peak  q' rad/s2  tail inertia N  reached");
+    for k in &r.cases {
+        println!(
+            "  {:<44} {:>5.1} {:>8.2}  {:<20} {:>7.2} {:>7.2} {:>7.2} {:>10.2} {:>15} {:>8}",
+            k.condition,
+            k.v_eas_ms,
+            k.n_target,
+            k.shape,
+            k.delta_deg,
+            k.hold_s,
+            k.n_peak,
+            k.pitch_accel_rad_s2,
+            k.tail_inertia_n
+                .map(|x| format!("{x:.0}"))
+                .unwrap_or_else(|| "-".into()),
+            if k.attainable { "yes" } else { "NO (stops)" }
+        );
+    }
+    for a in &r.assumptions {
+        println!("\nAssumption: {a}");
+    }
+    0
+}
+
 fn yaw_cmd(args: &[String]) -> i32 {
     let (args, _) = extract_limits(args);
     let Some(path) = args.first() else {
@@ -2468,6 +2529,7 @@ fn main() {
         Some("roll") => std::process::exit(roll_cmd(&args[1..])),
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
+        Some("pitch") => std::process::exit(pitch_cmd(&args[1..])),
         Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),

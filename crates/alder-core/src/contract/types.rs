@@ -23,6 +23,10 @@ pub struct Contract {
     /// Aileron data for the 25.349(a) rolling manoeuvres; without it they are reported as not computed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aileron: Option<Aileron>,
+    /// Elevator (or stabilator) and short-period data for the MIL-A-8861B(AS) 3.2.2 accelerated pitch
+    /// manoeuvres (`alder pitch --mil-class`); without it they are not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_control: Option<PitchControl>,
     /// Movable control surfaces (ailerons, elevators, rudders, flaps, tabs) for the hinge moments and
     /// control-system loads of `alder controls` (14 CFR 23.391-23.415 and 25.391-25.415).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -378,6 +382,29 @@ pub struct Rudder {
     /// an undamped response (factor 2, conservative).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yaw_damping_ratio: Option<f64>,
+}
+
+/// Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of
+/// the accelerated pitch manoeuvres (MIL-A-8861B(AS) 3.2.2). All values are the designer's (wind tunnel, CFD,
+/// flight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.
+/// Sign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PitchControl {
+    /// Elevator or stabilator travel to the stop, degrees (positive magnitude, same up and down).
+    pub max_deflection_deg: f64,
+    /// Pitching-moment coefficient per radian of deflection (about the CG, reference area and mean chord of the wing).
+    pub cm_delta_per_rad: f64,
+    /// Pitching-moment coefficient per radian of angle of attack about the CG; negative (statically stable).
+    pub cm_alpha_per_rad: f64,
+    /// Pitch damping `Cm_q` per radian of `q c / (2 V)`; negative.
+    pub cm_q_per_rad: f64,
+    /// Airplane lift-curve slope per radian. Absent: the Helmbold estimate of the wing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_alpha_per_rad: Option<f64>,
+    /// Lift coefficient per radian of deflection. Absent: zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_delta_per_rad: Option<f64>,
 }
 
 /// What a movable surface does. It selects the ground-gust hinge-moment factor of 14 CFR 23.415 and
