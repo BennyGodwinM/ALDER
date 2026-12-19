@@ -461,7 +461,6 @@ fn csv_has_one_row_per_node_per_set_and_defects_are_caught() {
     ));
     let dropped: String = t
         .lines()
-        .skip(0)
         .enumerate()
         .filter(|(i, _)| *i != 2)
         .map(|(_, l)| format!("{l}\n"))
