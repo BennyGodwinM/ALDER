@@ -689,3 +689,16 @@ restoring deflection (`deflection_va_deg`) added at that moment (3.3.3.6b). Side
 `[rudder]` data (`sideslip_per_deflection`, rudder slope) and the fin arm. The result is an estimate: windmilling drag and
 slipstream, automatic feathering and reverse thrust, the rolling moment and the other restoring start times between the failure and the
 maximum sideslip are not modelled. The wing loads of the pull-out lie inside the Table I envelope and are not repeated.
+
+### MIL-A-8861B(AS) spins (3.4)
+
+    alder spin aircraft.toml --mil-class VT --engines fuselage
+
+Table II gives, for the steep spins (rows 1 to 4, pitch velocity of either sign) and the flat spins (rows 5 to 8), the roll,
+pitch and yaw velocities and the load factor. The yaw velocity is 5.0 rad/s for fuselage-mounted engines (VA, VF, VT), 3.5 for
+wing-mounted engines and 2.0 for VU and VO. `--engines` sets the mounting; by default engines farther from the centreline than
+half the fuselage width count as wing-mounted. For each mass item ALDER computes the attachment load
+`m (n g z + w x (w x d))` for every row and reports the governing one. Only the **inertia values** are computed. The clause
+asks for net loads, airloads plus inertia, or limits from spin data approved by the acquiring activity: ALDER has no spin
+aerodynamics, so add your own airloads. The sign of the yaw velocity (right spin positive) is ALDER's reading, because the table prints the
+magnitude once. Classes VS, VW, VR and VP have no spin requirement and are refused.
