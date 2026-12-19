@@ -317,6 +317,7 @@ pub fn vn_limits(
             n_vd_neg: n_e.unwrap_or_default(),
             ude_vc_fps: uc,
             ude_vd_fps: ud,
+            ude_vg_fps: None,
         },
         PluginUse {
             id: m.id.clone(),

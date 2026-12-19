@@ -134,6 +134,7 @@ fn user_limits_project_asks_for_limits_then_computes() {
         n_vd_neg: 0.0,
         ude_vc_fps: Some(50.0),
         ude_vd_fps: Some(25.0),
+        ude_vg_fps: None,
     };
     let vn = alder_core::vn_user::compute(&c, &lim).unwrap();
     let w = alder_core::wing::compute(&c, &vn).unwrap();

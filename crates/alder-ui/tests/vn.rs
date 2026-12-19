@@ -133,6 +133,7 @@ fn user_limits_project_needs_limits_then_draws_from_them() {
         n_vd_neg: 0.0,
         ude_vc_fps: Some(50.0),
         ude_vd_fps: Some(25.0),
+        ude_vg_fps: None,
     };
     let r = alder_core::vn_user::compute(&c, &lim).unwrap();
     assert!((v["n_pos"].as_f64().unwrap() - r.n_pos).abs() < 1e-12);

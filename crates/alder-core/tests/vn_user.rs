@@ -14,6 +14,7 @@ fn lim() -> UserLimits {
         n_vd_neg: 0.0,
         ude_vc_fps: Some(40.0),
         ude_vd_fps: None,
+        ude_vg_fps: None,
     }
 }
 

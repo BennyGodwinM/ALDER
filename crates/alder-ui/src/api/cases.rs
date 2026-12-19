@@ -96,6 +96,7 @@ fn parse_limits(query: &str) -> Result<Option<UserLimits>, Value> {
         n_vd_neg: n_vd_neg.unwrap_or(0.0),
         ude_vc_fps: ude_vc,
         ude_vd_fps: ude_vd,
+        ude_vg_fps: None,
     }))
 }
 

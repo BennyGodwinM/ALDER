@@ -340,6 +340,10 @@ pub struct Speeds {
     pub vd_eas_ms: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vf_eas_ms: Option<f64>,
+    /// Speed for the maximum-intensity gust (MIL-A-8861B 3.5.1a "VG"). Only the military preset
+    /// uses it; when absent that gust is not drawn and the result says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vg_eas_ms: Option<f64>,
     /// Design cruise altitude (m).
     pub design_altitude_m: f64,
     /// Maximum operating altitude (m); 25.365(d) uses 1.67 instead of 1.33 above 45,000 ft. When
