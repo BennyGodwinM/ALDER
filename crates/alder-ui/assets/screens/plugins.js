@@ -100,9 +100,11 @@ function renderSide() {
     for (const q of p.parameters) kids.push(paramField(p, q));
   } else if (p.parameters.length) {
     kids.push(el("div", {class: "sec-t"}, "Parameters"));
-    for (const q of p.parameters) kids.push(el("div", {class: "sub mono"}, q.id + " = " + q.default + " " + q.unit + " (range " + q.min + " to " + q.max + ")"));
+    for (const q of p.parameters) kids.push(el("div", {class: "sub mono"}, q.id + " = " + q.default + (q.unit === "1" ? "" : " " + q.unit) + " (range " + q.min + " to " + q.max + ")"));
   }
-  if (p.update) {
+  const newerPinned = p.update && S.plugins.some(q => q.id === p.id && q.version === p.update && q.used.state === "pinned");
+  if (newerPinned) kids.push(el("div", {class: "sec-t"}, "Update"), el("div", {class: "sub"}, "Version " + p.update + " is installed and this project uses it. This older version can be removed."));
+  else if (p.update) {
     kids.push(el("div", {class: "sec-t"}, "Update"));
     if (p.used.state === "pinned") kids.push(el("div", {class: "sub"}, "Version " + p.update + " is also installed. Review it, then switch this project to it. Parameter overrides are kept where the new version allows them."),
       el("button", {onclick: async () => { try { const r = await post("/api/update", {id: p.id, version: p.update}); await load(); toast("This project now uses " + p.id + " " + p.update + "." + (r.dropped && r.dropped.length ? " Overrides not carried over: " + r.dropped.join(", ") + "." : ""), false); } catch (e) { toast(e.message, true); } }}, "Use version " + p.update + " in this project"));
@@ -130,7 +132,7 @@ function paramField(p, q) {
     catch (e) { f.classList.add("err"); msg.className = "msg e"; msg.textContent = e.message; inp.focus(); }
   };
   inp.addEventListener("change", commit);
-  inp.addEventListener("keydown", e => { if (e.key === "Enter") commit(); });
+  // A text input fires "change" on Enter and on leaving the field, so one handler covers both.
   if (q.value != null) f.append(el("button", {class: "link", onclick: () => act(() => post("/api/param", {id: p.id, param: q.id, value: null}), "Cleared the override of " + q.id + ".")}, "Reset to default"));
   return f;
 }
@@ -174,7 +176,7 @@ function renderInstall() {
   a.replaceChildren(...[el("div", {class: "sec-t", style: "margin-top:0"}, "Where to install"), seg,
     el("div", {class: "sub", style: "margin-top:10px"}, NOTE[install.scope]),
     S.can_install.length < 3 ? el("div", {class: "sub", style: "margin-top:10px"}, "Greyed locations are unavailable: " + (S.can_install.includes("project") ? "" : "no project is open (start with 'alder ui <contract.toml>'). ") + (S.can_install.includes("organisation") ? "" : "ALDER_PLUGIN_PATH is not set.")) : null,
-    i.already_installed.includes(install.scope) ? el("div", {class: "msg e", style: "margin-top:10px"}, "This version is already installed there. Remove its folder first if you mean to replace it.") : null].filter(Boolean));
+    i.already_installed.includes(install.scope) ? el("div", {class: "msg e", style: "margin-top:10px"}, "This version is already installed there. Choose \u201cRemove this version\u201d on the Plugins screen first if you mean to replace it.") : null].filter(Boolean));
   $("h").focus();
 }
 ALDER.register("plugins", {
