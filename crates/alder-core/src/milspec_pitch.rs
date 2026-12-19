@@ -310,7 +310,7 @@ pub fn compute(
             let sign = (n_t - 1.0).signum();
             let target = (n_t - 1.0).abs();
             let t_tail = 8.0;
-            let mut a_shape: Option<(f64, f64)> = None;
+            let a_shape: Option<(f64, f64)>;
             let mut push = |shape: &str,
                             cl: &str,
                             delta: f64,
