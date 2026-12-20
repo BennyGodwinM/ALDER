@@ -7,6 +7,8 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
 ### Added
 - Docs: `docs/contracts/REQUIREMENTS.md` refreshed (2026-12-19): MIL and JSSG-2006 work marked in progress (P2), FEA exporters, plugin update flow and lateral turbulence statuses updated, contract 0.20 and 0.21 flagged for publishing.
 - Plugin manager (`alder ui`): approval step for plugins that run WebAssembly code. The install preview warns "Runs code", the plugin's panel lists each module (source, inputs, outputs, limits), and "Use in this project" stays disabled until you approve that exact version and content (`/api/approve`, `/api/revoke`; same store as `alder plugin approve`).
