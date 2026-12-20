@@ -135,6 +135,17 @@ pub struct DynInputs {
     /// [`STRIPS`] wing strips, for the gust penetration delay along the span (AC 25.341-1 para 7.4.3). `None`, or
     /// the quasi-steady model: the whole wing meets the gust at once.
     pub strip_x_m: Option<Vec<f64>>,
+    /// A wing-mounted engine for the nacelle load of 25.341(c); `None`: no nacelle output.
+    pub nacelle: Option<Nacelle>,
+}
+
+/// A wing-mounted engine: its mass, span fraction on the wing and distance behind the CG, for the inertia load at
+/// the nacelle centre of gravity (the engine is rigid and follows the wing mode shapes at its span station).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Nacelle {
+    pub mass_kg: f64,
+    pub eta: f64,
+    pub arm_m: f64,
 }
 
 /// Jones' exponential approximations of the indicial functions, `1 - sum A_j exp(-eps_j s)` with `s`
@@ -305,6 +316,8 @@ pub struct GenGroup {
 pub enum GenOutKind {
     /// `scale` times the acceleration of coordinate `coord`.
     CoordAcc { coord: usize, scale: f64 },
+    /// `sum_i scale_i` times the acceleration of coordinate `coord_i`.
+    CoordAccSum(Vec<(usize, f64)>),
     /// `sum_k lift_w[k] F_k + mass_w[k] (-m_k a_k)` over the strips of a group: `F_k` the strip force
     /// (lift per unit span times width), `a_k` the strip acceleration.
     Strips {
@@ -555,6 +568,11 @@ pub fn build_general(inp: &GenInputs) -> Model {
         let mut tot = lin();
         match &o.kind {
             GenOutKind::CoordAcc { coord, scale } => tot.add_scaled(&acc[*coord], *scale),
+            GenOutKind::CoordAccSum(terms) => {
+                for (coord, scale) in terms {
+                    tot.add_scaled(&acc[*coord], *scale);
+                }
+            }
             GenOutKind::Strips {
                 group,
                 lift_w,
@@ -689,6 +707,22 @@ pub fn build(inp: &DynInputs) -> Model {
     } else {
         std::iter::once(0..STRIPS).collect()
     };
+    if let Some(nc_) = &inp.nacelle {
+        // vertical acceleration of the nacelle centre of gravity: heave, the wing modes at its span station, and the pitch lever arm
+        let k = ((nc_.eta * STRIPS as f64) as usize).min(STRIPS - 1);
+        let mut terms = vec![(0, nc_.mass_kg)];
+        if inp.pitch.is_some() {
+            terms.push((1, -nc_.mass_kg * nc_.arm_m));
+        }
+        for (j, m) in inp.modes.iter().enumerate() {
+            terms.push((1 + off + j, nc_.mass_kg * m.phi[k]));
+        }
+        outputs.push(GenOutput {
+            name: "nacelle_force_z",
+            unit: "N",
+            kind: GenOutKind::CoordAccSum(terms),
+        });
+    }
     if inp.wing_mass_per_strip_kg.is_some() {
         let lift_s = vec![0.5; STRIPS];
         let mass_s = vec![1.0; STRIPS];
@@ -1231,6 +1265,7 @@ mod tests {
             modes,
             unsteady: false,
             strip_x_m: None,
+            nacelle: None,
         }
     }
 
@@ -1372,6 +1407,41 @@ mod tests {
                 assert!(v.abs() <= other.peak() * (1.0 + 1e-6) + 1e-9, "{n}");
             }
         }
+    }
+
+    #[test]
+    fn nacelle_force_is_the_engine_mass_times_heave_and_mode_acceleration_at_its_station() {
+        let phi: Vec<f64> = (0..STRIPS)
+            .map(|k| (k as f64 / STRIPS as f64).powi(2) - 0.33)
+            .collect();
+        let mut inp = base(vec![mode(3.5, 900.0, phi.clone())], true);
+        inp.nacelle = Some(Nacelle {
+            mass_kg: 2000.0,
+            eta: 0.4,
+            arm_m: 0.0,
+        });
+        let model = build(&inp);
+        // the same model, with the mode acceleration read out through a second output of coordinate sums
+        let i = model
+            .outputs
+            .iter()
+            .position(|o| o.name == "nacelle_force_z")
+            .unwrap();
+        let pk = respond(&model, 9.0, 150.0, 140.0);
+        assert!(pk.max[i] > 0.0 && pk.min[i] < 0.0);
+        // a stiff mode follows the rigid response: m a_cg at the engine
+        let mut stiff = base(vec![mode(500.0, 900.0, phi)], true);
+        stiff.nacelle = inp.nacelle.clone();
+        let ms = build(&stiff);
+        let ps = respond(&ms, 9.0, 150.0, 140.0);
+        let (ic, ir) = (
+            ms.outputs.iter().position(|o| o.name == "n_cg").unwrap(),
+            ms.outputs
+                .iter()
+                .position(|o| o.name == "nacelle_force_z")
+                .unwrap(),
+        );
+        close(ps.max[ir], 2000.0 * G0 * ps.max[ic], 0.02 * ps.max[ir]);
     }
 
     #[test]
