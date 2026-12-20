@@ -883,6 +883,7 @@ pub fn to_json(r: &GustResult) -> String {
                 "limit_increment": ch.flexible.peak(),
                 "rigid_critical_h_ft": ch.rigid.h_ft, "rigid_limit_increment": ch.rigid.peak(),
                 "flexibility_ratio": ch.flexible.peak() / ch.rigid.peak(),
+                "correlated_loads": ch.flexible.correlated.iter().map(|(n, v)| json!({"quantity": n, "value": v})).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "issues": r.issues.iter().map(|i| json!({

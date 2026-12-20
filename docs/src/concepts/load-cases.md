@@ -127,6 +127,13 @@ image, and the rebound after the gust is included), the same result without the 
 ratio of the two. Add the increment to the 1 g load (`P_L = P_L-1g +/- increment`). Without a `spanwise`
 wing item the shear and bending are skipped with a warning.
 
+**Time-correlated loads.** The gradient that maximises the root shear is not the one that maximises the root
+bending moment, so a design load set needs the other quantities at the same instant. `alder gust --correlated`
+prints, for each critical quantity, every quantity of the model at the moment it peaks (up gust, increments
+over 1 g; the down gust changes every sign), and the JSON carries it as `correlated_loads` (AC 25.341-1
+para 6.3.2.3). Each set is for the gradient that is critical for the named quantity only; ALDER does not search
+for other gradients that might give a larger combined load.
+
 **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
 Mach number effect on the lag; AC 25.341-1 prefers a three-dimensional panel method), the model is
 wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no stability
