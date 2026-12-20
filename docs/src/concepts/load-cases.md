@@ -663,6 +663,30 @@ when you use `--mil-class`). The clauses that carry inputs, and where they go:
 Citing a JSSG clause in a report means "the program specification filled this clause with the value shown"; it does not
 mean ALDER checked the value against JSSG, because JSSG has none.
 
+#### `alder jssg`: record the filled blanks
+
+    alder jssg program.toml [--json record.json]
+
+The program file is plain TOML with your values (see `examples/jssg/program_SYNTHETIC.toml`, whose numbers are made up).
+`alder jssg` prints each value you gave with its clause and the source `user-supplied`, lists the blanks you left empty as
+unfilled (it never invents a value), and computes only what the clause guidance supports:
+
+- **3.2.5.10 to 3.2.5.12** jacking and hoisting weights as the operating weight plus your increment (`computed`).
+- **3.2.9.1 to 3.2.9.5** load factors. The Appendix A guidance says the normal-weight and maximum-weight `n * W`
+  products should be equal "if practical"; a gap above 5 % is a warning, not an error. A 3.2.9.5 post-failure fraction
+  gives an `estimated` load factor `1 + f (n - 1)`, which assumes loads scale with `n - 1`; the clause limits loads, so
+  check the distribution.
+- **3.2.10.3** landing touchdown attitudes. Roll, yaw, pitch (mean plus and minus) and sink speed (mean plus and minus)
+  are combined on an ellipsoid. The clause prints no combination rule, so ALDER lists the six axis extremes and the eight
+  corners at `1/sqrt(3)` of each axis, each with the mean and the design (mean plus) sink speed. That choice is an ALDER
+  assumption: use your program's combinations if it states them. Give `crosswind_mps` and `approach_mps` and ALDER also
+  shows the yaw angle `asin(Vcrosswind / Vapproach)` that the guidance says the yaw extreme should not be below (an
+  `estimated` velocity-triangle value) and warns if yours is smaller. The roll-angle guidance needs aerodynamics that
+  ALDER does not have.
+
+The exit code is 1 if an input is invalid (for example a maximum load factor below the minimum). The attitude points
+feed your own landing-gear analysis or `alder ground`; ALDER does not turn them into gear loads here.
+
 ### MIL-A-8870C(AS) and MIL-A-8866C(AS): record and check only
 
     alder mil-check --vflutter 120 --vl 100 --g 0.04 --surface all-movable --freeplay-deg 0.03 \
