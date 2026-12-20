@@ -354,6 +354,7 @@ mod tests {
             wing_mass_per_strip_kg: None,
             modes: Vec::new(),
             unsteady: false,
+            strip_x_m: None,
         }
     }
 
