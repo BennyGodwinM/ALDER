@@ -32,6 +32,8 @@ const USAGE: &str = "Usage:
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
   alder import avides <export.toml|.json> -o <contract.toml> [options]
+  alder import modes <run.f06> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--mass-scale F] [--max-modes N] [--fmax HZ] [--damping Z]
+                 (Nastran F06 normal modes -> [[flexible]] for alder gust/turbulence)
   alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
                  (alder import stokesfoam is a deprecated alias: ORION was called StokesFOAM)
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
@@ -782,6 +784,7 @@ fn import_cmd(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         Some("avides") => {}
         Some("orion") => return import_orion(&args[1..], "orion"),
+        Some("modes") => return import_modes(&args[1..]),
         Some("stokesfoam") => {
             eprintln!("Note: `alder import stokesfoam` is a deprecated alias of `alder import orion` (StokesFOAM was renamed ORION).");
             return import_orion(&args[1..], "stokesfoam");
@@ -1135,6 +1138,79 @@ fn report_cmd(args: &[String]) -> i32 {
 
 /// `alder import orion <export> --into <contract> -o <out>`: adds sectional loads to a contract.
 /// `name` is the subcommand word the user typed, for messages.
+fn import_modes(args: &[String]) -> i32 {
+    use alder_core::import::modes;
+    let (mut file, mut nodes, mut into, mut out) = (None, None, None, None);
+    let mut o = modes::Options::default();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = |n: &str| -> String {
+            it.next()
+                .cloned()
+                .unwrap_or_else(|| usage_error(&format!("{n} needs a value")))
+        };
+        let num = |n: &str, v: String| -> f64 {
+            v.parse()
+                .unwrap_or_else(|_| usage_error(&format!("{n} needs a number, got '{v}'")))
+        };
+        match a.as_str() {
+            "--nodes" => nodes = Some(val("--nodes")),
+            "--into" => into = Some(val("--into")),
+            "-o" | "--out" => out = Some(val("-o")),
+            "--condition" => o.condition = Some(val("--condition")),
+            "--surface" => o.surface = Some(val("--surface")),
+            "--antisymmetric" => o.antisymmetric = true,
+            "--component" => {
+                o.component = modes::Component::parse(&val("--component"))
+                    .unwrap_or_else(|| usage_error("--component is T1, T2 or T3"))
+            }
+            "--mass-scale" => o.mass_scale = num("--mass-scale", val("--mass-scale")),
+            "--max-modes" => o.max_modes = num("--max-modes", val("--max-modes")) as usize,
+            "--fmax" => o.fmax_hz = Some(num("--fmax", val("--fmax"))),
+            "--damping" => o.damping = Some(num("--damping", val("--damping"))),
+            x if x.starts_with('-') => usage_error(&format!("unknown argument '{x}'")),
+            _ => file = Some(a.clone()),
+        }
+    }
+    let (Some(file), Some(nodes), Some(into), Some(out)) = (file, nodes, into, out) else {
+        usage_error(
+            "import modes needs <run.f06> --nodes <nodes.txt> --into <contract.toml> -o <out.toml>",
+        )
+    };
+    let mut run = || -> Result<(), String> {
+        let rd = |p: &str| {
+            std::fs::read_to_string(p)
+                .map_err(|e| format!("cannot read '{p}': {e}. Check the path and permissions."))
+        };
+        let fname = std::path::Path::new(&file)
+            .file_name()
+            .map_or(file.clone(), |f| f.to_string_lossy().into_owned());
+        o.source = format!("Nastran F06 {fname}");
+        let ms = modes::parse_f06(&rd(&file)?).map_err(|e| e.to_string())?;
+        let map = modes::parse_node_map(&rd(&nodes)?).map_err(|e| e.to_string())?;
+        let (entry, notes) = modes::flexible_table(&ms, &map, &o).map_err(|e| e.to_string())?;
+        let mut base = alder_core::import::read_table(&rd(&into)?, into.ends_with(".json"))
+            .map_err(|e| format!("'{into}': {e}"))?;
+        modes::add_to_contract(&mut base, entry);
+        let c = alder_core::import::into_contract(&base)
+            .map_err(|e| format!("result is not a contract: {e}"))?;
+        std::fs::write(&out, c.to_toml_string())
+            .map_err(|e| format!("cannot write '{out}': {e}. Choose a writable path."))?;
+        for n in &notes {
+            println!("note: {n}");
+        }
+        println!("wrote {out}: [[flexible]] updated. Run `alder validate {out}`, then `alder gust {out}`.");
+        Ok(())
+    };
+    match run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            1
+        }
+    }
+}
+
 fn import_orion(args: &[String], name: &str) -> i32 {
     use alder_core::import::orion;
     let (mut file, mut into, mut out) = (None, None, None);

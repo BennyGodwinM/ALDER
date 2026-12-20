@@ -7,6 +7,7 @@
 //! mapping an AVIDES category to an ALDER category) is recorded in provenance as `estimated`.
 
 pub mod avides;
+pub mod modes;
 pub mod orion;
 /// Deprecated name of [`orion`] (ORION was called StokesFOAM). Kept so existing code and scripts work.
 pub use self::orion as stokesfoam;
