@@ -22,9 +22,11 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const sha = (f) => createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 const win = process.platform === "win32";
 
+let log = "";
 function start(bin, args, env = {}) {
   const p = spawn(bin, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-  p.stderr.on("data", () => {});
+  p.stderr.on("data", (d) => { log += d; });
+  p.stdout.on("data", (d) => { log += d; });
   return new Promise((res, rej) => {
     let buf = "";
     p.stdout.on("data", (d) => { buf += d; const m = buf.match(/http:\/\/127\.0\.0\.1:\d+\//); if (m) res({ p, url: m[0] }); });
@@ -121,6 +123,9 @@ const matrix = [
     await page.screenshot({ path: path.join(out, "update-3-after-restart.png") });
   } catch {
     fail("the page did not come back on v" + ver + " after the update");
+    console.log("---- alder output ----\n" + log + "\n---- processes ----");
+    try { console.log(execFileSync(win ? "tasklist" : "ps", win ? [] : ["aux"]).toString().split("\n").filter((l) => /alder/i.test(l)).join("\n")); } catch {}
+    try { console.log("/api/shell after update:", await (await fetch(url + "api/shell")).text()); } catch (e) { console.log("port not answering:", String(e)); }
     await page.screenshot({ path: path.join(out, "update-3-FAILED.png") }).catch(() => {});
   }
   if (sha(installed) !== newHash) fail(`installed binary was not replaced (hash ${sha(installed)} is not the new build's)`);
