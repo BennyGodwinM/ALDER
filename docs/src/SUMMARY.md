@@ -20,6 +20,7 @@
 - [Plugin system](plugins/design.md)
   - [Plugin author guide](plugins/author-guide.md)
   - [Plugin manager](plugins/manager.md)
+- [ALDER in the browser](web.md)
 - [FEA export](fea.md)
   - [Report & FEA screen](ui/report.md)
 - [Wing box margins](box.md)

@@ -12,4 +12,5 @@ cat > site/index.html <<'HTML'
 <!doctype html><meta charset="utf-8"><title>ALDER</title><link rel="icon" href="favicon.svg">
 <meta http-equiv="refresh" content="0; url=book/"><a href="book/">ALDER user guide</a>
 HTML
+scripts/build-web.sh site
 touch site/.nojekyll

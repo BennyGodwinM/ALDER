@@ -20,6 +20,9 @@ const CSS = `
 .welcome-form select{width:100%;background:transparent;color:var(--text);border:0;border-bottom:1px solid var(--border);padding:7px 2px;font:inherit}
 .welcome-form select option{background:var(--panel)}
 .welcome-cmd{margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--panel);word-break:break-all}
+.welcome-drop{border:2px dashed var(--border);border-radius:10px;padding:22px;text-align:center;margin:8px 0 12px;display:flex;flex-direction:column;gap:6px;align-items:center}
+.welcome-drop.over{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent)}
+.welcome-ex{margin-bottom:14px}.welcome-note{margin-top:10px;border:1px solid var(--border);border-radius:8px;padding:8px 10px}
 .welcome-tpl{display:flex;gap:8px;flex-wrap:wrap}
 .welcome-tpl button{border-radius:999px;padding:1px 10px;font-size:11.5px}
 @media (max-width:900px){.welcome-grid{flex-direction:column}.welcome-grid>*{width:100%}}
@@ -97,7 +100,7 @@ function draw(body, d, ctx) {
     const sel = el("select", {id: "welcome-new-tpl"}, d.templates.map(t => el("option", {value: t.id, selected: t.id === pre}, t.label)));
     const about = el("div", {class: "sub"}, ""); const upd = () => about.textContent = (d.templates.find(t => t.id === sel.value) || {}).about || "";
     sel.addEventListener("change", upd); upd();
-    const inp = el("input", {id: "welcome-new-path", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "C:\\designs\\my_aircraft.toml"});
+    const inp = el("input", {id: "welcome-new-path", type: "text", autocomplete: "off", spellcheck: "false", placeholder: ALDER.state && ALDER.state.web ? "/projects/my_aircraft.toml" : "C:\\designs\\my_aircraft.toml"});
     const go = el("button", {class: "primary", type: "submit"}, "Create project file");
     return el("form", {onsubmit: async ev => {
       ev.preventDefault(); fail("welcome-new-path"); cmd.replaceChildren(); go.disabled = true;
@@ -109,7 +112,32 @@ function draw(body, d, ctx) {
     }}, el("div", {class: "field"}, el("label", {for: "welcome-new-tpl"}, "Template"), sel, about),
       field("welcome-new-path", "Where to save it (new .toml file)", inp), el("div", {class: "row"}, go));
   }
-  const start = el("div", {class: "card start"}, el("h3", {}, "Start"), el("div", {class: "welcome-col"},
+  const web = !!(ALDER.state && ALDER.state.web);
+  // Browser build: no disk paths. Contract files come from a file chooser or drag and drop and are
+  // kept in this browser; examples are built in (api/web/*, served by alder-web).
+  async function uploadFile(f) {
+    cmd.replaceChildren(el("div", {class: "msg", role: "status"}, "Opening " + f.name + "…"));
+    try {
+      const r = await ALDER.post("api/web/upload", null, await f.arrayBuffer(), f.name);
+      if (r.errors) throw new Error(r.errors + " error(s) in " + f.name + ". Fix them with 'alder validate', then open it again.");
+      await ALDER.openProject(r.path || "/projects/" + f.name);
+    } catch (e) { cmd.replaceChildren(el("div", {class: "msg e", role: "alert"}, e.message)); }
+  }
+  function webStart() {
+    const pick = el("input", {type: "file", accept: ".toml,text/plain", hidden: true, id: "welcome-file"});
+    pick.addEventListener("change", () => { if (pick.files[0]) uploadFile(pick.files[0]); });
+    const choose = el("button", {class: "primary", type: "button", onclick: () => pick.click()}, "Choose a .toml file…");
+    const drop = el("div", {class: "welcome-drop", role: "group", "aria-label": "Open a contract file"}, el("b", {}, "Drop a contract file here"), el("span", {class: "sub"}, "or"), choose, pick);
+    for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); });
+    for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); });
+    drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) uploadFile(f); });
+    return el("div", {class: "card start"}, el("h3", {}, "Start"), drop,
+      el("div", {class: "welcome-col"}, el("button", {onclick: () => show("new")}, "New project…"),
+        el("button", {disabled: true, title: "The AVIDES and ORION importers read folders on your computer. Use the desktop app, or import there and open the contract file here."}, "Import from AVIDES / ORION (desktop app)")),
+      d.current ? el("div", {class: "sub", style: "margin-top:10px"}, "Open now: " + d.current + ". Use the tabs above to continue with it.") : null,
+      panel, cmd);
+  }
+  const start = web ? webStart() : el("div", {class: "card start"}, el("h3", {}, "Start"), el("div", {class: "welcome-col"},
     el("button", {class: "primary", onclick: () => show("new")}, "New project…"),
     el("button", {onclick: () => show("open")}, "Open project…"),
     el("button", {onclick: () => { location.hash = "#/import"; }}, "Import from AVIDES…"),
@@ -132,7 +160,25 @@ function draw(body, d, ctx) {
   const paint = () => recentBox.replaceChildren(recentView(d.recent));
   paint();
   const tpl = el("div", {class: "welcome-tpl"}, d.templates.map(t => el("button", {class: "pill a", title: t.about, onclick: () => show("new", t.id)}, t.label)));
-  const recent = el("div", {class: "card recent"}, el("h3", {}, "Recent"), recentBox, el("div", {class: "sec-t"}, "Templates"), tpl);
+  const recent = el("div", {class: "card recent"}, el("h3", {}, web ? "Recent in this browser" : "Recent"), recentBox, el("div", {class: "sec-t"}, "Templates"), tpl);
+  if (web) recent.prepend(webExtras());
   body.replaceChildren(el("div", {class: "welcome-grid"}, start, recent));
+  function webExtras() {
+    const box = el("div", {class: "welcome-ex"}, el("h3", {}, "Try an example"));
+    const list = el("div", {class: "welcome-col"}, el("div", {class: "sub"}, "Loading examples…"));
+    box.append(list);
+    ALDER.get("api/web/examples").then(ex => list.replaceChildren(...ex.map(x => el("button", {type: "button", onclick: async () => {
+      cmd.replaceChildren(el("div", {class: "msg", role: "status"}, "Opening " + x.title + "…"));
+      try { const r = await ALDER.post("api/web/example", {file: x.file}); await ALDER.openProject(r.path || "/projects/" + x.file); }
+      catch (e) { cmd.replaceChildren(el("div", {class: "msg e", role: "alert"}, e.message)); }
+    }}, x.title))), () => list.replaceChildren(el("div", {class: "msg e", role: "alert"}, "Could not load the examples. Reload the page.")));
+    const clear = el("button", {class: "link", type: "button", onclick: async () => {
+      if (!confirm("Delete every project, plugin and setting stored in this browser? Download anything you want to keep first.")) return;
+      const c = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (c) { navigator.serviceWorker.addEventListener("message", () => location.reload(), {once: true}); c.postMessage("alder-reset"); }
+    }}, "Clear everything stored here");
+    box.append(el("div", {class: "welcome-note sub"}, "Projects are kept in this browser's storage and never uploaded. Download your reports and contract file to keep a copy. ", clear));
+    return box;
+  }
 }
 })();
