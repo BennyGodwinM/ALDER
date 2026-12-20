@@ -694,6 +694,24 @@ unfilled (it never invents a value), and computes only what the clause guidance 
 The exit code is 1 if an input is invalid (for example a maximum load factor below the minimum). The attitude points
 feed your own landing-gear analysis or `alder ground`; ALDER does not turn them into gear loads here.
 
+### MIL-A-8870C(AS) flutter margin envelope and balance weights
+
+    alder mil-flutter envelope.csv [--aeroacoustic-pa 2000 --vibro-hours 500]
+    alder mil-balance --mass-kg 1.5 --mode-hz 25
+
+ALDER does not compute flutter. `alder mil-flutter` takes the limit-speed (VL/ML) envelope as altitude and Mach points
+(CSV: `label, altitude_m, mach`, see `examples/mil/flutter_envelope_SYNTHETIC.csv`) and computes the **required flutter
+boundary** of 3.1.1 and Figure 1: at constant Mach number the equivalent airspeed `Ve` must be at least 1.15 times the limit
+value, and separately at constant altitude (where Mach and `Ve` scale together) both are 1.15 times the limit values.
+`Ve = M a sqrt(rho/rho0)` in the standard atmosphere. Add your own flutter results to the same rows (`flutter_eas_mps` at that
+Mach, `flutter_mach` at that altitude, and `damping_g`, the lowest total damping of the critical modes up to VL) and each
+point is passed or failed against the 15 percent margin and the damping floor g = 0.03 (Figure 2); the exit code is 1 on any
+failure. `--aeroacoustic-pa` and `--vibro-hours` apply 3.1.2.2: design pressure 1.5 times, and a scatter factor 2 on the
+vibroacoustic life exposure. `alder mil-balance` gives the 3.2.1.1.1.3 balance-weight attachment loads (limit 100 g and repeated
+60 g for 500 kilocycles normal to the control surface plane; 50 g and 30 g in the other two directions) and the minimum
+installed natural frequency of 3.2.1.1.1.2 (twice the flutter mode). The freeplay and balance requirements that need
+hardware (mass-balance location, rigidity, flutter-model tests) stay in the record `mil-check`.
+
 ### MIL-A-8870C(AS) and MIL-A-8866C(AS): record and check only
 
     alder mil-check --vflutter 120 --vl 100 --g 0.04 --surface all-movable --freeplay-deg 0.03 \
