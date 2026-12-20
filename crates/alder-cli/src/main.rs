@@ -28,6 +28,7 @@ const USAGE: &str = "Usage:
   alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
   alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
+  alder mil-field <contract.toml|.json> [--type cb|lb|lbt|stol|ski] [--max-speed-ms <v> --tire-k-npm <k> --strut-k-npm <k> [--strut-c-nspm <c>] [--stroke-time-s <s>] [--skew-deg <a>]...]   (MIL-A-8863C(AS) field roughness Figure 1, take-off and roll-out, obstructions; user-driven estimate)
   alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>]   (MIL-A-8863C(AS) drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
   alder jssg <program.toml> [--json <out.json>]   (JSSG-2006 record of the program blanks you filled, load factors and 3.2.10.3 landing attitude combinations; ALDER holds no JSSG values)
   alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
@@ -415,6 +416,108 @@ fn mil_check_cmd(args: &[String]) -> i32 {
     }
     eprintln!("note: ALDER computed none of these values. It only compares what you supply with the Navy (AS) version limits. Check the limits against your program specification.");
     i32::from(failed > 0)
+}
+
+/// `alder mil-field`: MIL-A-8863C(AS) field roughness (3.9, 3.10.2, 3.11.3.7, 3.11.3.8).
+fn mil_field_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("mil-field needs a contract file")
+    };
+    let mut inp = alder_core::milspec_field::FieldInput::default();
+    let mut i = 1;
+    while i < args.len() {
+        let num = |name: &str| -> f64 {
+            args.get(i + 1)
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .unwrap_or_else(|| usage_error(&format!("{name} needs a number")))
+        };
+        match args[i].as_str() {
+            "--type" => {
+                let v = args.get(i + 1).cloned().unwrap_or_default();
+                inp.airplane_type = Some(
+                    alder_core::milspec_field::AirplaneType::parse(&v)
+                        .unwrap_or_else(|| usage_error("--type is cb, lb, lbt, stol or ski")),
+                );
+            }
+            "--max-speed-ms" => inp.max_speed_ms = Some(num("--max-speed-ms")),
+            "--tire-k-npm" => inp.tire_k_npm = Some(num("--tire-k-npm")),
+            "--strut-k-npm" => inp.strut_k_npm = Some(num("--strut-k-npm")),
+            "--strut-c-nspm" => inp.strut_c_nspm = Some(num("--strut-c-nspm")),
+            "--stroke-time-s" => inp.stroke_time_s = Some(num("--stroke-time-s")),
+            "--skew-deg" => inp.skews_deg.push(num("--skew-deg")),
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let r = match alder_core::milspec_field::compute(&contract, &inp) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!("MIL-A-8863C(AS) field roughness, Figure 1 (Navy version)");
+    println!("\n  class                    wavelength m   height from m   height to m");
+    for row in &r.roughness {
+        println!(
+            "  {:<24}{:>12.1}{:>15.4}{:>14.4}",
+            row.class.name(),
+            row.wavelength_m,
+            row.height_lo_m,
+            row.height_hi_m
+        );
+    }
+    if !r.responses.is_empty() {
+        println!("\n  ESTIMATE (quarter-car, your stiffness values): worst case per leg and case");
+        println!("  clause                 case                                          leg          V m/s  L m   H m  skew  static N    peak N  peak/static  stroke m  note");
+        for x in &r.responses {
+            let mut note = String::new();
+            if x.liftoff {
+                note.push_str("tire lifts off; ");
+            }
+            if x.over_stroke {
+                note.push_str("exceeds stroke");
+            }
+            let fin = |v: f64, w: usize, d: usize| {
+                if v.is_finite() {
+                    format!("{v:>w$.d$}")
+                } else {
+                    format!("{:>w$}", "-")
+                }
+            };
+            println!(
+                "  {:<22} {:<45} {:<12}{}{}{:>6.3}{:>6.0}{:>10.0}{:>10.0}{:>11.2}{:>10.3}  {}",
+                x.clause,
+                x.case,
+                x.leg,
+                fin(x.speed_ms, 6, 1),
+                fin(x.wavelength_m, 7, 1),
+                x.height_m,
+                x.skew_deg,
+                x.static_n,
+                x.peak_tire_n,
+                x.peak_tire_n / x.static_n,
+                x.peak_stroke_m,
+                note
+            );
+        }
+    }
+    for a in &r.assumptions {
+        eprintln!("note: {a}");
+    }
+    i32::from(errors > 0)
 }
 
 /// `alder mil-gear`: MIL-A-8863C(AS) supplemental gear, arresting and catapult loads.
@@ -3081,6 +3184,7 @@ fn main() {
         Some("spin") => std::process::exit(spin_cmd(&args[1..])),
         Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
+        Some("mil-field") => std::process::exit(mil_field_cmd(&args[1..])),
         Some("mil-gear") => std::process::exit(mil_gear_cmd(&args[1..])),
         Some("jssg") => std::process::exit(jssg_cmd(&args[1..])),
         Some("mil-ground") => std::process::exit(mil_ground_cmd(&args[1..])),
