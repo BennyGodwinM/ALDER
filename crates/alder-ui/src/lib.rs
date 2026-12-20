@@ -3,6 +3,8 @@
 //! `service` so it is tested without a browser; `server` only routes requests to it.
 
 pub mod api;
+pub mod app;
 pub mod assets;
+#[cfg(feature = "server")]
 pub mod server;
 pub mod service;

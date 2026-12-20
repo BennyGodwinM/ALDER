@@ -42,7 +42,7 @@ async function run() {
     const r = await fetch(url, {signal: ctl.signal, headers: {Accept: "application/vnd.github+json"}});
     if (r.status === 404) throw new Error("No release has been published yet.");
     if (!r.ok) throw new Error("GitHub answered " + r.status + ".");
-    last = await ALDER.post("/api/update/check", null, await r.text());
+    last = await ALDER.post("api/update/check", null, await r.text());
   } catch (e) {
     if (ctl.signal.aborted) return;
     setBody([el("div", {class: "banner e", role: "alert"}, "Could not check for updates: " + e.message + " Check your network connection and try again, or open the Releases page."),
@@ -56,13 +56,13 @@ function show() {
   const u = last;
   if (u.state === "current") {
     $("st-update").textContent = "up to date";
-    setBody([el("div", {class: "head"}, el("img", {src: "/logo.svg", alt: ""}), el("div", {}, el("b", {}, "ALDER is up to date"), el("span", {class: "sub"}, "You have v" + u.current))), el("div", {class: "btns"}, closeBtn())]);
+    setBody([el("div", {class: "head"}, el("img", {src: "logo.svg", alt: ""}), el("div", {}, el("b", {}, "ALDER is up to date"), el("span", {class: "sub"}, "You have v" + u.current))), el("div", {class: "btns"}, closeBtn())]);
     return;
   }
   $("st-update").textContent = "v" + u.version + " available";
   const skipped = localStorage.getItem(SKIP) === u.version;
   setBody([
-    el("div", {class: "head"}, el("img", {src: "/logo.svg", alt: ""}), el("div", {}, el("b", {}, "ALDER v" + u.version + " is available"), el("span", {class: "sub"}, "You have v" + u.current))),
+    el("div", {class: "head"}, el("img", {src: "logo.svg", alt: ""}), el("div", {}, el("b", {}, "ALDER v" + u.version + " is available"), el("span", {class: "sub"}, "You have v" + u.current))),
     el("div", {class: "sec-t", style: "margin-top:0"}, "Release notes"), notes(u.notes),
     el("div", {class: "sub"}, "Your project files are not changed by an update. The download is checked against the release's SHA256SUMS before anything is replaced, and ALDER restarts after the update."),
     skipped ? el("div", {class: "msg w"}, "You skipped this version earlier.") : null,
@@ -77,9 +77,9 @@ async function install() {
   const u = last;
   dlg.setAttribute("aria-busy", "true");
   setBody([el("div", {class: "state", role: "status"}, "Downloading and checking v" + u.version + "… This can take a minute."),
-    el("div", {class: "btns"}, el("button", {type: "button", onclick: async () => { try { await ALDER.post("/api/update/cancel", {}); } catch (_) {} }}, "Cancel"))]);
+    el("div", {class: "btns"}, el("button", {type: "button", onclick: async () => { try { await ALDER.post("api/update/cancel", {}); } catch (_) {} }}, "Cancel"))]);
   try {
-    const r = await ALDER.post("/api/update/install", {});
+    const r = await ALDER.post("api/update/install", {});
     dlg.removeAttribute("aria-busy");
     if (!r.restarting) {
       setBody([el("div", {class: "banner"}, "ALDER v" + r.installed + " is installed. Start ALDER again to use it."), el("div", {class: "btns"}, closeBtn())]);
@@ -89,7 +89,7 @@ async function install() {
     for (let i = 0; i < 60; i++) {
       await new Promise(r => setTimeout(r, 500));
       // A request to the old server can hang while it shuts down (seen on Windows), so each try is cut off after 2 s.
-      try { const s = await (await fetch("/api/shell", {cache: "no-store", signal: AbortSignal.timeout(2000)})).json(); if (s.version === r.installed) { location.reload(); return; } } catch (_) {}
+      try { const s = await (await fetch("api/shell", {cache: "no-store", signal: AbortSignal.timeout(2000)})).json(); if (s.version === r.installed) { location.reload(); return; } } catch (_) {}
     }
     setBody([el("div", {class: "banner w"}, "ALDER was updated but did not come back. Start 'alder ui' again."), el("div", {class: "btns"}, closeBtn())]);
   } catch (e) {

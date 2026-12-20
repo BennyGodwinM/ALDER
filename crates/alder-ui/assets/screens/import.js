@@ -49,20 +49,20 @@ async function run(src, dry) {
       if (st.supplement.file || st.supplement.path.trim()) req.supplement = await input(st.supplement);
       req.cert_basis = st.cert; req.cert_amendment = st.amend;
     }
-    st.preview = await ALDER.post("/api/import/" + src + "/run", req);
+    st.preview = await ALDER.post("api/import/" + src + "/run", req);
     st.preview.dry = dry;
   } catch (e) { st.error = e.message; }
   st.busy = null; draw();
 }
 async function apply() {
   const t = st.preview.token; st.busy = "Writing the contract…"; draw();
-  try { st.done = await ALDER.post("/api/import/apply", {token: t}); st.preview = null; st.error = null; }
+  try { st.done = await ALDER.post("api/import/apply", {token: t}); st.preview = null; st.error = null; }
   catch (e) { st.error = e.message; }
   st.busy = null; draw();
 }
 async function cancel() {
   const t = st.preview && st.preview.token; st.preview = null; draw();
-  if (t) try { await ALDER.post("/api/import/cancel", {token: t}); } catch (_) {}
+  if (t) try { await ALDER.post("api/import/cancel", {token: t}); } catch (_) {}
 }
 function pathField(key, label, accept, hint) {
   const s = st[key], id = "imp-" + key;

@@ -32,7 +32,7 @@ ALDER.register("vn", {
     side.replaceChildren();
     main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "V-n diagram"), el("div", {class: "state", role: "status"}, "Loading the V-n diagram…"));
     let d;
-    try { const lim = sessionStorage.getItem("alder-cases-limits") || ""; d = await ctx.get("/api/vn" + lim); }
+    try { const lim = sessionStorage.getItem("alder-cases-limits") || ""; d = await ctx.get("api/vn" + lim); }
     catch (e) {
       main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "V-n diagram"),
         el("div", {class: "banner e", role: "alert"}, "Could not compute the V-n diagram. " + e.message),

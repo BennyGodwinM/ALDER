@@ -114,7 +114,7 @@ ALDER.register("trace", {
     ctx.main.replaceChildren(head(null), stateBox("Loading…", "Computing the manifest from the open project."));
     let d;
     try {
-      const r = await fetch("/api/trace");
+      const r = await fetch("api/trace");
       if (!r.ok) throw new Error("The server answered " + r.status + ".");
       d = await r.json();
     } catch (e) {

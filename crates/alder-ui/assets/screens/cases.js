@@ -80,7 +80,7 @@ ALDER.register("cases", {
       el("div", {class: "sub"}, scope === "wing" ? "All cases, with the clause each comes from and the wing root quantity it governs." : "Cases for " + SCOPES.find(x => x[0] === scope)[1].toLowerCase() + ", with the clause each comes from."), body);
     const lim = sessionStorage.getItem("alder-cases-limits") || "";
     const query = (lim || "?") + (scope === "wing" ? "" : (lim ? "&" : "") + "scope=" + scope);
-    const load = () => ctx.get("/api/cases" + (query === "?" ? "" : query)).then(d => draw(body, side, d, load, scope), e =>
+    const load = () => ctx.get("api/cases" + (query === "?" ? "" : query)).then(d => draw(body, side, d, load, scope), e =>
       body.replaceChildren(state("error", "Could not compute the load cases.", e.message,
         el("button", {onclick: () => location.reload()}, "Reload"))));
     load();

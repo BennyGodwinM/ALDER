@@ -80,7 +80,7 @@ ALDER.register("spanwise", {
     const body = el("div", {class: "sw-state", role: "status"}, "Loading spanwise loads…");
     ctx.main.replaceChildren(h1, body);
     let d;
-    try { d = await ctx.get("/api/spanwise" + (sessionStorage.getItem("alder-cases-limits") || "")); }
+    try { d = await ctx.get("api/spanwise" + (sessionStorage.getItem("alder-cases-limits") || "")); }
     catch (e) {
       body.className = ""; body.removeAttribute("role");
       body.replaceChildren(el("div", {class: "banner e", role: "alert"}, "Spanwise loads are not available. " + e.message));
