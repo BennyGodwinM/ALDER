@@ -616,7 +616,7 @@ points, and 3.9 to 3.11 and 3.14 (3.11.3.1 sinking speed is `alder mil-landing`)
 
 ### MIL-A-8863C(AS) drift, arrested, catapult and flat-tire cases
 
-    alder mil-gear aircraft.toml --n-ground 2.0 [--hook-n 600000] [--carrier] [--thrust-n 100000 --holdback-deg 20] [--tow-n 400000]
+    alder mil-gear aircraft.toml --n-ground 2.0 [--hook-n 600000 --hook-z-m -1.5] [--carrier] [--thrust-n 100000 --holdback-deg 20] [--tow-n 400000] [--bumper-x-m 14 --bumper-z-m -1.8 [--bumper-skid]] [--thrust-cold-n 120000]
 
 Inputs that the specification leaves to your program come from flags: `--n-ground` (the ground reaction factor of your worst
 symmetrical landing, from the drop test), `--hook-n` (upper boundary of the arresting force, MIL-STD-2066), `--steering-torque-nm`,
@@ -626,8 +626,13 @@ symmetrical landing, from the drop test), `--hook-n` (upper boundary of the arre
 3.12.6 steering, 3.14.1.1(e) 20 g on each unsprung mass, the 60/40 dual-wheel inflation and the flat-tire landing (60 %, or 45 % with
 `--carrier`) and taxiing (50 %) loads on a single wheel (legs with `wheels = 2`), and the catapult formulas
 `H = 1.65 (T + 5500 + 0.2 W)/cos(theta) + 0.06 R` and `R = 1.35 (T + 5500 + 0.2 W)/cos(theta)` (pounds in the specification;
-ALDER takes and returns newtons). Not computed here: servicing variations (3.8), drop-test geometry, free-flight and taxi-in engagement, deck-reaction figures, the barricade, the frozen ski (3.12.5), hook
-dynamics, skis, tail bumpers and the occupant load factor.
+ALDER takes and returns newtons). Further cases, each needing data the specification leaves to your program (all flagged user-supplied):
+
+- **3.11.3.4 taxi-in engagement** (`--hook-n` with `--hook-z-m`): free-rolling wheels, horizontal aft hook force; the moment `H x (CG height - hook height)` moves load between nose and mains, and a warning says when the nose gear unloads (the static result is then invalid). Three-point attitude only; run it once per boundary of the MIL-STD-2066 arresting force.
+- **3.14.5.3 tail bumper tipback** (`--bumper-x-m`, `--bumper-z-m`, `--bumper-skid`): rolling backwards, braked, friction 0.95 at the mains, the airplane inclined 5 degrees either way, bumper and mains on the deck, quasi-static (the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered). Bumper drag 0.4 for a skid or pad, plus the 3.14.5 side load of 0.2 times the vertical.
+- **3.12.5 frozen ski** (`--thrust-cold-n`, thrust per engine at -60 F): each leg alternately fixed in the three-point attitude, thrust of the engines on the opposite side taken as the fixed ski's drag (the other skis are assumed to give none), with the yaw moment and the side couple needed to react it. The ski torque and the distribution of the side reaction are not computed.
+
+Not computed here: servicing variations (3.8), drop-test geometry, free-flight engagement (3.11.3.3), deck-reaction figures, the barricade, hook dynamics, ski load distribution (3.14.4, Figures 11 and 12 give shapes but the text that pairs them with loads is not legible enough to use), tail bumper landing and over-rotation (3.14.5.1/.2) and the occupant load factor. Field roughness is `alder mil-field`.
 
 ### MIL-A-8863C(AS) field roughness and obstructions
 

@@ -106,3 +106,91 @@ fn side_load_arrest_only_when_the_hook_force_exceeds_two_w() {
     });
     assert!(g2.handling.iter().all(|h| h.clause != "3.11.3.9.1"));
 }
+
+#[test]
+fn tipback_matches_a_hand_moment_balance() {
+    let c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let cond = &alder_core::loading::conditions(&c)[0];
+    let (xc, zc) = (cond.cg_m[0], cond.cg_m[2]);
+    let w = cond.mass_kg * G0;
+    let (xb, zb) = (14.0, -1.8);
+    let g = compute(
+        &c,
+        &GearInput {
+            bumper_pos_m: Some([xb, zb]),
+            bumper_skid: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let th = 5.0_f64.to_radians();
+    let rot = |x: f64, z: f64| (x * th.cos() + z * th.sin(), -x * th.sin() + z * th.cos());
+    let (xc5, zc5) = rot(xc, zc);
+    let (xm, zm) = rot(8.8, -2.6);
+    let (xb5, zb5) = rot(xb, zb);
+    let am = (xm - xc5) + 0.95 * (zm - zc5);
+    let ab = (xb5 - xc5) + 0.4 * (zb5 - zc5);
+    let nb = w * am / (am - ab);
+    let h = g.handling.iter().find(|h| h.label.contains("nose up"));
+    if nb >= 0.0 && nb <= w {
+        let h = h.expect("tipback case listed");
+        assert!((h.vertical_n - nb).abs() < 1e-6 * w);
+        assert!((h.lateral_n - 0.2 * nb).abs() < 1e-6 * w);
+        assert!((h.forward_n - 0.4 * nb).abs() < 1e-6 * w);
+    } else {
+        assert!(h.is_none());
+    }
+}
+
+#[test]
+fn taxi_in_engagement_shifts_load_by_hook_moment() {
+    let c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let cond = &alder_core::loading::conditions(&c)[0];
+    let w = cond.mass_kg * G0;
+    let h = 0.25 * w;
+    let zh = cond.cg_m[2] - 1.0;
+    let g = compute(
+        &c,
+        &GearInput {
+            hook_force_n: Some(h),
+            hook_pos_m: Some([0.0, zh]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let k = g.cases.iter().find(|k| k.clause == "3.11.3.4").unwrap();
+    let total: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
+    assert!((total - w).abs() < 1e-6 * w);
+    let nose = k.legs.iter().find(|l| l.leg == "nose").unwrap().vertical_n;
+    // static nose share minus H dz / wheelbase (dz = 1 m, wheelbase 7.8 m)
+    let static_nose = w * (8.8 - cond.cg_m[0]) / 7.8;
+    assert!((nose - (static_nose - h * 1.0 / 7.8)).abs() < 1e-6 * w);
+}
+
+#[test]
+fn frozen_ski_drag_is_the_opposite_side_thrust() {
+    let c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let g = compute(
+        &c,
+        &GearInput {
+            thrust_cold_n: Some(120_000.0),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let left = g
+        .handling
+        .iter()
+        .find(|h| h.label == "frozen ski, main left fixed")
+        .unwrap();
+    assert_eq!(left.forward_n, -120_000.0);
+    let nose = g
+        .handling
+        .iter()
+        .find(|h| h.label == "frozen ski, nose fixed")
+        .unwrap();
+    assert_eq!(nose.forward_n, -240_000.0);
+}

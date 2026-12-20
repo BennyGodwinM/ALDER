@@ -29,7 +29,7 @@ const USAGE: &str = "Usage:
   alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-field <contract.toml|.json> [--type cb|lb|lbt|stol|ski] [--max-speed-ms <v> --tire-k-npm <k> --strut-k-npm <k> [--strut-c-nspm <c>] [--stroke-time-s <s>] [--skew-deg <a>]...]   (MIL-A-8863C(AS) field roughness Figure 1, take-off and roll-out, obstructions; user-driven estimate)
-  alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>]   (MIL-A-8863C(AS) drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
+  alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>] [--hook-z-m <z>] [--bumper-x-m <x> --bumper-z-m <z> [--bumper-skid]] [--thrust-cold-n <N>]   (MIL-A-8863C(AS) taxi-in, tail bumper tipback, frozen ski, drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
   alder jssg <program.toml> [--json <out.json>]   (JSSG-2006 record of the program blanks you filled, load factors and 3.2.10.3 landing attitude combinations; ALDER holds no JSSG values)
   alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
@@ -526,6 +526,7 @@ fn mil_gear_cmd(args: &[String]) -> i32 {
         usage_error("mil-gear needs a contract file")
     };
     let mut inp = alder_core::milspec_gear::GearInput::default();
+    let (mut hook_z, mut bump_x, mut bump_z) = (None, None, None);
     let mut i = 1;
     while i < args.len() {
         let num = |name: &str| -> f64 {
@@ -540,16 +541,31 @@ fn mil_gear_cmd(args: &[String]) -> i32 {
                 i += 1;
                 continue;
             }
+            "--bumper-skid" => {
+                inp.bumper_skid = true;
+                i += 1;
+                continue;
+            }
             "--n-ground" => inp.n_ground = Some(num("--n-ground")),
             "--steering-torque-nm" => inp.steering_torque_nm = Some(num("--steering-torque-nm")),
             "--hook-n" => inp.hook_force_n = Some(num("--hook-n")),
             "--thrust-n" => inp.thrust_n = Some(num("--thrust-n")),
             "--holdback-deg" => inp.holdback_deg = Some(num("--holdback-deg")),
             "--tow-n" => inp.tow_force_n = Some(num("--tow-n")),
+            "--thrust-cold-n" => inp.thrust_cold_n = Some(num("--thrust-cold-n")),
+            "--hook-z-m" => hook_z = Some(num("--hook-z-m")),
+            "--bumper-x-m" => bump_x = Some(num("--bumper-x-m")),
+            "--bumper-z-m" => bump_z = Some(num("--bumper-z-m")),
             other => usage_error(&format!("unknown argument '{other}'")),
         }
         i += 2;
     }
+    inp.hook_pos_m = hook_z.map(|z| [0.0, z]);
+    inp.bumper_pos_m = match (bump_x, bump_z) {
+        (Some(x), Some(z)) => Some([x, z]),
+        (None, None) => None,
+        _ => usage_error("--bumper-x-m and --bumper-z-m go together"),
+    };
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
