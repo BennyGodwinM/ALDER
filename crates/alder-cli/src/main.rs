@@ -30,6 +30,8 @@ const USAGE: &str = "Usage:
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>]   (MIL-A-8863C(AS) drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
   alder mil-spectrum --landings <n> [--kind flared|non-flared] [--vv-fps <v> --sigma-fps <s> | --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>] [--taxi-runs <n>] [--catapults <n>] [--arrestments <n>] [--touch-and-go <n>] [--gag-cycles <n>] [--transport] [--life-hours <h> --exceedance <csv> [--flight-hours <h>] [--seed <n>] [--sequence-csv <out>]] [--vh-fraction <f>] [--json <out>]   (MIL-A-8866C(AS) fatigue usage spectrum: Table I and II ground cycles, 3.7 per-event counts, exceedance table to flight-by-flight spectrum)
+  alder mil-flutter <envelope.csv> [--aeroacoustic-pa <Pa> --vibro-hours <h>]   (MIL-A-8870C(AS) required flutter boundary from your VL/ML envelope: 15 % at constant Mach and at constant altitude, damping g >= 0.03; checks flutter results you add; exit 1 if any fails)
+  alder mil-balance --mass-kg <kg> [--mode-hz <Hz>]   (MIL-A-8870C(AS) 3.2.1.1.1.2/3 balance-weight design loads and minimum attachment frequency)
   alder jssg <program.toml> [--json <out.json>]   (JSSG-2006 record of the program blanks you filled, load factors and 3.2.10.3 landing attitude combinations; ALDER holds no JSSG values)
   alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
@@ -501,6 +503,105 @@ fn mil_gear_cmd(args: &[String]) -> i32 {
         eprintln!("note: {a}");
     }
     i32::from(errors > 0)
+}
+
+/// `alder mil-flutter`: MIL-A-8870C(AS) flutter margin envelope.
+fn mil_flutter_cmd(args: &[String]) -> i32 {
+    use alder_core::milspec_flutter as f;
+    let Some(path) = args.first() else {
+        usage_error("mil-flutter needs an envelope CSV file")
+    };
+    let get = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("Error: could not read '{path}': {e}. Check the path.");
+            return 1;
+        }
+    };
+    let res = f::parse_points(&text).and_then(|p| f::envelope(&p));
+    let rows = match res {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    println!("MIL-A-8870C(AS) 3.1.1 required flutter boundary (Navy version): 15 % equivalent-airspeed margin, damping g >= 0.03");
+    println!("\n  point         VL Ve m/s  req Ve @ const M  req M @ const alt  req Ve @ const alt   margin @ M   margin @ alt  damping  result");
+    let mut fail = false;
+    for r in &rows {
+        let pc = |v: Option<f64>| v.map_or("-".to_string(), |x| format!("{:.1} %", x * 100.0));
+        let res = match r.pass {
+            Some(true) => "PASS",
+            Some(false) => {
+                fail = true;
+                "FAIL"
+            }
+            None => "no flutter data",
+        };
+        let d = r.damping_ok.map_or("-", |ok| if ok { "ok" } else { "LOW" });
+        println!(
+            "  {:<12}{:>10.1}{:>18.1}{:>18.3}{:>20.1}{:>13}{:>14}{:>9}  {}",
+            r.label,
+            r.vl_eas_mps,
+            r.req_eas_const_mach_mps,
+            r.req_mach_const_alt,
+            r.req_eas_const_alt_mps,
+            pc(r.margin_const_mach),
+            pc(r.margin_const_alt),
+            d,
+            res
+        );
+    }
+    if let (Some(p), Some(h)) = (get("--aeroacoustic-pa"), get("--vibro-hours")) {
+        match (p.parse::<f64>(), h.parse::<f64>()) {
+            (Ok(p), Ok(h)) => {
+                let (dp, eh) = f::vibroacoustic(p, h);
+                println!("\n  3.1.2.2: design aeroacoustic pressure {dp:.1} Pa (factor 1.5), vibroacoustic fatigue exposure to demonstrate {eh:.1} h (scatter factor 2)");
+            }
+            _ => usage_error("--aeroacoustic-pa and --vibro-hours need numbers"),
+        }
+    }
+    eprintln!("note: equivalent airspeed uses the standard atmosphere, Ve = M a sqrt(rho/rho0). ALDER does not compute flutter; the flutter columns are your own results.");
+    i32::from(fail)
+}
+
+/// `alder mil-balance`: MIL-A-8870C(AS) balance-weight design loads.
+fn mil_balance_cmd(args: &[String]) -> i32 {
+    use alder_core::milspec_flutter as f;
+    let get = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+    };
+    let m: f64 = get("--mass-kg")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| usage_error("--mass-kg needs the balance-weight mass in kg"));
+    let hz = get("--mode-hz").map(|v| {
+        v.parse::<f64>().unwrap_or_else(|_| {
+            usage_error("--mode-hz needs the highest flutter-mode frequency in Hz")
+        })
+    });
+    match f::balance_weight(m, hz) {
+        Ok(b) => {
+            println!("MIL-A-8870C(AS) 3.2.1.1.1.3 balance-weight attachment design loads for {m} kg (Navy version)");
+            println!("  normal to the control surface plane: limit {:.0} N (100 g), repeated {:.0} N (60 g) for {:.0} cycles", b.normal_limit_n, b.normal_repeated_n, b.repeated_cycles);
+            println!("  in the other two directions:         limit {:.0} N (50 g), repeated {:.0} N (30 g) for {:.0} cycles", b.inplane_limit_n, b.inplane_repeated_n, b.repeated_cycles);
+            if let Some(h) = b.min_weight_hz {
+                println!("  3.2.1.1.1.2: installed balance-weight natural frequency at least {h:.1} Hz (twice the flutter mode)");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            1
+        }
+    }
 }
 
 /// `alder mil-spectrum`: MIL-A-8866C(AS) fatigue usage spectrum.
@@ -3242,6 +3343,8 @@ fn main() {
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-gear") => std::process::exit(mil_gear_cmd(&args[1..])),
         Some("mil-spectrum") => std::process::exit(mil_spectrum_cmd(&args[1..])),
+        Some("mil-flutter") => std::process::exit(mil_flutter_cmd(&args[1..])),
+        Some("mil-balance") => std::process::exit(mil_balance_cmd(&args[1..])),
         Some("jssg") => std::process::exit(jssg_cmd(&args[1..])),
         Some("mil-ground") => std::process::exit(mil_ground_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
