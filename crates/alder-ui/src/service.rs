@@ -597,7 +597,11 @@ fn scratch_dir(token: &str) -> Result<PathBuf, String> {
     if token.len() != 32 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("Invalid upload id. Choose the file again.".into());
     }
-    let d = std::env::temp_dir().join(format!("alder-ui-{token}"));
+    // `ALDER_SCRATCH_DIR`: the browser build (WASI has no temp_dir, and std panics asking for it).
+    let base = std::env::var_os("ALDER_SCRATCH_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let d = base.join(format!("alder-ui-{token}"));
     std::fs::create_dir_all(&d).map_err(|e| format!("cannot create a scratch folder: {e}"))?;
     Ok(d)
 }

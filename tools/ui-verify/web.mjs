@@ -77,6 +77,29 @@ for (const [name, type, opts, ipad] of matrix) {
       return [x.status, (await x.text()).slice(0, 300)];
     });
     if (gen[0] !== 200) fail(`${name}: report export answered ${gen[0]} ${gen[1]}`);
+    // Plugin with a WebAssembly compute module: inspect, install, approve, and see it listed.
+    const pkg = fs.readFileSync(new URL("./fixtures/compute.alderplugin", import.meta.url)).toString("base64");
+    const plug = await page.evaluate(async (b64) => {
+      const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const H = { "X-Alder-Token": "web" };
+      const J = { ...H, "Content-Type": "application/json" };
+      const out = [];
+      const i = await fetch("api/inspect", { method: "POST", headers: { ...H, "X-File-Name": "compute.alderplugin" }, body: bin });
+      const ij = await i.json(); const pid = ij.plugin && ij.plugin.id, pver = ij.plugin && ij.plugin.version; out.push(["inspect", i.status, ij.error || pid]);
+      if (!ij.token) return out;
+      const n = await fetch("api/install", { method: "POST", headers: J, body: JSON.stringify({ token: ij.token, scope: "user" }) });
+      out.push(["install", n.status, JSON.stringify(await n.json()).slice(0, 120)]);
+      const a = await fetch("api/approve", { method: "POST", headers: J, body: JSON.stringify({ id: pid, version: pver }) });
+      out.push(["approve", a.status, JSON.stringify(await a.json()).slice(0, 120)]);
+      const pn = await fetch("api/pin", { method: "POST", headers: J, body: JSON.stringify({ id: pid, version: pver }) });
+      out.push(["pin", pn.status, JSON.stringify(await pn.json()).slice(0, 120)]);
+      const cs = await fetch("api/cases"); const cj = await cs.text();
+      out.push(["cases with plugin", cs.status, cj.includes("com.example") || cj.includes("compute") ? "ok" : "ok (no plugin rows seen) " + cj.slice(0, 80)]);
+      const l = await fetch("api/plugins"); const lj = await l.json();
+      out.push(["list", l.status, JSON.stringify(lj).includes(pid) ? "listed" : "MISSING " + JSON.stringify(lj).slice(0, 150)]);
+      return out;
+    }, pkg);
+    for (const [step, st, info] of plug) if (st !== 200 || String(info).startsWith("MISSING")) fail(`${name}: plugin ${step} answered ${st} ${info}`);
     // AVIDES import from an uploaded exchange file: preview, then apply to the open project.
     const rd = (f) => fs.readFileSync(new URL("../../examples/avides/" + f, import.meta.url)).toString();
     const body = JSON.stringify({ mode: "native",

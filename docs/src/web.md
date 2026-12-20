@@ -22,7 +22,7 @@ On the welcome screen, drop a contract `.toml` file on the box or choose one, or
 | AVIDES and ORION import | Reads their output folders or files you choose | Choose the exported files from your computer (open or create a project first, then use the Import screen) |
 | Saving | The contract file is on your disk | **Save contract** in the header downloads the open contract |
 | Updates | In-app update dialog | Always the version the page serves; reload to get a new one |
-| Speed | Native | WebAssembly, somewhat slower on heavy runs (the engine is built small, about 5 MB, for a quick first load) (flexible gust and turbulence) |
+| Speed | Native | WebAssembly: every screen's request takes about 5 to 35 ms on the transport example (report export about 1.5 times the native time). Flexible gust and turbulence (`alder gust`, `alder turbulence`) have no screen yet, so they are not in the web build |
 
 Needs a current Chrome, Edge, Firefox or Safari (service workers on HTTPS or localhost). Not verified on real iPad hardware; the automated check runs WebKit at iPad Pro size.
 
