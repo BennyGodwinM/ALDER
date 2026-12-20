@@ -15,3 +15,12 @@ unsafe_code = "forbid"
 # The dynamic gust analyses are numerical: keep them fast in debug test runs.
 [profile.dev.package.alder-core]
 opt-level = 1
+
+# The browser build is downloaded by every visitor: optimise for size.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

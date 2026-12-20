@@ -70,10 +70,16 @@ const ALDER = (() => {
   }
   // Open a contract file in the running session (no restart). Updates the header and state, then
   // goes to the overview. Throws an Error with a message that names the next step.
+  // Header line: the open project, plus (web build) a link that saves the contract file to disk.
+  function paintProj() {
+    const p = $("proj");
+    p.textContent = info.project ? "· " + info.project : "· no project open";
+    if (info.web && info.project) p.append(" ", el("a", {href: "api/web/contract?name=" + encodeURIComponent(info.project), download: info.project, title: "Download the contract file to your computer"}, "Save contract"));
+  }
   async function openProject(path) {
     const r = await post("api/project/open", {path});
     info = await get("api/shell");
-    $("proj").textContent = info.project ? "· " + info.project : "· no project open";
+    paintProj();
     location.hash = "#/overview";
     return r;
   }
@@ -94,7 +100,7 @@ const ALDER = (() => {
     buildNav();
     try { info = await get("api/shell"); }
     catch (e) { $("main").replaceChildren(el("div", {class: "banner e", role: "alert"}, "Could not reach ALDER: " + e.message + " Restart 'alder ui' and reload this page.")); return; }
-    $("proj").textContent = info.project ? "· " + info.project : "· no project open";
+    paintProj();
     $("st-contract").textContent = "Contract " + info.contract_version;
     $("st-ver").textContent = "ALDER v" + info.version;
     if (info.web) { $("st-update").hidden = true; $("st-ver").textContent += " (web)"; document.querySelector(".title .sp").prepend(el("span", {class: "pill", title: "Everything runs in this browser. Nothing is uploaded."}, "Runs in your browser")); }

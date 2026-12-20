@@ -157,7 +157,7 @@ function draw() {
     el("div", {class: "imp-cards"},
 avidesCard(), orionCard()),
   ];
-  if (!root.state || !root.state.project) kids.splice(2, 0, el("div", {class: "banner w"}, "No project is open. You can preview an AVIDES import, but applying needs one: start with 'alder ui <contract.toml>'. ORION loads are added to an open contract."));
+  if (!root.state || !root.state.project) kids.splice(2, 0, el("div", {class: "banner w"}, root.state && root.state.web ? "No project is open. You can preview an AVIDES import, but applying needs one: open an example or a contract file, or create a new project, on the Welcome screen first. ORION loads are added to an open contract." : "No project is open. You can preview an AVIDES import, but applying needs one: start with 'alder ui <contract.toml>'. ORION loads are added to an open contract."));
   if (st.error) kids.push(el("div", {class: "banner e", role: "alert"}, st.error));
   if (st.done) kids.push(el("div", {class: "banner", role: "status"}, "Applied the " + (st.done.source === "avides" ? "AVIDES" : "ORION") + " import to " + st.done.written + ". Previous file saved as " + st.done.backup + ". " + st.done.note + " Reload the other screens to see the new values."));
   if (st.busy) kids.push(el("div", {class: "state", role: "status"}, st.busy));

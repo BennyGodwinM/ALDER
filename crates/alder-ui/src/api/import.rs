@@ -22,6 +22,40 @@ struct Pending {
 }
 
 static PENDING: Mutex<Vec<(String, Pending)>> = Mutex::new(Vec::new());
+
+/// The browser build runs one process per request, so previews are also kept as files in the
+/// folder named by `ALDER_PENDING_DIR` (unset on the desktop: memory only).
+fn pending_file(token: &str) -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("ALDER_PENDING_DIR")?;
+    token
+        .chars()
+        .all(|c| c.is_ascii_hexdigit())
+        .then(|| std::path::Path::new(&dir).join(format!("{token}.json")))
+}
+
+fn save_pending(token: &str, p: &Pending) {
+    if let Some(f) = pending_file(token) {
+        let v = json!({"source": p.source, "base_sha": p.base_sha, "merged": toml::to_string(&p.merged).unwrap_or_default()});
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(f, v.to_string());
+    }
+}
+
+fn load_pending(token: &str) -> Option<Pending> {
+    let f = pending_file(token)?;
+    let v: Json = serde_json::from_slice(&std::fs::read(&f).ok()?).ok()?;
+    let _ = std::fs::remove_file(f);
+    Some(Pending {
+        merged: v.get("merged")?.as_str()?.parse().ok()?,
+        base_sha: v.get("base_sha")?.as_str()?.to_string(),
+        source: match v.get("source")?.as_str()? {
+            "orion" => "orion",
+            _ => "avides",
+        },
+    })
+}
 const MAX_PENDING: usize = 8;
 
 #[derive(Serialize)]
@@ -458,18 +492,17 @@ pub fn run(ctx: &Ctx, source: &str, req: &Request) -> Result<Preview, String> {
     }
     let changes = rows.iter().filter(|r| r.action != "keep").count();
     let token = random_token();
+    let pending = Pending {
+        merged,
+        base_sha,
+        source: src,
+    };
+    save_pending(&token, &pending);
     let mut p = PENDING.lock().map_err(|_| "internal error")?;
     if p.len() >= MAX_PENDING {
         p.remove(0);
     }
-    p.push((
-        token.clone(),
-        Pending {
-            merged,
-            base_sha,
-            source: src,
-        },
-    ));
+    p.push((token.clone(), pending));
     Ok(Preview {
         token,
         source: src,
@@ -501,11 +534,15 @@ pub fn preview_path(ctx: &Ctx, source: &str, path: &str) -> Result<Preview, Stri
 pub fn apply(ctx: &Ctx, token: &str) -> Result<Json, String> {
     let pending = {
         let mut p = PENDING.lock().map_err(|_| "internal error")?;
-        let i = p
-            .iter()
-            .position(|(t, _)| t == token)
-            .ok_or("This preview has expired. Choose Import again.")?;
-        p.remove(i).1
+        match p.iter().position(|(t, _)| t == token) {
+            Some(i) => {
+                if let Some(f) = pending_file(token) {
+                    let _ = std::fs::remove_file(f);
+                }
+                p.remove(i).1
+            }
+            None => load_pending(token).ok_or("This preview has expired. Choose Import again.")?,
+        }
     };
     let path = ctx
         .contract
@@ -552,6 +589,9 @@ pub fn apply(ctx: &Ctx, token: &str) -> Result<Json, String> {
 }
 
 pub fn cancel(token: &str) {
+    if let Some(f) = pending_file(token) {
+        let _ = std::fs::remove_file(f);
+    }
     if let Ok(mut p) = PENDING.lock() {
         p.retain(|(t, _)| t != token);
     }
