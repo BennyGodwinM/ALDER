@@ -33,7 +33,7 @@ const USAGE: &str = "Usage:
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
   alder import avides <export.toml|.json> -o <contract.toml> [options]
-  alder import modes <run.f06> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--mass-scale F] [--max-modes N] [--fmax HZ] [--damping Z]
+  alder import modes <run.f06> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--mass-scale F] [--generalised-mass M (OP2)] [--max-modes N] [--fmax HZ] [--damping Z]
                  (Nastran F06 normal modes -> [[flexible]] for alder gust/turbulence)
   alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
                  (alder import stokesfoam is a deprecated alias: ORION was called StokesFOAM)
@@ -1207,6 +1207,7 @@ fn report_cmd(args: &[String]) -> i32 {
 fn import_modes(args: &[String]) -> i32 {
     use alder_core::import::modes;
     let (mut file, mut nodes, mut into, mut out) = (None, None, None, None);
+    let mut gen_mass = 1.0f64;
     let mut o = modes::Options::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -1230,6 +1231,7 @@ fn import_modes(args: &[String]) -> i32 {
                 o.component = modes::Component::parse(&val("--component"))
                     .unwrap_or_else(|| usage_error("--component is T1, T2 or T3"))
             }
+            "--generalised-mass" => gen_mass = num("--generalised-mass", val("--generalised-mass")),
             "--mass-scale" => o.mass_scale = num("--mass-scale", val("--mass-scale")),
             "--max-modes" => o.max_modes = num("--max-modes", val("--max-modes")) as usize,
             "--fmax" => o.fmax_hz = Some(num("--fmax", val("--fmax"))),
@@ -1251,8 +1253,17 @@ fn import_modes(args: &[String]) -> i32 {
         let fname = std::path::Path::new(&file)
             .file_name()
             .map_or(file.clone(), |f| f.to_string_lossy().into_owned());
-        o.source = format!("Nastran F06 {fname}");
-        let ms = modes::parse_f06(&rd(&file)?).map_err(|e| e.to_string())?;
+        let ms = if file.to_ascii_lowercase().ends_with(".op2") {
+            o.source = format!("Nastran OP2 {fname}");
+            let b = std::fs::read(&file).map_err(|e| {
+                format!("cannot read '{file}': {e}. Check the path and permissions.")
+            })?;
+            println!("note: an OP2 holds no generalised mass; using {gen_mass} kg (--generalised-mass), correct only for mass-normalised shapes.");
+            modes::parse_op2(&b, gen_mass).map_err(|e| e.to_string())?
+        } else {
+            o.source = format!("Nastran F06 {fname}");
+            modes::parse_f06(&rd(&file)?).map_err(|e| e.to_string())?
+        };
         let map = modes::parse_node_map(&rd(&nodes)?).map_err(|e| e.to_string())?;
         let (entry, notes) = modes::flexible_table(&ms, &map, &o).map_err(|e| e.to_string())?;
         let mut base = alder_core::import::read_table(&rd(&into)?, into.ends_with(".json"))

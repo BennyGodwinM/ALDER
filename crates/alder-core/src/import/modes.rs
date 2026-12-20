@@ -13,6 +13,7 @@
 //! (cantilever beam, `tests/data/mystran_cantilever.f06`), the Nastran one only on hand-written tables.
 
 use super::ImportError;
+use std::f64::consts::PI;
 use toml::{Table, Value};
 
 /// One mode as printed in the F06.
@@ -120,6 +121,73 @@ pub fn parse_f06(text: &str) -> Result<Vec<F06Mode>, ImportError> {
         return Err(ImportError::Invalid(
             "no real eigenvector tables found in the F06. Run a normal-modes analysis (SOL 103) with DISPLACEMENT(PRINT) = ALL and give the .f06 file.".into(),
         ));
+    }
+    Ok(modes)
+}
+
+/// Parse the eigenvector tables (`OUGV1`) of a binary Nastran-format `.op2` file (32-bit little-endian,
+/// single precision, as written by MYSTRAN 18.0 with `DISP(PLOT)` and `PARAM,POST,-1`).
+///
+/// An OP2 of this kind carries no generalised mass, so the caller gives it (`generalised_mass`, 1.0 when the
+/// shapes are mass-normalised as MYSTRAN prints them). The frequency is the radian frequency in the
+/// table header divided by 2 pi. Other layouts (double precision, big-endian, 64-bit, other tables) are
+/// rejected with an error rather than guessed.
+pub fn parse_op2(bytes: &[u8], generalised_mass: f64) -> Result<Vec<F06Mode>, ImportError> {
+    let bad = |m: &str| ImportError::Invalid(format!("OP2 file: {m}"));
+    // Fortran records: [len][data][len]
+    let mut recs: Vec<&[u8]> = Vec::new();
+    let mut i = 0usize;
+    while i + 8 <= bytes.len() {
+        let n = i32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+        if n < 0 || i + 8 + n as usize > bytes.len() {
+            return Err(bad("the record markers are inconsistent. Only 32-bit little-endian files are read; write the OP2 on a little-endian machine in single precision."));
+        }
+        let n = n as usize;
+        let end = i32::from_le_bytes(bytes[i + 4 + n..i + 8 + n].try_into().unwrap());
+        if end as usize != n {
+            return Err(bad("a record is not closed by its own length. The file is damaged or not a 32-bit little-endian OP2."));
+        }
+        recs.push(&bytes[i + 4..i + 4 + n]);
+        i += 8 + n;
+    }
+    let w = |r: &[u8], k: usize| i32::from_le_bytes(r[4 * k..4 * k + 4].try_into().unwrap());
+    let f = |r: &[u8], k: usize| f32::from_le_bytes(r[4 * k..4 * k + 4].try_into().unwrap()) as f64;
+    let mut modes = Vec::new();
+    let mut in_ougv = false;
+    let mut k = 0;
+    while k < recs.len() {
+        let r = recs[k];
+        if r.len() == 8 {
+            in_ougv = r.starts_with(b"OUGV1");
+        } else if in_ougv && r.len() == 146 * 4 && w(r, 1) == 7 {
+            // identification record of an eigenvector table; the data record is the next multiple of 8 words
+            let number = w(r, 4);
+            let rad = f(r, 6);
+            let data = recs[k + 1..]
+                .iter()
+                .find(|d| d.len() >= 32 && d.len() % 32 == 0)
+                .ok_or_else(|| bad("an eigenvector table has no data record."))?;
+            let mut vectors = Vec::new();
+            for row in data.chunks_exact(32) {
+                let ekey = w(row, 0);
+                let id = (ekey / 10) as i64;
+                let mut v = [0.0; 6];
+                for (j, x) in v.iter_mut().enumerate() {
+                    *x = f(row, 2 + j);
+                }
+                vectors.push((id, v));
+            }
+            modes.push(F06Mode {
+                number: number.max(0) as usize,
+                frequency_hz: rad / (2.0 * PI),
+                generalised_mass,
+                vectors,
+            });
+        }
+        k += 1;
+    }
+    if modes.is_empty() {
+        return Err(bad("no eigenvector (OUGV1) tables found. Request DISP(PLOT) = ALL in the case control of a normal-modes run, with PARAM,POST,-1, or give the F06 instead."));
     }
     Ok(modes)
 }

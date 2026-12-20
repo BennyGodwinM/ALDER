@@ -126,3 +126,37 @@ fn real_mystran_modes_make_a_flexible_entry() {
     assert_eq!(modes.len(), 1);
     assert_eq!(modes[0]["phi"].as_array().unwrap().len(), 11);
 }
+
+#[test]
+fn real_mystran_op2_agrees_with_the_f06_of_the_same_run() {
+    let f06 = parse_f06(&data("mystran_cantilever_plot.f06")).unwrap();
+    let bytes = std::fs::read(format!(
+        "{}/tests/data/mystran_cantilever.op2",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let op2 = parse_op2(&bytes, 1.0).unwrap();
+    assert_eq!(op2.len(), f06.len());
+    for (a, b) in op2.iter().zip(f06.iter()) {
+        assert_eq!(a.number, b.number);
+        // the OP2 is single precision
+        assert!((a.frequency_hz / b.frequency_hz - 1.0).abs() < 1e-5);
+        assert_eq!(a.vectors.len(), b.vectors.len());
+        for (x, y) in a.vectors.iter().zip(b.vectors.iter()) {
+            assert_eq!(x.0, y.0);
+            for j in 0..6 {
+                assert!(
+                    (x.1[j] - y.1[j]).abs() < 1e-5 * (1.0 + y.1[j].abs()),
+                    "{x:?} {y:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn op2_errors_name_the_fix() {
+    let e = parse_op2(&[1, 2, 3], 1.0).unwrap_err().to_string();
+    assert!(e.contains("OP2"), "{e}");
+    assert!(parse_op2(&[], 1.0).is_err());
+}
