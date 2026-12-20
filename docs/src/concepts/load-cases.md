@@ -134,6 +134,13 @@ over 1 g; the down gust changes every sign), and the JSON carries it as `correla
 para 6.3.2.3). Each set is for the gradient that is critical for the named quantity only; ALDER does not search
 for other gradients that might give a larger combined load.
 
+**Nacelle loads (25.341(c)).** For a contract with a wing-mounted engine (more than 1 m off the centreline) the
+dynamic tables add `nacelle_force_z`: the engine mass times the vertical acceleration at its centre of gravity
+(heave, the wing modes at its span station, and the pitch lever arm with `[longitudinal]`). `alder gust --lateral`
+adds `nacelle_force_y` (sway and the yaw lever arm), and `--multi-axis` and `--round-clock` combine the two as
+the rule describes. Only the engine farthest from the centreline is given, with a rigid pylon, two of the six
+degrees of freedom the rule names (no moments, no engine rotational inertia, no roll lever arm).
+
 **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
 Mach number effect on the lag; AC 25.341-1 prefers a three-dimensional panel method), the model is
 wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no stability
