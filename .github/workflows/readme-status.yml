@@ -40,5 +40,6 @@ jobs:
           if [ -z "$n" ]; then
             gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="README: refresh project status" \
               -f head=bot/readme-status -f base=main \
-              -f body="Automatic refresh of the status section. Needs the labels changelog-none and docs-none."
+              -f body="Automatic refresh of the status section. Needs the labels changelog-none and docs-none." \
+              || echo "::warning::Branch bot/readme-status is pushed but Actions may not create pull requests. Turn on Settings > Actions > General > Allow GitHub Actions to create and approve pull requests, or open the PR by hand."
           fi
