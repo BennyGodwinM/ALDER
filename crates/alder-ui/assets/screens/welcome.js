@@ -133,7 +133,7 @@ function draw(body, d, ctx) {
     drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) uploadFile(f); });
     return el("div", {class: "card start"}, el("h3", {}, "Start"), drop,
       el("div", {class: "welcome-col"}, el("button", {onclick: () => show("new")}, "New project…"),
-        el("button", {disabled: true, title: "The AVIDES and ORION importers read folders on your computer. Use the desktop app, or import there and open the contract file here."}, "Import from AVIDES / ORION (desktop app)")),
+        el("button", {onclick: () => { location.hash = "#/import"; }, title: "Choose the exported files from your computer. Open or create a project first to apply the import."}, "Import from AVIDES / ORION…")),
       d.current ? el("div", {class: "sub", style: "margin-top:10px"}, "Open now: " + d.current + ". Use the tabs above to continue with it.") : null,
       panel, cmd);
   }

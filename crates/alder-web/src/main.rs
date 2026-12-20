@@ -73,6 +73,9 @@ fn store_and_open(
 }
 
 fn main() {
+    // One process per request: keep previews and temporary files in the (persisted) file system.
+    std::env::set_var("ALDER_PENDING_DIR", "/.alder-web/pending");
+    let _ = std::fs::create_dir_all("/tmp");
     let mut input = Vec::new();
     if std::io::stdin().read_to_end(&mut input).is_err() {
         std::process::exit(1);
@@ -126,6 +129,19 @@ fn main() {
                 .map(|(f, t, _)| json!({"file": f, "title": t}))
                 .collect::<Vec<_>>()),
         ),
+        ("GET", "/api/web/contract") => {
+            match app.ctx().contract.and_then(|p| std::fs::read(p).ok()) {
+                Some(bytes) => alder_ui::api::report::Reply {
+                    status: 200,
+                    content_type: "application/toml".into(),
+                    body: bytes,
+                },
+                None => reply(
+                    404,
+                    json!({"error": "No project is open. Open one on the Welcome screen first."}),
+                ),
+            }
+        }
         ("POST", "/api/web/example") => {
             let name = serde_json::from_slice::<Value>(body)
                 .ok()

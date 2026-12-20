@@ -37,7 +37,10 @@ self.addEventListener("fetch", (event) => {
       file_name: req.headers.get("X-File-Name"),
     }, body);
     const headers = { "Content-Type": r.content_type, "Cache-Control": "no-store" };
-    if (rel.startsWith("api/report/file/") && !INLINE.test(r.content_type)) {
+    if (rel === "api/web/contract" && r.status === 200) {
+      const n = (url.searchParams.get("name") || "contract.toml").replace(/[^\w.\- ]/g, "_");
+      headers["Content-Disposition"] = 'attachment; filename="' + n + '"';
+    } else if (rel.startsWith("api/report/file/") && !INLINE.test(r.content_type)) {
       headers["Content-Disposition"] = 'attachment; filename="' + decodeURIComponent(rel.split("/").pop()).replace(/"/g, "") + '"';
     }
     return new Response(r.body, { status: r.status, headers });

@@ -68,12 +68,31 @@ for (const [name, type, opts, ipad] of matrix) {
     const bad = await page.evaluate(async () => (await fetch("api/web/upload", { method: "POST", headers: { "X-Alder-Token": "web", "X-File-Name": "../x.exe" }, body: "x" })).status);
     if (bad !== 400) fail(`${name}: a non-.toml upload answered ${bad}, expected 400`);
     // A request from another site's page is refused by the worker (no Sec-Fetch-Site same-origin).
+    // Save contract: the open project comes back as a file.
+    const saved = await page.evaluate(async () => { const x = await fetch("api/web/contract?name=mine.toml"); return [x.status, x.headers.get("Content-Disposition"), (await x.text()).slice(0, 40)]; });
+    if (saved[0] !== 200 || !/attachment.*mine\.toml/.test(saved[1] || "") || !saved[2].length > 10) fail(`${name}: save contract answered ${JSON.stringify(saved)}`);
     // Report export: generate and fetch the HTML file.
     const gen = await page.evaluate(async () => {
       const x = await fetch("api/report/generate", { method: "POST", headers: { "X-Alder-Token": "web", "Content-Type": "application/json" }, body: JSON.stringify({ format: "html" }) });
       return [x.status, (await x.text()).slice(0, 300)];
     });
-    console.log(name, "report generate:", gen[0], gen[1].replace(/\s+/g, " ").slice(0, 120));
+    if (gen[0] !== 200) fail(`${name}: report export answered ${gen[0]} ${gen[1]}`);
+    // AVIDES import from an uploaded exchange file: preview, then apply to the open project.
+    const rd = (f) => fs.readFileSync(new URL("../../examples/avides/" + f, import.meta.url)).toString();
+    const body = JSON.stringify({ mode: "native",
+      project: { name: "p.toml", text: rd("light_twin_far23.project.toml") },
+      solution: { name: "solution.json", text: rd("light_twin_far23.solution.json") },
+      vn: { name: "vn.json", text: rd("light_twin_far23.vn.json") },
+      supplement: { name: "s.toml", text: rd("light_twin_far23.supplement.toml") } });
+    const prev = await page.evaluate(async (t) => {
+      const x = await fetch("api/import/avides/run", { method: "POST", headers: { "X-Alder-Token": "web", "Content-Type": "application/json" }, body: t });
+      return [x.status, await x.json()];
+    }, body);
+    if (prev[0] !== 200 || !prev[1].token) fail(`${name}: AVIDES preview answered ${prev[0]} ${JSON.stringify(prev[1]).slice(0, 200)}`);
+    else {
+      const ap = await page.evaluate(async (t) => { const x = await fetch("api/import/apply", { method: "POST", headers: { "X-Alder-Token": "web", "Content-Type": "application/json" }, body: JSON.stringify({ token: t }) }); return [x.status, JSON.stringify(await x.json()).slice(0, 200)]; }, prev[1].token);
+      if (ap[0] !== 200) fail(`${name}: AVIDES apply answered ${ap[0]} ${ap[1]}`);
+    }
   } catch (e) {
     fail(`${name}: ${e.message.split("\n")[0]}`);
     await shot("FAILED").catch(() => {});
