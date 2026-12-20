@@ -10,6 +10,9 @@ on:
       - "crates/alder-ui/**"
       - "crates/alder-core/src/update.rs"
       - "tools/ui-verify/**"
+      - "crates/alder-web/**"
+      - "web/**"
+      - "scripts/build-web.sh"
       - ".github/workflows/ui-verify.yml"
 concurrency:
   group: ui-verify-${{ github.ref }}
@@ -65,4 +68,31 @@ jobs:
         with:
           name: ui-screenshots-${{ matrix.os }}
           path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+  web:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: web build (browser, no server)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the browser version
+        run: scripts/build-web.sh "$RUNNER_TEMP/site"
+      - name: Install Playwright and browsers
+        working-directory: tools/ui-verify
+        run: |
+          npm install
+          npx playwright install --with-deps chromium webkit
+      - name: Verify the web build in Chromium and WebKit
+        working-directory: tools/ui-verify
+        run: node web.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/shots-web"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-screenshots
+          path: ${{ runner.temp }}/shots-web
           if-no-files-found: warn

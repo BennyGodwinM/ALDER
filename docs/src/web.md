@@ -1,0 +1,30 @@
+# ALDER in the browser
+
+The web version runs the same app as `alder ui` entirely inside your browser. There is no server and nothing to install: the engine is compiled to WebAssembly, and a service worker answers the page's requests from it.
+
+Open it at **<https://bennygodwinm.github.io/ALDER/app/>**.
+
+## What stays where
+
+- **Nothing is uploaded.** Contract files, plugins, results and reports live in your browser's storage (IndexedDB). The site only serves the program files.
+- **It works offline** after the first visit (the browser keeps the program).
+- Storage belongs to this browser profile and this address. Download your contract file and reports to keep a copy; clearing site data in the browser deletes your projects. The welcome screen has a **Clear everything stored here** button.
+
+## Opening a project
+
+On the welcome screen, drop a contract `.toml` file on the box or choose one, or pick one of the built-in examples (fictional aircraft). **New project** creates a file from a template under `/projects/`. Everything else works as described in [The ALDER app](ui.md): V-n diagram, load cases, spanwise loads, report and FEA export (files download to your computer), traceability and plugins (install a `.alderplugin` package from your computer).
+
+## Differences from the desktop app
+
+| | Desktop (`alder ui`) | Web |
+|---|---|---|
+| Files | Paths on your disk | Stored in the browser; open by upload |
+| AVIDES and ORION import | Reads their output folders | Not available yet. Import in the desktop app and open the contract here |
+| Updates | In-app update dialog | Always the version the page serves; reload to get a new one |
+| Speed | Native | WebAssembly, a few times slower on heavy runs (flexible gust and turbulence) |
+
+Needs a current Chrome, Edge, Firefox or Safari (service workers on HTTPS or localhost). Not verified on real iPad hardware; the automated check runs WebKit at iPad Pro size.
+
+## How it is built and checked
+
+`scripts/build-web.sh` builds the `alder-web` crate for `wasm32-wasip1` and copies it with `web/sw.js` and a vendored WASI shim into `site/app/`. The Pages workflow publishes it with the guide. The `UI verify` workflow loads the built site in Chromium and WebKit (desktop and iPad Pro size), opens an example, visits every screen, uploads a contract, exports a report and reloads to check the project is kept.

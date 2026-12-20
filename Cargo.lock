@@ -88,6 +88,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "alder-web"
+version = "0.1.0"
+dependencies = [
+ "alder-core",
+ "alder-ui",
+ "serde_json",
+]
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
