@@ -172,7 +172,11 @@ pub fn install(file: &Path, dest_root: &Path) -> Result<(PathBuf, PackInfo), Str
             dest_root.display()
         )
     })?;
-    let tmp = dest_root.join(format!(".installing-{}", std::process::id()));
+    // Not the process id: WASI (the browser build) has none and std panics asking for it.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let tmp = dest_root.join(format!(".installing-{stamp}"));
     let _ = std::fs::remove_dir_all(&tmp);
     let result = (|| -> Result<(PathBuf, PackInfo), String> {
         extract(file, &tmp)?;
@@ -299,10 +303,14 @@ mod tests {
             .unwrap();
         z.finish().unwrap();
         assert!(install(&empty, &d.join("out")).is_err());
-        assert!(!d
-            .join("out")
-            .join(format!(".installing-{}", std::process::id()))
-            .exists());
+        let left = std::fs::read_dir(d.join("out"))
+            .map(|r| {
+                r.flatten()
+                    .filter(|e| e.file_name().to_string_lossy().starts_with(".installing-"))
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(left, 0);
         std::fs::remove_dir_all(&d).ok();
     }
 }

@@ -80,11 +80,13 @@ export class Runtime {
     ];
     const wasi = new WASI(["alder-web"], ["HOME=/home"], fds);
     const inst = await WebAssembly.instantiate(this.module, { wasi_snapshot_preview1: wasi.wasiImport });
-    const code = wasi.start(inst);
+    let code;
+    try { code = wasi.start(inst); }
+    catch (e) { console.warn("[alder] the engine trapped:", e); code = "trap: " + (e && e.message || e); }
     const out = outFile.data;
     const nl = out.indexOf(10);
     if (code !== 0 || nl < 0) {
-      return { status: 500, content_type: "application/json", body: enc.encode(JSON.stringify({ error: "ALDER stopped unexpectedly (exit " + code + "). Reload the page; your files are kept." })) };
+      return { status: 500, content_type: "application/json", body: enc.encode(JSON.stringify({ error: "ALDER stopped unexpectedly (" + code + "). Reload the page; your files are kept." })) };
     }
     const meta = JSON.parse(new TextDecoder().decode(out.subarray(0, nl)));
     if (this.persist && head.method === "POST") {
