@@ -131,6 +131,10 @@ pub struct DynInputs {
     pub modes: Vec<ModeData>,
     /// Indicial (Wagner and Kuessner) lift growth and apparent mass instead of quasi-steady lift.
     pub unsteady: bool,
+    /// Streamwise position (m, aft positive, any origin shared with the tail arm) of the quarter chord of each of the
+    /// [`STRIPS`] wing strips, for the gust penetration delay along the span (AC 25.341-1 para 7.4.3). `None`, or
+    /// the quasi-steady model: the whole wing meets the gust at once.
+    pub strip_x_m: Option<Vec<f64>>,
 }
 
 /// Jones' exponential approximations of the indicial functions, `1 - sum A_j exp(-eps_j s)` with `s`
@@ -138,6 +142,9 @@ pub struct DynInputs {
 /// aeroelasticity literature). Wagner (step in angle of attack): amplitudes 0.165, 0.335, rates
 /// 0.0455, 0.3. Kuessner (sharp-edged gust): amplitudes 0.5, 0.5, rates 0.13, 1.0.
 pub const WAGNER: [(f64, f64); 2] = [(0.165, 0.0455), (0.335, 0.3)];
+/// Wing groups used for the penetration delay, and the smallest spread of arrival times (s) that is worth splitting for.
+pub const PENETRATION_GROUPS: usize = 4;
+pub const PENETRATION_MIN_SPREAD_S: f64 = 0.002;
 pub const KUESSNER: [(f64, f64); 2] = [(0.5, 0.13), (0.5, 1.0)];
 
 /// A linear output `y = c . x + sum_m d_m U_m`, `U_m` the gust input `m` (the gust at the reference
@@ -305,6 +312,8 @@ pub enum GenOutKind {
         lift_w: Vec<f64>,
         mass_w: Vec<f64>,
     },
+    /// As `Strips`, summed over several groups: `(group, lift_w, mass_w)` for each.
+    StripsMulti(Vec<(usize, Vec<f64>, Vec<f64>)>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -560,6 +569,18 @@ pub fn build_general(inp: &GenInputs) -> Model {
                     }
                 }
             }
+            GenOutKind::StripsMulti(parts) => {
+                for (group, lift_w, mass_w) in parts {
+                    for (k, s) in inp.groups[*group].strips.iter().enumerate() {
+                        if lift_w[k] != 0.0 {
+                            tot.add_scaled(&strip_force(*group, k), lift_w[k]);
+                        }
+                        if mass_w[k] != 0.0 && s.mass_kg != 0.0 {
+                            tot.add_scaled(&strip_acc(s), -s.mass_kg * mass_w[k]);
+                        }
+                    }
+                }
+            }
         }
         outputs.push(Output {
             name: o.name,
@@ -650,33 +671,65 @@ pub fn build(inp: &DynInputs) -> Model {
             scale: 1.0 / G0,
         },
     }];
+    // Gust penetration along the span: with a swept wing the strips are split into a few groups, each meeting
+    // the gust after the most forward strip has met it.
+    let pen = match (&inp.strip_x_m, inp.unsteady) {
+        (Some(x), true) if x.len() == STRIPS => {
+            let xmin = x.iter().cloned().fold(f64::INFINITY, f64::min);
+            let xmax = x.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            ((xmax - xmin) / inp.v_tas_ms > PENETRATION_MIN_SPREAD_S).then_some((x.clone(), xmin))
+        }
+        _ => None,
+    };
+    let ranges: Vec<std::ops::Range<usize>> = if pen.is_some() {
+        let per = STRIPS / PENETRATION_GROUPS;
+        (0..PENETRATION_GROUPS)
+            .map(|g| g * per..(g + 1) * per)
+            .collect()
+    } else {
+        std::iter::once(0..STRIPS).collect()
+    };
     if inp.wing_mass_per_strip_kg.is_some() {
+        let lift_s = vec![0.5; STRIPS];
+        let mass_s = vec![1.0; STRIPS];
+        let lift_b: Vec<f64> = ypos.iter().map(|y| 0.5 * y).collect();
+        let mk = |lw: &[f64], mw: &[f64]| {
+            GenOutKind::StripsMulti(
+                ranges
+                    .iter()
+                    .enumerate()
+                    .map(|(g, r)| (g, lw[r.clone()].to_vec(), mw[r.clone()].to_vec()))
+                    .collect(),
+            )
+        };
         outputs.push(GenOutput {
             name: "root_shear",
             unit: "N",
-            kind: GenOutKind::Strips {
-                group: 0,
-                lift_w: vec![0.5; STRIPS],
-                mass_w: vec![1.0; STRIPS],
-            },
+            kind: mk(&lift_s, &mass_s),
         });
         outputs.push(GenOutput {
             name: "root_bending",
             unit: "N m",
-            kind: GenOutKind::Strips {
-                group: 0,
-                lift_w: ypos.iter().map(|y| 0.5 * y).collect(),
-                mass_w: ypos.clone(),
-            },
+            kind: mk(&lift_b, &ypos),
         });
     }
-    let mut groups = vec![GenGroup {
-        a_per_rad: inp.a_per_rad,
-        gust_gain: 1.0,
-        delay_s: 0.0,
-        unsteady: inp.unsteady,
-        strips,
-    }];
+    let mut strips = strips;
+    let mut groups: Vec<GenGroup> = Vec::new();
+    for r in ranges.iter().rev() {
+        let part: Vec<GenStrip> = strips.drain(r.start..).collect();
+        let delay = pen.as_ref().map_or(0.0, |(x, xmin)| {
+            (r.clone().map(|k| x[k]).sum::<f64>() / r.len() as f64 - xmin) / inp.v_tas_ms
+        });
+        groups.push(GenGroup {
+            a_per_rad: inp.a_per_rad,
+            gust_gain: 1.0,
+            delay_s: delay,
+            unsteady: inp.unsteady,
+            strips: part,
+        });
+    }
+    groups.reverse();
+    let wing_groups = groups.len();
     if let Some(pt) = &inp.pitch {
         let tp = &pt.tail;
         let e = pt.downwash_gradient;
@@ -709,8 +762,12 @@ pub fn build(inp: &DynInputs) -> Model {
             })
             .collect();
         // the tail meets the gust after it has passed the wing's aerodynamic centre
-        let delay =
-            ((arm.iter().sum::<f64>() / n as f64) - pt.wing_ac_arm_m).max(0.0) / inp.v_tas_ms;
+        let tail_arm = arm.iter().sum::<f64>() / n as f64;
+        let delay = match &pen {
+            // measured from the most forward wing strip, the same reference as the wing groups
+            Some((_, xmin)) => (tail_arm - xmin).max(0.0) / inp.v_tas_ms,
+            None => (tail_arm - pt.wing_ac_arm_m).max(0.0) / inp.v_tas_ms,
+        };
         groups.push(GenGroup {
             a_per_rad: pt.tail_a_per_rad,
             gust_gain: 1.0 - e,
@@ -730,7 +787,7 @@ pub fn build(inp: &DynInputs) -> Model {
             name: "tail_load",
             unit: "N",
             kind: GenOutKind::Strips {
-                group: 1,
+                group: wing_groups,
                 lift_w: vec![1.0; n],
                 mass_w: vec![0.0; n],
             },
@@ -739,7 +796,7 @@ pub fn build(inp: &DynInputs) -> Model {
             name: "tail_bending",
             unit: "N m",
             kind: GenOutKind::Strips {
-                group: 1,
+                group: wing_groups,
                 lift_w: ty.iter().map(|y| 0.5 * y).collect(),
                 mass_w: vec![0.0; n],
             },
@@ -1133,6 +1190,7 @@ mod tests {
             wing_mass_per_strip_kg: with_mass.then(|| vec![3000.0 / STRIPS as f64; STRIPS]),
             modes,
             unsteady: false,
+            strip_x_m: None,
         }
     }
 
@@ -1325,6 +1383,44 @@ mod tests {
     fn unsteady(mut inp: DynInputs) -> DynInputs {
         inp.unsteady = true;
         inp
+    }
+
+    #[test]
+    fn penetration_delay_along_the_span_is_off_for_a_straight_wing_and_lowers_a_short_gust_peak_when_swept(
+    ) {
+        let mut straight = unsteady(base(Vec::new(), true));
+        straight.strip_x_m = Some(vec![3.0; STRIPS]);
+        let plain = unsteady(base(Vec::new(), true));
+        let (ms, mp) = (build(&straight), build(&plain));
+        assert_eq!(ms.delays, vec![0.0]);
+        let (h, uds) = (30.0, 9.0);
+        let v = plain.v_tas_ms;
+        assert_eq!(respond(&ms, uds, v, h).max, respond(&mp, uds, v, h).max);
+        // a 35 degree swept-back wing: the tip meets the gust about half a span times tan(sweep) / V later
+        let mut swept = plain.clone();
+        let half = 0.5 * swept.planform.span_m;
+        let x: Vec<f64> = swept
+            .planform
+            .eta()
+            .iter()
+            .map(|e| e * half * 35.0f64.to_radians().tan())
+            .collect();
+        let spread = (x[STRIPS - 1] - x[0]) / v;
+        swept.strip_x_m = Some(x);
+        let md = build(&swept);
+        assert_eq!(md.delays.len(), PENETRATION_GROUPS + 1); // input 0 is the undelayed reference
+        assert!(md.max_delay() > 0.0 && md.max_delay() < spread);
+        let (a, b) = (
+            respond(&mp, uds, v, h).max[0],
+            respond(&md, uds, v, h).max[0],
+        );
+        assert!(b < a, "delay should lower a 30 ft gust peak: {b} vs {a}");
+        // the root shear stays of the same order: the lift is not lost, only spread in time
+        let (sa, sb) = (
+            respond(&mp, uds, v, h).max[1],
+            respond(&md, uds, v, h).max[1],
+        );
+        assert!(sb < sa && sb > 0.5 * sa, "{sb} vs {sa}");
     }
 
     #[test]

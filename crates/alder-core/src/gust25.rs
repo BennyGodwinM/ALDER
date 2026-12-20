@@ -513,6 +513,18 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                 &mut warned_iyy,
             )
         });
+        // streamwise position of each wing strip's quarter chord, for the gust penetration delay
+        let strip_x: Vec<f64> = match &pitch {
+            Some(pt) => pt.wing_arm_m.clone(),
+            None => pf
+                .eta()
+                .iter()
+                .map(|&eta| {
+                    eta * 0.5 * wing.span_m * wing.sweep_le_deg.to_radians().tan()
+                        + 0.25 * pf.chord(eta)
+                })
+                .collect(),
+        };
         let find = |prefix: &str| {
             diag.points
                 .iter()
@@ -553,6 +565,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                             wing_mass_per_strip_kg: wm.clone(),
                             modes: modes.clone(),
                             unsteady: st.unsteady,
+                            strip_x_m: Some(strip_x.clone()),
                         },
                     }
                 })
@@ -573,11 +586,11 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
 /// Notes shared by the dynamic analyses.
 pub(crate) fn dynamic_notes(c: &Contract, unsteady: bool, assumptions: &mut Vec<String>) {
     if unsteady {
-        assumptions.push("Dynamic analysis: modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, gust applied simultaneously along the span, constant speed. Unsteady aerodynamics by indicial functions (AC 25.341-1 para 7.4.2): the plunge velocity builds lift with the Wagner function and the gust with the Kuessner function, both as R. T. Jones' two-exponential approximations in semichords travelled, with the lag rates taken at the semi mean aerodynamic chord for every strip, and the apparent mass pi rho b^2 per unit span. These are two-dimensional functions scaled to the whole-airplane lift-curve slope (no aspect ratio, sweep or Mach number effect on the lag) and stand in for the three-dimensional unsteady panel method the AC prefers. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
+        assumptions.push("Dynamic analysis: modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, gust applied simultaneously along the span in a quasi-steady run; in this unsteady run the wing is split into 4 spanwise groups of 10 strips when the sweep makes the gust arrival times differ by more than 2 ms, each group meeting the gust after the most forward strip's quarter chord has met it (gust penetration delay, AC 25.341-1 para 7.4.3; the gust is not varied across the chord), constant speed. Unsteady aerodynamics by indicial functions (AC 25.341-1 para 7.4.2): the plunge velocity builds lift with the Wagner function and the gust with the Kuessner function, both as R. T. Jones' two-exponential approximations in semichords travelled, with the lag rates taken at the semi mean aerodynamic chord for every strip, and the apparent mass pi rho b^2 per unit span. These are two-dimensional functions scaled to the whole-airplane lift-curve slope (no aspect ratio, sweep or Mach number effect on the lag) and stand in for the three-dimensional unsteady panel method the AC prefers. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
         if c.longitudinal.is_some() {
-            assumptions.push("Pitch and tail (`[longitudinal]`): rigid pitch about the CG (inertia from `longitudinal.iyy_kgm2` or the mass items) and the horizontal tail in 10 strips with the same indicial lift; the pitch angle and rate act on the wing and tail strips at their distance from the CG, the tail meets the gust after the wing's aerodynamic centre (AC 25.341-1 para 7.4.3) and sees the wing's downwash as a quasi-steady fraction `d(epsilon)/d(alpha)` of the heave and angle terms (no downwash lag, default `2a/(pi AR)` of the wing, flagged). The airplane must be statically stable on the wing and tail alone (body moments left out); an unstable condition is skipped with an error. Extra outputs: pitch acceleration, the net tail load and the bending moment at one tail root. Dynamic analysis NOT modelled: three-dimensional unsteady aerodynamics, downwash lag, the fuselage pitching moment and flexibility, tail flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341 requires all significant degrees of freedom, so this is not a compliance method.".into());
+            assumptions.push("Pitch and tail (`[longitudinal]`): rigid pitch about the CG (inertia from `longitudinal.iyy_kgm2` or the mass items) and the horizontal tail in 10 strips with the same indicial lift; the pitch angle and rate act on the wing and tail strips at their distance from the CG, the tail meets the gust after the most forward wing strip (a swept wing's strips are delayed too; AC 25.341-1 para 7.4.3) and sees the wing's downwash as a quasi-steady fraction `d(epsilon)/d(alpha)` of the heave and angle terms (no downwash lag, default `2a/(pi AR)` of the wing, flagged). The airplane must be statically stable on the wing and tail alone (body moments left out); an unstable condition is skipped with an error. Extra outputs: pitch acceleration, the net tail load and the bending moment at one tail root. Dynamic analysis NOT modelled: three-dimensional unsteady aerodynamics, downwash lag, the fuselage pitching moment and flexibility, tail flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341 requires all significant degrees of freedom, so this is not a compliance method.".into());
         } else {
-            assumptions.push("Dynamic analysis NOT modelled: three-dimensional unsteady aerodynamics, gust penetration delay along the wing and to the tail, rigid pitch, tail, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing (add `[longitudinal]` for pitch and the horizontal tail). 25.341 requires all significant degrees of freedom, so this is a wing-only analysis, not a compliance method.".into());
+            assumptions.push("Dynamic analysis NOT modelled: three-dimensional unsteady aerodynamics, gust penetration delay to the tail (no tail without `[longitudinal]`), rigid pitch, tail, fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing (add `[longitudinal]` for pitch and the horizontal tail). 25.341 requires all significant degrees of freedom, so this is a wing-only analysis, not a compliance method.".into());
         }
     } else {
         assumptions.push("Dynamic analysis (quasi-steady): modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, quasi-steady strip lift with the whole-airplane lift-curve slope spread in proportion to chord, gust applied simultaneously along the span, constant speed. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());

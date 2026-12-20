@@ -129,8 +129,11 @@ wing item the shear and bending are skipped with a warning.
 
 **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
 Mach number effect on the lag; AC 25.341-1 prefers a three-dimensional panel method), the model is
-wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no gust penetration
-delay along the wing or stability augmentation (25.341(a)(7)). Use it to see how much the flexibility of the
+wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no stability
+augmentation (25.341(a)(7)). The unsteady run does include the gust penetration delay along a swept wing: the
+strips are split into four spanwise groups, each meeting the gust after the most forward strip's quarter chord
+has met it (AC 25.341-1 para 7.4.3; the quasi-steady run applies the gust to the whole wing at once). The tail
+delay is measured from the same most forward strip. Use it to see how much the flexibility of the
 wing changes the loads and to check a full aeroelastic model.
 
 ### Pitch and horizontal tail: `[longitudinal]`
