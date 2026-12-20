@@ -66,3 +66,38 @@ fn longitudinal_without_a_horizontal_tail_is_a_validation_error() {
         .iter()
         .any(|i| i.severity == Severity::Error && i.path == "longitudinal"));
 }
+
+#[test]
+fn fuselage_normal_force_changes_the_pitch_response_and_must_come_with_its_position() {
+    let base = pitch();
+    assert!(base
+        .longitudinal
+        .as_ref()
+        .unwrap()
+        .fuselage_normal_force_slope_per_rad
+        .is_some());
+    let mut c = base.clone();
+    c.longitudinal
+        .as_mut()
+        .unwrap()
+        .fuselage_normal_force_slope_per_rad = None;
+    c.longitudinal.as_mut().unwrap().fuselage_ac_x_m = None;
+    let with = gust25::compute(&base).unwrap();
+    let without = gust25::compute(&c).unwrap();
+    let peak = |r: &gust25::GustResult| {
+        r.dynamic[0]
+            .channels
+            .iter()
+            .find(|ch| ch.flexible.name == "pitch_accel")
+            .unwrap()
+            .flexible
+            .peak()
+    };
+    let (a, b) = (peak(&with), peak(&without));
+    assert!(a > 0.0 && b > 0.0 && (a - b).abs() > 1e-3 * b, "{a} {b}");
+    // only one of the two fields: a validation error naming the fix
+    c.longitudinal.as_mut().unwrap().fuselage_ac_x_m = Some(1.0);
+    assert!(validate(&c).iter().any(|i| i.severity == Severity::Error
+        && i.path == "longitudinal.fuselage_ac_x_m"
+        && !i.action.is_empty()));
+}

@@ -856,6 +856,11 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                 l.htail_lift_slope_per_rad,
                 "per rad",
             ),
+            (
+                "fuselage_normal_force_slope_per_rad",
+                l.fuselage_normal_force_slope_per_rad,
+                "per rad",
+            ),
         ] {
             if let Some(x) = x {
                 v.pos(&format!("longitudinal.{n}"), x, u);
@@ -867,6 +872,22 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                     "longitudinal.downwash_gradient",
                     format!("must be between 0 and 1, got {x}"),
                     "Give d(epsilon)/d(alpha) at the horizontal tail, usually 0.3 to 0.6.",
+                );
+            }
+        }
+        if l.fuselage_normal_force_slope_per_rad.is_some() != l.fuselage_ac_x_m.is_some() {
+            v.err(
+                "longitudinal.fuselage_ac_x_m",
+                "fuselage_normal_force_slope_per_rad and fuselage_ac_x_m must be given together",
+                "Give both the fuselage normal-force slope and the x position of its centre, or neither.",
+            );
+        }
+        if let Some(x) = l.fuselage_ac_x_m {
+            if !x.is_finite() {
+                v.err(
+                    "longitudinal.fuselage_ac_x_m",
+                    format!("must be a finite number, got {x}"),
+                    "Give the x position (m, aft positive) of the centre of the fuselage normal force.",
                 );
             }
         }

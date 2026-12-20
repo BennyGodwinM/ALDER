@@ -87,6 +87,14 @@ pub struct Longitudinal {
     /// Horizontal tail lift-curve slope per radian. Absent: the Helmbold estimate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub htail_lift_slope_per_rad: Option<f64>,
+    /// Normal-force slope of the fuselage (and nacelles and other bodies not in the wing or tail lift) per radian of
+    /// body angle of attack, as `dCN/dalpha` based on the wing area. Positive. It is destabilising when its centre
+    /// is ahead of the CG. Give it with `fuselage_ac_x_m`; absent: the fuselage adds no pitch moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuselage_normal_force_slope_per_rad: Option<f64>,
+    /// Streamwise position (m, x aft, same axes as the mass items) of the centre of the fuselage normal force.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuselage_ac_x_m: Option<f64>,
 }
 
 /// Directional (lateral) data for the lateral gust analysis of 25.341. Every field is optional; a missing

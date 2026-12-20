@@ -111,6 +111,17 @@ pub struct PitchTail {
     /// Tail lift-curve slope per radian with the dynamic pressure ratio included.
     pub tail_a_per_rad: f64,
     pub downwash_gradient: f64,
+    /// Fuselage normal force: lift-curve slope per radian times the reference area (m2), and its centre aft of the CG (m;
+    /// negative ahead, destabilising). It sees the gust with no downwash, quasi-steady, and no earlier than the wing.
+    pub body: Option<BodyForce>,
+}
+
+/// A body (fuselage) normal-force surface of the pitch model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BodyForce {
+    pub slope_per_rad: f64,
+    pub area_m2: f64,
+    pub arm_m: f64,
 }
 
 /// Strips over the semi-span of the horizontal tail.
@@ -931,6 +942,28 @@ pub fn build(inp: &DynInputs) -> Model {
             strips: tstrips,
             extra_wash,
         });
+        if let Some(b) = &pt.body {
+            let mut shape = vec![0.0; nc];
+            let mut angle = vec![0.0; nc];
+            shape[0] = 1.0;
+            shape[1] = -b.arm_m;
+            angle[1] = -1.0;
+            groups.push(GenGroup {
+                a_per_rad: b.slope_per_rad,
+                gust_gain: 1.0,
+                delay_s: 0.0,
+                unsteady: false,
+                strips: vec![GenStrip {
+                    width_m: 1.0,
+                    chord_m: b.area_m2,
+                    shape,
+                    wash_shape: None,
+                    angle,
+                    mass_kg: 0.0,
+                }],
+                extra_wash: None,
+            });
+        }
         outputs.push(GenOutput {
             name: "pitch_accel",
             unit: "rad/s2",
@@ -1800,6 +1833,7 @@ mod tests {
             tail_sweep_le_rad: 0.0,
             tail_a_per_rad: a_tail,
             downwash_gradient: e,
+            body: None,
         });
         let model = build(&inp);
         let (h_ft, uds, v) = (70.0, 9.0, inp.v_tas_ms);
@@ -1873,6 +1907,7 @@ mod tests {
             tail_sweep_le_rad: 0.0,
             tail_a_per_rad: 5.0,
             downwash_gradient: 0.35,
+            body: None,
         });
         inp
     }
@@ -1904,5 +1939,95 @@ mod tests {
         let n_off = build(&pitch_inputs(11.0, false)).nx;
         // two Pade states and two Wagner lag states of the delayed wash
         assert_eq!(n_on, n_off + 4);
+    }
+
+    #[test]
+    fn fuselage_normal_force_agrees_with_a_direct_rk4_and_changes_the_response() {
+        // As the heave, pitch and tail check (quasi-steady) with a fuselage normal force 3 m ahead of the CG.
+        let (a_w_arm, a_t_arm, a_b_arm, e) = (-1.0, 11.0, -3.0, 0.35);
+        let (iyy, a_tail, cn_b) = (600_000.0, 5.0, 1.2);
+        let tail = Planform {
+            area_m2: 20.0,
+            span_m: 10.0,
+            taper: 1.0,
+        };
+        let mk = |with_body: bool| {
+            let mut inp = base(Vec::new(), false);
+            let c_t = tail.area_m2 / tail.span_m;
+            inp.pitch = Some(PitchTail {
+                iyy_kgm2: iyy,
+                wing_arm_m: vec![a_w_arm; STRIPS],
+                wing_ac_arm_m: a_w_arm,
+                tail: tail.clone(),
+                tail_root_le_arm_m: a_t_arm - 0.25 * c_t,
+                tail_sweep_le_rad: 0.0,
+                tail_a_per_rad: a_tail,
+                downwash_gradient: e,
+                body: with_body.then_some(BodyForce {
+                    slope_per_rad: cn_b,
+                    area_m2: inp.planform.area_m2,
+                    arm_m: a_b_arm,
+                }),
+            });
+            inp
+        };
+        let inp = mk(true);
+        let model = build(&inp);
+        let (h_ft, uds, v) = (70.0, 9.0, inp.v_tas_ms);
+        let pk = respond(&model, uds, v, h_ft);
+        let h = ft_to_m(h_ft);
+        let rho = inp.rho_kgm3;
+        let s_w = inp.planform.area_m2;
+        let kw = 0.5 * rho * v * inp.a_per_rad * s_w;
+        let kt = 0.5 * rho * v * a_tail * tail.area_m2;
+        let kb = 0.5 * rho * v * cn_b * s_w;
+        let f = |t: f64, x: [f64; 4]| -> ([f64; 4], [f64; 2]) {
+            let u = gust_u(uds, v, h, t);
+            let fw = kw * (u - x[2] + a_w_arm * x[3] + v * x[1]);
+            let ft = kt * ((1.0 - e) * (u - x[2] + v * x[1]) + a_t_arm * x[3]);
+            let fb = kb * (u - x[2] + a_b_arm * x[3] + v * x[1]);
+            let az = (fw + ft + fb) / inp.mass_kg;
+            let ath = (-a_w_arm * fw - a_t_arm * ft - a_b_arm * fb) / iyy;
+            ([x[2], x[3], az, ath], [az / G0, ath])
+        };
+        let t_end = 2.0 * h / v + 12.0;
+        let n = 100_000;
+        let dt = t_end / n as f64;
+        let mut x = [0.0; 4];
+        let (mut bmax, mut bmin) = ([f64::MIN; 2], [f64::MAX; 2]);
+        for i in 0..n {
+            let t = i as f64 * dt;
+            let k1 = f(t, x).0;
+            let xs = |k: &[f64; 4], sc: f64| {
+                let mut y = x;
+                for j in 0..4 {
+                    y[j] += sc * k[j];
+                }
+                y
+            };
+            let k2 = f(t + dt / 2.0, xs(&k1, dt / 2.0)).0;
+            let k3 = f(t + dt / 2.0, xs(&k2, dt / 2.0)).0;
+            let k4 = f(t + dt, xs(&k3, dt)).0;
+            for j in 0..4 {
+                x[j] += dt / 6.0 * (k1[j] + 2.0 * k2[j] + 2.0 * k3[j] + k4[j]);
+            }
+            let o = f(t + dt, x).1;
+            for j in 0..2 {
+                bmax[j] = bmax[j].max(o[j]);
+                bmin[j] = bmin[j].min(o[j]);
+            }
+        }
+        let idx = |name: &str| model.outputs.iter().position(|o| o.name == name).unwrap();
+        for (j, name) in ["n_cg", "pitch_accel"].iter().enumerate() {
+            let scale = bmax[j].abs().max(bmin[j].abs());
+            close(pk.max[idx(name)], bmax[j], 4e-3 * scale);
+            close(pk.min[idx(name)], bmin[j], 4e-3 * scale);
+        }
+        // the body changes the load factor and the pitch response
+        let without = respond(&build(&mk(false)), uds, v, h_ft);
+        let i = idx("n_cg");
+        assert!((pk.max[i] - without.max[i]).abs() > 1e-3 * without.max[i]);
+        let ip = idx("pitch_accel");
+        assert!((pk.max[ip] - without.max[ip]).abs() > 1e-3 * without.max[ip].abs());
     }
 }

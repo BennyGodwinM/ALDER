@@ -80,6 +80,9 @@ cl_p = -0.45
 iyy_kgm2 = 780000.0
 htail_dynamic_pressure_ratio = 0.95
 downwash_gradient = 0.35
+# Fuselage normal force (SYNTHETIC): destabilising, its centre ahead of the CG.
+fuselage_normal_force_slope_per_rad = 0.8
+fuselage_ac_x_m = 1.0
 
 [aero]
 cl_max_landing = 2.4
