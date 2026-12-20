@@ -1287,6 +1287,32 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                     })
                     .collect(),
             );
+            if g.rows.iter().any(|d| d.channels.iter().any(|c| !c.correlated.is_empty())) {
+                b.p("Time-correlated loads (AC 25.341-1 para 6.3.2.3): every quantity at the instant the governing one peaks, at that quantity's critical gradient distance (up gust, increments over 1 g; the down gust changes every sign).");
+                b.table(
+                    "T11-C1",
+                    "Time-correlated dynamic gust loads",
+                    &["Condition", "Point", "Governing quantity", "H (ft)", "Quantities at that instant"],
+                    g.rows
+                        .iter()
+                        .flat_map(|d| {
+                            d.channels.iter().map(move |c| {
+                                vec![
+                                    d.condition.clone(),
+                                    d.label.clone(),
+                                    format!("{} ({})", c.quantity, c.unit),
+                                    num(c.h_ft, 1),
+                                    c.correlated
+                                        .iter()
+                                        .map(|(n, v)| format!("{n} {v:.4e}"))
+                                        .collect::<Vec<_>>()
+                                        .join("; "),
+                                ]
+                            })
+                        })
+                        .collect(),
+                );
+            }
             b.p("Assumptions and limitations of the dynamic model:");
             b.bullets(g.assumptions.clone());
         }

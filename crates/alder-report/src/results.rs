@@ -236,4 +236,7 @@ pub struct GustDynChannel {
     pub uds_fps: f64,
     pub flexible_peak: f64,
     pub rigid_peak: f64,
+    /// Every quantity of the model at the instant this one peaks (up gust): (name, value). AC 25.341-1 para 6.3.2.3.
+    #[serde(default)]
+    pub correlated: Vec<(String, f64)>,
 }

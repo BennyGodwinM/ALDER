@@ -487,4 +487,7 @@ fn dynamic_gust_fills_section_11() {
         rows.len(),
         g.dynamic.iter().map(|d| d.channels.len()).sum::<usize>()
     );
+    let (_, _, _, corr) = r.tables().find(|t| t.0 == "T11-C1").unwrap();
+    assert_eq!(corr.len(), rows.len());
+    assert!(corr[0][4].contains("root_shear"));
 }
