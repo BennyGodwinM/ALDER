@@ -9,7 +9,7 @@ cargo build -p alder-web --target wasm32-wasip1 --profile web --locked
 rm -rf "$out"
 mkdir -p "$out"
 cp target/wasm32-wasip1/web/alder-web.wasm "$out/"
-cp web/sw.js web/runtime.js web/boot.js "$out/"
+cp web/sw.js web/runtime.js web/boot.js web/gust-worker.js "$out/"
 cp web/boot.html "$out/index.html"
 cp -r web/vendor "$out/vendor"
 echo "built $out ($(du -sh "$out/alder-web.wasm" | cut -f1) wasm)"

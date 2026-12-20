@@ -194,9 +194,24 @@ ALDER.register("gust", {
       run.after(stop);
       out.replaceChildren(status);
       try {
-        const r = await fetch("api/gust" + query(opts), {signal: ctrl.signal});
-        const j = await r.json().catch(() => ({error: "The server sent an unreadable answer. Reload the page."}));
-        if (!r.ok) throw new Error(j.error || "Request failed.");
+        let status, j;
+        if (ctx.state.web) {
+          // Browser build: run in a dedicated worker, so Stop really ends the computation.
+          const res = await new Promise((resolve, reject) => {
+            const w = new Worker("gust-worker.js", {type: "module"});
+            ctrl.signal.addEventListener("abort", () => { w.terminate(); reject(new DOMException("stopped", "AbortError")); });
+            w.onmessage = m => { w.terminate(); resolve(m.data); };
+            w.onerror = () => { w.terminate(); reject(new Error("The analysis worker failed to load. Reload the page and try again.")); };
+            w.postMessage({url: "api/gust" + query(opts)});
+          });
+          status = res.status;
+          j = JSON.parse(new TextDecoder().decode(res.body));
+        } else {
+          const r = await fetch("api/gust" + query(opts), {signal: ctrl.signal});
+          status = r.status;
+          j = await r.json().catch(() => ({error: "The server sent an unreadable answer. Reload the page."}));
+        }
+        if (status !== 200) throw new Error(j.error || "Request failed.");
         out.replaceChildren(...results(j, (performance.now() - t0) / 1000, !!ctx.state.web));
       } catch (e) {
         out.replaceChildren(e.name === "AbortError"
