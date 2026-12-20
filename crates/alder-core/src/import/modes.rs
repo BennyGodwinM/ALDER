@@ -168,6 +168,8 @@ pub fn parse_op2(bytes: &[u8], generalised_mass: f64) -> Result<Vec<F06Mode>, Im
                 .find(|d| d.len() >= 32 && d.len() % 32 == 0)
                 .ok_or_else(|| bad("an eigenvector table has no data record."))?;
             let mut vectors = Vec::new();
+            #[allow(clippy::chunks_exact_to_as_chunks)]
+            // as_chunks needs a newer MSRV than the workspace declares
             for row in data.chunks_exact(32) {
                 let ekey = w(row, 0);
                 let id = (ekey / 10) as i64;
