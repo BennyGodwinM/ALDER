@@ -1,0 +1,7 @@
+# SYNTHETIC: made-up exceedances per 1000 flight hours. MIL-A-8866C 3.5 leaves these to the contracting activity.
+# nz, exceedances per 1000 flight hours
+1.5, 100000
+3.0, 8000
+4.5, 600
+6.0, 40
+7.5, 2
