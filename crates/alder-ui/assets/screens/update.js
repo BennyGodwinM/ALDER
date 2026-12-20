@@ -88,7 +88,8 @@ async function install() {
     setBody([el("div", {class: "state", role: "status"}, "Installed v" + r.installed + ". Restarting…")]);
     for (let i = 0; i < 60; i++) {
       await new Promise(r => setTimeout(r, 500));
-      try { const s = await (await fetch("/api/shell", {cache: "no-store"})).json(); if (s.version === r.installed) { location.reload(); return; } } catch (_) {}
+      // A request to the old server can hang while it shuts down (seen on Windows), so each try is cut off after 2 s.
+      try { const s = await (await fetch("/api/shell", {cache: "no-store", signal: AbortSignal.timeout(2000)})).json(); if (s.version === r.installed) { location.reload(); return; } } catch (_) {}
     }
     setBody([el("div", {class: "banner w"}, "ALDER was updated but did not come back. Start 'alder ui' again."), el("div", {class: "btns"}, closeBtn())]);
   } catch (e) {

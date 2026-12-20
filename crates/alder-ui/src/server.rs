@@ -304,13 +304,29 @@ impl App {
     /// Start the (new) binary with the same project and port, then exit this process.
     fn restart(&self) {
         let Some(exe) = &self.exe else { return };
-        let mut cmd = std::process::Command::new(exe);
-        cmd.arg("ui");
+        let mut args: Vec<std::ffi::OsString> = vec!["ui".into()];
         if let Some(c) = self.ctx().contract {
-            cmd.arg(c);
+            args.push(c.into_os_string());
         }
-        cmd.args(["--port", &self.port.to_string()])
-            .env("ALDER_RESTARTED", "1");
+        args.extend(["--port".into(), self.port.to_string().into()]);
+        // On Windows a child started directly inherits this process's open sockets (accepted
+        // connections are inheritable), so the browser's keep-alive connections to the old server
+        // stay open forever and the page hangs. `cmd /c start` launches it without inheriting.
+        #[cfg(windows)]
+        let mut cmd = {
+            use std::os::windows::process::CommandExt;
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/c", "start", "", "/B"]).arg(exe).args(&args);
+            c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+            c
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            let mut c = std::process::Command::new(exe);
+            c.args(&args);
+            c
+        };
+        cmd.env("ALDER_RESTARTED", "1");
         // Give the browser the response before the port is released.
         std::thread::sleep(std::time::Duration::from_millis(400));
         match cmd.spawn() {

@@ -1,0 +1,7 @@
+{
+  "name": "alder-ui-verify",
+  "private": true,
+  "type": "module",
+  "description": "Cross-platform check of `alder ui` and the in-app update in real browsers (CI only).",
+  "dependencies": { "playwright": "1.63.0" }
+}

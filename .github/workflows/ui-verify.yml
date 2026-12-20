@@ -1,0 +1,68 @@
+name: UI verify
+# Runs `alder ui` and the in-app update in real browsers (Chromium and WebKit, desktop and
+# iPad-size viewports) on the Windows runner (macOS is not covered for now), and uploads the screenshots.
+# Not a required check: it downloads browsers and is slow. Run it by hand or on UI changes.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "crates/alder-ui/**"
+      - "crates/alder-core/src/update.rs"
+      - "tools/ui-verify/**"
+      - ".github/workflows/ui-verify.yml"
+concurrency:
+  group: ui-verify-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: ui (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Debug builds accept ALDER_UPDATE_ALLOW_PREFIX, so the update can fetch from a local server.
+      - name: Build the build offered as the update
+        run: |
+          cargo build -p alder-cli
+          mkdir -p "$RUNNER_TEMP/v"
+          cp target/debug/alder* "$RUNNER_TEMP/v/" 2>/dev/null || true
+          mv "$RUNNER_TEMP/v/alder$([ "$RUNNER_OS" = Windows ] && echo .exe)" "$RUNNER_TEMP/v/new$([ "$RUNNER_OS" = Windows ] && echo .exe)"
+      - name: Build an older copy (version 0.0.1) to update from
+        run: |
+          sed -i.bak '0,/^version = "[0-9.]*"/s//version = "0.0.1"/' Cargo.toml
+          cargo build -p alder-cli
+          cp target/debug/alder$([ "$RUNNER_OS" = Windows ] && echo .exe) "$RUNNER_TEMP/v/old$([ "$RUNNER_OS" = Windows ] && echo .exe)"
+          mv Cargo.toml.bak Cargo.toml
+          git checkout Cargo.lock
+      - name: Install Playwright and browsers
+        working-directory: tools/ui-verify
+        run: |
+          npm install
+          npx playwright install chromium webkit
+      - name: Verify screens and the update flow
+        working-directory: tools/ui-verify
+        run: |
+          ext=$([ "$RUNNER_OS" = Windows ] && echo .exe)
+          node verify.mjs "$RUNNER_TEMP/v/old$ext" "$RUNNER_TEMP/v/new$ext" "$RUNNER_TEMP/shots" ../../examples/light_twin_far23.toml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
