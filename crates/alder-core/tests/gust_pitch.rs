@@ -25,6 +25,7 @@ fn pitch_and_tail_add_three_channels_and_change_the_load_factor() {
             names,
             [
                 "n_cg",
+                "nacelle_force_z",
                 "root_shear",
                 "root_bending",
                 "pitch_accel",
@@ -32,15 +33,15 @@ fn pitch_and_tail_add_three_channels_and_change_the_load_factor() {
                 "tail_bending"
             ]
         );
-        assert_eq!(b.channels.len(), 3);
+        assert_eq!(b.channels.len(), 4);
         let (na, nb) = (a.channels[0].flexible.peak(), b.channels[0].flexible.peak());
         assert!(
             na > 0.0 && nb > 0.0 && (na - nb).abs() > 1e-3 * nb,
             "{na} {nb}"
         );
         // the tail load is a fraction of the wing root shear of the whole airplane, not larger than it
-        let tail = a.channels[4].flexible.peak();
-        assert!(tail > 0.0 && tail < 2.0 * a.channels[1].flexible.peak());
+        let tail = a.channels[5].flexible.peak();
+        assert!(tail > 0.0 && tail < 2.0 * a.channels[2].flexible.peak());
     }
 }
 
@@ -54,7 +55,7 @@ fn a_cg_behind_the_neutral_point_skips_the_pitch_coupling_with_an_error_and_an_a
     assert!(r.issues.iter().any(|i| i.path == "longitudinal"
         && i.message.contains("statically unstable")
         && !i.action.is_empty()));
-    assert!(r.dynamic.iter().all(|d| d.channels.len() == 3));
+    assert!(r.dynamic.iter().all(|d| d.channels.len() == 4));
 }
 
 #[test]
