@@ -7,7 +7,7 @@ use alder_core::wing::{Resultant, WingLoads};
 use serde_json::{json, Value};
 use std::path::Path;
 
-fn read_contract(path: &Path) -> Result<Contract, String> {
+pub(crate) fn read_contract(path: &Path) -> Result<Contract, String> {
     let text = std::fs::read_to_string(path).map_err(|e| {
         format!(
             "Cannot read the project file: {e}. Check that it still exists, then reload this page."

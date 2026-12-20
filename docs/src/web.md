@@ -12,7 +12,7 @@ Open it at **<https://bennygodwinm.github.io/ALDER/app/>**.
 
 ## Opening a project
 
-On the welcome screen, drop a contract `.toml` file on the box or choose one, or pick one of the built-in examples (fictional aircraft). **New project** creates a file from a template under `/projects/`. Everything else works as described in [The ALDER app](ui.md): V-n diagram, load cases, spanwise loads, report and FEA export (files download to your computer), traceability and plugins (install a `.alderplugin` package from your computer).
+On the welcome screen, drop a contract `.toml` file on the box or choose one, or pick one of the built-in examples (fictional aircraft). **New project** creates a file from a template under `/projects/`. Everything else works as described in [The ALDER app](ui.md): V-n diagram, load cases, spanwise loads, dynamic gust and turbulence (the example "Transport with flexible modes"), report and FEA export (files download to your computer), traceability and plugins (install a `.alderplugin` package from your computer).
 
 ## Differences from the desktop app
 
