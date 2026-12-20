@@ -75,6 +75,7 @@ under **Unreleased**.
 - `scripts/ui_e2e_plugins.js`: headless Playwright click-through of the plugin manager (install, use, override, update, remove) with optional screenshots. Not part of CI.
 - `alder import modes <run.f06> --nodes <nodes.txt> --into <contract.toml> -o <out.toml>`: reads the real eigenvalue and eigenvector tables of a Nastran F06 normal-modes run (SOL 103) and writes a `[[flexible]]` entry (symmetric, `--antisymmetric`, or a fin with `--component T2`). A node map gives each grid's span fraction. Rigid-body modes are dropped. Tested on a hand-written SYNTHETIC F06 only; not yet checked against solver output. OP2 and punch files are not read. No contract change.
 - Dynamic gust: the unsteady run now includes the gust penetration delay along a swept wing (4 spanwise groups, each meeting the gust after the most forward quarter chord; AC 25.341-1 para 7.4.3). The horizontal tail delay is measured from the same strip. Swept-wing results change; a straight wing is unchanged. No contract change.
+- `alder gust --correlated` and the `correlated_loads` field of its JSON: for each critical quantity of the dynamic discrete-gust run, every other quantity at the instant it peaks, at its critical gradient distance (time-correlated loads, AC 25.341-1 para 6.3.2.3). No contract change.
 
 ### Changed
 - `scripts/verify_calculix.py` also runs the Abaqus `--check-model` deck in CalculiX and compares the tip deflection with the closed form; the optional `FEA solvers` workflow runs it. It checks loads, signs and keywords, not that Abaqus accepts the file.
