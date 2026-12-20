@@ -86,6 +86,9 @@ for (const [name, type, opts, ipad] of matrix) {
       const out = [];
       const i = await fetch("api/inspect", { method: "POST", headers: { ...H, "X-File-Name": "compute.alderplugin" }, body: bin });
       const ij = await i.json(); const pid = ij.plugin && ij.plugin.id, pver = ij.plugin && ij.plugin.version; out.push(["inspect", i.status, ij.error || pid]);
+      // The golden tests call the plugin's WebAssembly compute module (run by wasmi inside the engine's own wasm).
+      const g = (ij.rows || []).find((r) => /^Golden tests \(2 of 2\)/.test(r.check));
+      out.push(["compute module ran in golden tests", g && g.result === "ok" ? 200 : 500, g ? JSON.stringify(g) : "MISSING golden-test row"]);
       if (!ij.token) return out;
       const n = await fetch("api/install", { method: "POST", headers: J, body: JSON.stringify({ token: ij.token, scope: "user" }) });
       out.push(["install", n.status, JSON.stringify(await n.json()).slice(0, 120)]);
