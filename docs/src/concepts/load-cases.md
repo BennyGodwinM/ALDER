@@ -586,6 +586,27 @@ clause. The table values were checked against the page image. Read these limits:
   fall with constant n.W per loading condition, not below the maximum-design-gross-weight values of Table I (3.1.1).
 - Explicit limits (`--n-pos` and so on) override the preset's numbers.
 
+### MIL-A-8863C(AS) ground maneuvering and handling (3.12, 3.13)
+
+    alder mil-ground aircraft.toml [--landing-kg 15000]
+
+Needs `[gear]` (a nose or tail leg and the mains, at the ground contact points). The maximum design gross weight is the
+full-load mass; the landing design gross weight is `--landing-kg`, else `aircraft.max_landing_mass_kg`, else the full load
+(with a warning). The tables give limit loads per leg (vertical, drag aft-acting, side):
+
+- **3.12.1.1 and 3.12.1.2** two- and three-point braked roll: 1.2 at the landing weight and 1.0 at the maximum weight, drag 0.8 of the vertical on every braked wheel.
+- **3.12.1.3** unsymmetrical braking, one main braked at a time (tricycle gear). The braked drag is balanced by the CG inertia force; the pitching moment moves vertical load onto the nose and the yawing moment is reacted by side loads at the nose (not above 0.8 of its vertical) and the mains.
+- **3.12.1.4** reverse braking: forward drag 0.8 of the vertical on the mains.
+- **3.12.2** turning: no drag, the same side to vertical ratio at every gear, side loads summing to 0.5 W, limited to the value at which the inboard main unloads. The load shift from the side force at the CG height is included.
+- **3.12.3** pivoting about each main gear unit (friction 0.8; the same reading as 25.503).
+- **3.12.4** taxiing: vertical loads summing to 2 W, and 3 W on the nose or tail gear alone.
+- **3.13.1** towing: `T` from Figure 10 (0.3 W to 30 kips, (6W + 450)/70 to 100 kips, 0.15 W above) and the twelve conditions of Table II. Only the applied force is listed; the balancing reactions are not distributed.
+- **3.13.2 and 3.13.3.1** jacking at the landing gear (1.35 F vertical, 0.4 F longitudinal and lateral) and normal hoisting (2.0 W).
+
+Where the clause gives no vertical factor (3.12.1.3, 3.12.1.4, 3.12.3) ALDER uses 1.0 at the maximum design gross weight. Not
+computed: 3.12.5 frozen ski, 3.12.6 steering (needs the maximum steering torque), 3.13.3.2 emergency hoisting, jacking at other
+points, and 3.9 to 3.11 and 3.14 (3.11.3.1 sinking speed is `alder mil-landing`).
+
 ### MIL-A-8863C(AS) landing sinking speed
 
     alder mil-landing --type lbt --vpa-kn 80

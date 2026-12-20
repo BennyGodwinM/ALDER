@@ -488,3 +488,23 @@ fn mil_spin_gives_inertia_loads_and_says_airloads_are_open() {
     );
     assert!(!run("VP").status.success());
 }
+
+#[test]
+fn mil_ground_lists_maneuvering_and_handling_cases() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let o = alder().args(["mil-ground", ex]).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    for c in ["3.12.1.3", "3.12.2", "3.12.4", "3.13.1", "3.13.3.1"] {
+        assert!(out.contains(c), "{c}: {out}");
+    }
+    assert!(!alder()
+        .args(["mil-ground", ex, "--landing-kg", "x"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+}

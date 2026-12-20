@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- `alder mil-ground <contract> [--landing-kg <kg>]`: MIL-A-8863C(AS) ground maneuvering (3.12.1.1 and 3.12.1.2 braked roll at 1.2 at landing weight and 1.0 at maximum weight, 3.12.1.3 unsymmetrical braking with the yaw and pitch equilibrium, 3.12.1.4 reverse braking, 3.12.2 turning with the overturning limit, 3.12.3 pivoting, 3.12.4 taxiing at 2 W and 3 W on the nose) and handling loads (3.13.1 towing from Figure 10 and Table II, 3.13.2 jacking at the gear from Table III, 3.13.3.1 hoisting). Navy version, read from the page images. Where the clause gives no vertical factor ALDER uses 1.0 at the maximum design weight and says so. Not computed: frozen ski, steering torque, emergency hoisting, jacking at other points.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

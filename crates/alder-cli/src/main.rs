@@ -28,6 +28,7 @@ const USAGE: &str = "Usage:
   alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
   alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
+  alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
@@ -412,6 +413,71 @@ fn mil_check_cmd(args: &[String]) -> i32 {
     }
     eprintln!("note: ALDER computed none of these values. It only compares what you supply with the Navy (AS) version limits. Check the limits against your program specification.");
     i32::from(failed > 0)
+}
+
+/// `alder mil-ground`: MIL-A-8863C(AS) ground maneuvering and handling loads.
+fn mil_ground_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("mil-ground needs a contract file")
+    };
+    let mut landing = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--landing-kg" => {
+                landing = Some(
+                    args.get(i + 1)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| *v > 0.0)
+                        .unwrap_or_else(|| usage_error("--landing-kg needs a mass in kg")),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let r = match alder_core::milspec_ground::compute(&contract, landing) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "MIL-A-8863C(AS) ground maneuvering and handling, limit loads (Navy version): maximum design weight {:.0} N, landing design weight {:.0} N",
+        r.weight_max_n, r.weight_landing_n
+    );
+    println!("\n  case                                                leg           vertical N   drag N (aft)   side N  clause");
+    for k in &r.cases {
+        for l in &k.legs {
+            println!(
+                "  {:<52}{:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
+                k.label, l.leg, l.vertical_n, l.drag_n, l.side_n, k.clause
+            );
+        }
+    }
+    println!("\n  handling case                  point            forward N   lateral N   vertical N  clause");
+    for h in &r.handling {
+        println!(
+            "  {:<30} {:<14}{:>11.0}{:>12.0}{:>12.0}  {}  [{}]",
+            h.label, h.point, h.forward_n, h.lateral_n, h.vertical_n, h.clause, h.note
+        );
+    }
+    for a in &r.assumptions {
+        eprintln!("note: {a}");
+    }
+    i32::from(errors > 0)
 }
 
 /// `alder mil-landing`: MIL-A-8863C(AS) Table I design sinking speed.
@@ -2822,6 +2888,7 @@ fn main() {
         Some("spin") => std::process::exit(spin_cmd(&args[1..])),
         Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
+        Some("mil-ground") => std::process::exit(mil_ground_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("controls") => std::process::exit(controls_cmd(&args[1..])),
