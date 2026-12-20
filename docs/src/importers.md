@@ -91,3 +91,20 @@ ORION was called StokesFOAM. `alder import stokesfoam` still works as a deprecat
 same thing and prints a one-line notice on standard error. Exports written before the rename carry
 `producer.tool = "StokesFOAM"` and still import; new exports say `"ORION"`. Any other name is refused
 with a message that names both accepted ones. Scripts should move to `alder import orion`.
+
+## Structural modes from a Nastran F06
+
+`alder import modes` fills `[[flexible]]` (the modes of `alder gust` and `alder turbulence`) from the print file of a normal-modes run, so you do not type shapes by hand.
+
+```
+alder import modes wing.f06 --nodes wing_nodes.txt --into contract.toml -o contract_modes.toml \
+    --condition MTOW --mass-scale 0.5 --max-modes 6
+```
+
+- **Run:** SOL 103 with `DISPLACEMENT(PRINT) = ALL` (or the grids of the elastic axis): ALDER uses the generalised mass printed in the eigenvalue table together with the eigenvectors exactly as printed, so do not rescale the shapes.
+- **Node map** (`wing_nodes.txt`): one `grid eta` pair per line, `#` starts a comment. `eta` is 0 at the root and 1 at the tip; the grids lie on the elastic axis.
+- **Component:** `T3` (vertical) by default. Use `--component T2` for the lateral bending of a fin (with `--surface` and `--antisymmetric`).
+- **Mass:** ALDER models one wing. For a symmetric mode of a full-airplane model, use `--mass-scale 0.5` so the generalised mass is that of the half model. Check this against your model's normalisation.
+- **Dropped:** modes below `--fmin` (default 0.5 Hz, rigid body), above `--fmax`, and modes with no displacement on the mapped grids.
+- **Not read:** OP2 and punch files. Export the F06 text tables.
+- **Verification:** the parser is tested on a hand-written SYNTHETIC F06 (`examples/modes/`) only. It has not been checked against the output of a real Nastran or MYSTRAN run, so read the result back with `alder validate` and compare one mode frequency with your model.
