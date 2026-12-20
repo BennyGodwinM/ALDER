@@ -112,7 +112,7 @@ const ptxt = p => p.reduce((a, s) => typeof s === "number" ? a + "[" + s + "]" :
 async function apply(op, body) {
   status = "Saving…"; paintStatus();
   try {
-    const r = await ALDER.post("/api/project/" + op, body);
+    const r = await ALDER.post("api/project/" + op, body);
     S.contract = r.contract; S.issues = r.issues; S.undo_depth = r.undo_depth;
     status = "Saved · autosave on";
     return true;
@@ -386,7 +386,7 @@ function complexCard(k, raw, req) {
 
 async function reload() {
   cx.main.replaceChildren(el("div", {class: "state", role: "status"}, "Loading the contract…"));
-  try { S = await ALDER.get("/api/project"); }
+  try { S = await ALDER.get("api/project"); }
   catch (e) {
     cx.side.replaceChildren();
     cx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Project editor"),

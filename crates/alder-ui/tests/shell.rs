@@ -26,9 +26,10 @@ fn shell_serves_every_screen_and_api_shell() {
         "welcome", "overview", "project", "import", "vn", "cases", "spanwise", "report", "trace",
         "update", "plugins",
     ] {
-        let src = format!("/assets/screens/{id}.js");
-        assert!(page.contains(&src), "index.html loads {src}");
-        let r = get(port, &src);
+        let rel = format!("assets/screens/{id}.js");
+        assert!(page.contains(&rel), "index.html loads {rel}");
+        let r = get(port, &format!("/{rel}"));
+        let src = rel.clone();
         assert!(
             r.contains("200") && r.contains("ALDER.register"),
             "{src}: {r}"
@@ -36,7 +37,7 @@ fn shell_serves_every_screen_and_api_shell() {
         assert!(assets::get(&format!("screens/{id}.js")).is_some());
     }
     assert!(get(port, "/assets/shell.css").contains("text/css"));
-    assert!(page.contains("/assets/chart.js"));
+    assert!(page.contains("assets/chart.js"));
     assert!(get(port, "/assets/chart.js").contains("ALDER.chart"));
     assert!(get(port, "/assets/nope.js").contains("404"));
     let s = get(port, "/api/shell");

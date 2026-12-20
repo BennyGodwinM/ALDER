@@ -49,12 +49,12 @@ ALDER.register("welcome", {
     const wrap = el("div", {class: "welcome-wrap"});
     ctx.main.replaceChildren(wrap);
     ctx.main.style.justifyContent = "center";
-    const head = el("div", {class: "welcome-head"}, el("img", {src: "/logo.svg", alt: ""}),
+    const head = el("div", {class: "welcome-head"}, el("img", {src: "logo.svg", alt: ""}),
       el("div", {}, el("h1", {tabindex: "-1", id: "h"}, "Welcome to ALDER"),
         el("div", {class: "sub"}, "Airframe Loads, Design Envelopes and Reporting. Works standalone; AVIDES and ORION are optional.")));
     const body = el("div", {role: "status"}, el("div", {class: "state"}, "Loading recent projects…"));
     wrap.append(head, body);
-    ALDER.get("/api/welcome").then(d => draw(body, d, ctx), e =>
+    ALDER.get("api/welcome").then(d => draw(body, d, ctx), e =>
       body.replaceChildren(el("div", {class: "banner e", role: "alert"}, "Could not load the welcome data: " + e.message + " Reload the page; if it persists restart 'alder ui'.")));
   },
 });
@@ -82,7 +82,7 @@ function draw(body, d, ctx) {
       ev.preventDefault(); fail("welcome-open-path"); issues.replaceChildren(); cmd.replaceChildren();
       go.disabled = true;
       try {
-        const r = await ALDER.post("/api/welcome/open", {path: inp.value});
+        const r = await ALDER.post("api/welcome/open", {path: inp.value});
         if (r.errors) {
           issues.replaceChildren(el("div", {class: "msg e", role: "alert"}, r.errors + " error(s) in " + r.path + ". Fix them, then open it again:"),
             el("ul", {}, r.issues.filter(i => i.severity === "error").slice(0, 8).map(i => el("li", {}, el("span", {class: "mono"}, i.path), ": " + i.message + " " + i.action))));
@@ -102,7 +102,7 @@ function draw(body, d, ctx) {
     return el("form", {onsubmit: async ev => {
       ev.preventDefault(); fail("welcome-new-path"); cmd.replaceChildren(); go.disabled = true;
       try {
-        const r = await ALDER.post("/api/welcome/new", {template: sel.value, path: inp.value});
+        const r = await ALDER.post("api/welcome/new", {template: sel.value, path: inp.value});
         await openIt(r.path);
       } catch (e) { fail("welcome-new-path", e.message); }
       go.disabled = false;
@@ -124,9 +124,9 @@ function draw(body, d, ctx) {
       el("tbody", {}, list.map(r => el("tr", {class: r.exists ? "" : "missing"},
         el("td", {}, el("b", {}, r.name), el("div", {class: "sub mono path"}, r.path), r.exists ? null : el("span", {class: "pill w"}, "File not found")),
         el("td", {class: "sub when"}, ago(d.now, r.opened)),
-        el("td", {}, r.exists ? el("button", {class: "link", onclick: async () => { try { const c = await ALDER.post("/api/welcome/open", {path: r.path}); if (c.errors) throw new Error(c.errors + " error(s) in " + r.path + ". Run 'alder validate' on it for details."); await openIt(r.path); } catch (e) { cmd.replaceChildren(el("div", {class: "msg e", role: "alert"}, e.message)); } }}, "Open") : null,
+        el("td", {}, r.exists ? el("button", {class: "link", onclick: async () => { try { const c = await ALDER.post("api/welcome/open", {path: r.path}); if (c.errors) throw new Error(c.errors + " error(s) in " + r.path + ". Run 'alder validate' on it for details."); await openIt(r.path); } catch (e) { cmd.replaceChildren(el("div", {class: "msg e", role: "alert"}, e.message)); } }}, "Open") : null,
           el("button", {class: "link", "aria-label": "Remove " + r.name + " from the list", onclick: async () => {
-            try { await ALDER.post("/api/welcome/forget", {path: r.path}); d.recent = d.recent.filter(x => x.path !== r.path); paint(); } catch (e) { d.warning = e.message; paint(); }
+            try { await ALDER.post("api/welcome/forget", {path: r.path}); d.recent = d.recent.filter(x => x.path !== r.path); paint(); } catch (e) { d.warning = e.message; paint(); }
           }}, "Remove"))))));
   }
   const paint = () => recentBox.replaceChildren(recentView(d.recent));

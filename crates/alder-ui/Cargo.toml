@@ -10,6 +10,11 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["server"]
+# The local HTTP server and the self-update. Off for the browser (WebAssembly) build.
+server = ["dep:tiny_http", "dep:ureq", "dep:flate2", "dep:tar", "dep:self-replace"]
+
 [dependencies]
 alder-core = { path = "../alder-core" }
 alder-fea = { path = "../alder-fea" }
@@ -18,12 +23,12 @@ alder-report = { path = "../alder-report" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-tiny_http = "0.12"
+tiny_http = { version = "0.12", optional = true }
 toml = "0.8"
 toml_edit = "0.22"
 rand_core = { version = "0.6", features = ["getrandom"] }
-ureq = { version = "2", default-features = false, features = ["tls"] }
-flate2 = "1"
-tar = { version = "0.4", default-features = false }
+ureq = { version = "2", default-features = false, features = ["tls"], optional = true }
+flate2 = { version = "1", optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"] }
-self-replace = "1"
+self-replace = { version = "1", optional = true }

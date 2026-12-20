@@ -32,7 +32,7 @@ function filesList(res, cls) {
   if (!res) return null;
   return el("div", {class: "rf-files", role: "status"}, el("b", {}, "Written"),
     res.files.map(f => el("div", {class: "rf-f"},
-      el("a", {href: "/api/report/file/" + encodeURIComponent(f.file), target: "_blank", rel: "noopener"}, f.file),
+      el("a", {href: "api/report/file/" + encodeURIComponent(f.file), target: "_blank", rel: "noopener"}, f.file),
       el("span", {class: "sub"}, " · " + (f.bytes / 1024).toFixed(1) + " KB"),
       el("div", {class: "mono"}, f.path), el("div", {class: "mono"}, "sha256 " + f.sha256))),
     (res.notes || []).map(n => el("div", {class: "msg w"}, n)));
@@ -45,7 +45,7 @@ async function run(kind, url, body) {
   try { const r = await ALDER.post(url, body); ui[kind] = r; }
   catch (e) { ui.err[kind] = e.message; ui[kind] = null; }
   ui.busy = null; draw();
-  try { S = await ALDER.get("/api/report/status"); } catch (_) {}
+  try { S = await ALDER.get("api/report/status"); } catch (_) {}
   draw();
 }
 function progress(text) { return el("div", {role: "status"}, el("div", {class: "rf-bar"}, el("i")), el("div", {class: "sub"}, text)); }
@@ -63,10 +63,10 @@ function reportCard() {
     oninput: e => { ui.out = e.target.value; }});
   card.append(field("rf-out-r", "Output folder", out, ui.err.rep));
   card.append(ui.busy === "rep" ? progress("Generating the " + ui.format.toUpperCase() + " report…") :
-    el("div", {class: "rf-row"}, el("button", {class: "primary", onclick: () => run("rep", "/api/report/generate", {format: ui.format, out: ui.out ?? S.default_out})}, "Generate report")));
+    el("div", {class: "rf-row"}, el("button", {class: "primary", onclick: () => run("rep", "api/report/generate", {format: ui.format, out: ui.out ?? S.default_out})}, "Generate report")));
   if (ui.rep) card.append(filesList(ui.rep));
   const lastR = (S.last || []).filter(n => n.startsWith("alder_report"));
-  if (!ui.rep && lastR.length) card.append(el("div", {class: "rf-files"}, el("b", {}, "Last export"), lastR.map(n => el("a", {href: "/api/report/file/" + encodeURIComponent(n), target: "_blank", rel: "noopener"}, n))));
+  if (!ui.rep && lastR.length) card.append(el("div", {class: "rf-files"}, el("b", {}, "Last export"), lastR.map(n => el("a", {href: "api/report/file/" + encodeURIComponent(n), target: "_blank", rel: "noopener"}, n))));
   return card;
 }
 function feaCard() {
@@ -90,11 +90,11 @@ function feaCard() {
   card.append(el("label", {for: "rf-chk", class: "sub"}, chk, " Add a check model (root fixed, for solver verification)"));
   const none = ui.targets.size === 0;
   card.append(ui.busy === "fea" ? progress("Writing " + ui.targets.size + " file" + (ui.targets.size === 1 ? "" : "s") + "…") :
-    el("div", {class: "rf-row"}, el("button", {class: "primary", disabled: none || (cur && !cur.available), onclick: () => run("fea", "/api/report/fea",
+    el("div", {class: "rf-row"}, el("button", {class: "primary", disabled: none || (cur && !cur.available), onclick: () => run("fea", "api/report/fea",
       {targets: [...ui.targets], part: ui.part, level: ui.level, out: ui.out ?? S.default_out, check_model: ui.check})}, "Export"),
       none ? el("span", {class: "msg e"}, "Choose at least one target.") : null));
   if (ui.fea) card.append(filesList(ui.fea), el("div", {class: "sub"}, ui.fea.sets + " load sets on " + ui.fea.nodes + " nodes."));
-  else if ((S.last || []).some(n => n.startsWith("alder_fea"))) card.append(el("div", {class: "rf-files"}, el("b", {}, "Last export"), S.last.filter(n => n.startsWith("alder_fea")).map(n => el("a", {href: "/api/report/file/" + encodeURIComponent(n), target: "_blank", rel: "noopener"}, n))));
+  else if ((S.last || []).some(n => n.startsWith("alder_fea"))) card.append(el("div", {class: "rf-files"}, el("b", {}, "Last export"), S.last.filter(n => n.startsWith("alder_fea")).map(n => el("a", {href: "api/report/file/" + encodeURIComponent(n), target: "_blank", rel: "noopener"}, n))));
   return card;
 }
 function draw() {
@@ -114,7 +114,7 @@ ALDER.register("report", {
   async render(ctx) {
     ctx.side.replaceChildren();
     S = null; draw();
-    try { S = await ctx.get("/api/report/status"); }
+    try { S = await ctx.get("api/report/status"); }
     catch (e) { S = {state: "error", error: "Could not load the report status: " + e.message + " Reload the page, or restart 'alder ui'."}; }
     draw();
     const h = document.getElementById("h"); if (h) h.focus({preventScroll: true});

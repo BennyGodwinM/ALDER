@@ -71,8 +71,8 @@ const ALDER = (() => {
   // Open a contract file in the running session (no restart). Updates the header and state, then
   // goes to the overview. Throws an Error with a message that names the next step.
   async function openProject(path) {
-    const r = await post("/api/project/open", {path});
-    info = await get("/api/shell");
+    const r = await post("api/project/open", {path});
+    info = await get("api/shell");
     $("proj").textContent = info.project ? "· " + info.project : "· no project open";
     location.hash = "#/overview";
     return r;
@@ -92,7 +92,7 @@ const ALDER = (() => {
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTheme(localStorage.getItem("alder-theme") || "system"));
     $("theme").addEventListener("click", cycleTheme);
     buildNav();
-    try { info = await get("/api/shell"); }
+    try { info = await get("api/shell"); }
     catch (e) { $("main").replaceChildren(el("div", {class: "banner e", role: "alert"}, "Could not reach ALDER: " + e.message + " Restart 'alder ui' and reload this page.")); return; }
     $("proj").textContent = info.project ? "· " + info.project : "· no project open";
     $("st-contract").textContent = "Contract " + info.contract_version;
