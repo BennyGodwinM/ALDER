@@ -1,0 +1,108 @@
+use alder_core::contract::Contract;
+use alder_core::milspec_gear::{compute, GearInput, MilGear};
+use alder_core::units::G0;
+
+fn run(inp: &GearInput) -> (MilGear, f64) {
+    let text = include_str!("../../../examples/transport_far25.toml")
+        .replace("stroke_m = 0.50\n", "stroke_m = 0.50\nwheels = 2\n");
+    let c = Contract::from_toml_str(&text).unwrap();
+    let w = alder_core::loading::conditions(&c)[0].mass_kg * G0;
+    (compute(&c, inp).unwrap(), w)
+}
+
+#[test]
+fn catapult_loads_follow_the_printed_formulas() {
+    let inp = GearInput {
+        thrust_n: Some(100_000.0),
+        holdback_deg: Some(20.0),
+        ..Default::default()
+    };
+    let (g, w) = run(&inp);
+    let lb = 4.448_221_615_260_5;
+    let base = (100_000.0 / lb + 5500.0 + 0.2 * w / lb) / 20f64.to_radians().cos();
+    let r = g.catapult[0].1 / lb;
+    let h = g.catapult[1].1 / lb;
+    assert!((r - 1.35 * base).abs() < 1e-6);
+    assert!((h - (1.65 * base + 0.06 * r)).abs() < 1e-6);
+}
+
+#[test]
+fn drift_landing_uses_half_vertical_and_the_printed_side_ratios() {
+    let (g, w) = run(&GearInput {
+        n_ground: Some(2.0),
+        ..Default::default()
+    });
+    let mains = g
+        .cases
+        .iter()
+        .find(|c| c.clause == "3.11.3.5" && c.label.contains("mains"))
+        .unwrap();
+    let mut ratios: Vec<f64> = mains
+        .legs
+        .iter()
+        .map(|l| l.side_n.abs() / l.vertical_n)
+        .collect();
+    ratios.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert!((ratios[0] - 0.6).abs() < 1e-9 && (ratios[1] - 0.8).abs() < 1e-9);
+    // Both side loads push the airplane the same way: inward on one main, outward on the other.
+    assert!(mains.legs[0].side_n * mains.legs[1].side_n > 0.0);
+    assert!(mains.legs[0].side_n.abs() > mains.legs[1].side_n.abs());
+    let aux = g
+        .cases
+        .iter()
+        .find(|c| c.label.contains("auxiliary gear, side right"))
+        .unwrap();
+    assert!((aux.legs[0].side_n / aux.legs[0].vertical_n - 0.4).abs() < 1e-9);
+    assert!(aux.legs[0].vertical_n < 2.0 * w);
+}
+
+#[test]
+fn arrested_run_with_brakes_sums_to_two_w_and_caps_the_drag_at_w() {
+    let (g, w) = run(&GearInput::default());
+    let k = g.cases.iter().find(|c| c.clause == "3.11.3.9.2").unwrap();
+    let v: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
+    let d: f64 = k.legs.iter().map(|l| l.drag_n).sum();
+    assert!((v - 2.0 * w).abs() < 1e-6);
+    assert!(d <= w + 1e-6);
+}
+
+#[test]
+fn dual_wheel_and_flat_tire_loads_use_the_printed_fractions() {
+    let (g, w) = run(&GearInput {
+        n_ground: Some(2.0),
+        carrier: true,
+        ..Default::default()
+    });
+    let flat = g
+        .wheels
+        .iter()
+        .find(|x| x.case == "flat tire landing" && x.leg == "main left")
+        .unwrap();
+    let unequal = g
+        .wheels
+        .iter()
+        .find(|x| x.case == "symmetrical landing, unequal inflation" && x.leg == "main left")
+        .unwrap();
+    assert!((flat.wheel_vertical_n / unequal.wheel_vertical_n - 0.45 / 0.6).abs() < 1e-9);
+    assert!(unequal.wheel_vertical_n < 2.0 * w);
+    assert!(g.wheels.iter().any(|x| x.case == "flat tire taxiing"));
+}
+
+#[test]
+fn side_load_arrest_only_when_the_hook_force_exceeds_two_w() {
+    let (g, w) = run(&GearInput {
+        hook_force_n: Some(2.5 * G0 * 20000.0),
+        ..Default::default()
+    });
+    let k = g
+        .handling
+        .iter()
+        .find(|h| h.clause == "3.11.3.9.1")
+        .unwrap();
+    assert!((k.lateral_n.abs() - w).abs() < 1e-6);
+    let (g2, _) = run(&GearInput {
+        hook_force_n: Some(1.0 * w),
+        ..Default::default()
+    });
+    assert!(g2.handling.iter().all(|h| h.clause != "3.11.3.9.1"));
+}

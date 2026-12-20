@@ -607,6 +607,22 @@ Where the clause gives no vertical factor (3.12.1.3, 3.12.1.4, 3.12.3) ALDER use
 computed: 3.12.5 frozen ski, 3.12.6 steering (needs the maximum steering torque), 3.13.3.2 emergency hoisting, jacking at other
 points, and 3.9 to 3.11 and 3.14 (3.11.3.1 sinking speed is `alder mil-landing`).
 
+### MIL-A-8863C(AS) drift, arrested, catapult and flat-tire cases
+
+    alder mil-gear aircraft.toml --n-ground 2.0 [--hook-n 600000] [--carrier] [--thrust-n 100000 --holdback-deg 20] [--tow-n 400000]
+
+Inputs that the specification leaves to your program come from flags: `--n-ground` (the ground reaction factor of your worst
+symmetrical landing, from the drop test), `--hook-n` (upper boundary of the arresting force, MIL-STD-2066), `--steering-torque-nm`,
+`--thrust-n` with `--holdback-deg` and `--tow-n` (catapult). It lists 3.11.3.5 drift landing (half the maximum vertical load; side
+0.4 on the auxiliary gear either way; 0.8 inward on one main and 0.6 outward on the other), 3.11.3.9.2 arrested run with brakes
+(vertical 2 W, drag 0.8 of the vertical but not more than W in total), 3.11.3.9.1 side load 1.0 W when the hook force exceeds 2 W,
+3.12.6 steering, 3.14.1.1(e) 20 g on each unsprung mass, the 60/40 dual-wheel inflation and the flat-tire landing (60 %, or 45 % with
+`--carrier`) and taxiing (50 %) loads on a single wheel (legs with `wheels = 2`), and the catapult formulas
+`H = 1.65 (T + 5500 + 0.2 W)/cos(theta) + 0.06 R` and `R = 1.35 (T + 5500 + 0.2 W)/cos(theta)` (pounds in the specification;
+ALDER takes and returns newtons). Not computed: servicing variations (3.8), field roughness (3.9, 3.10.2, 3.11.3.7, 3.11.3.8),
+drop-test geometry, free-flight and taxi-in engagement, deck-reaction figures, the barricade, the frozen ski (3.12.5), hook
+dynamics, skis, tail bumpers and the occupant load factor.
+
 ### MIL-A-8863C(AS) landing sinking speed
 
     alder mil-landing --type lbt --vpa-kn 80
