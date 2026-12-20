@@ -206,6 +206,7 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
         delay_s: 0.0,
         unsteady,
         strips: fin_strips,
+        extra_wash: None,
     }];
     let mut x_groups = vec![f.x_ac()];
     let mut body_group = None;
@@ -230,6 +231,7 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
                 angle,
                 mass_kg: 0.0,
             }],
+            extra_wash: None,
         });
     }
     let mut wing_group = None;
@@ -275,6 +277,7 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
             delay_s: 0.0,
             unsteady,
             strips,
+            extra_wash: None,
         });
     }
     if unsteady {
