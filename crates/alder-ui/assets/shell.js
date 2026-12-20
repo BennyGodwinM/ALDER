@@ -17,12 +17,12 @@ const ALDER = (() => {
   }
   const ICON = {
     overview: "M3 11l9-7 9 7v9H3z", project: "M6 3h9l4 4v14H6zM9 12h7M9 16h7", import: "M12 3v12m-5-5l5 5 5-5M4 20h16",
-    vn: "M4 4v16h16M7 15c3-8 6-9 12-9", cases: "M3 19V8l5 4 4-7 4 7 5-4v11z", spanwise: "M3 18c6 0 10-2 18-12M3 21h18",
+    vn: "M4 4v16h16M7 15c3-8 6-9 12-9", cases: "M3 19V8l5 4 4-7 4 7 5-4v11z", spanwise: "M3 18c6 0 10-2 18-12M3 21h18", gust: "M3 8h11a3 3 0 100-3M3 13h16a3 3 0 110 3M3 18h8",
     report: "M6 3h9l4 4v14H6zM9 11h7M9 15h5", trace: "M5 6a2 2 0 100 .01M19 6a2 2 0 100 .01M12 19a2 2 0 100 .01M7 7l4 10M17 7l-4 10",
   };
   // Primary navigation: [route id, tab label, short label for the iPad bar]
   const NAV = [["overview", "Overview", "Overview"], ["project", "Project", "Project"], ["import", "Import", "Import"], ["vn", "V-n", "V-n"],
-    ["cases", "Load cases", "Loads"], ["spanwise", "Spanwise", "Span"], ["report", "Report & FEA", "Report"], ["trace", "Traceability", "Trace"]];
+    ["cases", "Load cases", "Loads"], ["spanwise", "Spanwise", "Span"], ["gust", "Gust & turbulence", "Gust"], ["report", "Report & FEA", "Report"], ["trace", "Traceability", "Trace"]];
   const screens = {};
   let current = null, info = null;
   const NOT_NAV = new Set(["welcome", "plugins", "update"]);
@@ -58,7 +58,7 @@ const ALDER = (() => {
       if (a.dataset.route === id) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
     $("tabs").hidden = id === "welcome";
-    $("main").replaceChildren(); $("side").replaceChildren();
+    $("main").replaceChildren(); $("main").style.justifyContent = ""; $("side").replaceChildren();
     s.render({main: $("main"), side: $("side"), el, post, get, state: info});
     const h = $("h"); if (h) h.focus({preventScroll: true});
   }

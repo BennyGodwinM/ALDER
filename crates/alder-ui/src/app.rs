@@ -7,6 +7,8 @@ use crate::api::{self, report::Reply};
 use crate::assets;
 #[path = "api/cases.rs"]
 mod cases_api;
+#[path = "api/gust.rs"]
+mod gust_api;
 #[path = "api/import.rs"]
 mod import_api;
 #[path = "api/project.rs"]
@@ -167,6 +169,9 @@ impl App {
                 spanwise_api::spanwise(self.ctx().contract.as_deref(), query),
                 400,
             );
+        }
+        if get && url == "/api/gust" {
+            return result_reply(gust_api::gust(self.ctx().contract.as_deref(), query), 400);
         }
         if get && url == "/api/vn" {
             return result_reply(api_vn::vn(&self.ctx(), query), 400);

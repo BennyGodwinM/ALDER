@@ -28,6 +28,11 @@ const EXAMPLES: &[(&str, &str, &str)] = &[
         "Transport (14 CFR Part 25)",
         include_str!("../../../examples/transport_far25.toml"),
     ),
+    (
+        "transport_far25_flexible.toml",
+        "Transport with flexible modes (gust and turbulence)",
+        include_str!("../../../examples/transport_far25_flexible.toml"),
+    ),
 ];
 const TOKEN: &str = "web";
 

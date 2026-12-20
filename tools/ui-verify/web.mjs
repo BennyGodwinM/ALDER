@@ -24,7 +24,7 @@ const srv = createServer((q, r) => {
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://localhost:${srv.address().port}/app/`;
-const ROUTES = ["overview", "project", "import", "vn", "cases", "spanwise", "report", "trace", "plugins"];
+const ROUTES = ["overview", "project", "import", "vn", "cases", "spanwise", "gust", "report", "trace", "plugins"];
 const matrix = [
   ["chromium-desktop", chromium, { viewport: { width: 1440, height: 900 } }, false],
   ["webkit-desktop", webkit, { viewport: { width: 1440, height: 900 } }, false],
@@ -58,6 +58,29 @@ for (const [name, type, opts, ipad] of matrix) {
     await page.waitForSelector("#proj", { timeout: 30000 });
     await page.waitForFunction(() => document.getElementById("proj").textContent.includes("light_twin_far23.toml"), null, { timeout: 30000 })
       .catch(() => fail(`${name}: the open project was not kept after a reload`));
+    // Gust and turbulence (25.341) on the flexible example: quasi-steady runs (about 1 s) through the
+    // screen, and the lateral turbulence API; the slow unsteady runs are timed separately by hand.
+    const flex = await page.evaluate(async () => {
+      const x = await fetch("api/web/example", { method: "POST", headers: { "X-Alder-Token": "web", "Content-Type": "application/json" }, body: JSON.stringify({ file: "transport_far25_flexible.toml" }) });
+      return [x.status, (await x.text()).slice(0, 200)];
+    });
+    if (flex[0] !== 200) fail(`${name}: flexible example answered ${flex[0]} ${flex[1]}`);
+    await page.goto(base + "#/gust");
+    await page.waitForSelector("#gu-run", { timeout: 30000 });
+    await page.uncheck("text=Unsteady lift");
+    await page.click("#gu-run");
+    await page.waitForSelector(".gu-kpis, #main .banner.e", { timeout: 120000 });
+    if (await page.locator("#main .banner.e").count()) fail(`${name}: gust screen showed an error: ${await page.locator("#main .banner.e").innerText()}`);
+    else {
+      await shot("gust");
+      const rows = await page.locator(".gu-card tbody tr").count();
+      if (rows < 10) fail(`${name}: gust screen listed ${rows} rows, expected the flexible and rigid tables`);
+    }
+    const lat = await page.evaluate(async () => {
+      const x = await fetch("api/gust?kind=turbulence&axis=lateral&quasi_steady=1"); const j = await x.json();
+      return [x.status, (j.turbulence || []).length, j.error || ""];
+    });
+    if (lat[0] !== 200 || lat[1] < 1) fail(`${name}: lateral turbulence answered ${lat[0]} with ${lat[1]} rows ${lat[2]}`);
     // Upload a contract file.
     const toml = fs.readFileSync(new URL("../../examples/transport_far25.toml", import.meta.url));
     const res = await page.evaluate(async (t) => {

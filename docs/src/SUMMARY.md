@@ -9,6 +9,7 @@
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [The ALDER app](ui.md)
   - [Spanwise loads](ui/spanwise.md)
+  - [Gust and turbulence](ui/gust.md)
   - [Project overview](ui/overview.md)
   - [Import screen](ui/import.md)
   - [Project editor](ui/project.md)
