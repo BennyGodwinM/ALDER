@@ -84,7 +84,9 @@ const matrix = [
   fs.mkdirSync(stage, { recursive: true });
   fs.copyFileSync(newBin, path.join(stage, win ? "alder.exe" : "alder"));
   const archive = path.join(tmp, asset);
-  if (win) execFileSync("tar", ["-a", "-cf", archive, "-C", path.dirname(stage), `alder-v${ver}`]);
+  // Zip with forward-slash entry names, as the release workflow's zips have (GNU tar on the
+  // Windows runner cannot write zips).
+  if (win) execFileSync("python", ["-c", "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'w'); z.write(sys.argv[2], sys.argv[3]); z.close()", archive, path.join(stage, "alder.exe"), `alder-v${ver}/alder.exe`]);
   else execFileSync("tar", ["-czf", archive, "-C", path.dirname(stage), `alder-v${ver}`]);
   const sums = `${sha(archive)}  ${asset}\n`;
   const srv = createServer((q, r) => {

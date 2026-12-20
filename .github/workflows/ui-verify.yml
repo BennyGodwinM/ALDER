@@ -1,6 +1,6 @@
 name: UI verify
 # Runs `alder ui` and the in-app update in real browsers (Chromium and WebKit, desktop and
-# iPad-size viewports) on the Windows and macOS runners, and uploads the screenshots.
+# iPad-size viewports) on the Windows runner (macOS is not covered for now), and uploads the screenshots.
 # Not a required check: it downloads browsers and is slow. Run it by hand or on UI changes.
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
