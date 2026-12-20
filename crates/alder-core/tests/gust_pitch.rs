@@ -40,8 +40,8 @@ fn pitch_and_tail_add_three_channels_and_change_the_load_factor() {
             "{na} {nb}"
         );
         // the tail load is a fraction of the wing root shear of the whole airplane, not larger than it
-        let tail = a.channels[4].flexible.peak();
-        assert!(tail > 0.0 && tail < 2.0 * a.channels[1].flexible.peak());
+        let tail = a.channels[5].flexible.peak();
+        assert!(tail > 0.0 && tail < 2.0 * a.channels[2].flexible.peak());
     }
 }
 
