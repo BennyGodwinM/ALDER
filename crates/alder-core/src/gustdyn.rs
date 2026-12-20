@@ -1102,6 +1102,10 @@ pub struct ChannelResult {
     /// Largest and smallest value of the up-gust response; the down gust is the mirror image.
     pub max: f64,
     pub min: f64,
+    /// Time-correlated loads (AC 25.341-1 para 6.3.2.3): every output of the model, by name, at the instant
+    /// this quantity reaches its largest magnitude in the up-gust response at `h_ft` (the down gust is the mirror
+    /// image: change every sign).
+    pub correlated: Vec<(&'static str, f64)>,
 }
 
 impl ChannelResult {
@@ -1138,6 +1142,7 @@ pub fn tune(
                 uds_fps: u_eas,
                 max: pk.max[o],
                 min: pk.min[o],
+                correlated: Vec::new(),
             };
             if slot.as_ref().is_none_or(|b| cand.peak() > b.peak()) {
                 *slot = Some(cand);
@@ -1163,7 +1168,42 @@ pub fn tune(
             consider(h, u, &pk, &mut best);
         }
     }
-    best.into_iter().flatten().collect()
+    let mut out: Vec<ChannelResult> = best.into_iter().flatten().collect();
+    for r in out.iter_mut() {
+        let o = model.outputs.iter().position(|x| x.name == r.name).unwrap();
+        let u_tas = ft_to_m(r.uds_fps) / sigma.sqrt();
+        let y = respond_at_peak(model, u_tas, v_tas_ms, r.h_ft, o, r.max >= -r.min);
+        r.correlated = model
+            .outputs
+            .iter()
+            .zip(y)
+            .map(|(m, v)| (m.name, v))
+            .collect();
+    }
+    out
+}
+
+/// Every output of `model` at the instant output `o` reaches its largest (`up`) or smallest value in the response
+/// to the 1-cosine gust of gradient `h_ft`.
+pub fn respond_at_peak(
+    model: &Model,
+    uds_ms: f64,
+    v_tas_ms: f64,
+    h_ft: f64,
+    o: usize,
+    up: bool,
+) -> Vec<f64> {
+    let (dt, t_end) = time_grid(model, v_tas_ms, h_ft);
+    let mut best = f64::NEG_INFINITY;
+    let mut at: Vec<f64> = vec![0.0; model.outputs.len()];
+    simulate(model, uds_ms, v_tas_ms, h_ft, dt, t_end, |_, y| {
+        let v = if up { y[o] } else { -y[o] };
+        if v > best {
+            best = v;
+            at.copy_from_slice(y);
+        }
+    });
+    at
 }
 
 #[cfg(test)]
@@ -1306,6 +1346,30 @@ mod tests {
                     "{} H {h}",
                     r.name
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn correlated_loads_are_the_outputs_at_the_instant_of_each_peak() {
+        let phi: Vec<f64> = (0..STRIPS)
+            .map(|k| (k as f64 / STRIPS as f64).powi(2) - 0.33)
+            .collect();
+        let model = build(&base(vec![mode(3.5, 900.0, phi)], true));
+        let res = tune(&model, 150.0, 56.0, 0.8, 1.0, crate::gust25::uds_fps);
+        for r in &res {
+            assert_eq!(r.correlated.len(), model.outputs.len());
+            // the quantity itself, in the correlated set, is its own peak
+            let own = r.correlated.iter().find(|c| c.0 == r.name).unwrap().1;
+            assert!(
+                (own - if r.max >= -r.min { r.max } else { r.min }).abs() <= 1e-9 * r.peak(),
+                "{}: {own}",
+                r.name
+            );
+            // no other quantity in the set exceeds its own peak
+            for (n, v) in &r.correlated {
+                let other = res.iter().find(|x| x.name == *n).unwrap();
+                assert!(v.abs() <= other.peak() * (1.0 + 1e-6) + 1e-9, "{n}");
             }
         }
     }

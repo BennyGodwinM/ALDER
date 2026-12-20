@@ -18,7 +18,7 @@ const USAGE: &str = "Usage:
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
   alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
-  alder gust <contract.toml|.json> [--quasi-steady] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
+  alder gust <contract.toml|.json> [--quasi-steady] [--correlated] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
@@ -1656,6 +1656,7 @@ fn gust_cmd(args: &[String]) -> i32 {
     let mut lateral = false;
     let mut multi_axis = false;
     let mut round_clock = false;
+    let mut correlated = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -1671,6 +1672,7 @@ fn gust_cmd(args: &[String]) -> i32 {
             "--lateral" => lateral = true,
             "--multi-axis" => multi_axis = true,
             "--round-clock" => round_clock = true,
+            "--correlated" => correlated = true,
             other => usage_error(&format!("unknown argument '{other}'")),
         }
         i += 1;
@@ -1766,6 +1768,32 @@ fn gust_cmd(args: &[String]) -> i32 {
                     ch.flexible.peak() / ch.rigid.peak()
                 );
             }
+        }
+    }
+    if correlated {
+        println!("\nTime-correlated loads (AC 25.341-1 para 6.3.2.3): every quantity at the instant the named one peaks (up gust, increments over 1 g; the down gust changes every sign):");
+        for d in &r.dynamic {
+            for ch in &d.channels {
+                let set: Vec<String> = ch
+                    .flexible
+                    .correlated
+                    .iter()
+                    .map(|(n, v)| format!("{n} {v:.4e}"))
+                    .collect();
+                println!(
+                    "  [{}] {} {:<12} H {:>5.1} ft: {}",
+                    d.condition,
+                    d.label,
+                    ch.flexible.name,
+                    ch.flexible.h_ft,
+                    set.join(", ")
+                );
+            }
+        }
+        if r.dynamic.is_empty() {
+            println!(
+                "  none: the contract has no [[flexible]] modes, so there is no dynamic model."
+            );
         }
     }
     println!();
