@@ -356,6 +356,7 @@ mod tests {
             unsteady: false,
             strip_x_m: None,
             downwash_lag: false,
+            nacelle: None,
         }
     }
 

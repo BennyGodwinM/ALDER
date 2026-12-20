@@ -86,10 +86,10 @@ fn flexible_example_validates_and_gives_dynamic_rows() {
     let c = flexible_example();
     assert!(validate(&c).iter().all(|i| i.severity != Severity::Error));
     let r = gust25::compute_quasi_steady(&c).unwrap();
-    // 4 conditions x B, C, D, each with load factor, root shear and root bending.
+    // 4 conditions x B, C, D, each with load factor, root shear, root bending and the nacelle force of the wing engines.
     assert_eq!(r.dynamic.len(), 12);
     for d in &r.dynamic {
-        assert_eq!(d.channels.len(), 3);
+        assert_eq!(d.channels.len(), 4);
         for ch in &d.channels {
             assert!((30.0..=350.0).contains(&ch.flexible.h_ft));
             assert!(ch.flexible.peak() > 0.0 && ch.rigid.peak() > 0.0);
@@ -121,7 +121,8 @@ fn flexible_modes_without_wing_masses_warn_and_skip_root_loads() {
     );
     let c = Contract::from_toml_str(&s).unwrap();
     let r = gust25::compute(&c).unwrap();
-    assert!(r.dynamic.iter().all(|d| d.channels.len() == 1));
+    // load factor and the nacelle force; no root shear or bending without wing masses
+    assert!(r.dynamic.iter().all(|d| d.channels.len() == 2));
     assert!(r
         .issues
         .iter()

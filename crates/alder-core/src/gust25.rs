@@ -525,6 +525,11 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                 })
                 .collect(),
         };
+        let nacelle = wing_engine(c).map(|e| gustdyn::Nacelle {
+            mass_kg: e.mass_kg,
+            eta: (e.position_m[1].abs() / (0.5 * wing.span_m)).min(1.0),
+            arm_m: e.position_m[0] - cond.cg_m[0],
+        });
         let find = |prefix: &str| {
             diag.points
                 .iter()
@@ -567,6 +572,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                             unsteady: st.unsteady,
                             strip_x_m: Some(strip_x.clone()),
                             downwash_lag: true,
+                            nacelle: nacelle.clone(),
                         },
                     }
                 })
@@ -582,6 +588,15 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
         }
     }
     out
+}
+
+/// The wing-mounted engine (more than 1 m off the centreline) farthest from it, for the nacelle loads of
+/// 25.341(c). The other engines are taken to respond less; the output names that one.
+pub(crate) fn wing_engine(c: &Contract) -> Option<&crate::contract::Propulsor> {
+    c.propulsion
+        .iter()
+        .filter(|p| p.position_m[1].abs() >= 1.0 && p.mass_kg > 0.0)
+        .max_by(|a, b| a.position_m[1].abs().total_cmp(&b.position_m[1].abs()))
 }
 
 /// Notes shared by the dynamic analyses.
