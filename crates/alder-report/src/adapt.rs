@@ -622,6 +622,12 @@ pub fn add_gust_dynamic(out: &mut LoadsResults, g: &alder_core::gust25::GustResu
                         uds_fps: c.flexible.uds_fps,
                         flexible_peak: c.flexible.peak(),
                         rigid_peak: c.rigid.peak(),
+                        correlated: c
+                            .flexible
+                            .correlated
+                            .iter()
+                            .map(|(n, v)| (n.to_string(), *v))
+                            .collect(),
                     })
                     .collect(),
             })
