@@ -1,0 +1,25 @@
+1    SYNTHETIC F06 WRITTEN BY HAND FOR ALDER TESTS (not solver output)                  JANUARY  1, 2027  MSC Nastran  PAGE     1
+
+                                              R E A L   E I G E N V A L U E S
+   MODE    EXTRACTION      EIGENVALUE            RADIANS             CYCLES            GENERALIZED         GENERALIZED
+    NO.       ORDER                                                                       MASS              STIFFNESS
+        1         1        1.000000E+03        3.162278E+01        5.032921E+00        1.000000E+02        1.000000E+05
+        2         2        4.000000E+04        2.000000E+02        3.183099E+01        1.000000E+02        4.000000E+06
+
+                                      R E A L   E I G E N V E C T O R   N O .          1
+
+      POINT ID.   TYPE          T1             T2             T3             R1             R2             R3
+             101      G      0.0            0.0            0.0            0.0            0.0            0.0
+             102      G      0.0            0.0            2.500000E-02   0.0            0.0            0.0
+             103      G      0.0            0.0            1.000000E-01   0.0            0.0            0.0
+             104      G      0.0            0.0            2.250000E-01   0.0            0.0            0.0
+             105      G      0.0            0.0            4.000000E-01   0.0            0.0            0.0
+
+                                      R E A L   E I G E N V E C T O R   N O .          2
+
+      POINT ID.   TYPE          T1             T2             T3             R1             R2             R3
+             101      G      0.0            0.0            0.0            0.0            0.0            0.0
+             102      G      0.0            0.0           -3.000000E-02   0.0            0.0            0.0
+             103      G      0.0            0.0            1.000000E-02   0.0            0.0            0.0
+             104      G      0.0            0.0            8.000000E-02   0.0            0.0            0.0
+             105      G      0.0            0.0           -1.200000E-01   0.0            0.0            0.0

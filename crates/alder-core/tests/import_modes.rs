@@ -1,0 +1,77 @@
+//! F06 mode import: parsing, node map, shape extraction. The F06 is hand-written (SYNTHETIC), not solver output.
+use alder_core::import::modes::*;
+
+fn f06() -> String {
+    std::fs::read_to_string(format!(
+        "{}/../../examples/modes/cantilever_SYNTHETIC.f06",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+fn nodes() -> Vec<(i64, f64)> {
+    parse_node_map(
+        &std::fs::read_to_string(format!(
+            "{}/../../examples/modes/cantilever_nodes.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn parses_frequencies_masses_and_vectors() {
+    let m = parse_f06(&f06()).unwrap();
+    assert_eq!(m.len(), 2);
+    assert!((m[0].frequency_hz - 5.032921).abs() < 1e-9);
+    assert_eq!(m[1].generalised_mass, 100.0);
+    assert_eq!(m[0].vectors.len(), 5);
+    assert_eq!(m[1].vectors[1].1[2], -0.03);
+}
+
+#[test]
+fn builds_flexible_entry_with_scaled_mass() {
+    let m = parse_f06(&f06()).unwrap();
+    let o = Options {
+        source: "t".into(),
+        condition: Some("MTOW".into()),
+        mass_scale: 0.5,
+        ..Default::default()
+    };
+    let (t, notes) = flexible_table(&m, &nodes(), &o).unwrap();
+    let modes = t["modes"].as_array().unwrap();
+    assert_eq!(modes.len(), 2);
+    assert_eq!(modes[0]["generalised_mass_kg"].as_float(), Some(50.0));
+    assert_eq!(modes[0]["phi"].as_array().unwrap().len(), 5);
+    assert_eq!(t["condition"].as_str(), Some("MTOW"));
+    assert!(!notes.is_empty());
+}
+
+#[test]
+fn rigid_body_modes_and_missing_grids_are_handled() {
+    let mut m = parse_f06(&f06()).unwrap();
+    m[0].frequency_hz = 0.0;
+    let o = Options {
+        source: "t".into(),
+        ..Default::default()
+    };
+    let (t, _) = flexible_table(&m, &nodes(), &o).unwrap();
+    assert_eq!(t["modes"].as_array().unwrap().len(), 1);
+    let mut bad = nodes();
+    bad.push((999, 1.0));
+    bad.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert!(flexible_table(&m, &[(101, 0.0), (999, 1.0)], &o).is_err());
+}
+
+#[test]
+fn bad_inputs_name_the_fix() {
+    assert!(parse_f06("nothing here")
+        .unwrap_err()
+        .to_string()
+        .contains("SOL 103"));
+    assert!(parse_node_map("101 0.0\n101 0.0\n").is_err());
+    assert!(parse_node_map("101 1.5\n102 0.9\n")
+        .unwrap_err()
+        .to_string()
+        .contains("eta"));
+}

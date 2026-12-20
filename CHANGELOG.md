@@ -68,6 +68,7 @@ under **Unreleased**.
 - Plugin manager edits JSON contracts too (use, stop using, switch version, parameter overrides); the file is rewritten with sorted keys, and the edit is parsed as a contract before it is written.
 - `alder gust --lateral --round-clock`: round-the-clock gust (AC 25.341-1 para 6.2.3) for the wing root shear and bending, the vertical and lateral gust acting together with a common gradient distance, the combined load being the peak over time and gust angle. `--json` gains `round_clock`. `gustdyn` gains `time_grid` and `respond_history`. Preliminary, not a means of compliance.
 - `scripts/ui_e2e_plugins.js`: headless Playwright click-through of the plugin manager (install, use, override, update, remove) with optional screenshots. Not part of CI.
+- `alder import modes <run.f06> --nodes <nodes.txt> --into <contract.toml> -o <out.toml>`: reads the real eigenvalue and eigenvector tables of a Nastran F06 normal-modes run (SOL 103) and writes a `[[flexible]]` entry (symmetric, `--antisymmetric`, or a fin with `--component T2`). A node map gives each grid's span fraction. Rigid-body modes are dropped. Tested on a hand-written SYNTHETIC F06 only; not yet checked against solver output. OP2 and punch files are not read. No contract change.
 
 ### Changed
 - `scripts/verify_calculix.py` also runs the Abaqus `--check-model` deck in CalculiX and compares the tip deflection with the closed form; the optional `FEA solvers` workflow runs it. It checks loads, signs and keywords, not that Abaqus accepts the file.
