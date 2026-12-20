@@ -540,3 +540,19 @@ fn mil_gear_prints_catapult_loads_and_rejects_bad_numbers() {
         .status
         .success());
 }
+
+#[test]
+fn mil_field_lists_figure_1_and_needs_stiffness_for_responses() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_alder"))
+        .args(["mil-field", ex, "--type", "lbt"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let t = String::from_utf8_lossy(&out.stdout);
+    assert!(t.contains("paved runway") && !t.contains("unprepared field"));
+    assert!(!t.contains("ESTIMATE"));
+}

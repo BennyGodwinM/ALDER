@@ -623,7 +623,7 @@ points, and 3.9 to 3.11 and 3.14 (3.11.3.1 sinking speed is `alder mil-landing`)
 
 ### MIL-A-8863C(AS) drift, arrested, catapult and flat-tire cases
 
-    alder mil-gear aircraft.toml --n-ground 2.0 [--hook-n 600000] [--carrier] [--thrust-n 100000 --holdback-deg 20] [--tow-n 400000]
+    alder mil-gear aircraft.toml --n-ground 2.0 [--hook-n 600000 --hook-z-m -1.5] [--carrier] [--thrust-n 100000 --holdback-deg 20] [--tow-n 400000] [--bumper-x-m 14 --bumper-z-m -1.8 [--bumper-skid]] [--thrust-cold-n 120000]
 
 Inputs that the specification leaves to your program come from flags: `--n-ground` (the ground reaction factor of your worst
 symmetrical landing, from the drop test), `--hook-n` (upper boundary of the arresting force, MIL-STD-2066), `--steering-torque-nm`,
@@ -633,9 +633,33 @@ symmetrical landing, from the drop test), `--hook-n` (upper boundary of the arre
 3.12.6 steering, 3.14.1.1(e) 20 g on each unsprung mass, the 60/40 dual-wheel inflation and the flat-tire landing (60 %, or 45 % with
 `--carrier`) and taxiing (50 %) loads on a single wheel (legs with `wheels = 2`), and the catapult formulas
 `H = 1.65 (T + 5500 + 0.2 W)/cos(theta) + 0.06 R` and `R = 1.35 (T + 5500 + 0.2 W)/cos(theta)` (pounds in the specification;
-ALDER takes and returns newtons). Not computed: servicing variations (3.8), field roughness (3.9, 3.10.2, 3.11.3.7, 3.11.3.8),
-drop-test geometry, free-flight and taxi-in engagement, deck-reaction figures, the barricade, the frozen ski (3.12.5), hook
-dynamics, skis, tail bumpers and the occupant load factor.
+ALDER takes and returns newtons). Further cases, each needing data the specification leaves to your program (all flagged user-supplied):
+
+- **3.11.3.4 taxi-in engagement** (`--hook-n` with `--hook-z-m`): free-rolling wheels, horizontal aft hook force; the moment `H x (CG height - hook height)` moves load between nose and mains, and a warning says when the nose gear unloads (the static result is then invalid). Three-point attitude only; run it once per boundary of the MIL-STD-2066 arresting force.
+- **3.14.5.3 tail bumper tipback** (`--bumper-x-m`, `--bumper-z-m`, `--bumper-skid`): rolling backwards, braked, friction 0.95 at the mains, the airplane inclined 5 degrees either way, bumper and mains on the deck, quasi-static (the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered). Bumper drag 0.4 for a skid or pad, plus the 3.14.5 side load of 0.2 times the vertical.
+- **3.12.5 frozen ski** (`--thrust-cold-n`, thrust per engine at -60 F): each leg alternately fixed in the three-point attitude, thrust of the engines on the opposite side taken as the fixed ski's drag (the other skis are assumed to give none), with the yaw moment and the side couple needed to react it. The ski torque and the distribution of the side reaction are not computed.
+
+Not computed here: servicing variations (3.8), drop-test geometry, free-flight engagement (3.11.3.3), deck-reaction figures, the barricade, hook dynamics, ski load distribution (3.14.4, Figures 11 and 12 give shapes but the text that pairs them with loads is not legible enough to use), tail bumper landing and over-rotation (3.14.5.1/.2) and the occupant load factor. Field roughness is `alder mil-field`.
+
+### MIL-A-8863C(AS) field roughness and obstructions
+
+    alder mil-field aircraft.toml --type cb [--max-speed-ms 80 --tire-k-npm 2e6 --strut-k-npm 4e5 [--strut-c-nspm 2e4] [--stroke-time-s 0.3] [--skew-deg 0 --skew-deg 45]]
+
+Always lists **Figure 1** (read from the page image, printed p. 6): the allowed bump height `H` of the one-minus-cosine contour
+`z = H/2 (1 - cos(2 pi x / L))` against wavelength `L` for paved runways (below `H4 = 0.01 L`), semi-prepared fields (`H4` to
+`H3 = 0.048 L + 2`) and unprepared fields (`H3` to `H2 = 0.2067 L + 4` up to 150 ft, then `H1 = 0.01765 L + 32.35`; `L` in feet,
+`H` in inches). `--type` applies the 3.9 assignment: CB paved and semi-prepared, LB and LBT paved, STOL all three, SKI
+semi-prepared.
+
+The specification prints no method to turn a contour into gear loads, so the response is a **labelled estimate that needs your data**:
+give the tire stiffness, strut stiffness (and damping if known) and the maximum ground speed. ALDER then runs a linear
+quarter-car per leg (static share of the weight, the leg's `unsprung_mass_kg`) over the continuous undulations (3.9, 3.10.2
+take-off, 3.11.3.8 roll-out, at skew angles from the square crossing, default 0 and 45 degrees), the single contours of 3.11.3.7.1
+(2 ft up to speed times `--stroke-time-s`), the steps and holes of 3.11.3.7.2 (2 in semi-prepared, 4 in unprepared) and the carrier
+deck obstructions of 3.11.3.7.3 (1-5/8 in cable, 1-1/4 in plate; steps, conservative). It reports the worst peak tire force per leg and
+case, the ratio to the static load, the strut compression and whether the tire lifts off or the stroke is exceeded.
+Limits: no pitch, heave or roll coupling between the legs, no bottoming stops, soil strength (CBR) not modelled, the printed
+"45 degrees to the lateral axis" is read as skew from the square crossing. The values are not a compliance method.
 
 ### MIL-A-8863C(AS) landing sinking speed
 
