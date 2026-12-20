@@ -40,6 +40,14 @@ pub struct GearInput {
     pub thrust_n: Option<f64>,
     pub holdback_deg: Option<f64>,
     pub tow_force_n: Option<f64>,
+    /// Arresting hook point in contract axes (x aft, z up), m: 3.11.3.4 taxi-in engagement.
+    pub hook_pos_m: Option<[f64; 2]>,
+    /// Tail bumper contact point in contract axes (x aft, z up), m: 3.14.5.
+    pub bumper_pos_m: Option<[f64; 2]>,
+    /// The bumper is a skid or pad (drag coefficient 0.4, 3.14.5); otherwise a wheel (no drag assumed).
+    pub bumper_skid: bool,
+    /// Thrust per engine at -60 F, N: 3.12.5 frozen ski (user-supplied).
+    pub thrust_cold_n: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -260,6 +268,129 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
     } else {
         assumptions.push("3.14.3: 60/40 inflation puts 0.6 of a dual unit's load on one wheel (the drift and turning exception for the inboard or outboard wheel is not applied, so these are upper values); the flat tire cases are read as the reduced unit load carried by one wheel.".into());
     }
+    // 3.11.3.4 taxi-in engagement: free-rolling wheels, horizontal aft hook force.
+    match (inp.hook_pos_m, inp.hook_force_n, aux.first()) {
+        (Some([_, zh]), Some(h), Some(f)) => {
+            let d = (f.position_m[0] - xm).abs();
+            let dz = cond.cg_m[2] - zh;
+            let shift = h * dz / d;
+            let nose = w * vf - shift;
+            let main_total = w * vr + shift;
+            let mut legs: Vec<LegLoad> = mains
+                .iter()
+                .map(|m| leg(&m.name, main_total / nm, 0.0, 0.0))
+                .collect();
+            legs.push(leg(&f.name, nose.max(0.0), 0.0, 0.0));
+            cases.push(GroundCase {
+                label: "taxi-in engagement, three-point attitude".into(),
+                clause: "3.11.3.4".into(),
+                legs,
+            });
+            if nose < 0.0 {
+                issues.push(warn(
+                    "--hook-n",
+                    "3.11.3.4: the hook force lifts the nose gear off the deck in the three-point attitude, so the airplane rotates and the static loads are not valid",
+                    "Check the hook position and force; use a rotational analysis for this case.",
+                ));
+            }
+            assumptions.push("3.11.3.4: wheels roll freely (no gear drag), the hook force is horizontal at the hook height `--hook-z-m` and equals --hook-n; the pitching moment H x (CG height - hook height) moves load between nose and mains. The maximum tail-down attitude, the cable plane angle and the range of arresting forces (MIL-STD-2066) are not modelled: run this per boundary force.".into());
+        }
+        (None, Some(_), Some(_)) => assumptions.push(
+            "3.11.3.4 taxi-in engagement needs --hook-z-m (hook height) as well as --hook-n; not computed.".into(),
+        ),
+        _ => {}
+    }
+    // 3.14.5.3 tail bumper tipback and 3.14.5 combined load.
+    if let Some([xb, zb]) = inp.bumper_pos_m {
+        let mu_b = if inp.bumper_skid { 0.4 } else { 0.0 };
+        let xmz = mains.iter().map(|l| l.position_m[2]).sum::<f64>() / nm;
+        for (tag, deg) in [("5 deg nose up", 5.0_f64), ("5 deg nose down", -5.0_f64)] {
+            let th = deg.to_radians();
+            let rot = |x: f64, z: f64| (x * th.cos() + z * th.sin(), -x * th.sin() + z * th.cos());
+            let (xc, zc) = rot(cgx, cond.cg_m[2]);
+            let (xm_r, zm_r) = rot(xm, xmz);
+            let (xb_r, zb_r) = rot(xb, zb);
+            let mu_m = 0.95;
+            // N_m + N_b = W; sum of moments about the CG with friction acting forward at the contact points.
+            let am = (xm_r - xc) + mu_m * (zm_r - zc);
+            let ab = (xb_r - xc) + mu_b * (zb_r - zc);
+            if (am - ab).abs() < 1e-9 {
+                continue;
+            }
+            // N_m am + N_b ab = 0, N_m = W - N_b  =>  N_b = W am / (am - ab)
+            let nb = w * am / (am - ab);
+            let nmn = w - nb;
+            if nb < 0.0 || nmn < 0.0 {
+                assumptions.push(format!(
+                    "3.14.5.3 ({tag}): the braking moment does not press the bumper onto the deck (bumper load {nb:.0} N), so no tipback load is listed."
+                ));
+                continue;
+            }
+            handling.push(HandlingLoad {
+                label: format!("tipback, brakes on, {tag}"),
+                clause: "3.14.5.3".into(),
+                point: "tail bumper".into(),
+                forward_n: mu_b * nb,
+                lateral_n: 0.2 * nb,
+                vertical_n: nb,
+                note: format!(
+                    "mains {nmn:.0} N with friction 0.95, deceleration {:.2} g; drag mu {mu_b}; 0.2 side load per 3.14.5",
+                    (0.95 * nmn + mu_b * nb) / w
+                ),
+            });
+        }
+        assumptions.push("3.14.5.3: quasi-static equilibrium with the bumper and the (braked) main wheels on the deck, friction 0.95 at the mains, the airplane inclined 5 degrees either way, nose gear unloaded, thrust and pitch inertia neglected. The 5 kn speed only sets the sign of the friction; the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered. Bumper drag is 0.4 for a skid or pad (`--bumper-skid`), none for a wheel. 3.14.5.1 (landing) uses the 3.11 vertical load with 0.2 side, 3.14.5.2 over-rotation needs pitch dynamics: neither computed.".into());
+    }
+    // 3.12.5 frozen ski.
+    if let Some(t) = inp.thrust_cold_n {
+        let eng: Vec<_> = c.propulsion.iter().collect();
+        for fixed in &gear.legs {
+            let ys = fixed.position_m[1];
+            let operating: Vec<_> = eng
+                .iter()
+                .filter(|e| e.position_m[1] * ys < 0.0 || ys.abs() < 1e-6)
+                .collect();
+            if operating.is_empty() {
+                continue;
+            }
+            let tot = t * operating.len() as f64;
+            let yav =
+                operating.iter().map(|e| e.position_m[1]).sum::<f64>() / operating.len() as f64;
+            let static_n = if aux.iter().any(|a| a.name == fixed.name) {
+                w * vf
+            } else {
+                w * vr / nm
+            };
+            let moment = tot * (yav - ys);
+            let others: Vec<_> = aux
+                .iter()
+                .chain(mains.iter())
+                .filter(|l| l.name != fixed.name)
+                .collect();
+            let note = match (aux.first(), others.is_empty()) {
+                (Some(f), false) if f.name != fixed.name => {
+                    let arm = (f.position_m[0] - xm).abs();
+                    format!(
+                        "yaw moment {moment:.0} N m about the fixed ski's line is reacted by a side-load couple of about {:.0} N at the nose and the mains",
+                        moment.abs() / arm
+                    )
+                }
+                _ => format!("yaw moment {moment:.0} N m to be reacted by the other skis"),
+            };
+            handling.push(HandlingLoad {
+                label: format!("frozen ski, {} fixed", fixed.name),
+                clause: "3.12.5".into(),
+                point: fixed.name.clone(),
+                forward_n: -tot,
+                lateral_n: 0.0,
+                vertical_n: static_n,
+                note,
+            });
+        }
+        assumptions.push("3.12.5: three-point attitude, each ski alternately fixed, thrust per engine (`--thrust-cold-n`, -60 F, user-supplied) on the engines on the opposite side of the airplane (all engines for a centreline ski). The other skis are taken to give no drag, so the fixed ski carries all the thrust as drag; the ski torque about its own axis and the distribution of the side reaction are not computed.".into());
+    } else if !gear.legs.is_empty() && !c.propulsion.is_empty() {
+        assumptions.push("3.12.5 frozen ski (SKI airplanes) needs --thrust-cold-n (thrust per engine at -60 F); not computed.".into());
+    }
     // Catapult.
     let mut catapult = Vec::new();
     if let (Some(t), Some(deg)) = (inp.thrust_n, inp.holdback_deg) {
@@ -291,7 +422,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
         ));
         assumptions.push("3.10.1.4: (tow force + horizontal thrust) / W at the weight of the contract's full load; use the primary mission weight and your tow force at that weight. Airframe and mass-item design takes the factor from a flexible dynamic analysis.".into());
     }
-    assumptions.push("Not computed: 3.8, 3.9, 3.10.2, 3.11.3.2 to 3.11.3.4, 3.11.3.6 to 3.11.3.8, 3.11.3.10, 3.12.5 frozen ski, 3.14.1.2 to 3.14.2, 3.14.4 to 3.14.6.".into());
+    assumptions.push("Not computed: 3.8, 3.11.3.2, 3.11.3.3 (free-flight engagement), 3.11.3.6 deck reactions, 3.11.3.10 barricade, 3.14.1.2 to 3.14.2, 3.14.4 ski load distribution, 3.14.5.1 and 3.14.5.2, 3.14.6 (field roughness is `alder mil-field`).".into());
     Ok(MilGear {
         cases,
         handling,
