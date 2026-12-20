@@ -20,6 +20,7 @@ pub mod loading;
 pub mod manifest;
 pub mod milspec;
 pub mod milspec_check;
+pub mod milspec_fatigue;
 pub mod milspec_field;
 pub mod milspec_gear;
 pub mod milspec_ground;

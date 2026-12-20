@@ -134,6 +134,13 @@ over 1 g; the down gust changes every sign), and the JSON carries it as `correla
 para 6.3.2.3). Each set is for the gradient that is critical for the named quantity only; ALDER does not search
 for other gradients that might give a larger combined load.
 
+**Nacelle loads (25.341(c)).** For a contract with a wing-mounted engine (more than 1 m off the centreline) the
+dynamic tables add `nacelle_force_z`: the engine mass times the vertical acceleration at its centre of gravity
+(heave, the wing modes at its span station, and the pitch lever arm with `[longitudinal]`). `alder gust --lateral`
+adds `nacelle_force_y` (sway and the yaw lever arm), and `--multi-axis` and `--round-clock` combine the two as
+the rule describes. Only the engine farthest from the centreline is given, with a rigid pylon, two of the six
+degrees of freedom the rule names (no moments, no engine rotational inertia, no roll lever arm).
+
 **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
 Mach number effect on the lag; AC 25.341-1 prefers a three-dimensional panel method), the model is
 wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no stability
@@ -717,6 +724,37 @@ least 15 percent over VL and damping g of at least 0.03 (8870C 3.1.1); gain marg
 (3.1.1.1); total freeplay by surface kind (3.2.1.1.4); and, for fatigue, no defects within 4 service lives by analysis and
 2 by full-scale test (8866C 3.3.2). The service life itself is set by the contracting activity (8866C 3.2). The command
 exits 1 when any item fails. Check the limits against your program specification.
+
+### MIL-A-8866C(AS) fatigue usage spectrum (`alder mil-spectrum`)
+
+    alder mil-spectrum --landings 2000 --type cb-bc --vpa-kn 120 --taxi-runs 1500 --catapults 600 \
+        --arrestments 800 --touch-and-go 300 --gag-cycles 1800 \
+        --life-hours 6000 --exceedance examples/mil/maneuver_exceedance_SYNTHETIC.csv \
+        --flight-hours 2 --sequence-csv seq.csv --vh-fraction 0.05
+
+ALDER does not predict fatigue life. This command builds the **repeated-load counts** the specification asks the analysis
+and test to use, per service life, with the 4-life (analysis) and 2-life (test) multiples of 3.3.2 beside each:
+
+- **3.7.2.1, Table I** sinking-speed distribution per 1000 landings. Non-flared landings (carrier, FCLP, non-flared field) are
+  `Vv` and `Vv +- k sigma` for k = 0.31 to 3.10; each `+-` frequency applies to each side (the column sums to 1000). Give `Vv`
+  and sigma, or `--type` and `--vpa-kn` for the MIL-A-8863C Table I values. Flared field landings use the 10 to 1 ft/s column.
+  The rows the table marks with an asterisk carry drift-landing loads (note 2). A negative `Vv - k sigma` is counted as zero sink.
+- **3.7.3, Table II** runway-roughness vertical load factors (`1 +- 0.05` to `1 +- 0.75`) per 1000 landings. The table does not say
+  whether a count is per sign, so ALDER reports cycles at that amplitude.
+- **3.7.3** per taxi run: 2 hard braking, 5 medium braking, 5 turns at 0.4 W, 1 pivot per three runs. **3.7.1** per catapult
+  take-off: 2 buffing cycles, tensioning, off-centre release (half right, half left), 10 % at the upper 90-90 tow force.
+  **3.7.2.2** arrestments: 90 % at limit hook force and side 0.6 W, 10 % at the 90-90 force and side 1.0 W. **3.7.4** sudden
+  extension and extension/retraction cycles. **3.8** pressurization: 20,000 cycles with `--transport`, otherwise twice the landings.
+- **3.5 maneuvers**: the contracting activity sets the exceedances, so you supply a CSV of load factor and exceedances per 1000
+  flight hours. ALDER turns it into occurrences per band (differences of the exceedance counts), loads each band at its
+  **upper** edge (conservative), and with `--sequence-csv` deals the events at random into flights with `--seed` (default 1),
+  as 3.3.1 asks for random order consistent with flight-by-flight operation. The band rule and the random dealing are ALDER
+  choices, not from the specification. Exceedances must fall as load factor rises.
+- **3.6** `--vh-fraction` checks the 4 percent of life at VH at sea level (exit 1 if short).
+
+The result is a usage spectrum, not a life: feed it to your fatigue analysis (MIL-A-8868 and the tests of MIL-A-8867 are not
+in ALDER). Gust spectra from turbulence PSD (3.6), catapult and arrestment load magnitudes (MIL-A-8863, MIL-STD-2066), the
+load-sequence effects and truncation (3.3.1) are not computed. Example numbers are SYNTHETIC.
 
 ### MIL-A-8861B(AS) rolling cases (3.3.1)
 

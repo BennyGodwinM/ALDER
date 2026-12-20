@@ -30,6 +30,7 @@ const USAGE: &str = "Usage:
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-field <contract.toml|.json> [--type cb|lb|lbt|stol|ski] [--max-speed-ms <v> --tire-k-npm <k> --strut-k-npm <k> [--strut-c-nspm <c>] [--stroke-time-s <s>] [--skew-deg <a>]...]   (MIL-A-8863C(AS) field roughness Figure 1, take-off and roll-out, obstructions; user-driven estimate)
   alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>]   (MIL-A-8863C(AS) drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
+  alder mil-spectrum --landings <n> [--kind flared|non-flared] [--vv-fps <v> --sigma-fps <s> | --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>] [--taxi-runs <n>] [--catapults <n>] [--arrestments <n>] [--touch-and-go <n>] [--gag-cycles <n>] [--transport] [--life-hours <h> --exceedance <csv> [--flight-hours <h>] [--seed <n>] [--sequence-csv <out>]] [--vh-fraction <f>] [--json <out>]   (MIL-A-8866C(AS) fatigue usage spectrum: Table I and II ground cycles, 3.7 per-event counts, exceedance table to flight-by-flight spectrum)
   alder jssg <program.toml> [--json <out.json>]   (JSSG-2006 record of the program blanks you filled, load factors and 3.2.10.3 landing attitude combinations; ALDER holds no JSSG values)
   alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
@@ -603,6 +604,164 @@ fn mil_gear_cmd(args: &[String]) -> i32 {
         eprintln!("note: {a}");
     }
     i32::from(errors > 0)
+}
+
+/// `alder mil-spectrum`: MIL-A-8866C(AS) fatigue usage spectrum.
+fn mil_spectrum_cmd(args: &[String]) -> i32 {
+    use alder_core::milspec_fatigue as f;
+    let get = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+    };
+    let num = |flag: &str| -> Option<f64> {
+        get(flag).map(|v| {
+            v.parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite())
+                .unwrap_or_else(|| usage_error(&format!("{flag} needs a number")))
+        })
+    };
+    let flared = match get("--kind").map(String::as_str) {
+        None | Some("non-flared") => false,
+        Some("flared") => true,
+        Some(_) => usage_error("--kind needs flared or non-flared"),
+    };
+    let mut vv = num("--vv-fps");
+    let mut sg = num("--sigma-fps");
+    if let Some(t) = get("--type") {
+        let t = alder_core::milspec_landing::LandingType::parse(t)
+            .unwrap_or_else(|| usage_error("--type needs cb-a, cb-bc, cb-d, flared, lbt or stol"));
+        let vpa = num("--vpa-kn").unwrap_or_else(|| usage_error("--type needs --vpa-kn"));
+        let (m, s) = f::sink_from_type(t, vpa);
+        vv = Some(m);
+        sg = Some(s);
+    }
+    let usage = f::Usage {
+        landings: num("--landings").unwrap_or(0.0),
+        flared,
+        vv_fps: vv,
+        sigma_fps: sg,
+        taxi_runs: num("--taxi-runs").unwrap_or(0.0),
+        catapults: num("--catapults").unwrap_or(0.0),
+        arrestments: num("--arrestments").unwrap_or(0.0),
+        touch_and_go: num("--touch-and-go").unwrap_or(0.0),
+        ground_air_ground: num("--gag-cycles").unwrap_or(0.0),
+        large_transport: args.iter().any(|a| a == "--transport"),
+    };
+    let (rows, notes) = match f::ground_spectrum(&usage) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 2;
+        }
+    };
+    println!("MIL-A-8866C(AS) usage spectrum per service life (Navy version); analysis runs 4 lives, test 2 lives (3.3.2)");
+    println!("\n  clause            event                                                        level                                             cycles/life    x4 (analysis)   x2 (test)  note");
+    for r in &rows {
+        let (a, t) = f::scatter_lives(r.cycles);
+        println!(
+            "  {:<17} {:<60} {:<50}{:>11.2}{:>16.2}{:>12.2}  {}",
+            r.clause, r.event, r.level, r.cycles, a, t, r.note
+        );
+    }
+    let mut bands_out = vec![];
+    let mut status = 0;
+    if let Some(path) = get("--exceedance") {
+        let hours = num("--life-hours").filter(|h| *h > 0.0).unwrap_or_else(|| {
+            usage_error("--exceedance needs --life-hours (service life in flight hours)")
+        });
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("Error: could not read '{path}': {e}. Check the path.");
+                return 1;
+            }
+        };
+        let mut pts = vec![];
+        for (i, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty()
+                || line.starts_with('#')
+                || line.chars().next().is_some_and(|c| c.is_alphabetic())
+            {
+                continue;
+            }
+            let v: Vec<f64> = line
+                .split([',', ' ', '\t'])
+                .filter(|x| !x.is_empty())
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            if v.len() != 2 {
+                eprintln!("Error: line {} of '{path}' needs two numbers: load factor and exceedances per 1000 flight hours.", i + 1);
+                return 1;
+            }
+            pts.push((v[0], v[1]));
+        }
+        match f::exceedance_to_bands(&pts, hours) {
+            Ok(b) => {
+                println!("\n  3.5 maneuver spectrum from your exceedance table ({hours} flight hours per life; bands loaded at the UPPER edge, an ALDER choice)");
+                println!("  nz from   nz to (load level)   occurrences/life");
+                for x in &b {
+                    println!(
+                        "  {:>7.2}   {:>7.2}             {:>12.2}",
+                        x.lower, x.upper, x.occurrences
+                    );
+                }
+                if let Some(out) = get("--sequence-csv") {
+                    let fh = num("--flight-hours")
+                        .filter(|h| *h > 0.0)
+                        .unwrap_or_else(|| {
+                            usage_error("--sequence-csv needs --flight-hours (mean flight length)")
+                        });
+                    let seed = num("--seed").map_or(1, |v| v as u64);
+                    let flights = (hours / fh).round() as usize;
+                    let seq = f::flight_sequence(&b, flights, seed);
+                    let mut csv = String::from("flight,event,nz\n");
+                    for (i, fl) in seq.iter().enumerate() {
+                        for (j, n) in fl.iter().enumerate() {
+                            csv.push_str(&format!("{},{},{}\n", i + 1, j + 1, n));
+                        }
+                    }
+                    if let Err(e) = std::fs::write(out, csv) {
+                        eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+                        return 1;
+                    }
+                    eprintln!("note: {flights} flights dealt at random with seed {seed} written to {out}; the dealing is an ALDER choice (3.3.1 asks for random order consistent with flight-by-flight operation).");
+                }
+                bands_out = b;
+            }
+            Err(e) => {
+                eprintln!("Error: {e}");
+                return 1;
+            }
+        }
+    }
+    if let Some(fr) = num("--vh-fraction") {
+        let (ok, msg) = f::gust_check(fr);
+        println!(
+            "\n  3.6 gust usage: {msg}: {}",
+            if ok { "PASS" } else { "FAIL" }
+        );
+        if !ok {
+            status = 1;
+        }
+    }
+    for n in &notes {
+        eprintln!("note: {n}");
+    }
+    if let Some(out) = get("--json") {
+        let j = serde_json::json!({
+            "rows": rows.iter().map(|r| serde_json::json!({"clause": r.clause, "event": r.event, "level": r.level, "cycles_per_life": r.cycles, "note": r.note})).collect::<Vec<_>>(),
+            "maneuver_bands": bands_out.iter().map(|b| serde_json::json!({"lower": b.lower, "upper": b.upper, "occurrences_per_life": b.occurrences})).collect::<Vec<_>>(),
+            "notes": notes,
+        });
+        if let Err(e) = std::fs::write(out, serde_json::to_string_pretty(&j).unwrap_or_default()) {
+            eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+            return 1;
+        }
+    }
+    status
 }
 
 /// `alder jssg`: JSSG-2006 program blanks and the landing attitude combinations.
@@ -3186,6 +3345,7 @@ fn main() {
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-field") => std::process::exit(mil_field_cmd(&args[1..])),
         Some("mil-gear") => std::process::exit(mil_gear_cmd(&args[1..])),
+        Some("mil-spectrum") => std::process::exit(mil_spectrum_cmd(&args[1..])),
         Some("jssg") => std::process::exit(jssg_cmd(&args[1..])),
         Some("mil-ground") => std::process::exit(mil_ground_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),

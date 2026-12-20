@@ -355,6 +355,7 @@ mod tests {
             modes: Vec::new(),
             unsteady: false,
             strip_x_m: None,
+            nacelle: None,
         }
     }
 
