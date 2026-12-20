@@ -135,6 +135,9 @@ pub struct DynInputs {
     /// [`STRIPS`] wing strips, for the gust penetration delay along the span (AC 25.341-1 para 7.4.3). `None`, or
     /// the quasi-steady model: the whole wing meets the gust at once.
     pub strip_x_m: Option<Vec<f64>>,
+    /// Delay the downwash of the wing at the tail by the travel time between them (needs `unsteady` and `pitch`);
+    /// off: the downwash follows the wing at once.
+    pub downwash_lag: bool,
 }
 
 /// Jones' exponential approximations of the indicial functions, `1 - sum A_j exp(-eps_j s)` with `s`
@@ -298,6 +301,20 @@ pub struct GenGroup {
     /// Indicial lift growth and apparent mass instead of quasi-steady lift.
     pub unsteady: bool,
     pub strips: Vec<GenStrip>,
+    /// Downwash from another surface, delayed by the time the air takes to travel between them.
+    pub extra_wash: Option<ExtraWash>,
+}
+
+/// A vertical velocity `u_d(t) = u(t - delay)` that every strip of a group meets in addition to its own motion,
+/// scaled by `gain` (the lift-producing normal wash of a strip is reduced by `gain u_d`). `u` is a linear
+/// function of the coordinates and their rates, `u = sum src_q[i] q_i + sum src_qd[i] q_i'`; the delay is a
+/// second order Pade approximation (accurate for `omega delay` below about 2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtraWash {
+    pub gain: f64,
+    pub delay_s: f64,
+    pub src_q: Vec<f64>,
+    pub src_qd: Vec<f64>,
 }
 
 /// What an output sums.
@@ -411,7 +428,53 @@ pub fn build_general(inp: &GenInputs) -> Model {
             beta_g,
         }));
     }
+    // Delayed downwash: Pade states (x, x') and, for an unsteady group, the Wagner lag states of the signal.
+    struct Extra {
+        x: usize,
+        we: Option<[usize; 2]>,
+        beta: [f64; 2],
+        tau: f64,
+    }
+    let mut extras: Vec<Option<Extra>> = Vec::new();
+    for (gi, g) in inp.groups.iter().enumerate() {
+        match &g.extra_wash {
+            Some(ew) if ew.delay_s > 0.0 => {
+                let x = nx;
+                nx += 2;
+                let (we, beta) = if let Some(lg) = &lags[gi] {
+                    let w = [nx, nx + 1];
+                    nx += 2;
+                    (Some(w), lg.beta)
+                } else {
+                    (None, [0.0; 2])
+                };
+                extras.push(Some(Extra {
+                    x,
+                    we,
+                    beta,
+                    tau: ew.delay_s,
+                }));
+            }
+            _ => extras.push(None),
+        }
+    }
     let a_w_sum: f64 = WAGNER.iter().map(|x| x.0).sum();
+    // The delayed downwash velocity of each group as a functional of the state: u - tau x'.
+    let ud: Vec<Option<Lin>> = inp
+        .groups
+        .iter()
+        .zip(extras.iter())
+        .map(|(g, ex)| {
+            let (ew, ex) = (g.extra_wash.as_ref()?, ex.as_ref()?);
+            let mut l = Lin::zero(nx, nin);
+            for i in 0..n {
+                l.c[i] += ew.src_q[i];
+                l.c[n + i] += ew.src_qd[i];
+            }
+            l.c[ex.x + 1] -= ex.tau;
+            Some(l)
+        })
+        .collect();
     // Circulatory strip lift per unit span (along the normal) as a functional, plus the apparent
     // mass term of the angle rate.
     let lin = || Lin::zero(nx, nin);
@@ -443,12 +506,23 @@ pub fn build_general(inp: &GenInputs) -> Model {
                 for (j, (ak, _)) in KUESSNER.iter().enumerate() {
                     l.c[lg.wg[j]] += -kappa * s.chord_m * ak;
                 }
+                if let (Some(u), Some(ex), Some(ew)) = (&ud[gi], &extras[gi], &g.extra_wash) {
+                    l.add_scaled(u, -kappa * s.chord_m * (1.0 - a_w_sum) * ew.gain);
+                    if let Some(we) = ex.we {
+                        for (j, (aw, _)) in WAGNER.iter().enumerate() {
+                            l.c[we[j]] += kappa * s.chord_m * aw * ew.gain;
+                        }
+                    }
+                }
             } else {
                 for i in 0..n {
                     l.c[n + i] += -kappa * s.chord_m * s.wash()[i];
                     l.c[i] += -kappa * s.chord_m * v * ang(i);
                 }
                 l.d[input_of[gi]] = kappa * s.chord_m * g.gust_gain;
+                if let (Some(u), Some(ew)) = (&ud[gi], &g.extra_wash) {
+                    l.add_scaled(u, -kappa * s.chord_m * ew.gain);
+                }
             }
             per.push(l);
         }
@@ -524,6 +598,30 @@ pub fn build_general(inp: &GenInputs) -> Model {
             let r = lg.wg[j] * nx;
             a[r + lg.wg[j]] = -lg.beta_g[j];
             b[input_of[gi]][lg.wg[j]] = -lg.beta_g[j] * g.gust_gain;
+        }
+    }
+    for (gi, g) in inp.groups.iter().enumerate() {
+        let (Some(ex), Some(ew), Some(u)) = (&extras[gi], &g.extra_wash, &ud[gi]) else {
+            continue;
+        };
+        let tau = ex.tau;
+        // x'' = (12 / tau^2) (u - x - tau x' / 2) with u the undelayed signal, so u_d = u - tau x'
+        a[ex.x * nx + ex.x + 1] = 1.0;
+        let r = (ex.x + 1) * nx;
+        for i in 0..n {
+            a[r + i] += 12.0 / (tau * tau) * ew.src_q[i];
+            a[r + n + i] += 12.0 / (tau * tau) * ew.src_qd[i];
+        }
+        a[r + ex.x] += -12.0 / (tau * tau);
+        a[r + ex.x + 1] += -6.0 / tau;
+        if let Some(we) = ex.we {
+            for j in 0..2 {
+                let r = we[j] * nx;
+                for (k, c) in u.c.iter().enumerate() {
+                    a[r + k] += -ex.beta[j] * c;
+                }
+                a[r + we[j]] += -ex.beta[j];
+            }
         }
     }
     // Strip accelerations and total strip forces.
@@ -726,6 +824,7 @@ pub fn build(inp: &DynInputs) -> Model {
             delay_s: delay,
             unsteady: inp.unsteady,
             strips: part,
+            extra_wash: None,
         });
     }
     groups.reverse();
@@ -740,6 +839,8 @@ pub fn build(inp: &DynInputs) -> Model {
         let arm: Vec<f64> = (0..n)
             .map(|k| pt.tail_root_le_arm_m + ty[k] * pt.tail_sweep_le_rad.tan() + 0.25 * tchord[k])
             .collect();
+        // Downwash lag: the downwash at the tail is the wing's wash of the time the air needed to travel between them.
+        let lagged = inp.unsteady && inp.downwash_lag;
         let tstrips: Vec<GenStrip> = (0..n)
             .map(|k| {
                 let mut shape = vec![0.0; nc];
@@ -747,10 +848,16 @@ pub fn build(inp: &DynInputs) -> Model {
                 let mut angle = vec![0.0; nc];
                 shape[0] = 1.0;
                 shape[1] = -arm[k];
-                // the wing's downwash is quasi-steady: the tail sees (1 - e) of the heave and angle terms
-                wash[0] = 1.0 - e;
+                if lagged {
+                    // the downwash arrives later, through the extra wash of the group
+                    wash[0] = 1.0;
+                    angle[1] = -1.0;
+                } else {
+                    // the wing's downwash is quasi-steady: the tail sees (1 - e) of the heave and angle terms
+                    wash[0] = 1.0 - e;
+                    angle[1] = -(1.0 - e);
+                }
                 wash[1] = -arm[k];
-                angle[1] = -(1.0 - e);
                 GenStrip {
                     width_m: tp.span_m / n as f64,
                     chord_m: tchord[k],
@@ -768,12 +875,27 @@ pub fn build(inp: &DynInputs) -> Model {
             Some((_, xmin)) => (tail_arm - xmin).max(0.0) / inp.v_tas_ms,
             None => (tail_arm - pt.wing_ac_arm_m).max(0.0) / inp.v_tas_ms,
         };
+        // the wing's own wash from its motion at its aerodynamic centre: -z' + ac theta' + V theta
+        let extra_wash = (lagged && delay > 0.0).then(|| {
+            let mut src_q = vec![0.0; nc];
+            let mut src_qd = vec![0.0; nc];
+            src_qd[0] = -1.0;
+            src_qd[1] = pt.wing_ac_arm_m;
+            src_q[1] = inp.v_tas_ms;
+            ExtraWash {
+                gain: e,
+                delay_s: (tail_arm - pt.wing_ac_arm_m).max(0.0) / inp.v_tas_ms,
+                src_q,
+                src_qd,
+            }
+        });
         groups.push(GenGroup {
             a_per_rad: pt.tail_a_per_rad,
             gust_gain: 1.0 - e,
             delay_s: if inp.unsteady { delay } else { 0.0 },
             unsteady: inp.unsteady,
             strips: tstrips,
+            extra_wash,
         });
         outputs.push(GenOutput {
             name: "pitch_accel",
@@ -1231,6 +1353,7 @@ mod tests {
             modes,
             unsteady: false,
             strip_x_m: None,
+            downwash_lag: false,
         }
     }
 
@@ -1659,5 +1782,57 @@ mod tests {
         // and the pitch and tail change the heave response (the test is not degenerate)
         let heave_only = respond(&build(&base(Vec::new(), false)), uds, v, h_ft).max[0];
         assert!((pk.max[0] - heave_only).abs() > 1e-3 * heave_only);
+    }
+
+    fn pitch_inputs(tail_arm: f64, lag: bool) -> DynInputs {
+        let tail = Planform {
+            area_m2: 20.0,
+            span_m: 10.0,
+            taper: 1.0,
+        };
+        let mut inp = base(Vec::new(), false);
+        inp.unsteady = true;
+        inp.downwash_lag = lag;
+        let c_t = tail.area_m2 / tail.span_m;
+        inp.pitch = Some(PitchTail {
+            iyy_kgm2: 600_000.0,
+            wing_arm_m: vec![-1.0; STRIPS],
+            wing_ac_arm_m: -1.0,
+            tail,
+            tail_root_le_arm_m: tail_arm - 0.25 * c_t,
+            tail_sweep_le_rad: 0.0,
+            tail_a_per_rad: 5.0,
+            downwash_gradient: 0.35,
+        });
+        inp
+    }
+
+    #[test]
+    fn downwash_lag_vanishes_for_a_tail_next_to_the_wing_and_matters_for_a_distant_one() {
+        let peaks = |arm: f64, lag: bool| {
+            let inp = pitch_inputs(arm, lag);
+            let m = build(&inp);
+            let pk = respond(&m, 9.0, inp.v_tas_ms, 70.0);
+            let i = |n: &str| m.outputs.iter().position(|o| o.name == n).unwrap();
+            (pk.max[i("pitch_accel")], pk.max[i("tail_load")])
+        };
+        // 0.3 m behind the wing's aerodynamic centre at 150 m/s: 2 ms of lag, no visible difference
+        let (a0, t0) = peaks(-0.7, false);
+        let (a1, t1) = peaks(-0.7, true);
+        close(a1, a0, 0.03 * a0.abs());
+        close(t1, t0, 0.03 * t0.abs());
+        // 12 m behind: 80 ms of lag changes the pitch response clearly, and stays finite and sane
+        let (b0, _) = peaks(11.0, false);
+        let (b1, tl) = peaks(11.0, true);
+        assert!(b1.is_finite() && tl.is_finite() && tl > 0.0);
+        assert!((b1 - b0).abs() > 0.01 * b0.abs(), "{b1} {b0}");
+    }
+
+    #[test]
+    fn downwash_lag_adds_its_states_only_when_asked() {
+        let n_on = build(&pitch_inputs(11.0, true)).nx;
+        let n_off = build(&pitch_inputs(11.0, false)).nx;
+        // two Pade states and two Wagner lag states of the delayed wash
+        assert_eq!(n_on, n_off + 4);
     }
 }

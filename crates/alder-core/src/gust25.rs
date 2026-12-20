@@ -566,6 +566,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                             modes: modes.clone(),
                             unsteady: st.unsteady,
                             strip_x_m: Some(strip_x.clone()),
+                            downwash_lag: true,
                         },
                     }
                 })
