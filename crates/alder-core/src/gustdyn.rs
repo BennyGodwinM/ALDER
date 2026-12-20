@@ -687,7 +687,7 @@ pub fn build(inp: &DynInputs) -> Model {
             .map(|g| g * per..(g + 1) * per)
             .collect()
     } else {
-        vec![0..STRIPS]
+        std::iter::once(0..STRIPS).collect()
     };
     if inp.wing_mass_per_strip_kg.is_some() {
         let lift_s = vec![0.5; STRIPS];
