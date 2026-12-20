@@ -1,0 +1,5 @@
+# SYNTHETIC: made-up limit envelope and flutter results. label, altitude_m, mach, flutter_eas_mps (at that Mach), flutter_mach (at that altitude), damping_g
+label, altitude_m, mach, flutter_eas_mps, flutter_mach, damping_g
+SL-high, 0, 0.80, 320, 0.95, 0.035
+5km, 5000, 0.90, 265, 1.05, 0.031
+10km, 10000, 1.20, 245, 1.40, 0.034
