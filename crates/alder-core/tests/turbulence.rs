@@ -11,10 +11,10 @@ fn flexible() -> Contract {
 #[test]
 fn flexible_example_gives_turbulence_rows_with_u_sigma_by_speed_point() {
     let r = turbulence::compute(&flexible(), false, true).unwrap();
-    // 4 conditions x B, C, CD, D, with load factor, root shear and root bending.
+    // 4 conditions x B, C, CD, D, with load factor, nacelle force, root shear and root bending.
     assert_eq!(r.rows.len(), 16);
     for w in &r.rows {
-        assert_eq!(w.channels.len(), 3);
+        assert_eq!(w.channels.len(), 4);
         for ch in &w.channels {
             // U_sigma = U_sigma_ref(h) Fg x speed factor, (b)(3): 90 fps at sea level.
             let alt_ft = ch.altitude_m / 0.3048;
@@ -53,8 +53,8 @@ fn a_rigid_contract_without_modes_still_gives_the_load_factor() {
         Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
     let r = turbulence::compute(&c, false, true).unwrap();
     assert_eq!(r.rows.len(), 16);
-    // No spanwise wing items: load factor only, and a warning says so.
-    assert!(r.rows.iter().all(|w| w.channels.len() == 1));
+    // No spanwise wing items: load factor and nacelle force only, and a warning says so.
+    assert!(r.rows.iter().all(|w| w.channels.len() == 2));
     assert!(r.issues.iter().any(|i| i.path == "mass.items"));
     assert!(r.rows.iter().all(|w| w.source.contains("rigid")));
 }
