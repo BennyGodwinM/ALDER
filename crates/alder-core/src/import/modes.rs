@@ -7,8 +7,10 @@
 //! those grids. The generalised mass is the one printed in the eigenvalue table, so the
 //! eigenvectors must be taken exactly as printed (do not rescale the shapes).
 //!
-//! Limits: OP2 and punch files are not read. Only the F06 text tables are. The parser has been
-//! tested on hand-written tables in the documented layout, not on output of a real solver run.
+//! Limits: OP2 and punch files are not read. Only the F06 text tables are. Both the MSC/NX Nastran
+//! layout (`R E A L   E I G E N V E C T O R   N O .`) and the MYSTRAN layout
+//! (`OUTPUT FOR EIGENVECTOR n`) are read; the MYSTRAN layout was checked on a real MYSTRAN 18.0 run
+//! (cantilever beam, `tests/data/mystran_cantilever.f06`), the Nastran one only on hand-written tables.
 
 use super::ImportError;
 use toml::{Table, Value};
@@ -73,7 +75,9 @@ pub fn parse_f06(text: &str) -> Result<Vec<F06Mode>, ImportError> {
                     break;
                 }
             }
-        } else if squeezed.contains("REALEIGENVECTORNO.") {
+        } else if squeezed.contains("REALEIGENVECTORNO.")
+            || squeezed.contains("OUTPUTFOREIGENVECTOR")
+        {
             let n: Option<usize> = l.split_whitespace().last().and_then(|x| x.parse().ok());
             let n = n.ok_or_else(|| {
                 ImportError::Invalid(format!(
@@ -99,7 +103,8 @@ pub fn parse_f06(text: &str) -> Result<Vec<F06Mode>, ImportError> {
             current = Some(modes.len() - 1);
         } else if let Some(ix) = current {
             let t: Vec<&str> = l.split_whitespace().collect();
-            if t.len() == 8 && t[1] == "G" {
+            // Nastran: `id G v1..v6`; MYSTRAN: `id coord-system v1..v6`
+            if t.len() == 8 && (t[1] == "G" || t[1].parse::<i64>().is_ok()) {
                 if let (Ok(id), Some(v)) = (
                     t[0].parse::<i64>(),
                     t[2..].iter().map(|x| num(x)).collect::<Option<Vec<f64>>>(),
