@@ -28,6 +28,8 @@ const USAGE: &str = "Usage:
   alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
   alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
+  alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>]   (MIL-A-8863C(AS) drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
+  alder jssg <program.toml> [--json <out.json>]   (JSSG-2006 record of the program blanks you filled, load factors and 3.2.10.3 landing attitude combinations; ALDER holds no JSSG values)
   alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
@@ -413,6 +415,169 @@ fn mil_check_cmd(args: &[String]) -> i32 {
     }
     eprintln!("note: ALDER computed none of these values. It only compares what you supply with the Navy (AS) version limits. Check the limits against your program specification.");
     i32::from(failed > 0)
+}
+
+/// `alder mil-gear`: MIL-A-8863C(AS) supplemental gear, arresting and catapult loads.
+fn mil_gear_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("mil-gear needs a contract file")
+    };
+    let mut inp = alder_core::milspec_gear::GearInput::default();
+    let mut i = 1;
+    while i < args.len() {
+        let num = |name: &str| -> f64 {
+            args.get(i + 1)
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .unwrap_or_else(|| usage_error(&format!("{name} needs a number")))
+        };
+        match args[i].as_str() {
+            "--carrier" => {
+                inp.carrier = true;
+                i += 1;
+                continue;
+            }
+            "--n-ground" => inp.n_ground = Some(num("--n-ground")),
+            "--steering-torque-nm" => inp.steering_torque_nm = Some(num("--steering-torque-nm")),
+            "--hook-n" => inp.hook_force_n = Some(num("--hook-n")),
+            "--thrust-n" => inp.thrust_n = Some(num("--thrust-n")),
+            "--holdback-deg" => inp.holdback_deg = Some(num("--holdback-deg")),
+            "--tow-n" => inp.tow_force_n = Some(num("--tow-n")),
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let r = match alder_core::milspec_gear::compute(&contract, &inp) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "MIL-A-8863C(AS) supplemental gear, arresting and catapult loads, limit (Navy version)"
+    );
+    println!("\n  case                                                leg           vertical N   drag N (aft)   side N  clause");
+    for k in &r.cases {
+        for l in &k.legs {
+            println!(
+                "  {:<52}{:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
+                k.label, l.leg, l.vertical_n, l.drag_n, l.side_n, k.clause
+            );
+        }
+    }
+    println!("\n  handling case                  point            forward N   lateral N   vertical N  clause");
+    for h in &r.handling {
+        println!(
+            "  {:<30} {:<14}{:>11.0}{:>12.0}{:>12.0}  {}  [{}]",
+            h.label, h.point, h.forward_n, h.lateral_n, h.vertical_n, h.clause, h.note
+        );
+    }
+    if !r.wheels.is_empty() {
+        println!("\n  single-wheel loads (dual-wheel units)");
+        for w in &r.wheels {
+            println!(
+                "  {:<60} {:<12}{:>12.0} N  {}",
+                w.case, w.leg, w.wheel_vertical_n, w.clause
+            );
+        }
+    }
+    for (label, v, unit) in &r.catapult {
+        println!("\n  {label}: {v:.2} {unit}");
+    }
+    for a in &r.assumptions {
+        eprintln!("note: {a}");
+    }
+    i32::from(errors > 0)
+}
+
+/// `alder jssg`: JSSG-2006 program blanks and the landing attitude combinations.
+fn jssg_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("jssg needs a program file (TOML)")
+    };
+    let json = args.iter().position(|a| a == "--json").map(|i| {
+        args.get(i + 1)
+            .cloned()
+            .unwrap_or_else(|| usage_error("--json needs an output path"))
+    });
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("Error: could not read '{path}': {e}. Check the path.");
+            return 1;
+        }
+    };
+    let spec = match alder_core::jssg::parse(&text) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    let r = alder_core::jssg::compute(&spec);
+    let errors = print_issues(&r.issues);
+    println!(
+        "JSSG-2006 program record{}",
+        if r.program.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", r.program)
+        }
+    );
+    println!("\n  clause      item                                                                                  value                         source");
+    for e in &r.entries {
+        println!(
+            "  {:<11} {:<84}{:<30}{}",
+            e.clause, e.item, e.value, e.source
+        );
+    }
+    if !r.unfilled.is_empty() {
+        println!("\n  unfilled blanks (JSSG-2006 leaves these to the program specification):");
+        for u in &r.unfilled {
+            println!("    {u}");
+        }
+    }
+    if !r.landing_points.is_empty() {
+        println!(
+            "\n  3.2.10.3 landing attitudes     roll deg   yaw deg  pitch deg  sink m/s  sink"
+        );
+        for p in &r.landing_points {
+            println!(
+                "  {:<42}{:>7.2}{:>10.2}{:>11.2}{:>10.2}  {}",
+                p.label, p.roll_deg, p.yaw_deg, p.pitch_deg, p.sink_mps, p.sink_kind
+            );
+        }
+    }
+    for a in &r.assumptions {
+        eprintln!("note: {a}");
+    }
+    if let Some(out) = json {
+        match serde_json::to_string_pretty(&r) {
+            Ok(t) => {
+                if let Err(e) = std::fs::write(&out, t) {
+                    eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+                    return 1;
+                }
+            }
+            Err(e) => {
+                eprintln!("Error: {e}");
+                return 1;
+            }
+        }
+    }
+    i32::from(errors > 0)
 }
 
 /// `alder mil-ground`: MIL-A-8863C(AS) ground maneuvering and handling loads.
@@ -2927,6 +3092,8 @@ fn main() {
         Some("spin") => std::process::exit(spin_cmd(&args[1..])),
         Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
+        Some("mil-gear") => std::process::exit(mil_gear_cmd(&args[1..])),
+        Some("jssg") => std::process::exit(jssg_cmd(&args[1..])),
         Some("mil-ground") => std::process::exit(mil_ground_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),

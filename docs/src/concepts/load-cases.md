@@ -621,6 +621,22 @@ Where the clause gives no vertical factor (3.12.1.3, 3.12.1.4, 3.12.3) ALDER use
 computed: 3.12.5 frozen ski, 3.12.6 steering (needs the maximum steering torque), 3.13.3.2 emergency hoisting, jacking at other
 points, and 3.9 to 3.11 and 3.14 (3.11.3.1 sinking speed is `alder mil-landing`).
 
+### MIL-A-8863C(AS) drift, arrested, catapult and flat-tire cases
+
+    alder mil-gear aircraft.toml --n-ground 2.0 [--hook-n 600000] [--carrier] [--thrust-n 100000 --holdback-deg 20] [--tow-n 400000]
+
+Inputs that the specification leaves to your program come from flags: `--n-ground` (the ground reaction factor of your worst
+symmetrical landing, from the drop test), `--hook-n` (upper boundary of the arresting force, MIL-STD-2066), `--steering-torque-nm`,
+`--thrust-n` with `--holdback-deg` and `--tow-n` (catapult). It lists 3.11.3.5 drift landing (half the maximum vertical load; side
+0.4 on the auxiliary gear either way; 0.8 inward on one main and 0.6 outward on the other), 3.11.3.9.2 arrested run with brakes
+(vertical 2 W, drag 0.8 of the vertical but not more than W in total), 3.11.3.9.1 side load 1.0 W when the hook force exceeds 2 W,
+3.12.6 steering, 3.14.1.1(e) 20 g on each unsprung mass, the 60/40 dual-wheel inflation and the flat-tire landing (60 %, or 45 % with
+`--carrier`) and taxiing (50 %) loads on a single wheel (legs with `wheels = 2`), and the catapult formulas
+`H = 1.65 (T + 5500 + 0.2 W)/cos(theta) + 0.06 R` and `R = 1.35 (T + 5500 + 0.2 W)/cos(theta)` (pounds in the specification;
+ALDER takes and returns newtons). Not computed: servicing variations (3.8), field roughness (3.9, 3.10.2, 3.11.3.7, 3.11.3.8),
+drop-test geometry, free-flight and taxi-in engagement, deck-reaction figures, the barricade, the frozen ski (3.12.5), hook
+dynamics, skis, tail bumpers and the occupant load factor.
+
 ### MIL-A-8863C(AS) landing sinking speed
 
     alder mil-landing --type lbt --vpa-kn 80
@@ -653,6 +669,30 @@ when you use `--mil-class`). The clauses that carry inputs, and where they go:
 
 Citing a JSSG clause in a report means "the program specification filled this clause with the value shown"; it does not
 mean ALDER checked the value against JSSG, because JSSG has none.
+
+#### `alder jssg`: record the filled blanks
+
+    alder jssg program.toml [--json record.json]
+
+The program file is plain TOML with your values (see `examples/jssg/program_SYNTHETIC.toml`, whose numbers are made up).
+`alder jssg` prints each value you gave with its clause and the source `user-supplied`, lists the blanks you left empty as
+unfilled (it never invents a value), and computes only what the clause guidance supports:
+
+- **3.2.5.10 to 3.2.5.12** jacking and hoisting weights as the operating weight plus your increment (`computed`).
+- **3.2.9.1 to 3.2.9.5** load factors. The Appendix A guidance says the normal-weight and maximum-weight `n * W`
+  products should be equal "if practical"; a gap above 5 % is a warning, not an error. A 3.2.9.5 post-failure fraction
+  gives an `estimated` load factor `1 + f (n - 1)`, which assumes loads scale with `n - 1`; the clause limits loads, so
+  check the distribution.
+- **3.2.10.3** landing touchdown attitudes. Roll, yaw, pitch (mean plus and minus) and sink speed (mean plus and minus)
+  are combined on an ellipsoid. The clause prints no combination rule, so ALDER lists the six axis extremes and the eight
+  corners at `1/sqrt(3)` of each axis, each with the mean and the design (mean plus) sink speed. That choice is an ALDER
+  assumption: use your program's combinations if it states them. Give `crosswind_mps` and `approach_mps` and ALDER also
+  shows the yaw angle `asin(Vcrosswind / Vapproach)` that the guidance says the yaw extreme should not be below (an
+  `estimated` velocity-triangle value) and warns if yours is smaller. The roll-angle guidance needs aerodynamics that
+  ALDER does not have.
+
+The exit code is 1 if an input is invalid (for example a maximum load factor below the minimum). The attitude points
+feed your own landing-gear analysis or `alder ground`; ALDER does not turn them into gear loads here.
 
 ### MIL-A-8870C(AS) and MIL-A-8866C(AS): record and check only
 

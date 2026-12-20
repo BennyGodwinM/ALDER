@@ -24,7 +24,7 @@ fn lateral() -> Contract {
 }
 
 #[test]
-fn lateral_example_gives_eight_quantities_at_b_c_d_for_every_condition() {
+fn lateral_example_gives_nine_quantities_at_b_c_d_for_every_condition() {
     let r = cached();
     assert!(r.unsteady);
     assert_eq!(r.rows.len(), 3);
@@ -92,19 +92,10 @@ fn quasi_steady_run_reports_itself_and_json_lists_every_channel() {
     assert_eq!(j["unsteady"], false);
 }
 
-/// The lateral channel name of a combined quantity (the nacelle force is `nacelle_force_y` in the lateral run).
-fn lat_name(q: &str) -> &str {
-    if q == "nacelle_force" {
-        "nacelle_force_y"
-    } else {
-        q
-    }
-}
-
 #[test]
 fn multi_axis_combines_the_separately_tuned_wing_root_increments_with_the_factor_0_85() {
     let r = gustlat::compute_multi_axis(&light(), true).unwrap();
-    // B, C and D of the one condition, wing root shear and bending and the nacelle force
+    // B, C and D of the one condition, nacelle force, wing root shear and bending
     assert_eq!(r.multi_axis.len(), 9);
     for m in &r.multi_axis {
         assert!(m.vertical > 0.0 && m.lateral > 0.0);
@@ -119,7 +110,14 @@ fn multi_axis_combines_the_separately_tuned_wing_root_increments_with_the_factor
         let ch = row
             .channels
             .iter()
-            .find(|c| c.result.name == lat_name(m.quantity))
+            .find(|c| {
+                c.result.name
+                    == if m.quantity == "nacelle_force" {
+                        "nacelle_force_y"
+                    } else {
+                        m.quantity
+                    }
+            })
             .unwrap();
         assert_eq!(ch.result.peak(), m.lateral);
     }
@@ -192,7 +190,7 @@ fn round_the_clock_is_between_the_vertical_peak_and_the_vector_sum_and_never_abo
     let c = light();
     let r = gustlat::compute_round_clock(&c, true).unwrap();
     assert!(r.rows.is_empty());
-    // B, C, D of the one condition, wing root shear and bending and the nacelle force
+    // B, C, D of the one condition, nacelle force, wing root shear and bending
     assert_eq!(r.round_clock.len(), 9);
     let v = alder_core::gust25::compute(&c).unwrap();
     let lat = cached();
@@ -207,6 +205,11 @@ fn round_the_clock_is_between_the_vertical_peak_and_the_vector_sum_and_never_abo
             "wing_root_shear" => "root_shear",
             "nacelle_force" => "nacelle_force_z",
             _ => "root_bending",
+        };
+        let lname = if m.quantity == "nacelle_force" {
+            "nacelle_force_y"
+        } else {
+            m.quantity
         };
         let tuned_v = v
             .dynamic
@@ -226,11 +229,7 @@ fn round_the_clock_is_between_the_vertical_peak_and_the_vector_sum_and_never_abo
             .rows
             .iter()
             .find(|d| d.condition == m.condition && d.label == m.label)
-            .and_then(|d| {
-                d.channels
-                    .iter()
-                    .find(|ch| ch.result.name == lat_name(m.quantity))
-            })
+            .and_then(|d| d.channels.iter().find(|ch| ch.result.name == lname))
             .map(|ch| ch.result.peak())
             .unwrap();
         assert!(

@@ -508,3 +508,35 @@ fn mil_ground_lists_maneuvering_and_handling_cases() {
         .status
         .success());
 }
+
+#[test]
+fn mil_gear_prints_catapult_loads_and_rejects_bad_numbers() {
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let o = alder()
+        .args([
+            "mil-gear",
+            ex,
+            "--n-ground",
+            "2.0",
+            "--thrust-n",
+            "100000",
+            "--holdback-deg",
+            "20",
+        ])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    for c in ["3.11.3.5", "3.11.3.9.2", "holdback tension H, 3.10.1.2.3"] {
+        assert!(out.contains(c), "{c}: {out}");
+    }
+    assert!(!alder()
+        .args(["mil-gear", ex, "--n-ground", "x"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+}
