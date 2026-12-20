@@ -710,6 +710,22 @@
             "null"
           ]
         },
+        "fuselage_ac_x_m": {
+          "description": "Streamwise position (m, x aft, same axes as the mass items) of the centre of the fuselage normal force.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fuselage_normal_force_slope_per_rad": {
+          "description": "Normal-force slope of the fuselage (and nacelles and other bodies not in the wing or tail lift) per radian of\nbody angle of attack, as `dCN/dalpha` based on the wing area. Positive. It is destabilising when its centre\nis ahead of the CG. Give it with `fuselage_ac_x_m`; absent: the fuselage adds no pitch moment.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "htail_dynamic_pressure_ratio": {
           "description": "Dynamic pressure at the horizontal tail over the free-stream value. Absent: 1.0.",
           "format": "double",
@@ -1917,5 +1933,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.21"
+  "x-schema-version": "0.22"
 }

@@ -388,9 +388,15 @@ fn pitch_tail(
         ));
         return None;
     }
-    // Neutral point of the wing and tail (the body is left out): the model needs positive static stability.
+    // Neutral point of the wing, tail and fuselage normal force: the model needs positive static stability.
     let k_t = a_t * (1.0 - e) * ht.area_m2 / (a_wing * wing.area_m2);
-    let x_np = (x_w + k_t * x_t) / (1.0 + k_t);
+    let body = match (lg.fuselage_normal_force_slope_per_rad, lg.fuselage_ac_x_m) {
+        (Some(cn), Some(x)) => Some((cn, x)),
+        _ => None,
+    };
+    let k_b = body.map_or(0.0, |(cn, _)| cn / a_wing);
+    let x_b = body.map_or(0.0, |(_, x)| x);
+    let x_np = (x_w + k_t * x_t + k_b * x_b) / (1.0 + k_t + k_b);
     if x_cg >= x_np {
         issues.push(err(
             "longitudinal",
@@ -444,6 +450,11 @@ fn pitch_tail(
         tail_sweep_le_rad: ht.sweep_le_deg.to_radians(),
         tail_a_per_rad: a_t,
         downwash_gradient: e,
+        body: body.map(|(cn, x)| gustdyn::BodyForce {
+            slope_per_rad: cn,
+            area_m2: wing.area_m2,
+            arm_m: x - x_cg,
+        }),
     })
 }
 
