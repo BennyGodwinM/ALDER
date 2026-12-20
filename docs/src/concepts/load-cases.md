@@ -661,6 +661,19 @@ case, the ratio to the static load, the strut compression and whether the tire l
 Limits: no pitch, heave or roll coupling between the legs, no bottoming stops, soil strength (CBR) not modelled, the printed
 "45 degrees to the lateral axis" is read as skew from the square crossing. The values are not a compliance method.
 
+### MIL-A-8863C(AS) supplemental cases (no airplane geometry)
+
+    alder mil-supplement [--strut-pa p --oil v --tire-pa p] [--vpa-kn 120] [--barricade-drag-n 1e6] [--bumper-landing-n N [--bumper-skid]] [--seat-g 18]
+
+Small clauses that need only numbers from your program: **3.8** the eight combinations of strut pressure and oil volume
+(each +-15 %) and tire pressure (+-20 %) around your recommended values (the test matrix for your drop-test and load runs);
+**3.11.3.3** free-flight engagement for type (a) carrier landings: the mean sinking speed, V_TD = 1.05 V_PA, V_E = V_TD - 20 kn,
+lift 1.0 W and 1.3 W (no obstruction run-over at 1.3 W) and the Table I note (c) pitching velocity
+`g/(1.69 V_TD) (L/W - 1)` (V_TD in knots, read from the page image); **3.11.3.10** barricade, the yaw moment of your drag
+component at 0, 5 and 10 ft off-centre (the straps, gear position and Figures 8/9 are not modelled); **3.14.5.1** tail bumper
+landing load (your 3.11 vertical load, drag 0.4 for a skid, side 0.2); and **3.14.6** a check of your seat load factor
+against 20. Values you supply are labelled user-supplied in the output.
+
 ### MIL-A-8863C(AS) landing sinking speed
 
     alder mil-landing --type lbt --vpa-kn 80

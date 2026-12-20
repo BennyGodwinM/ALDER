@@ -29,6 +29,7 @@ const USAGE: &str = "Usage:
   alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-field <contract.toml|.json> [--type cb|lb|lbt|stol|ski] [--max-speed-ms <v> --tire-k-npm <k> --strut-k-npm <k> [--strut-c-nspm <c>] [--stroke-time-s <s>] [--skew-deg <a>]...]   (MIL-A-8863C(AS) field roughness Figure 1, take-off and roll-out, obstructions; user-driven estimate)
+  alder mil-supplement [--strut-pa <p> --oil <v> --tire-pa <p>] [--vpa-kn <kn>] [--barricade-drag-n <N>] [--bumper-landing-n <N> [--bumper-skid]] [--seat-g <n>]   (MIL-A-8863C(AS) 3.8 servicing, 3.11.3.3 free-flight engagement, 3.11.3.10 barricade, 3.14.5.1 bumper landing, 3.14.6 occupant factor)
   alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>] [--hook-z-m <z>] [--bumper-x-m <x> --bumper-z-m <z> [--bumper-skid]] [--thrust-cold-n <N>]   (MIL-A-8863C(AS) taxi-in, tail bumper tipback, frozen ski, drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
   alder mil-spectrum --landings <n> [--kind flared|non-flared] [--vv-fps <v> --sigma-fps <s> | --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>] [--taxi-runs <n>] [--catapults <n>] [--arrestments <n>] [--touch-and-go <n>] [--gag-cycles <n>] [--transport] [--life-hours <h> --exceedance <csv> [--flight-hours <h>] [--seed <n>] [--sequence-csv <out>]] [--vh-fraction <f>] [--json <out>]   (MIL-A-8866C(AS) fatigue usage spectrum: Table I and II ground cycles, 3.7 per-event counts, exceedance table to flight-by-flight spectrum)
   alder mil-flutter <envelope.csv> [--aeroacoustic-pa <Pa> --vibro-hours <h>]   (MIL-A-8870C(AS) required flutter boundary from your VL/ML envelope: 15 % at constant Mach and at constant altitude, damping g >= 0.03; checks flutter results you add; exit 1 if any fails)
@@ -521,6 +522,98 @@ fn mil_field_cmd(args: &[String]) -> i32 {
         eprintln!("note: {a}");
     }
     i32::from(errors > 0)
+}
+
+/// `alder mil-supplement`: MIL-A-8863C(AS) 3.8, 3.11.3.3, 3.11.3.10, 3.14.5.1 and 3.14.6.
+fn mil_supplement_cmd(args: &[String]) -> i32 {
+    use alder_core::milspec_supp as m;
+    let get = |flag: &str| -> Option<f64> {
+        args.iter().position(|a| a == flag).map(|i| {
+            args.get(i + 1)
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or_else(|| usage_error(&format!("{flag} needs a positive number")))
+        })
+    };
+    let known = [
+        "--strut-pa",
+        "--oil",
+        "--tire-pa",
+        "--vpa-kn",
+        "--barricade-drag-n",
+        "--bumper-landing-n",
+        "--seat-g",
+        "--bumper-skid",
+    ];
+    if args.is_empty() {
+        usage_error("mil-supplement needs at least one case flag");
+    }
+    for a in args.iter().filter(|a| a.starts_with("--")) {
+        if !known.contains(&a.as_str()) {
+            usage_error(&format!("unknown argument '{a}'"));
+        }
+    }
+    println!("MIL-A-8863C(AS) supplemental cases (Navy version)");
+    match (get("--strut-pa"), get("--oil"), get("--tire-pa")) {
+        (Some(p), Some(o), Some(t)) => {
+            println!("\n  3.8 servicing variations (your recommended values, all 8 combinations; attainability of +15 % oil and temperature effects not checked)");
+            for s in m::servicing_matrix(p, o, t) {
+                println!(
+                    "  strut {:>12.0} Pa   oil {:>10.4}   tire {:>12.0} Pa   [{}]",
+                    s.strut_pressure_pa, s.oil_volume, s.tire_pressure_pa, s.label
+                );
+            }
+        }
+        (None, None, None) => {}
+        _ => usage_error("--strut-pa, --oil and --tire-pa go together"),
+    }
+    if let Some(v) = get("--vpa-kn") {
+        let f = m::free_flight(v);
+        println!(
+            "\n  3.11.3.3 free-flight engagement (type (a) carrier landing): mean sinking speed {:.2} ft/s (sigma {:.2}), V_TD {:.1} kn, V_E {:.1} kn",
+            f.mean_sink_fps, f.sigma_fps, f.touchdown_kn, f.engaging_kn
+        );
+        for c in &f.cases {
+            println!(
+                "  L/W {:.1}: pitching velocity {:+.4} rad/s (Table I note (c)){}",
+                c.lift_over_weight,
+                c.pitch_rate_rad_s,
+                if c.obstruction_applies {
+                    ""
+                } else {
+                    "; obstruction run-over need not apply"
+                }
+            );
+        }
+        for n in &f.notes {
+            eprintln!("note: {n}");
+        }
+    }
+    if let Some(d) = get("--barricade-drag-n") {
+        println!("\n  3.11.3.10 barricade engagement: drag {d:.0} N (user-supplied, from your detail specification) in the plane of the straps");
+        for b in m::barricade(d) {
+            println!(
+                "  offset {:+.3} m   yaw moment about the centreline axis {:+.0} N m",
+                b.offset_m, b.yaw_moment_nm
+            );
+        }
+        eprintln!("note: 3.11.3.10: gear on the deck and alternately just clear of it with struts extended, strap slipping and the directions of Figures 8 and 9 are not modelled; the yaw moment is drag times the offset only.");
+    }
+    if let Some(v) = get("--bumper-landing-n") {
+        let (n, d, s) = m::bumper_landing(v, args.iter().any(|a| a == "--bumper-skid"));
+        println!(
+            "\n  3.14.5.1 tail bumper landing: vertical {n:.0} N, drag {d:.0} N, side {s:.0} N"
+        );
+        eprintln!("note: 3.14.5.1: the vertical load is yours, from the 3.11 tail-down landing; 0.2 side load per 3.14.5, drag 0.4 only for a skid or pad. 3.14.5.2 over-rotation needs pitch dynamics and is not computed.");
+    }
+    let mut failed = false;
+    if let Some(g) = get("--seat-g") {
+        let margin = m::occupant_margin(g);
+        println!("\n  3.14.6 occupant peak vertical load factor {g:.1} (limit 20): margin {margin:.1}  {}", if margin >= 0.0 { "OK" } else { "EXCEEDS" });
+        failed = margin < 0.0;
+        eprintln!("note: 3.14.6: ALDER only compares the value you supply (from your seat/structure analysis) with 20.");
+    }
+    i32::from(failed)
 }
 
 /// `alder mil-gear`: MIL-A-8863C(AS) supplemental gear, arresting and catapult loads.
@@ -3472,6 +3565,7 @@ fn main() {
         Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-field") => std::process::exit(mil_field_cmd(&args[1..])),
+        Some("mil-supplement") => std::process::exit(mil_supplement_cmd(&args[1..])),
         Some("mil-gear") => std::process::exit(mil_gear_cmd(&args[1..])),
         Some("mil-spectrum") => std::process::exit(mil_spectrum_cmd(&args[1..])),
         Some("mil-flutter") => std::process::exit(mil_flutter_cmd(&args[1..])),

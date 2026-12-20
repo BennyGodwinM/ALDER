@@ -556,3 +556,31 @@ fn mil_field_lists_figure_1_and_needs_stiffness_for_responses() {
     assert!(t.contains("paved runway") && !t.contains("unprepared field"));
     assert!(!t.contains("ESTIMATE"));
 }
+
+#[test]
+fn mil_supplement_runs_and_checks_occupant_factor() {
+    let ok = alder()
+        .args([
+            "mil-supplement",
+            "--vpa-kn",
+            "120",
+            "--strut-pa",
+            "1e6",
+            "--oil",
+            "5",
+            "--tire-pa",
+            "1.2e6",
+            "--seat-g",
+            "18",
+        ])
+        .output()
+        .unwrap();
+    assert!(ok.status.success());
+    let t = String::from_utf8_lossy(&ok.stdout);
+    assert!(t.contains("3.11.3.3") && t.contains("3.8") && t.contains("OK"));
+    let bad = alder()
+        .args(["mil-supplement", "--seat-g", "25"])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(1));
+}
