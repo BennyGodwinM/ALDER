@@ -76,6 +76,17 @@ for (const [name, type, opts, ipad] of matrix) {
       const rows = await page.locator(".gu-card tbody tr").count();
       if (rows < 10) fail(`${name}: gust screen listed ${rows} rows, expected the flexible and rigid tables`);
     }
+    // Stop really ends a long run: start the unsteady analysis (about 15 s), prove the app still
+    // answers other requests meanwhile (the run is in its own worker), then stop it.
+    await page.check("text=Unsteady lift");
+    await page.click("#gu-run");
+    await sleep(1500);
+    const t0 = Date.now();
+    const other = await page.evaluate(async () => (await fetch("api/shell")).status);
+    if (other !== 200 || Date.now() - t0 > 4000) fail(`${name}: app did not answer during a gust run (${other} after ${Date.now() - t0} ms)`);
+    await page.click("#gu-stop");
+    await page.waitForSelector("text=Stopped. Press Run analysis to start again.", { timeout: 3000 }).catch(() => fail(`${name}: Stop did not end the run`));
+    if (await page.locator("#gu-run").isDisabled()) fail(`${name}: Run stayed disabled after Stop`);
     const lat = await page.evaluate(async () => {
       const x = await fetch("api/gust?kind=turbulence&axis=lateral&quasi_steady=1"); const j = await x.json();
       return [x.status, (j.turbulence || []).length, j.error || ""];

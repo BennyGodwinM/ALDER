@@ -3,7 +3,7 @@
 import { Runtime } from "./runtime.js";
 
 const base = new URL("./", self.location).pathname;
-const PASS = new Set(["sw.js", "runtime.js", "alder-web.wasm", "boot.html", "boot.js"]);
+const PASS = new Set(["sw.js", "runtime.js", "alder-web.wasm", "boot.html", "boot.js", "gust-worker.js"]);
 let runtime = null;
 async function rt() {
   if (!runtime) {
