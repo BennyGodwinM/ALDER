@@ -6,6 +6,9 @@ use alder_core::manifest::{ResultRecord, RunManifest};
 
 mod collect;
 
+mod mil8860;
+mod mil8863;
+mod mil8865;
 mod mil8870;
 mod mil_crack;
 mod mil_translate;
@@ -45,9 +48,18 @@ const USAGE: &str = "Usage:
   alder mil-field <contract.toml|.json> [--type cb|lb|lbt|stol|ski] [--max-speed-ms <v> --tire-k-npm <k> --strut-k-npm <k> [--strut-c-nspm <c>] [--stroke-time-s <s>] [--skew-deg <a>]...]   (MIL-A-8863C(AS) field roughness Figure 1, take-off and roll-out, obstructions; user-driven estimate)
   alder mil-supplement [--strut-pa <p> --oil <v> --tire-pa <p>] [--vpa-kn <kn>] [--barricade-drag-n <N>] [--bumper-landing-n <N> [--bumper-skid]] [--seat-g <n>]   (MIL-A-8863C(AS) 3.8 servicing, 3.11.3.3 free-flight engagement, 3.11.3.10 barricade, 3.14.5.1 bumper landing, 3.14.6 occupant factor)
   alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>] [--hook-z-m <z>] [--bumper-x-m <x> --bumper-z-m <z> [--bumper-skid]] [--thrust-cold-n <N>]   (MIL-A-8863C(AS) taxi-in, tail bumper tipback, frozen ski, drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
+  alder mil-deck --area catapult|carrier|amphibious --rated-load-n <N> --tire-pa <p> --rated-tire-pa <p> [--dual-spacing-m <b>] [--load-n [name=]<N>]...   (MIL-A-8863C(AS) allowable deck reactions, Figures 2, 3, 5, 6, 7, digitised; exit 1 if a load exceeds it)
+  alder mil-ski --length-m <X> --width-m <b> [--vertical-n <N>] [--drag-n <N>] [--side-n <N>] [--pivot-m <x>] [--treadwise-ratio 2|3]   (MIL-A-8863C(AS) 3.14.4 ski load distributions, Figures 11 and 12)
+  alder mil-barricade --drag-n <N> --sweep-deg <deg> --span-m <b> --inboard-m <y> [--straps-per-side <n>]   (MIL-A-8863C(AS) 3.11.3.10 wing leading-edge strap loads, Figure 9)
+  alder mil-drop <contract.toml|.json> --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn> [--alpha-tail-down-deg <deg> | --cl-max-pa <cl> --cl-alpha-pa <1/rad> --alpha0-pa-deg <deg>] [--three-point-deg <deg>] [--landing-kg <kg>] [--reduced-sigma]   (MIL-A-8863C(AS) 3.11.3.2 drop test conditions and energy per gear)
+  alder mil-retract [--cda-m2 <m2> --limit-speed-ms <v>] [--gear-mass-kg <kg> --n-max <n> --n-min <n> --accel-rad-s2 <a> --cg-radius-m <r> --pivot-inertia-kgm2 <I>] [--vs-ms <v> --rolling-radius-m <R> --wheel-inertia-kgm2 <I> --rate-rad-s <w> --brake-torque-nm <T> --wheels <n> --mode-hz <Hz>]   (MIL-A-8863C(AS) 3.14.1.2 retraction and 3.14.1.3 braking wheels in air, one leg)
+  alder mil-hook --inertia-kgm2 <I> --mass-kg <kg> --cg-radius-m <r> --up-deg <a> --down-deg <a> --drive-torque-nm <T> --stop-travel-deg <a> --stop-efficiency <eta> [--stop-arm-m <l>]   (MIL-A-8863C(AS) 3.14.2 arresting hook sudden extension stop load)
+  alder mil-bumper <contract.toml|.json> --cl0 <cl> --takeoff-speed-ms <v> --bumper-x-m <x> --bumper-z-m <z> [--bumper-skid] [--stroke-m <s> --efficiency <eta>] [--cm0 <cm>] [--cl-max <cl>] [--speed-step-ms <v>] [--thrust-n <N> --thrust-arm-m <d>]   (MIL-A-8863C(AS) 3.14.5.2 over-rotation on take-off, ESTIMATE, needs [pitch_control] and tricycle [gear])
   alder mil-spectrum --landings <n> [--kind flared|non-flared] [--vv-fps <v> --sigma-fps <s> | --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>] [--taxi-runs <n>] [--catapults <n>] [--arrestments <n>] [--touch-and-go <n>] [--gag-cycles <n>] [--transport] [--life-hours <h> --exceedance <csv> [--flight-hours <h>] [--seed <n>] [--sequence-csv <out>]] [--vh-fraction <f>] [--json <out>]   (MIL-A-8866C(AS) fatigue usage spectrum: Table I and II ground cycles, 3.7 per-event counts, exceedance table to flight-by-flight spectrum)
   alder mil-crack <case.toml> <spectrum.csv> [--max-lifetimes <n>] [--csv <out>]   (MIL-A-8866C(AS) 3.4 damage tolerance: Paris/Walker/Forman crack growth from your data; or --sequence <seq.csv> --stress-per-g-mpa|ksi <s> [--ground-stress-mpa|ksi <s>] instead of the spectrum; exit 1 if it does not pass)
   alder mil-translate <contract.toml|.json> --mil-class <class> [--dlc-dcl <dCL>] [--dlc-dcl-down <dCL>] [--dlc-x-m <x>] [--tvc-n <N>] [--tvc-down-n <N>] [--tvc-x-m <x>] [--ramp-s <s>]   (MIL-A-8861B(AS) 3.2.2.2 vertical translation with direct lift control or thrust vectoring, ESTIMATE)
+  alder mil-misc <input.toml> [--json <path>]   (MIL-A-8865B(AS): crash, assisted takeoff, ditching, floor, pilot, tail-to-wind, refuelling, store and drag parachute loads)
+  alder mil-general <input.toml> [--json <path>]   (MIL-A-8860B(AS): design gross weights, takeoff and landing limit speed, casting, composite and fail-safe checks)
   alder mil-flutter <envelope.csv> [--aeroacoustic-pa <Pa> --vibro-hours <h>]   (MIL-A-8870C(AS) required flutter boundary from your VL/ML envelope: 15 % at constant Mach and at constant altitude, damping g >= 0.03; checks flutter results you add; exit 1 if any fails)
   alder mil-balance --mass-kg <kg> [--mode-hz <Hz>]   (MIL-A-8870C(AS) 3.2.1.1.1.2/3 balance-weight design loads and minimum attachment frequency)
   alder mil-exposure --flight-hours <h> --catapults <n> [--jbd <n>] [--condition <name>=<h>]...   (MIL-A-8870C(AS) 3.1.2.1 vibroacoustic exposure times, scatter factor 2)
@@ -4857,9 +4869,18 @@ fn main() {
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-crack") => std::process::exit(mil_crack::run(&args[1..])),
         Some("mil-translate") => std::process::exit(mil_translate::run(&args[1..])),
+        Some("mil-misc") => std::process::exit(mil8865::run(&args[1..])),
+        Some("mil-general") => std::process::exit(mil8860::run(&args[1..])),
         Some("mil-field") => std::process::exit(mil_field_cmd(&args[1..])),
         Some("mil-supplement") => std::process::exit(mil_supplement_cmd(&args[1..])),
         Some("mil-gear") => std::process::exit(mil_gear_cmd(&args[1..])),
+        Some("mil-deck") => std::process::exit(mil8863::deck(&args[1..])),
+        Some("mil-ski") => std::process::exit(mil8863::ski(&args[1..])),
+        Some("mil-barricade") => std::process::exit(mil8863::barricade(&args[1..])),
+        Some("mil-drop") => std::process::exit(mil8863::drop_test(&args[1..])),
+        Some("mil-retract") => std::process::exit(mil8863::retract(&args[1..])),
+        Some("mil-hook") => std::process::exit(mil8863::hook(&args[1..])),
+        Some("mil-bumper") => std::process::exit(mil8863::bumper(&args[1..])),
         Some("mil-spectrum") => std::process::exit(mil_spectrum_cmd(&args[1..])),
         Some("mil-flutter") => std::process::exit(mil_flutter_cmd(&args[1..])),
         Some("mil-balance") => std::process::exit(mil_balance_cmd(&args[1..])),
