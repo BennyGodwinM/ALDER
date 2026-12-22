@@ -181,6 +181,7 @@ fn unsymmetrical_wing_aileron_torsion_tail_and_engine() {
         max_deflection_va_deg: None,
         cl_delta_per_rad: 0.1,
         cl_p: -0.4,
+        section_cm_delta_per_rad: None,
     });
     c.surfaces[0].cm_ac = Some(-0.05);
     let r = compute(&c, Some(4)).unwrap();
