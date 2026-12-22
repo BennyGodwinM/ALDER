@@ -442,6 +442,11 @@ pub(crate) fn cs_not_compared(c: &Contract, path: &str, conditions: &str) -> Opt
     })
 }
 
+/// A warning that only a CS-23 project gets.
+pub(crate) fn cs23_warning(c: &Contract, path: &str, message: &str, action: &str) -> Option<Issue> {
+    (c.aircraft.cert_basis == CertBasis::Cs23).then(|| warning(path, message, action))
+}
+
 /// Warnings that belong to a CS basis whatever is being computed.
 fn warnings(c: &Contract) -> Vec<Issue> {
     let mut out = Vec::new();

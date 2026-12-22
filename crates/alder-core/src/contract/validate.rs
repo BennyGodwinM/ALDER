@@ -1284,6 +1284,13 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
         }
         v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
         v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");
+        if p.propeller_blades.is_some_and(|n| n < 2) {
+            v.err(
+                format!("propulsion[{i}].propeller_blades"),
+                "a propeller has at least two blades",
+                "Give the number of blades, 2 or more.",
+            );
+        }
         if let Some(x) = p.prop_polar_inertia_kgm2 {
             v.pos(
                 &format!("propulsion[{i}].prop_polar_inertia_kgm2"),

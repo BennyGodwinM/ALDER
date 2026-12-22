@@ -239,6 +239,14 @@ fn compute_rules(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Iss
             }]
         },
     };
+    if c.aircraft.category == Category::GaAerobatic {
+        result.issues.extend(crate::basis::cs23_warning(
+            c,
+            "rolling",
+            "AMC 23.347(b): the snap (flick) roll distribution at VA, one wing at CL max and the other unloaded with the tail load split 1 +/- 0.5, is not computed",
+            "Add it for an aeroplane approved for flick manoeuvres.",
+        ));
+    }
     result.issues.extend(efcs);
     result.issues.extend(inertia_issues);
     result.issues.extend(crate::basis::cs_not_compared(

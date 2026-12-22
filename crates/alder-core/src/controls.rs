@@ -221,6 +221,29 @@ pub fn cs23_pilot_forces(factor: f64) -> Vec<PilotForce> {
     rows
 }
 
+/// Side-stick forces of CS 25.397(d), listed for every CS-25 aeroplane because the contract does
+/// not say which cockpit controls it has.
+fn cs25_side_stick_forces() -> Vec<PilotForce> {
+    [
+        ("side-stick pitch, handle to stops (if fitted)", 890.0),
+        ("side-stick roll, handle to stops (if fitted)", 445.0),
+        ("side-stick pitch, all other parts (if fitted)", 556.0),
+        ("side-stick roll, all other parts (if fitted)", 222.0),
+    ]
+    .into_iter()
+    .map(|(control, max_n)| PilotForce {
+        control: control.to_string(),
+        clause: "25.397(d)".to_string(),
+        max_n: Some(max_n),
+        min_n: None,
+        dual_max_n: None,
+        single_tangential_max_n: None,
+        single_tangential_min_n: None,
+        wheel_couple: false,
+    })
+    .collect()
+}
+
 /// Limit pilot forces, 23.397(b) (`part25 = false`) or 25.397(c), in newton. Wheel rows are couple
 /// forces (see [`PilotForce::wheel_couple`]); `factor` scales the Part 23 maxima.
 pub fn pilot_forces(part25: bool, factor: f64) -> Vec<PilotForce> {
@@ -343,12 +366,6 @@ fn compute_rules(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
     }
     let part = if part25 { "25" } else { "23" };
     let mut issues = Vec::new();
-    issues.extend(crate::basis::cs25_warning(
-        c,
-        "control_surfaces",
-        "CS 25.397(d) side-stick pilot forces are not computed; the forces listed are the stick, wheel and pedal ones of CS 25.397(c)",
-        "For a side-stick aeroplane apply CS 25.397(d): 890 N pitch and 445 N roll to the stops.",
-    ));
     let (appendix_a, appendix_a_note) = if part25 {
         (None, None)
     } else {
@@ -398,6 +415,10 @@ fn compute_rules(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
     } else {
         pilot_forces(part25, factor)
     };
+    let mut pilot = pilot;
+    if c.aircraft.cert_basis == crate::contract::CertBasis::Cs25 {
+        pilot.extend(cs25_side_stick_forces());
+    }
 
     // Ground gust.
     let mut ground_gust = Vec::new();
@@ -493,7 +514,21 @@ fn compute_rules(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         };
         let vertical = parent(c, cs).is_some_and(|p| p.kind == SurfaceKind::Vtail)
             || cs.kind == ControlKind::Rudder;
-        let k = if vertical { 24.0 } else { 12.0 };
+        let mut k = if vertical { 24.0 } else { 12.0 };
+        // AMC 23.393(b): high dihedral and V-tail surfaces (CS-23 only).
+        if cs23 && !vertical {
+            if let Some(nu) = parent(c, cs)
+                .map(|p| p.dihedral_deg.abs())
+                .filter(|d| *d > 10.0)
+            {
+                let t = nu.to_radians().tan();
+                k = 12.0 * (4.0 - 3.0 / (1.0 + t * t)).sqrt();
+                assumptions.push(format!(
+                    "AMC 23.393(b): {} is on a surface with {nu:.0} degrees of dihedral, K = 12 sqrt(4 - 3/(1 + tan^2 v)) = {k:.1}.",
+                    cs.name
+                ));
+            }
+        }
         hinge_parallel.push(HingeParallelLoad {
             surface: cs.name.clone(),
             clause: if part25 { "25.393(b)" } else { "23.393(b)" }.to_string(),

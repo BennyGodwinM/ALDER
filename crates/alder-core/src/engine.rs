@@ -273,6 +273,7 @@ fn compute_rules(
         part25,
         n_a,
         v_a,
+        cs23: c.aircraft.cert_basis == crate::contract::CertBasis::Cs23,
         n_aerobatic: (c.aircraft.category == Category::GaAerobatic).then_some(vn.n_pos),
         user: &c.angular_conditions,
         computed: &computed,
@@ -682,6 +683,8 @@ fn computed_rates(
 /// inertia and rpm nothing is computed and a warning says why.
 struct GyroCtx<'a> {
     part25: bool,
+    /// CS-23: AMC 23.371 applies to the propeller.
+    cs23: bool,
     n_a: f64,
     v_a: Option<f64>,
     /// Limit positive load factor of the category, for the aerobatic combined-rate row of 23.371(b).
@@ -748,6 +751,22 @@ fn gyro_cases(e: &Propulsor, gc: &GyroCtx, out: &mut Vec<GyroCase>, issues: &mut
                     format!("Add {field} to the propulsor."),
                 ));
             }
+        }
+    }
+    // AMC 23.371: 2 Ip w1 w2 for a two-bladed propeller, Ip w1 w2 for three or more.
+    let mut h = h;
+    if gc.cs23 && e.kind.drives_propeller() && e.propeller_blades.unwrap_or(2) == 2 {
+        h *= 2.0;
+        if e.propeller_blades.is_none() {
+            issues.push(issue(
+                Severity::Warning,
+                "propulsion",
+                format!(
+                    "'{}' has no propeller_blades: AMC 23.371 gyroscopic couples are doubled as for a two-bladed propeller",
+                    e.name
+                ),
+                "Give propeller_blades (contract 0.31); three or more blades halve these moments.",
+            ));
         }
     }
     let w = e.mass_kg * G0;

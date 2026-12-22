@@ -206,6 +206,11 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
                 add(case, w_to, w_to);
             }
         }
+        if c.aircraft.cert_basis == crate::contract::CertBasis::Cs25 {
+            for case in discrete_cases(&lay, cond.cg_m[0], w_to) {
+                add(case, w_to, 0.0);
+            }
+        }
         for case in ground_cases(&lay, cond, w_land, w_to, gear, &mut issues) {
             let wc = if case_at_landing_weight(&case) {
                 w_land
@@ -284,6 +289,12 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             "25.473(a)(3): the 6 fps factor is the energy estimate, not above the 10 fps factor (n = {n_takeoff:.2}); there is no drop-test value for it."
         ));
     }
+    issues.extend(crate::basis::cs25_warning(
+        c,
+        "gear",
+        "AMC 25.491: the 1.7 x static case is the static alternative to the bump analysis (5.b); engine thrust and the runway-profile analysis of para 4 are not computed",
+        "Run the runway-profile analysis, and add the thrust case where thrust raises a gear load.",
+    ));
     issues.extend(crate::basis::cs25_warning(
         c,
         "gear",
@@ -386,6 +397,38 @@ fn wheel_count(gear: &Gear, name: &str) -> u32 {
 }
 
 /// The landing conditions of 25.479-25.485 at weight `w` with inertia load factor `n` (lift = W).
+/// AMC 25.491 para 5.a and 6 (CS-25 only): the discrete load of the taxi, take-off and landing run,
+/// 1.7 x static on every leg, and on the main legs 0.9 of that with 0.2 drag and 0.2 side.
+fn discrete_cases(lay: &Layout, cgx: f64, w: f64) -> Vec<GroundCase> {
+    let (vr_share, vf_share) = lay.shares(cgx).expect("checked by the caller");
+    let nm = lay.mains.len() as f64;
+    let bump = 1.7;
+    let mut legs = mains_with(lay, bump * vr_share * w, 0.0, 0.0);
+    legs.push(leg(&lay.aux.name, bump * vf_share * w, 0.0, 0.0));
+    let mut cases = vec![GroundCase {
+        label: "discrete load, 1.7 x static, all gears down".into(),
+        clause: "AMC 25.491 5.a".into(),
+        legs,
+    }];
+    let v = 0.9 * bump * vr_share * w / nm;
+    for (tag, sgn) in [("side inboard", 1.0), ("side outboard", -1.0)] {
+        cases.push(GroundCase {
+            label: format!("main gear combined, drag and {tag}"),
+            clause: "AMC 25.491 6".into(),
+            legs: lay
+                .mains
+                .iter()
+                .map(|l| {
+                    // Inboard is towards the plane of symmetry.
+                    let inboard = -l.position_m[1].signum();
+                    leg(&l.name, v, 0.2 * v, sgn * inboard * 0.2 * v)
+                })
+                .collect(),
+        });
+    }
+    cases
+}
+
 fn landing_cases(lay: &Layout, cgx: f64, w: f64, n: f64, gear: &Gear) -> Vec<GroundCase> {
     let (vr_share, vf_share) = lay.shares(cgx).expect("checked by the caller");
     let nm = lay.mains.len() as f64;

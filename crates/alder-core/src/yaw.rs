@@ -341,10 +341,13 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
         return Err(err(
             "rudder",
             "25.353 not computed: no [rudder] data",
-            "Add [rudder] with powered = true, the damping ratio and the deflections.",
+            "Add [rudder] with the damping ratio and the deflections (14 CFR: also powered = true).",
         ));
     };
+    // 14 CFR 25.353 is for powered rudders only; CS 25.353 has no such limit.
+    let cs25 = c.aircraft.cert_basis == crate::contract::CertBasis::Cs25;
     match r.powered {
+        _ if cs25 => {}
         Some(true) => {}
         Some(false) => {
             return Err(err(
@@ -427,8 +430,13 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
             }
         }
     }
+    let source = if cs25 {
+        "CS-25 Amendment 28, read from the printed page; it applies whether or not the rudder is powered"
+    } else {
+        "Amdt 25-147, read from the eCFR text, not a printed page"
+    };
     let assumptions = vec![format!(
-        "25.353 (Amdt 25-147, read from the eCFR text, not a printed page): ULTIMATE loads, do not multiply by 1.5. Rudder deflection at 200 lb is deflection_200lb_va_deg at VMC and VA and deflection_vc_deg at VC (stop when absent); overswing sideslips of a second-order response with damping ratio {z} (overshoot {e:.3}), each reversal starting from the previous peak; steady sideslip {k} rad per rad; fin slope {a:.2} per rad; no yawing velocity; only the first input to the right is listed. Flaps and slats in en-route configurations are not modelled; the airplane inertia reaction to the fin load is yours."
+        "25.353 ({source}): ULTIMATE loads, do not multiply by 1.5. Rudder deflection at 200 lb is deflection_200lb_va_deg at VMC and VA and deflection_vc_deg at VC (stop when absent); overswing sideslips of a second-order response with damping ratio {z} (overshoot {e:.3}), each reversal starting from the previous peak; steady sideslip {k} rad per rad; fin slope {a:.2} per rad; no yawing velocity; only the first input to the right is listed. Flaps and slats in en-route configurations are not modelled; the airplane inertia reaction to the fin load is yours."
     )];
     Ok(Reversal {
         cases,

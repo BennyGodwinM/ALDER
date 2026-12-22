@@ -360,7 +360,7 @@ overswing angle is 22.5 deg. Sources: printed Part 23 pp. 227-229.
 
     alder yaw aircraft.toml [--json out.json]
 
-For `far25` with `rudder.powered = true`. **The loads are ultimate**: they are listed apart from the limit cases of
+For `far25` with `rudder.powered = true`, and for `cs25` with any rudder (CS 25.353 has no powered-surface limit). **The loads are ultimate**: they are listed apart from the limit cases of
 `alder tail`, and are not to be multiplied by 1.5. 25.353 (Amdt 25-147, 2022) is later than the 2017 printed edition
 ALDER otherwise checks against; its text was read from the eCFR XML only.
 
