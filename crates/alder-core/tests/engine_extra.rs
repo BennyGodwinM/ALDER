@@ -63,6 +63,14 @@ fn commuter_adds_the_gust_load_factor_case() {
         .find(|k| k.clause == "23.371(c), 23.341" && k.engine == "engine left")
         .unwrap();
     assert!((k.vertical_n - ng * 190.0 * G).abs() < 1e-6);
+    // The lateral gust of 23.443: fin side force / airplane weight, on the engine mass, with 1 g.
+    let lat = e
+        .cases
+        .iter()
+        .find(|k| k.clause == "23.371(c), 23.443" && k.engine == "engine left")
+        .unwrap();
+    assert!((lat.vertical_n - 190.0 * G).abs() < 1e-6);
+    assert!(lat.side_n > 0.0 && lat.side_n < 3.0 * 190.0 * G);
     assert!(!run(&c23())
         .cases
         .iter()
@@ -138,6 +146,9 @@ fn apu_gets_the_25_361_b_cases() {
         engine_failure_torque_nm: None,
         rotor_polar_inertia_kgm2: None,
         max_rotor_rpm: None,
+        limit_torque_factor: None,
+        prop_normal_force_n: None,
+        failure_loads: vec![],
     });
     let e = run(&c);
     let b1 = e

@@ -20,6 +20,8 @@ const USAGE: &str = "Usage:
   alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing box stresses and margins of safety from the critical-case loads; needs [wing_box])
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
+  alder residual <contract.toml|.json> [--json <out.json>]
+  alder truss <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
   alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
   alder gust <contract.toml|.json> [--quasi-steady] [--correlated] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
@@ -49,6 +51,7 @@ const USAGE: &str = "Usage:
   alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
+  alder water <contract.toml|.json> [--json <out.json>]   (seaplane and amphibian water loads, 23.521-23.537 / 25.521-25.537, needs [water])
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
   alder import avides <export.toml|.json> -o <contract.toml> [options]
   alder import modes <run.f06|.pch|.op2> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--mass-scale F] [--generalised-mass M (OP2, punch)] [--max-modes N] [--fmax HZ] [--damping Z]
@@ -2912,6 +2915,61 @@ fn engine_cmd(args: &[String]) -> i32 {
             );
         }
         println!("  Moments are signed (nose-up pitch rate, nose-right yaw rate positive; reversing a rate reverses its moment) when the propulsor has rotation_sense, magnitudes otherwise.");
+        for g in e
+            .gyro
+            .iter()
+            .filter(|g| g.thrust_n.is_some() || g.prop_normal_force_n.is_some())
+        {
+            let f = |x: Option<f64>| x.map_or("not given".to_string(), |x| format!("{x:.0} N"));
+            println!(
+                "  with {} {}: thrust {}, propeller normal force {}",
+                g.engine,
+                g.clause,
+                f(g.thrust_n),
+                f(g.prop_normal_force_n)
+            );
+        }
+    }
+    if !e.support.is_empty() {
+        println!(
+            "\n  Supporting structure (23.361(a), 23.363, 25.361(a)(1), 25.363(a)): inertia force and moment about the reference point, torque about x either sign"
+        );
+        println!("  engine           carried by   ref x, y m       Fy N      Fz N    Mx Nm    My Nm    Mz Nm  torque Nm  case");
+        for s in &e.support {
+            println!(
+                "  {:<16} {:<10} {:>7.2} {:>6.2} {:>9.0} {:>9.0} {:>8.0} {:>8.0} {:>8.0} {:>10.0}  {} ({})",
+                s.engine,
+                s.carried_by,
+                s.ref_m[0],
+                s.ref_m[1],
+                s.force_n[1],
+                s.force_n[2],
+                s.moment_nm[0],
+                s.moment_nm[1],
+                s.moment_nm[2],
+                s.torque_nm,
+                s.label,
+                s.clause
+            );
+        }
+    }
+    if !e.transient.is_empty() {
+        println!("\n  Engine failure transient loads, ULTIMATE, with 1 g (25.362), at the engine CG (x aft, y right, z up)");
+        println!("  engine           case                                             Fx N      Fy N      Fz N    Mx Nm    My Nm    Mz Nm  clause");
+        for t in &e.transient {
+            println!(
+                "  {:<16} {:<45}{:>10.0}{:>10.0}{:>10.0}{:>9.0}{:>9.0}{:>9.0}  {}",
+                t.engine,
+                t.name,
+                t.force_n[0],
+                t.force_n[1],
+                t.force_n[2],
+                t.moment_nm[0],
+                t.moment_nm[1],
+                t.moment_nm[2],
+                t.clause
+            );
+        }
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::engine::to_json(&e)) {
@@ -2981,17 +3039,194 @@ fn ground_cmd(args: &[String]) -> i32 {
         "Ground loads, limit: W = {:.0} N, descent {:.2} m/s ({part}), n inertia {:.2} ({}), {k_text}",
         g.weight_n, g.descent_velocity_ms, g.n_inertia, g.n_inertia_basis
     );
-    println!("\n  case                                          leg           vertical N   drag N (aft)   side N  clause");
+    println!("\n  case                                           leg           vertical N   drag N (aft)   side N  clause");
     for k in &g.cases {
         for l in &k.legs {
             println!(
-                "  {:<46}{:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
+                "  {:<46} {:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
                 k.label, l.leg, l.vertical_n, l.drag_n, l.side_n, k.clause
             );
         }
     }
+    println!("\n  balance about the CG (23.471, 25.471): x aft, y right, z up; load factors are external loads over weight; positive angular acceleration is right wing up, nose up, nose left\n  {:<60} {:>11} {:>11} {:>11} {:>6} {:>6} {:>6} {:>8} {:>8} {:>8}", "case", "Mx N m", "My N m", "Mz N m", "nx", "ny", "nz", "ax", "ay", "az rad/s2");
+    for (k, b) in g.cases.iter().zip(&g.balance) {
+        let (n, a) = (b.load_factor, b.angular_accel_rad_s2);
+        println!(
+            "  {:<60} {:>11.0} {:>11.0} {:>11.0} {:>6.2} {:>6.2} {:>6.2} {:>8.2} {:>8.2} {:>8.2}",
+            k.label,
+            b.moment_nm[0],
+            b.moment_nm[1],
+            b.moment_nm[2],
+            n[0],
+            n[1],
+            n[2],
+            a[0],
+            a[1],
+            a[2]
+        );
+        for (leg, t) in &b.leg_torques_nm {
+            println!(
+                "  {:<60} torque on {leg}: {t:.0} N m about the vertical",
+                ""
+            );
+        }
+    }
+    if !g.tie_down.is_empty() {
+        println!(
+            "\n  tie-down in a 65 knot wind, 23.415(c)\n  {:<20} {:<52} {:>6} {:>14} {:>14} {:>7}",
+            "surface", "position", "K", "hinge N m", "system N m", "pieces"
+        );
+        for t in &g.tie_down {
+            println!(
+                "  {:<20} {:<52} {:>6.2} {:>14.1} {:>14.1} {:>7}",
+                t.surface, t.position, t.k, t.hinge_moment_nm, t.system_moment_nm, t.pieces
+            );
+        }
+    }
+    println!("\n  assumptions:");
+    for a in &g.assumptions {
+        println!("  - {a}");
+    }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::ground::to_json(&g)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+fn water_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("water needs a contract file")
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let r = match alder_core::water::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "Water loads, 14 CFR Part {} (limit; ultimate = limit x 1.5)",
+        r.part
+    );
+    println!(
+        "Design landing mass {:.0} kg, take-off {:.0} kg, VS0 {:.2} m/s, pitch radius of gyration {:.3} m, wing lift {:.3} W ({}.525(d))",
+        r.design_landing_mass_kg,
+        r.takeoff_mass_kg,
+        r.vs0_eas_ms,
+        r.pitch_radius_m,
+        r.lift_fraction,
+        r.part
+    );
+    println!("\nHull or main float landing, {0}.527 and {0}.529 (up = perpendicular to the keel; M nose up about the CG; side loads inboard)", r.part);
+    println!("  condition                     case                                         n_w     x m       up N     side N      M N m  clause");
+    for l in &r.landing {
+        println!(
+            "  {:<30}{:<42}{:>6.3} {:>7.3} {:>10.0} {:>10.0} {:>10.0}  {}",
+            l.condition, l.label, l.n_w, l.x_m, l.up_n, l.side_n, l.pitch_moment_nm, l.clause
+        );
+        if let (Some(a), Some(fx), Some(fz)) = (l.keel_angle_deg, l.fx_aft_n, l.fz_up_n) {
+            println!("      keel angle {a:.2} deg: aft {fx:.0} N, up {fz:.0} N");
+        }
+        if let Some([y, z]) = l.side_point_yz_m {
+            println!("      side load at y {y:.3} m from the hull centreline, z {z:.3} m");
+        }
+        if let Some(f) = l.reduced_up_n {
+            println!("      carry-through and seaplane structure only, K1 x 0.8: up {f:.0} N ({}.527(c))", r.part);
+        }
+    }
+    let t = &r.takeoff;
+    println!(
+        "\nTake-off, {}: wing lift zero, downward inertia load factor n = {:.3} at {:.0} kg (VS1 {:.2} m/s, dead rise {:.1} deg)",
+        t.clause, t.n, t.mass_kg, t.vs1_eas_ms, t.deadrise_deg
+    );
+    println!("\nBottom pressures, {}.533, kPa (keel to chine; unsymmetrical distributed = this on one side, half on the other)", r.part);
+    println!("  body               x m     K2   beta  beta_k     keel  flare start    chine  distributed");
+    for p in &r.pressures {
+        let flare = p
+            .flare_start_pa
+            .map_or("-".to_string(), |v| format!("{:.1}", v / 1000.0));
+        println!(
+            "  {:<16}{:>6.3} {:>6.3} {:>6.1} {:>7.1} {:>8.1} {:>12} {:>8.1} {:>12.1}",
+            p.body,
+            p.x_m,
+            p.k2,
+            p.deadrise_deg,
+            p.keel_deadrise_deg,
+            p.keel_pa / 1000.0,
+            flare,
+            p.chine_pa / 1000.0,
+            p.distributed_pa / 1000.0
+        );
+    }
+    if let Some(f) = &r.aux_float {
+        println!(
+            "\nAuxiliary float at y = {:.3} m (each of the pair), {}.535: ry {:.3}, beta_s {:.1} deg, L {:.0} N (formula {:.0} N, three displacements {:.0} N)",
+            f.y_m, r.part, f.ry, f.beta_s_deg, f.load_n, f.formula_load_n, f.limit_load_n
+        );
+        println!(
+            "  case                              x m       up N     side N      aft N  clause"
+        );
+        for k in &f.cases {
+            println!(
+                "  {:<30}{:>7.3} {:>10.0} {:>10.0} {:>10.0}  {}",
+                k.label, k.x_m, k.up_n, k.side_n, k.aft_n, k.clause
+            );
+        }
+        println!(
+            "  {}.535(d) as printed would give a side load of {:.0} N",
+            r.part, f.printed_d_side_n
+        );
+    }
+    for s in &r.seawing {
+        println!(
+            "\nSeawing {} ({}.537, test data: {}): force {:?} N at {:?} m",
+            s.name, r.part, s.source, s.force_n, s.point_m
+        );
+    }
+    println!("\nNot computed:");
+    for n in &r.not_computed {
+        println!("  {n}");
+    }
+    println!("Assumptions:");
+    for a in &r.assumptions {
+        println!("  {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::water::to_json(&r)) {
             eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
@@ -3129,7 +3364,7 @@ fn controls_cmd(args: &[String]) -> i32 {
             "\nGround gust hinge moments of one piece, {}.415 (system = 1.25 x hinge moment{})",
             r.part,
             if r.part == "25" {
-                ", dynamic = a further 1.6 (25.415(e))"
+                ", dynamic = a further 1.6 or your gust_dynamic_factor (25.415(e))"
             } else {
                 ""
             }
@@ -3202,7 +3437,8 @@ fn controls_cmd(args: &[String]) -> i32 {
             );
         }
     }
-    println!("\nNot modelled:");
+    print_flight_controls(&r);
+    println!("\nNot computed or not modelled:");
     for n in &r.not_modelled {
         println!("  - {n}");
     }
@@ -3217,6 +3453,148 @@ fn controls_cmd(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+/// Flight-condition loads, control systems, tabs and secondary controls of `alder controls`.
+fn print_flight_controls(r: &alder_core::controls::ControlLoads) {
+    let f = &r.flight;
+    let p = r.part;
+    let opt = |x: Option<f64>, d: usize| x.map_or("-".to_string(), |v| format!("{v:.d$}"));
+    for w in r.pilot_forces.iter().filter(|w| w.wheel_couple) {
+        println!(
+            "Aileron critical parts: also a single tangential force of 1.25 x the couple force, maximum {} N, minimum {} N ({p}.397)",
+            opt(w.single_tangential_max_n, 0),
+            opt(w.single_tangential_min_n, 0)
+        );
+    }
+    if !f.aileron_deflections.is_empty() {
+        println!("\nAileron deflections in unsymmetrical flight (each aileron)");
+        println!("  speed  V m/s  delta deg  roll rate deg/s  clause");
+        for d in &f.aileron_deflections {
+            println!(
+                "  {:<5} {:>6.1} {:>10.2} {:>16.1}  {}",
+                d.speed,
+                d.v_eas_ms,
+                d.delta_deg,
+                d.roll_rate_rad_s.to_degrees(),
+                d.clause
+            );
+        }
+    }
+    if !f.cases.is_empty() {
+        println!("\nFlight-condition hinge moments and normal forces of one piece, {p}.391");
+        println!("  surface      V m/s  alpha  delta   hinge N m  force N  condition");
+        for k in &f.cases {
+            println!(
+                "  {:<11} {:>6.1} {:>6.1} {:>6.1} {:>11.1} {:>8}  {} (x{}) [{}]",
+                k.surface,
+                k.v_eas_ms,
+                k.alpha_deg,
+                k.delta_deg,
+                k.hinge_moment_nm,
+                opt(k.normal_force_n, 0),
+                k.condition,
+                k.pieces,
+                k.clause
+            );
+            if let Some(l) = &k.limited {
+                println!(
+                    "               pilot-limited: delta {:.1} deg, tab {:.1} deg, hinge {:.1} N m, force {} N",
+                    l.delta_deg,
+                    l.tab_deg,
+                    l.hinge_moment_nm,
+                    opt(l.normal_force_n, 0)
+                );
+            }
+            if let Some(n) = &k.limit_note {
+                println!("               note: {n}");
+            }
+        }
+    }
+    for s in &f.systems {
+        println!("\nControl system '{}' ({:?}), {}", s.name, s.kind, s.clause);
+        println!(
+            "  computed hinge moment {} N m{}",
+            opt(s.computed_nm, 1),
+            s.condition
+                .as_ref()
+                .map_or(String::new(), |c| format!(" ({c})"))
+        );
+        println!(
+            "  factor {:.2}; minimum-force floor {} N m; cap {} N m",
+            s.factor,
+            opt(s.floor_nm, 1),
+            opt(s.cap_nm, 1)
+        );
+        println!(
+            "  limit load {} N m ({}); pilot force {} N; horn force {} N",
+            opt(s.design_nm, 1),
+            s.governed_by,
+            opt(s.pilot_force_n, 0),
+            opt(s.horn_force_n, 0)
+        );
+        if let Some(d) = &s.dual {
+            println!(
+                "  dual controls: opposed {:.0} N each; same direction {:.0} N each, {:.1} N m at the surfaces",
+                d.opposed_each_n, d.same_direction_each_n, d.same_direction_moment_nm
+            );
+        }
+        if let Some(g) = &s.ground {
+            println!(
+                "  ground gust (25.415(e)-(g), {}): 1.25 H {:.1} N m x dynamic {:.2}{}; surfaces to {} {:.1} N m; stops to flight deck {} N m",
+                if g.gust_lock { "gust lock" } else { "no gust lock" },
+                g.static_nm,
+                g.dynamic_factor,
+                g.stop_impact_factor
+                    .map_or(String::new(), |x| format!(" x stop impact {x:.2}")),
+                if g.gust_lock { "locks" } else { "stops" },
+                g.surface_side_nm,
+                opt(g.cockpit_side_nm, 1)
+            );
+        }
+    }
+    if !f.tabs.is_empty() {
+        println!("\nTab loads of one piece, {p}.409");
+        println!("  tab          V m/s  deg   force N  hinge N m  condition");
+        for t in &f.tabs {
+            println!(
+                "  {:<11} {:>6.1} {:>4.1} {:>9.0} {:>10}  {} (x{}, {:?})",
+                t.tab,
+                t.v_eas_ms,
+                t.tab_deg,
+                t.normal_force_n,
+                opt(t.hinge_moment_nm, 1),
+                t.condition,
+                t.pieces,
+                t.function
+            );
+        }
+    }
+    if !f.secondary.is_empty() {
+        println!("\nSecondary controls, {p}.405");
+        for x in &f.secondary {
+            println!(
+                "  {:<16} force {} N  torque {} N m  ({})",
+                x.name,
+                opt(x.force_n, 0),
+                opt(x.torque_nm, 2),
+                x.basis
+            );
+        }
+    }
+    if !f.special.is_empty() {
+        println!("\nSpecial devices from test data, {p}.459");
+        for d in &f.special {
+            println!(
+                "  {:<16} force {:.0} N  hinge {} N m  {} (source: {})",
+                d.name,
+                d.force_n,
+                opt(d.hinge_moment_nm, 1),
+                d.condition,
+                d.source
+            );
+        }
     }
 }
 
@@ -3314,6 +3692,7 @@ fn fuselage_cmd(args: &[String]) -> i32 {
             );
         }
     }
+    print_cabin(&f.cabin);
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::fuselage::to_json(&f)) {
             eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
@@ -3326,6 +3705,229 @@ fn fuselage_cmd(args: &[String]) -> i32 {
     } else {
         0
     }
+}
+
+/// The pressure combinations and airplane-level emergency-landing cases of `alder fuselage`.
+fn print_cabin(c: &alder_core::cabin::CabinLoads) {
+    if !c.combined.is_empty() {
+        println!("\n  Flight loads with pressure 0 to relief setting (23.365(a), (b) / 25.365(a), (b)), limit");
+        println!("     x m   |shear| N  bending max Nm  bending min Nm  lateral Nm    axial N  hoop max N/m  hoop min N/m");
+        for p in &c.combined {
+            println!(
+                "  {:>6.2}{:>12.0}{:>16.0}{:>16.0}{:>12.0}{:>11.0}{:>14.0}{:>14.0}",
+                p.x_m,
+                p.shear_n,
+                p.bending_max_nm,
+                p.bending_min_nm,
+                p.lateral_bending_nm,
+                p.axial_max_n,
+                p.hoop_max_n_per_m,
+                p.hoop_min_n_per_m
+            );
+        }
+    }
+    if let Some(p) = c
+        .landing
+        .iter()
+        .max_by(|a, b| a.axial_n.total_cmp(&b.axial_n))
+    {
+        println!(
+            "\n  Landing pressure to combine with the ground cases (23.365(c) / 25.365(c)): axial {:.0} N, hoop {:.0} N/m at x = {:.2} m",
+            p.axial_n, p.hoop_n_per_m, p.x_m
+        );
+    }
+    for p in &c.partitions {
+        println!(
+            "  {} {}: {:.0} N at {:.0} Pa ({}), {}",
+            p.clause,
+            p.name,
+            p.force_n,
+            p.delta_p_pa,
+            if p.given {
+                "your venting analysis"
+            } else {
+                "no venting relief"
+            },
+            if p.ultimate { "ultimate" } else { "limit" }
+        );
+    }
+    if !c.crash_cases.is_empty() {
+        println!("\n  Emergency landing, airplane conditions (23.561(c)-(e)), ultimate");
+        for k in &c.crash_cases {
+            println!(
+                "  {:<14} {:<12} longitudinal {:>9.0} N  normal {:>9.0} N  {}",
+                k.clause, k.condition, k.longitudinal_n, k.normal_n, k.label
+            );
+        }
+    }
+    if c.stall_speed_factor > 1.0 {
+        println!(
+            "  23.562(d)(1): the 23.561(b) factors above include x {:.3}",
+            c.stall_speed_factor
+        );
+    }
+}
+
+/// `alder truss <contract>`: rear lift truss reversed-flow loads (23.369).
+fn truss_cmd(args: &[String]) -> i32 {
+    let (contract, json_out) = match contract_and_json("truss", args) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let t = match alder_core::truss::compute(&contract) {
+        Ok(t) => t,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&t.issues);
+    println!("Rear lift truss, reversed airflow (23.369), limit, air load only");
+    println!(
+        "  W/S {:.2} lb/ft2, V = {:.1} kt ({:.1} m/s), q = {:.0} Pa, CL = -0.8",
+        t.wing_loading_lb_ft2, t.v_kt, t.v_eas_ms, t.q_pa
+    );
+    println!(
+        "  total {:.0} N; one wing root: shear {:.0} N, bending {:.0} N m, torsion {:.0} N m",
+        t.total_n, t.root_shear_n, t.root_bending_nm, t.root_torsion_nm
+    );
+    if let Some(s) = &t.strut {
+        println!(
+            "  strut: rear spar share {:.3}, vertical {:.0} N, axial {:.0} N (tension positive) at {:.1} deg",
+            s.rear_spar_share, s.vertical_n, s.axial_n, s.angle_deg
+        );
+    }
+    for a in &t.assumptions {
+        println!("  note: {a}");
+    }
+    write_json(json_out, || alder_core::truss::to_json(&t))
+}
+
+/// `alder residual <contract>`: residual-strength load sets (23.571-23.573, 25.571) and 25.302 factors.
+fn residual_cmd(args: &[String]) -> i32 {
+    let (contract, json_out) = match contract_and_json("residual", args) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let t = alder_core::tail::compute(&contract, &vn, &w).ok();
+    let r = match alder_core::residual::compute(&contract, &w, t.as_ref()) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&r.issues);
+    println!(
+        "Residual-strength load sets (loads only; the strength showing is your analysis or test)"
+    );
+    let mut last = "";
+    for k in &r.rows {
+        if k.clause != last {
+            println!("\n  {}: {}", k.clause, k.description);
+            last = &k.clause;
+        }
+        println!(
+            "    {:<26} x{:<5.3} max {:>12.0}  {:<28} min {:>12.0}  {}",
+            k.quantity, k.factor, k.max, k.max_case, k.min, k.min_case
+        );
+    }
+    if !r.pressure.is_empty() {
+        println!("\n  Pressure loads");
+        for p in &r.pressure {
+            println!(
+                "    {:<26} x = {:>6.2} m  axial {:>10.0} N  hoop {:>9.0} N/m  {}",
+                p.clause, p.x_m, p.axial_n, p.hoop_n_per_m, p.description
+            );
+        }
+    }
+    if !r.failures.is_empty() {
+        println!("\n  System failure conditions (25.302)");
+        for f in &r.failures {
+            let n = |x: Option<f64>| x.map_or("-".to_string(), |x| format!("{x:.3}"));
+            println!(
+                "    {:<28} {}FS occurrence {}  Qj {}  FS continuation {}",
+                f.condition,
+                if f.applies {
+                    ""
+                } else {
+                    "not required (extremely improbable); "
+                },
+                n(f.fs_occurrence),
+                f.qj.map_or("-".to_string(), |q| format!("{q:.2e}")),
+                n(f.fs_continuation)
+            );
+        }
+        for l in &r.failure_loads {
+            println!(
+                "    {:<28} {:<12} {:<20} limit {:>12.0}  x{:.3} ultimate {:>12.0}  residual {:>12.0} {}",
+                l.condition, l.phase, l.name, l.limit, l.factor_of_safety, l.ultimate, l.residual, l.unit
+            );
+        }
+    }
+    println!();
+    for a in &r.assumptions {
+        println!("  note: {a}");
+    }
+    write_json(json_out, || alder_core::residual::to_json(&r))
+}
+
+/// The `<contract> [--json <out>]` arguments, with the contract loaded and validated.
+fn contract_and_json(
+    name: &str,
+    args: &[String],
+) -> Result<(alder_core::contract::Contract, Option<String>), i32> {
+    let Some(path) = args.first() else {
+        usage_error(&format!("{name} needs a contract file"))
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = load_contract(path).map_err(|e| {
+        eprintln!("Error: {e}");
+        1
+    })?;
+    if print_issues(&validate(&contract)) > 0 {
+        return Err(1);
+    }
+    Ok((contract, json_out))
+}
+
+fn write_json(out: Option<String>, json: impl Fn() -> String) -> i32 {
+    if let Some(out) = out {
+        if let Err(e) = std::fs::write(&out, json()) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    0
 }
 
 /// `alder box <contract>`: preliminary wing box section stresses and margins of safety.
@@ -3661,6 +4263,7 @@ fn main() {
         Some("roll") => std::process::exit(roll_cmd(&args[1..])),
         Some("engine") => std::process::exit(engine_cmd(&args[1..])),
         Some("ground") => std::process::exit(ground_cmd(&args[1..])),
+        Some("water") => std::process::exit(water_cmd(&args[1..])),
         Some("pitch") => std::process::exit(pitch_cmd(&args[1..])),
         Some("oei") => std::process::exit(oei_cmd(&args[1..])),
         Some("spin") => std::process::exit(spin_cmd(&args[1..])),
@@ -3684,6 +4287,8 @@ fn main() {
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("controls") => std::process::exit(controls_cmd(&args[1..])),
         Some("fuselage") => std::process::exit(fuselage_cmd(&args[1..])),
+        Some("residual") => std::process::exit(residual_cmd(&args[1..])),
+        Some("truss") => std::process::exit(truss_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("box") => std::process::exit(box_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),

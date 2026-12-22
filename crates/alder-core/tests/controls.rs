@@ -221,6 +221,9 @@ fn single() -> Contract {
         count: 2,
         mass_kg: None,
         cn: None,
+        hinge: None,
+        conditions: Vec::new(),
+        tab: None,
     });
     c
 }
@@ -281,10 +284,15 @@ fn elevator_loads_follow_the_parabolic_and_figure_a7_distributions() {
     let ws = 2000.0 * 9.80665 / 17.0 / PSF;
     assert!((a.ws_psf - ws).abs() < 1e-9);
     let x = 3.8 * ws;
-    let w = (4.8 + 0.534 * x) * PSF; // Pa
+    let w = (4.8 + 0.534 * x) * PSF * speed_factor(x); // Pa
     let (s, cf, e) = (0.55, 0.30, 0.30);
     let rows: Vec<_> = a.cases.iter().filter(|k| k.surface == "elevator").collect();
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.iter().filter(|k| !k.unsymmetrical).count(), 3);
+    // Table 2, horizontal tail b): 65 percent on the other side.
+    let un: Vec<_> = rows.iter().filter(|k| k.unsymmetrical).collect();
+    assert_eq!(un.len(), 3);
+    assert!(un[0].case.contains("65 percent"));
+    assert!((un[0].force_n - 0.65 * w * s).abs() < 1e-6);
     let par = rows.iter().find(|k| k.case.contains("parabolic")).unwrap();
     assert!((par.force_n - w * s).abs() < 1e-6);
     assert!((par.hinge_moment_nm.unwrap() - w * s * cf / 4.0).abs() < 1e-6);
@@ -331,12 +339,24 @@ fn rudder_aileron_flap_use_the_right_curves_and_acrobatic_adds_the_unsymmetrical
     let a = r.appendix_a.as_ref().unwrap();
     let x = 3.8 * a.ws_psf;
     let rud = a.cases.iter().find(|k| k.surface == "rudder").unwrap();
-    assert!((rud.w_bar_pa - 0.534 * x * PSF).abs() < 1e-6); // x > 47: linear branch
+    let f = speed_factor(x);
+    assert!((rud.w_bar_pa - 0.534 * x * PSF * f).abs() < 1e-6); // x > 47: linear branch
     let ail = a.cases.iter().find(|k| k.surface == "aileron").unwrap();
-    assert!((ail.force_n - 0.466 * x * PSF * 0.55).abs() < 1e-6);
-    assert!(ail.hinge_moment_nm.is_none());
-    let flap = a.cases.iter().find(|k| k.surface == "flap").unwrap();
-    assert!((flap.force_n - 0.64 * x * PSF * 1.2).abs() < 1e-6);
+    let wa = 0.466 * x * PSF * f;
+    assert!((ail.force_n - wa * 0.55).abs() < 1e-6);
+    // Table 2 (C): triangle aft of the hinge line, w S cf / 6.
+    assert!((ail.hinge_moment_nm.unwrap() - wa * 0.55 * 0.25 / 6.0).abs() < 1e-6);
+    // Table 2 (D): 2w to w, so 1.5 w S and (2/3) w S cf; down load a quarter. No VF: factor 1.
+    let wf = 0.64 * x * PSF;
+    let flap: Vec<_> = a.cases.iter().filter(|k| k.surface == "flap").collect();
+    assert!((flap[0].force_n - 1.5 * wf * 1.2).abs() < 1e-6);
+    assert!((flap[0].hinge_moment_nm.unwrap() - 2.0 / 3.0 * wf * 1.2 * 0.3).abs() < 1e-6);
+    assert!((flap[1].force_n - 0.25 * flap[0].force_n).abs() < 1e-9);
+    assert!(compute(&c)
+        .unwrap()
+        .issues
+        .iter()
+        .any(|i| i.path == "speeds.vf_eas_ms"));
     // Utility category: n1 = 4.4.
     c.aircraft.category = Category::GaUtility;
     assert_eq!(compute(&c).unwrap().appendix_a.unwrap().n1, 4.4);
@@ -355,4 +375,41 @@ fn rudder_aileron_flap_use_the_right_curves_and_acrobatic_adds_the_unsymmetrical
         .find(|k| k.surface == "elevator" && k.case.contains("parabolic"))
         .unwrap();
     assert!((un.force_n - 0.5 * par.force_n).abs() < 1e-9);
+}
+
+/// Table 2 note for the example speeds (VA 69, VC 90 m/s): the higher of the VA and VC ratios.
+fn speed_factor(x: f64) -> f64 {
+    let kt = 1852.0 / 3600.0;
+    let va_min = 15.0 * x.sqrt() * kt;
+    let vc_min = 17.0 * x.sqrt() * kt;
+    (69.0 / va_min)
+        .powi(2)
+        .max((90.0 / vc_min).powi(2))
+        .max(1.0)
+}
+
+#[test]
+fn table_2_note_scales_the_loadings_by_the_speed_ratio_squared() {
+    let mut c = single();
+    // W/S = 24.10 psf, n1 W/S = 91.57: VC min = 17 sqrt = 162.7 kt = 83.69 m/s, VA min 73.84 m/s.
+    // VC = 90 is selected: factor (90/83.69)^2 = 1.1565.
+    let a = compute(&c).unwrap().appendix_a.unwrap();
+    assert!((a.vc_min_ms - 83.69).abs() < 0.01, "{}", a.vc_min_ms);
+    assert!((a.va_min_ms - 73.84).abs() < 0.01);
+    assert!((a.speed_factor - 1.1565).abs() < 5e-4, "{}", a.speed_factor);
+    assert_eq!(a.flap_speed_factor, 1.0);
+    // VF min = 11 sqrt(91.57) = 105.3 kt = 54.15 m/s; VF = 60 gives (60/54.15)^2 = 1.228.
+    c.speeds.vf_eas_ms = Some(60.0);
+    let b = compute(&c).unwrap().appendix_a.unwrap();
+    assert!((b.flap_speed_factor - 1.228).abs() < 1e-3);
+    // The 0.9 VH relief lowers VC min to 0.9 x 85 = 76.5 m/s: factor (90/76.5)^2.
+    c.speeds.vh_eas_ms = Some(85.0);
+    let b = compute(&c).unwrap().appendix_a.unwrap();
+    assert!((b.speed_factor - (90.0f64 / 76.5).powi(2)).abs() < 1e-12);
+    // Minimum speeds selected: no reduction below 1.
+    c.speeds.vh_eas_ms = None;
+    c.speeds.vc_eas_ms = 80.0;
+    c.speeds.va_eas_ms = Some(70.0);
+    let b = compute(&c).unwrap().appendix_a.unwrap();
+    assert_eq!(b.speed_factor, 1.0);
 }

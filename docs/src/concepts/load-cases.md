@@ -18,6 +18,7 @@ marked as governing; these are the critical cases that the wing-root loads are c
 | Envelope shape: A, D, G, F, E | 23.333(b) |
 | Gust 50 ft/s at VC, 25 ft/s at VD, 66 ft/s at VB (commuter); reduced above 20,000 ft | 23.333(c) |
 | Gust load factor `n = 1 + Kg Ude V a / (498 W/S)`, `Kg = 0.88 mu/(5.3 + mu)` | 23.341(c) |
+| Gusts at the critical altitude: sea level, every 1,000 ft (with the 20,000 ft break), the design and the maximum operating altitude | 23.321(b)(1), 23.333(c)(1) |
 | Minimum VC, VD, VA, VB checks | 23.335 |
 
 The equations were checked against the printed pages of 14 CFR Part 23 as in force through
@@ -322,9 +323,9 @@ and carry a warning; they are not a 25.341 result.
 | Checked manoeuvre at VA, VC, VD: nose-up n = 1.0, angular acceleration `+39 nm/V (nm - 1.5)`; nose-down n = nm, `-39 nm/V (nm - 1.5)` (V in knots); total = balancing load plus `Iyy x acceleration / arm` | 23.423(b) |
 | Sudden pitch control at VA, nose-up and nose-down, as a time history (see below); needs `[pitch_control]` | 23.423(a) |
 | Flaps fully extended at VF: balancing at n = 1 and 2.0, and gusts of 25 ft/s on the 1 g balancing load; needs `vf_eas_ms` and `aero.cm_ac_flaps` | 23.421(b), 23.425(a)(2), (c), 23.345(a) |
-| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s) | 23.425(a), (d) |
+| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d) |
 | Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
-| Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio | 23.443(a), (c) |
+| Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude | 23.443(a), (c) |
 
 Tail lift-curve slopes (Helmbold), the wing downwash factor and the pitch and yaw inertias (from the
 mass items, point masses unless an item gives its own inertia) are estimates and are flagged. The rudder and yaw
@@ -365,20 +366,49 @@ control. Not computed: stick pushers and other system inputs (25.331(c)(2)(iv)),
 `alder ground <contract> [--n-inertia n]` needs a `[gear]` section (kind and one `[[gear.legs]]` entry per
 leg: name, position, stroke; see `examples/light_twin_gear_far23.toml`) and gives limit loads per leg.
 
+Every loading condition of the mass items is run (23.321(b)(2), 23.473(a)). For each case the full-load
+set is listed, and the set of another condition is added, with `, condition <name>` in its label, when it
+raises a leg load above the sets already listed. A condition whose CG is outside the wheelbase is skipped
+with a warning. The cases need a nose or tail wheel arrangement (23.477): `gear.kind = "retractable"` is
+read from the leg positions (and says so); bicycle, skid and no gear are refused as not computed.
+
 | Item | Clause |
 | --- | --- |
 | Descent velocity `4.4 (W/S)^(1/4)` ft/s, between 7 and 10 | 23.473(d) |
 | Wing lift up to 2/3 W; ground reaction factor `n - L/W`; inertia factor at least 2.67, reaction factor at least 2.0 | 23.473(e), (g) |
-| Level, nose-wheel-clear and tail-down landing: vertical `n W`, fore-aft `K n W` (K 0.25 to 0.33 with weight), shares by wheelbase | 23.479, 23.481, Appendix C |
+| Design landing weight `aircraft.max_landing_mass_kg` for the level, tail-down and one-wheel landings (a warning below 95 % of the maximum, or the maximum less 25 % of the fuel); everything else at the condition mass | 23.473(a)-(c) |
+| Level, nose-wheel-clear and tail-down landing: vertical `(n - L) W`, fore-aft `K n W` (K 0.25 to 0.33 with weight). With inclined reactions on three wheels the shares are `a'/d'` and `b'/d'`, arms measured normal to the reactions | 23.479, 23.481, Appendix C |
 | One-wheel landing | 23.483 |
-| Side load: 1.33 vertical, 0.83 W side (0.5 W inboard on one side, 0.33 W outboard on the other) | 23.485 |
-| Braked roll: 1.33 vertical, drag 0.8 x vertical | 23.493 |
-| Nose wheel: vertical 2.25 x static, aft drag 0.8, forward 0.4, side 0.7 | 23.499(a)-(c) |
+| Side load: 1.33 vertical, 0.83 W side (0.5 W inboard on one side, 0.33 W outboard on the other), both senses | 23.485 |
+| Braked roll: 1.33 vertical, drag 0.8 x vertical on the main wheels; nose-wheel airplanes with three wheels down (in pitch equilibrium) and with the nose wheel just clear; drag not above `max_brake_torque_nm / axle_height_m` | 23.493 |
+| Tail wheel: tail-down reaction up and aft at 45 degrees; side load equal to the static load, swivelled 90 degrees (`swivel_trail_m`) and trailing (`tail_wheel_lock`); tail bumper with the designer's load (`[gear.tail_bumper]`) | 23.497 |
+| Nose wheel: vertical 2.25 x static, aft drag 0.8, forward 0.4, side 0.7 (both senses) | 23.499(a)-(c) |
+| Steering torque: 1.33 x `steering_torque_nm` (not above `steering_torque_limit_nm`) with 1.33 x static; or `pedal_steering_ratio_m` x the 23.397(b) maximum rudder force (200 lb, raised with weight) | 23.499(d), (e) |
+| Skiplane (`gear.skiplane`): 0.036 W side force near the tail, one main ski frozen; factor of safety 1 | 23.505 |
+| Jacking: 1.35 x static alone and with 0.4 x static aft, forward and to each side, on the gear and on `[[gear.jack_points]]` | 23.507 |
+| Towing: 0.225 W at each main gear (loads 1-4), 0.3 W and 0.15 W at the nose or tail wheel (loads 5-12), and at `[[gear.tow_points]]` | 23.509 |
+| Pivoting about each main gear, n = 1, friction 0.8 | 23.511(a) |
+| Dual wheels (`wheels = 2`) 60/40; a deflated tire with 60 % of the landing loads, and 60 % drag and side with 100 % vertical of the side and braked-roll loads | 23.511(b), (c) |
+| Tied down in a 65 knot wind: control surface, system (x 1.25) and gust lock hinge moments `K c S q` for `[[control_surfaces]]` | 23.415(c) |
+
+**Balance (23.471).** Each case gives the application points, the moment of the loads about the CG, the
+load factors (external loads over weight) and the angular accelerations (moment over the inertia of that
+condition: `[directional]` and `[longitudinal]` values when given, else the mass items; products of
+inertia neglected). Conditions on a single wheel or point list only that load. Axle loads (landings,
+23.497(a), 23.499(a)-(b)) act at `axle_height_m` above the ground contact point when it is given.
+
+**ALDER's readings.** 23.511(a) prints only n = 1 and friction 0.8, so the force split is that used for
+25.503. For 23.509(c) the reaction at the loaded wheel equals the applied horizontal load up to its
+vertical reaction and airplane inertia takes the rest. Jacks on the airframe share the weight as on equally
+stiff jacks (exact for three). The all-wheel braked roll has an unbraked nose wheel.
+
+**Not computed.** Loads at the tie-down points (they need wind force coefficients and the tie-down
+geometry), Appendix D spin-up and spring-back, 23.479(d) tip-tank dynamics and the distribution of the
+loads along the wing and fuselage. Steering, skiplane, tail bumper and airframe jack point cases are
+reported as not computed when their data is absent.
 
 The limit inertia load factor comes from a drop test (23.723). Without one, ALDER uses an energy
-estimate (assumed efficiency 0.7 and the main leg stroke), flags it, and `--n-inertia` replaces it. Tail wheel
-loads (23.497), steering, Appendix D spin-up and spring-back, tip-tank dynamics and unbalanced moments
-are not modelled; the design landing weight is taken as the full-load mass.
+estimate (assumed efficiency 0.7 and the main leg stroke), flags it, and `--n-inertia` replaces it.
 
 ## Engine mount loads (14 CFR Part 23)
 
@@ -395,18 +425,26 @@ For Part 25 (`cert_basis = "far25"`) `alder engine` gives the torque cases of 25
 | Engine failure or bird strike, ULTIMATE, engine mount and pylon | 25.362(a), (b)(1) | `engine_failure_torque_nm` x 1.0 | 1 g |
 | Engine failure or bird strike, ULTIMATE, adjacent supporting airframe | 25.362(a), (b)(2) | `engine_failure_torque_nm` x 1.25 | 1 g |
 
-The 1 Jan 2017 printed text has no engine paragraphs (b) and (c) in 25.361: (b) is the auxiliary power unit (see below). The contract holds one maximum accelerating torque, used for the takeoff and the maximum continuous case (conservative if they differ). The sudden-stop, maximum accelerating and engine failure torques are manufacturer data that no formula gives; a case whose datum is missing is skipped with a warning, and `alder validate` warns too. 25.362 asks for the most critical transient dynamic loads from dynamic analysis; only their torque is carried, the 1 g flight load is applied unfactored (ALDER's reading of "combines 1g flight loads with" the ultimate transient), and the other transient force components are not modelled. 25.371 (printed p. 434) requires gyroscopic loads from the conditions of 25.331, 25.341, 25.349, 25.351, 25.473, 25.479 and 25.481 at the maximum rotating speed, with the 25.331(c)(1) pitch manoeuvre carried to point A2 of 25.333(b); it prints no angular velocity. ALDER gives H = (propeller `prop_polar_inertia_kgm2` x `max_continuous_rpm` + `rotor_polar_inertia_kgm2` x `max_rotor_rpm`) x 2 pi / 60 and the yawing moment H q for a steady pull-up rate q = g (n - 1) / VA at point A (A2 coincides with A because ALDER takes VA = VS1 sqrt(n1)); that rate is an estimate and is flagged. For the yaw, roll, gust and landing conditions multiply H by the rates from your manoeuvre simulation. The 25.363(a) side load is the larger of 1.33, one third of the condition A factor and the lateral factor of the 25.351 yaw conditions (see below).
+The 1 Jan 2017 printed text has no engine paragraphs (b) and (c) in 25.361: (b) is the auxiliary power unit (see below). The contract holds one maximum accelerating torque, used for the takeoff and the maximum continuous case (conservative if they differ). The sudden-stop, maximum accelerating and engine failure torques are manufacturer data that no formula gives; a case whose datum is missing is skipped with a warning, and `alder validate` warns too. 25.362 asks for the most critical transient dynamic loads from dynamic analysis. Give all six components in `failure_loads` (contract 0.27; `engine_failure_torque_nm` remains for a torque-only value): each is combined with the 1 g engine weight and the whole condition is multiplied by 1.0 on mounts and pylons and 1.25 on adjacent airframe (25.362(b)). 25.371 (printed p. 434) requires gyroscopic loads from the conditions of 25.331, 25.341, 25.349, 25.351, 25.473, 25.479 and 25.481 at the maximum rotating speed, with the 25.331(c)(1) pitch manoeuvre carried to point A2 of 25.333(b); it prints no angular velocity. ALDER gives H = (propeller `prop_polar_inertia_kgm2` x `max_continuous_rpm` + `rotor_polar_inertia_kgm2` x `max_rotor_rpm`) x 2 pi / 60 and the yawing moment H q for a steady pull-up rate q = g (n - 1) / VA at point A (A2 coincides with A because ALDER takes VA = VS1 sqrt(n1)); that rate is an estimate and is flagged. For the yaw, roll, gust and landing conditions multiply H by the rates from your manoeuvre simulation. The 25.363(a) side load is the larger of 1.33, one third of the condition A factor and the lateral factor of the 25.351 yaw conditions (see below).
 
 | Item | Clause |
 | --- | --- |
 | Takeoff torque with 75 % of the flight condition A limit loads; maximum continuous torque with 100 % | 23.361(a)(1), (2) |
-| Turboprop: takeoff torque times 1.6 (propeller control malfunction) with 1 g loads | 23.361(a)(3) |
+| Turboprop: limit torque (mean x 1.25) times 1.6 (propeller control malfunction), so 2.0 x mean torque, with 1 g loads | 23.361(a)(3), (c)(1) |
+| Turbine engines: sudden engine stoppage torque (`sudden_stop_torque_nm`) and maximum acceleration torque (`max_accelerating_torque_nm`), torque alone (no flight load is printed) | 23.361(b) |
 | Limit torque = mean torque times 1.25 (turboprop), 1.33 (five or more cylinders) or 2, 3, 4 (four, three, two cylinders) | 23.361(c) |
 | Side load factor, the larger of 1.33 and one third of the condition A load factor | 23.363 |
 
 Mean torque is `power_w / angular speed` from `power_w` and `rpm`; the contract has one power rating, used
 for both torque cases (conservative). A piston engine needs `--cylinders`; without it ALDER assumes four and warns.
-Turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled.
+Electric motors: 23.361(c) prints no factor, so the (a)(1), (2) torque cases need the designer's `limit_torque_factor` (contract 0.27) with
+`power_w` and `rpm`; without it they are not computed and a warning says so. Turbofans and turbojets have no printed (a) factor either:
+only their (b) cases are computed. Engine failure (23.367) is not computed by `alder engine`.
+
+**Supporting structure** (23.361(a), 23.363, 25.361(a)(1), 25.363(a): the structure that carries the mount takes the same loads).
+`alder engine` lists, per case, the engine inertia force, its moment about the wing elastic axis at the engine span station (engines off the
+centreline inside the semi-span) or about the fuselage axis at CG height, and the torque about x (either sign; an increment of wing bending or
+fuselage torsion). The engine inertia is already in the wing and fuselage cases when the engine is also a mass item.
 
 ### Gyroscopic loads (23.371)
 
@@ -425,7 +463,7 @@ electric propulsor (contract 0.7), `alder engine` prints a gyroscopic table: the
 are not in the regulation; 23.441(a) lets the yaw velocity be zero. The (a)(2) row is the one stated by the clause and is larger.
 `rotation_sense` (seen from behind) fixes the sign: for a clockwise propeller a nose-up pitch rate loads the mount with a nose-right yawing moment, and
 reversing a rate reverses its moment. Without it the moments are printed as magnitudes. Not modelled, and listed as a warning: the propeller
-aerodynamic loads and the maximum continuous thrust of 23.371(a); 23.371(b) and (c) are covered as described under Part 25 additions below. Part 25 (25.371) is described above. `alder validate` warns when a Part 23 propeller engine lacks any of the three fields.
+the propeller aerodynamic moments of 23.371(a); thrust (`thrust_n`, taken as maximum continuous) and the propeller normal force (`prop_normal_force_n`, contract 0.27) are listed with each Part 23 gyroscopic condition when given. 23.371(b) and (c) are covered as described under Part 25 additions below. Part 25 (25.371) is described above. `alder validate` warns when a Part 23 propeller engine lacks any of the three fields.
 
 ### Part 25 additions: APU, yaw side load, designer angular rates
 
@@ -435,7 +473,7 @@ aerodynamic loads and the maximum continuous thrust of 23.371(a); 23.371(b) and 
 
 **Angular conditions (25.371, 23.371).** 25.371 asks for gyroscopic loads from the conditions of 25.331, 25.341, 25.349, 25.351, 25.473, 25.479 and 25.481 but prints no angular velocities, so ALDER cannot invent them. Add `[[angular_conditions]]` (contract 0.12) with the clause, the peak pitch and yaw rates in rad/s and the load factor from your manoeuvre simulation; `alder engine` then gives `H x rate` for every rotating engine, labelled "(designer's rates)". A steady roll about the propeller or rotor axis gives no gyroscopic moment (the angular velocity is parallel to H); only the pitch and yaw rates matter, and the angular acceleration of an outboard engine in the 25.349(a) roll is not modelled.
 
-**Part 23 categories.** Aerobatic (23.371(b)): the (a)(2) rates are paired with the limit positive load factor of the category, flagged as an estimate because the rule asks for the load factors expected at the designer's combined maximum yaw and pitch velocities; give the real values in `[[angular_conditions]]`. Commuter (23.371(c), printed p. 223): the engine mount must also meet the gust conditions of 23.341; ALDER gives the vertical inertia at the largest positive gust load factor of the V-n diagram (no gust rotation rates).
+**Part 23 categories.** Aerobatic (23.371(b)): the (a)(2) rates are paired with the limit positive load factor of the category, flagged as an estimate because the rule asks for the load factors expected at the designer's combined maximum yaw and pitch velocities; give the real values in `[[angular_conditions]]`. Commuter (23.371(c), printed p. 223): the engine mount must also meet the gust conditions of 23.341; ALDER gives the vertical inertia at the largest positive and negative gust load factors of the V-n diagram and, as a conservative reading, the lateral inertia of the 23.443 fin gust (fin side force divided by airplane weight, with 1 g; fuselage side force and yaw acceleration not included). No gust rotation rates.
 
 ## Source checks
 
@@ -476,17 +514,64 @@ printed pages of the 1 Jan 2017 edition (Part 23 printed pp. 223-225, Part 25 pp
   elevator signs follow the (+) and (-) marks of the Part 23 table, which Part 25 prints as +-0.75 for both rows. Flaps and tabs have no K and
   are skipped with a warning.
 - **System limit load:** 1.25 x the computed hinge moment (23.395(a), 25.395(a), 25.415(d)). For Part 25 the load with the further 1.6 factor of
-  25.415(e) (flexible control system, no rational analysis) is listed beside it; ALDER does not decide for you whether it applies.
+  25.415(e) (flexible control system) is listed beside it, or your `gust_dynamic_factor`; ALDER does not decide for you whether it applies.
 - **Inertia loads parallel to the hinge line (23.393, 25.393):** `K W` with K = 24 for vertical and 12 for horizontal surfaces and W the weight of
   one movable piece ("in the absence of more rational data").
 - **Limit pilot forces (23.397(b), 25.397(c)):** the maximum and minimum force table. Part 23 maxima are scaled with design weight (footnote 1: linearly from 1.0 at 5,000 lb to
   1.18 at 12,500 lb, and to 1.35 at 19,000 lb for commuter category airplanes). Wheel rows are couple forces: the torque is the force times the wheel
   diameter D. The dual-control opposition force is at most 0.75 of the maximum (23.399(a), 25.399(a)).
 
-Not modelled, and listed by the command: the hinge moments of the flight conditions of 23.391 and 25.391 (no printed formula; they need the
-designer's hinge-moment derivatives and the surface angle and deflection in each condition), the pilot-effort limit on the surface load, trim
-tab effects (23.407, 25.407), tab loads (23.409, 25.409), secondary controls (23.405, 25.405), the tie-down condition of 23.415(c) and the
-flexibility, stop and impact loads of 25.415(e)-(g).
+- **Aileron single tangential force (23.397(b) footnote 3, 25.397(c) footnote 1):** 1.25 x the couple force, listed with the wheel row.
+
+### Flight-condition loads, control systems and tabs
+
+The regulations print no hinge-moment coefficients, so these loads come from your data (contract 0.23). Anything without data is listed
+under "Not computed".
+
+**Surface loads (23.391, 25.391).** With `[control_surfaces.hinge]`, for one piece, `H = (ch0 + ch_alpha a + ch_delta d) q S c` and, with
+`cn_alpha_per_rad` and `cn_delta_per_rad`, `N = (cn0 + cn_alpha a + cn_delta d) q S`. `S` and `c` are the area and mean chord aft of the
+hinge; deflection and hinge moment are positive trailing edge down; `a` is positive when it loads the surface the same way as `d`. Each
+`[[control_surfaces.conditions]]` entry gives a speed, angle of attack and deflection from your own manoeuvre, gust and yaw analysis;
+entries of one control with the same name act together. ALDER does not generate elevator or rudder conditions itself.
+
+**Ailerons (23.455, 25.349(a)).** With `[aileron]` the deflections are listed: the stop (or `max_deflection_va_deg`) at VA, the same roll rate
+at VC and one third of it at VD (`d_C = d_A VA / VC`, `d_D = d_A VA / (3 VD)`). With hinge data ALDER also computes each aileron at those
+deflections at `n = 0` and `2/3 n1`, and the neutral aileron at every V-n point (largest and smallest kept). The angle of attack there is
+`n W / (q S CL_alpha)`: no wing twist, zero-lift angle or roll-damping angle.
+
+**Pilot-effort limit (23.397(a), 25.397(b)).** With `[[control_systems]]` (`gearing_m` = total surface hinge moment per newton of pilot force),
+surface loads need not exceed what the maximum pilot force, or a stronger autopilot or power actuator, produces. ALDER reduces the deflection
+until the hinge moments of the pieces together equal that, and prints both. For Part 25 with `reliable_hinge_data = true` the aileron and
+elevator limit uses two-thirds of the maximum force. If the angle of attack alone exceeds the limit, the unlimited load is kept and said so.
+
+**Trim tabs (23.407, 25.407).** Only for pilot-limited loads: with `[control_surfaces.hinge.trim_tab]` the tab is set to its largest
+deflection on the side that helps the pilot, so the surface can go further.
+
+**System loads (23.395, 25.395).** 1.25 x the largest computed hinge moment (Part 23 may give `hinge_moment_factor` down to 1.0 for accurate
+flight-test data), not more than the pilot or devices can produce and not less than the minimum pilot forces. The horn force is that moment
+over `horn_arm_m`. Appendix A hinge moments feed the same calculation (A23.13(a)). Magnitudes of all pieces are added, the two ailerons
+included.
+
+**Dual controls (23.399, 25.399).** Each pilot takes 0.75 of the pilot force of the system load: in opposition (not below the minimum force)
+and in the same direction (1.5 times that force in total at the surfaces).
+
+**Secondary controls (23.405, 25.405).** Part 25: `((1 + R)/3) x 50` lb, 50 to 150 lb, for a crank, wheel or lever (ALDER reads `R` in inches;
+the table does not state the unit), 133 in-lb for a twist control, your value for push-pull. Part 23 prints no values: give `force_n` or
+`torque_nm`.
+
+**Tabs (23.409, 25.409).** A control surface of kind `tab` with `[control_surfaces.tab]`: `N = (|cn0| + |cn_delta| d) q S`. A trim tab takes its
+largest deflection at VD (or your `v_eas_ms`); balance and servo tabs follow the primary surface's deflection times `deflection_ratio`
+(a servo tab follows the pilot-limited deflection), plus `trim_offset_deg`.
+
+**Special devices (23.459, 25.459).** `[[special_devices]]` records loads from your test data with their source; ALDER computes nothing for them.
+
+**Ground gust on the system (25.415(e)-(g)).** With a control system: 1.25 x the largest ground gust hinge moment of the pieces together, times
+the dynamic factor (1.6, or `gust_dynamic_factor` of 1.2 to 1.6 from a rational analysis) and your `stop_impact_factor`. That is the load from
+the surfaces to the locks (with `gust_lock`) or stops; from the stops to the flight deck it need not exceed one pilot at the maximum force, or
+0.75 of it each with dual controls.
+
+Not modelled in `alder controls`: the tie-down condition of 23.415(c) (its hinge moments are in `alder ground`), the split between pilot and autopilot acting in opposition (23.395(a)(1)), the reduced
+minimum forces of footnote 2 to 23.397(b), and any computation of stop impact.
 
 ### Part 23 Appendix A surface loadings
 
@@ -500,16 +585,28 @@ normal, 4.4 utility, 6.0 acrobatic) and `n1 W/S` in lb/ft2 it takes the average 
 | Horizontal tail (up and down) | `4.8 + 0.534 n1 W/S` (Figure A5) |
 | Vertical tail | `3.66 sqrt(n1 W/S)` below 47, `0.534 n1 W/S` above (Figure A5) |
 | Aileron | `0.466 n1 W/S` (Figure A6) |
-| Flap | `0.64 n1 W/S (Cn / 1.6)` (Figure A6) |
+| Flap (up; down is 0.25 x up) | `0.64 n1 W/S (Cn / 1.6)` (Figure A6) |
 | Tab | `0.78 n1 W/S (Cn / 0.80)` (Figure A6) |
 
 The 12 lb/ft2 floor is read from the graphs (digitised). `Cn` is the `cn` of the control surface (a flap falls back to `aero.cn_flap`); without it the
 value the figure is drawn for is used. For an elevator or rudder the chord ratio `E` is the mean chord aft of the hinge over the mean chord (area over span) of the
 parent surface, and ALDER lists the parabolic loading of A23.11(c)(1)(v) (three times `w` at the control leading edge, load `w S`, centre of pressure
 a quarter of the control chord aft of the hinge) and the Figure A7 distribution with the centre of pressure at 0 and at 0.5 of the chord
-(A23.11(c)(1)(iii)): `P2 = 2 w (3 d' + E - 1)` at the control leading edge, giving a load `P2 S / 2` and a hinge moment `P2 S c / 6` per piece. In the
-acrobatic category the 50 percent other-side elevator load of A23.11(c)(2) is added. Aileron, flap and tab loads are given as `w S`; their hinge moments need
-Table 2 of the appendix, which A23.11 cites but the 2017 edition does not print, so ALDER does not compute them. When the airplane does not meet A23.1 the
+(A23.11(c)(1)(iii)): `P2 = 2 w (3 d' + E - 1)` at the control leading edge, giving a load `P2 S / 2` and a hinge moment `P2 S c / 6` per piece. For the
+horizontal tail the unsymmetrical loading is added: 65 percent on the other side (Table 2), 50 percent in the acrobatic category (A23.11(c)(2)).
+
+Table 2 is printed on p. 344 as a graphic. It gives the chordwise shapes used for the other surfaces:
+
+- **Aileron:** `w` up to the hinge line, then tapering to zero at the trailing edge. ALDER gives the load `w S` and the hinge moment `w S c / 6`
+  (no credit for balance area ahead of the hinge).
+- **Flap and tab:** `2w` at the leading edge and `w` at the trailing edge: load `1.5 w S`, hinge moment `2/3 w S c`. The table heading calls `w`
+  the average loading, but the printed ordinates average `1.5 w`; ALDER applies the ordinates (the larger load).
+
+**Table 2 note.** The loadings are for the minimum design speeds of Figure A3 (knots, lb/ft2): `VA = 15 sqrt(n1 W/S)` (need not exceed VC),
+`VC = 17 sqrt(n1 W/S)` (need not exceed 0.9 VH, taken only with `speeds.vh_eas_ms`), `VF = 11 sqrt(n1 W/S)`. Tail, aileron and tab loadings are
+multiplied by the higher of `(VA/VA_min)^2` and `(VC/VC_min)^2`, flap loadings by `(VF/VF_min)^2`, never by less than 1.
+
+When the airplane does not meet A23.1 the
 command says which criterion fails and skips this section. The criteria ALDER cannot check (tail volume coefficient, wing nearer the CG than the tail,
 symmetrical tail airfoils, unconventional arrangements) are named in the output.
 
@@ -561,10 +658,30 @@ manoeuvres above are included.
 `alder ground` with `cert_basis = "far25"` applies 25.473-25.499 from the printed pages: the vertical ground reaction is
 `n - 1` times the weight (lift = W, 25.473(b)) with `n` from a flagged energy estimate or `--n-inertia` (the 25.723 drop test);
 level and tail-down landings carry an aft drag of 25 % of the vertical, the drift landing 75 % vertical with 40 % drag and 25 %
-side, braked roll 1.2 W with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
-f = 2.0 and mu = 0.8. The full-load mass stands in for the design landing weight (conservative). Rebound (25.487(b), printed p. 440) is 20 g on each
+side, braked roll 1.2 W (design landing weight) and 1.0 W (ramp weight) with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
+f = 2.0 and mu = 0.8. 
+**Weights and conditions (25.471(b), 25.473(a)).** Every loading condition of the mass items is run; the full-load set of each
+case is listed and another condition's set is added (`, condition <name>`) when it raises a leg load. The design landing weight is
+`aircraft.max_landing_mass_kg` (or the condition mass when lighter): 10 ft/s landings and the 1.2 braked roll use it. The condition
+mass is the take-off and ramp weight: the 6 ft/s landing cases of 25.473(a)(3) (`, 6 fps at take-off weight`, with an energy-estimate
+load factor never above the 10 ft/s one) and the ground handling cases use it. Without the landing mass the condition mass serves
+as both and the 6 ft/s case is covered by the 10 ft/s case.
+
+**Where the loads act (25.479(d)(3), 25.481(a)(3)).** Give `gear.legs[].axle_height_m` (contract 0.25), the axle height above the
+ground contact point, and the landing loads act at the axle; without it they act at the contact point, with a warning. Braking, side
+load and ground handling loads act at the ground. The result gives the moment of each case about the CG.
+
+**Arrangement and equilibrium (25.477, 25.481(b), 25.493, 25.495).** Cases are computed for nose and tail wheel arrangements only
+(`retractable` is read from the leg positions; bicycle, skid and no gear are refused). A tail-wheel airplane also gets the tail-down
+case with the tail wheel reaction up and aft at 45 degrees, taken as the same vertical component plus an equal aft component
+(ALDER's reading; the text gives no magnitude). The all-wheel braked roll is in pitch equilibrium with the braking drag at the
+ground (Appendix A Figure 6, unbraked nose wheel): `V_main = n W A / (A + B + 0.8 E)`, with `A`, `B` the horizontal distances of
+the CG from the nose wheel and main axles line and `E` its height. Turning (Figure 7) moves `0.5 W E / track` from the inner to the
+outer main wheel, and both turn directions are listed.
+
+Rebound (25.487(b), printed p. 440) is 20 g on each
 leg's unsprung weight (`gear.legs[].unsprung_mass_kg`, schema 0.4); it is skipped with a warning when none is given. Reversed braking (25.507(a): 0.55 of the static vertical, forward, on braked wheels) and
-towing (25.509: F_TOW from the ramp weight, main gear loads 1-4 and auxiliary gear loads 5-9 and 12; the full-load mass stands in for the ramp weight) are
+towing (25.509: F_TOW from the ramp weight, main gear loads 1-4 and auxiliary gear loads 5-9 and 12; the condition mass is the ramp weight) are
 included (printed pp. 442-443). Pivoting (25.503, Appendix A Figure 8, printed p. 569) is included as ALDER's reading of the figure, which shows static reactions and the inertia torque but no force table: every sliding wheel carries 0.8 of its static vertical perpendicular to the line to the pivot, and the pivot unit balances the horizontal sum. Where a leg has `wheels` of two or more, the deflated-tire cases of 25.511(d) (landing: 60 % of the unit load for one deflated tire, 50 % for two on units of four or more wheels, 100 % vertical in the side-load condition) and 25.511(f) (towing 60 % and 50 %) are added (printed pp. 443-444). Braked roll with deflated tires (25.511(e)(2)-(3), printed p. 444) is added for the same units: the vertical factor is 60 % or 50 % of 1.2 but not below 1 g (so 1.0), and the drag on each inflated tire is not less than in the symmetrical distribution (ALDER's reading: unit drag times inflated wheels over wheels). Jacking by the landing gear (25.519(b)(1), printed p. 444, not 25.489) gives each leg, acting singly, 1.33 times its static reaction alone and with a horizontal load of 0.33 times the static reaction aft, forward and lateral; intermediate directions, jacking by other structure (25.519(b)(2)) and tie-down (25.519(c)) are not computed.
 
 Read from the printed pages but with no value to compute: 25.489 (design ramp weight, no wing lift, static struts and tires, which the cases above already use), 25.491 (loads not less than those over the roughest ground expected) and spin-up and springback, which are named only in 25.473(c)(2) as elements of the analysis method. Wheel-to-wheel distribution (25.511(b)) needs tire stiffness and tolerances that the contract does not carry; `ground25::unequal_wheel_loads` gives the (b)(2) split for a two-wheel rigid axle as a library function (a linear-spring reading, not printed text). The 25.511(e)(1) taxiing factors are not modelled.
@@ -579,7 +696,7 @@ from the wing and tail loads. It reports, per case, shear and bending by station
   pitching moment), the balancing tail load, and the inertia of every mass item the wing does not carry. The force and moment
   closure is reported (about 0 % when the wing, tail and mass positions agree); the diagram is stepped because items are point masses.
 * **Pressure, 23.365(d)**: axial force (ellipse area) and hoop line load at 1.33 times the relief valve setting
-  (`fuselage.delta_p_pa`), read from the printed page. Combination with flight loads (23.365(a)) is left to the stress analysis.
+  (`fuselage.delta_p_pa`), read from the printed page. The combinations with other loads are below.
 * **Emergency landing, 23.561(b)**: ultimate forces on crew and passengers (3.0 g up, 9.0 g forward, 1.5 g side) and on
   baggage, payload and equipment (3.0, 18.0, 4.5 g), by item, plus a forward axial-force diagram. Which items sit in the
   cabin is decided by mass group; check the list.
@@ -591,11 +708,11 @@ Part 25 gets the flight cases and the lateral cases from the preliminary vertica
 
 * **Pressure, 25.365(d)**: the same axial force and hoop load at 1.33 times the relief valve setting, or 1.67 above
   45,000 ft. The contract has no maximum operating altitude, so ALDER uses the design cruise altitude and says so.
-  The sudden-release opening Ho = P As (25.365(e)(2), P = As/6240 + 0.024, at most 20 ft2) is reported; the
-  decompression case itself is not modelled.
+  The sudden-release opening Ho = P As (25.365(e)(2), P = As/6240 + 0.024, at most 20 ft2) is reported.
 * **Emergency landing, 25.561(b)(3) and (c)(2)**: ultimate inertia forces on occupants and cabin items by item: 3.0 g up,
-  9.0 g forward, 6.0 g down, 1.5 g rearward, 3.0 g sideways (4.0 g on seats, applied to occupant items). The 1.33
-  factor for frequently removed items and the dynamic conditions of 25.562 are not modelled.
+  9.0 g forward, 6.0 g down, 1.5 g rearward, 3.0 g sideways (4.0 g on seats, applied to occupant items). Fuselage-mounted
+  engines and APUs (centreline, or named in `emergency_landing.fuselage_engines`) take the same loads, and items named in
+  `emergency_landing.frequently_removed` carry 1.33 on their local attachments. The dynamic conditions of 25.562 are tests.
 
 The 25.351 yaw manoeuvre (printed pages 431-432) is computed by `alder tail` when the contract has a `[rudder]`
 section (schema 0.3): the stop deflection, optionally the deflection the 300 lb (VA) and 200 lb (VC, VD) pilot force
@@ -604,6 +721,49 @@ dutch-roll damping ratio. It gives the fin load for (a) sudden rudder displaceme
 (c) static equilibrium sideslip and (d) rudder returned to neutral, both directions, at VA, VC and VD, and
 `alder fuselage` reacts each with the airplane inertia. These are the designer's rudder and sideslip values, not ALDER's
 estimates; without `[rudder]` the report says the manoeuvre was not computed.
+
+### Pressure combinations and emergency-landing cases (contract 0.28)
+
+`alder fuselage` also gives (23.365 printed p. 222, 25.365 pp. 433-434, 23.561 p. 238, 23.562 pp. 239-240):
+
+| Case | Clause | Needs |
+| --- | --- | --- |
+| Flight-load shear and bending at each station with 0 to the relief differential, hoop range with external pressure | 23.365(a), (b) / 25.365(a), (b) | `cabin_pressure.external` (zero, with a warning, if absent) |
+| Landing differential to superpose on the ground cases | 23.365(c) / 25.365(c) | `cabin_pressure.landing_delta_p_pa` |
+| Force on each floor, bulkhead or partition after a sudden release, with 1 g; ultimate for Part 25 (25.365(f)) | 23.365(e) / 25.365(e), (g) | `cabin_pressure.partitions` |
+| 6 g down on occupants | 23.561(b)(2)(iv) | `emergency_landing.exits_23_807_d4` |
+| Wheels-up landing: 3 g down, friction 0.5 | 23.561(c) | retractable gear |
+| Turnover (9 g forward, 1 g vertical) and inverted airplane (3 g, friction 0.5) | 23.561(d) | `turnover_contact_m`; without it the inverted case is applied |
+| Engine aft of the cabin: 18 g forward plus takeoff thrust | 23.561(e)(1) | `engines_aft_of_cabin`, `thrust_n` |
+| 23.561(b) factors times (VS0 / 61 kt)^2, VS0 at most 79 kt; acrobatic upward at most 5 g | 23.562(d)(1) | `vs0_eas_ms`, `complies_23_67_a1` |
+
+ALDER has no venting model: a partition without `delta_p_pa` takes the whole relief differential plus the peak suction, an
+upper bound. It does not build fuselage shear and bending for the landing cases, and it does not do the stress combination.
+
+### Residual strength and system failures: `alder residual`
+
+Loads only; showing that the damaged structure carries them is the analysis or test. Wing root shear, bending and torsion
+and the tail loads are envelopes of the `alder loads` and `alder tail` cases; pressure loads are axial and hoop loads by station.
+
+* **Part 23** (printed pp. 240-242): the fail-safe set of 23.571(b) and 23.572(a)(2) (cases at or below VC; shear and bending
+  x 0.75 x 1.15, torsion, tail and pressure x 1.15; 1.15 is dropped with `damage_tolerance.failure_dynamics_considered`), and
+  the damage-tolerance set of 23.573(a)(3), (b) (limit flight loads as ultimate; operating differential with external pressure,
+  and 1.1 x operating differential with 1 g external pressure).
+* **Part 25** (pp. 450-451): 25.571(b)(1)-(5): flight loads up to VC as ultimate, operating differential with external pressure,
+  and 1.15 x (operating differential with 1 g external pressure). The flap, rolling, engine-failure and ground sets of (b) are
+  not tabulated; take `alder flaps`, `roll` and `ground` limit loads as ultimate. 25.571(e) uses your
+  `damage_tolerance.discrete_source` load factors to scale wing root shear and bending (approximate).
+* **25.302** (not in the 2017 edition; read from 89 FR 68732-68733, 27 August 2024): for each `[[failure_conditions]]` entry,
+  the factor of safety at occurrence (Figure 1: 1.25 at 1e-9 to 1.5 at 1e-5 and above) and for continuation of flight
+  (Figure 2: 1.0 up to Qj = 1e-5, 1.5 at 1; 1.5 if Pj exceeds 1e-3 per hour), applied to your limit loads; residual strength is
+  two thirds of the ultimate load. Interpolation is linear in log10 of the probability. 25.302(b), (d) and (e) are not computed.
+
+### Rear lift truss: `alder truss` (23.369)
+
+With a strut surface or `[rear_lift_truss]`: reversed airflow at V = 8.7 sqrt(W/S) + 8.7 kt (W/S in lb/ft2 at maximum takeoff
+weight), CL = -0.8 triangular from zero at the leading edge to a peak at the trailing edge (printed p. 223). ALDER gives the
+air load, wing root shear, bending and torsion and, with the truss geometry, the strut force (rear spar pinned at the centreline,
+lever-rule share between the spars).
 
 ## User-defined envelope (military and special requirements)
 
@@ -1055,3 +1215,5 @@ half the fuselage width count as wing-mounted. For each mass item ALDER computes
 asks for net loads, airloads plus inertia, or limits from spin data approved by the acquiring activity: ALDER has no spin
 aerodynamics, so add your own airloads. The sign of the yaw velocity (right spin positive) is ALDER's reading, because the table prints the
 magnitude once. Classes VS, VW, VR and VP have no spin requirement and are refused.
+
+Seaplanes and amphibians: [water loads](water-loads.md) (`alder water`, 23.521-23.537 and 25.521-25.537).
