@@ -144,11 +144,10 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
     let wing_fuel_kg = fuel.iter().map(|&i| c.mass.items[i].mass_kg).sum();
     let mut dry = c.clone();
     dry.structural_reserve_fuel = None;
-    let mut i = 0;
-    dry.mass.items.retain(|_| {
-        i += 1;
-        !fuel.contains(&(i - 1))
-    });
+    // Zero mass rather than removal, so declared loadings and envelope cases keep their item names.
+    for &i in &fuel {
+        dry.mass.items[i].mass_kg = 0.0;
+    }
     let mut vn = crate::vn::compute(&dry)?;
     reduce(&mut vn, part25);
     let wing = crate::wing::compute(&dry, &vn)?;

@@ -137,6 +137,20 @@ mass_kg = 560.0
 position_m = [1.8, 0.0, 0.3]
 variable = true
 
+# Detailed weight and balance (`alder wb`), all optional (contract 0.30):
+# [[mass.loadings]] names what is carried; variable items not listed are empty.
+# [[mass.loadings]]
+# name = "ferry"
+# fill = [{ item = "fuel" }, { item = "payload", fraction = 0.2 }]
+#
+# The weight and CG envelope; give each point in x_m or pct_mac. ALDER adds load cases at the limits.
+# [mass.envelope]
+# min_mass_kg = 1300.0
+# forward = [{ mass_kg = 1300.0, pct_mac = 10.0 }, { mass_kg = 2000.0, pct_mac = 18.0 }]
+# aft = [{ mass_kg = 2000.0, pct_mac = 32.0 }]
+#
+# An item spread along the fuselage takes `lengthwise = { x_start_m = 0.0, x_end_m = 6.0 }`.
+
 # Named loading conditions: total mass and CG. Add forward-CG and aft-CG cases.
 [[mass.conditions]]
 name = "mtow"

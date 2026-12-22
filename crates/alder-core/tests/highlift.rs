@@ -280,11 +280,9 @@ fn zero_wing_fuel_at_reduced_factors() {
     // (ii): 85 % of the gust velocity, so 85 % of the gust increment of the same airplane.
     let mut dry = c.clone();
     let fuel_idx = fuel::wing_fuel_items(&c);
-    let mut i = 0;
-    dry.mass.items.retain(|_| {
-        i += 1;
-        !fuel_idx.contains(&(i - 1))
-    });
+    for i in fuel_idx {
+        dry.mass.items[i].mass_kg = 0.0;
+    }
     dry.structural_reserve_fuel = None;
     let full = alder_core::vn::compute(&dry).unwrap();
     let n = |v: &alder_core::vn::VnResult| {

@@ -284,14 +284,14 @@ fn modes_for<'a>(c: &'a Contract, condition: &str) -> Option<&'a crate::contract
 /// Mass of the spanwise-distributed wing items at each strip, one wing (kg).
 pub(crate) fn wing_mass_per_strip(
     c: &Contract,
-    item_indices: &[usize],
+    items: &[(usize, f64)],
     wing: &crate::contract::Surface,
     pf: &Planform,
 ) -> Option<Vec<f64>> {
     let eta = pf.eta();
     let mut out = vec![0.0; gustdyn::STRIPS];
     let mut any = false;
-    for &i in item_indices {
+    for &(i, mass) in items {
         let it = &c.mass.items[i];
         let Some(sp) = &it.spanwise else { continue };
         if sp.surface != wing.name {
@@ -305,7 +305,7 @@ pub(crate) fn wing_mass_per_strip(
         }
         let tot: f64 = ks.iter().map(|&k| pf.chord(eta[k])).sum();
         for &k in &ks {
-            out[k] += 0.5 * it.mass_kg * pf.chord(eta[k]) / tot;
+            out[k] += 0.5 * mass * pf.chord(eta[k]) / tot;
         }
         any = true;
     }
@@ -487,7 +487,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
             span_m: wing.span_m,
             taper: wing.taper,
         };
-        let wm = wing_mass_per_strip(c, &cond.item_indices, wing, &pf);
+        let wm = wing_mass_per_strip(c, &cond.items, wing, &pf);
         if wm.is_none() && !warned_mass {
             warned_mass = true;
             issues.push(warn(
