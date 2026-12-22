@@ -160,3 +160,151 @@ fn op2_errors_name_the_fix() {
     assert!(e.contains("OP2"), "{e}");
     assert!(parse_op2(&[], 1.0).is_err());
 }
+
+#[test]
+fn reads_a_real_mystran_punch_file_that_agrees_with_the_f06_of_the_same_model() {
+    // MYSTRAN 18.0 writes the punch file and deletes it at the end of the run; it was kept by blocking the delete.
+    let pch = parse_punch(&data("mystran_cantilever.pch"), 1.0).unwrap();
+    let f06 = parse_f06(&data("mystran_cantilever.f06")).unwrap();
+    assert_eq!(pch.len(), f06.len());
+    for (a, b) in pch.iter().zip(&f06) {
+        assert_eq!(a.number, b.number);
+        assert!((a.frequency_hz / b.frequency_hz - 1.0).abs() < 1e-6);
+        assert_eq!(a.vectors.len(), b.vectors.len());
+        for (x, y) in a.vectors.iter().zip(&b.vectors) {
+            assert_eq!(x.0, y.0);
+            // a repeated bending pair may come out rotated or with the other sign from run to run,
+            // so compare the size of the lateral displacement and rotation
+            let size = |v: &[f64; 6]| (v[1] * v[1] + v[2] * v[2]).sqrt();
+            assert!((size(&x.1) - size(&y.1)).abs() < 1e-5, "{x:?} {y:?}");
+        }
+    }
+}
+
+#[test]
+fn punch_problems_are_reported_not_guessed() {
+    let good = data("mystran_cantilever.pch");
+    // keep everything up to the first grid point line, without its '-CONT-' line
+    let first = good
+        .lines()
+        .position(|l| l.starts_with("$EIGENVALUE"))
+        .unwrap();
+    let cut: String = good
+        .lines()
+        .take(first + 2)
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let e = parse_punch(&cut, 1.0).unwrap_err().to_string();
+    assert!(e.contains("cut short"), "{e}");
+    let sort2 = good.replacen("$EIGENVALUE =", "$POINT ID =", 1);
+    assert!(parse_punch(&sort2, 1.0)
+        .unwrap_err()
+        .to_string()
+        .contains("SORT1"));
+    let tables = &good[good.find("$TITLE").unwrap()..];
+    let twice = format!("{good}{tables}");
+    assert!(parse_punch(&twice, 1.0)
+        .unwrap_err()
+        .to_string()
+        .contains("one subcase"));
+    let complex = good.replacen("$REAL OUTPUT", "$REAL-IMAGINARY OUTPUT", 1);
+    assert!(parse_punch(&complex, 1.0).is_err());
+    assert!(parse_punch("$TITLE   =\n", 1.0).is_err());
+}
+
+#[test]
+fn punch_skips_constraint_force_tables() {
+    let good = data("mystran_cantilever.pch");
+    let spcf = "$TITLE   =\n$SPCF\n$REAL OUTPUT\n$EIGENVALUE =  2.7307144E+03  MODE =     1\n       101       G      1.000000E+00      2.000000E+00      3.000000E+00       8\n-CONT-                  0.000000E+00      0.000000E+00      0.000000E+00       9\n";
+    let with = parse_punch(&format!("{good}{spcf}"), 1.0).unwrap();
+    assert_eq!(with, parse_punch(&good, 1.0).unwrap());
+}
+
+/// A full-airplane model: right wing grids 1 to 3, left wing grids 11 to 13. Mode 1 is symmetric bending,
+/// mode 2 antisymmetric, mode 3 neither, mode 4 a fuselage mode with only noise on the wing.
+fn full_model() -> Vec<F06Mode> {
+    let mode = |number: usize, right: [f64; 3], left: [f64; 3], fuselage: f64| {
+        let z = |g: i64, v: f64| (g, [0.0, 0.0, v, 0.0, 0.0, 0.0]);
+        let mut vectors: Vec<_> = (0..3).map(|i| z(1 + i as i64, right[i])).collect();
+        vectors.extend((0..3).map(|i| z(11 + i as i64, left[i])));
+        vectors.push((99, [0.0, fuselage, 0.0, 0.0, 0.0, 0.0]));
+        F06Mode {
+            number,
+            frequency_hz: number as f64 * 2.0,
+            generalised_mass: 100.0,
+            vectors,
+        }
+    };
+    vec![
+        mode(1, [0.0, 0.5, 1.0], [0.0, 0.5, 1.0], 0.0),
+        mode(2, [0.0, 0.4, 1.0], [0.0, -0.41, -1.0], 0.0),
+        mode(3, [0.0, 0.4, 1.0], [0.0, 0.0, 0.1], 0.0),
+        mode(4, [0.0, 1e-12, 2e-12], [0.0, -1e-12, -2e-12], 1.0),
+    ]
+}
+
+const FULL_NODES: &str = "1 0.0 11\n2 0.5 12\n3 1.0 13\n";
+
+#[test]
+fn a_full_model_is_split_into_symmetric_and_antisymmetric_modes() {
+    let nodes = parse_node_map(FULL_NODES).unwrap();
+    let pairs = parse_mirror_pairs(FULL_NODES).unwrap();
+    assert_eq!(pairs, vec![(1, 11), (2, 12), (3, 13)]);
+    for (antisymmetric, name, tip_middle) in [(false, "mode 1 ", 0.5), (true, "mode 2 ", 0.405)] {
+        let o = Options {
+            source: "t".into(),
+            antisymmetric,
+            mirror: pairs.clone(),
+            ..Default::default()
+        };
+        let (t, notes) = flexible_table(&full_model(), &nodes, &o).unwrap();
+        let modes = t["modes"].as_array().unwrap();
+        assert_eq!(modes.len(), 1, "{notes:?}");
+        assert!(modes[0]["name"].as_str().unwrap().starts_with(name));
+        // the right-wing shape, averaged with the mirrored left one
+        assert!((modes[0]["phi"][1].as_float().unwrap() - tip_middle).abs() < 1e-12);
+        assert!(notes
+            .iter()
+            .any(|n| n.starts_with("mode 3") && n.contains("neither")));
+        assert!(notes
+            .iter()
+            .any(|n| n.starts_with("mode 4") && n.contains("no displacement")));
+    }
+}
+
+#[test]
+fn lateral_fin_modes_on_the_plane_of_symmetry_are_antisymmetric() {
+    let mode = F06Mode {
+        number: 1,
+        frequency_hz: 4.0,
+        generalised_mass: 10.0,
+        vectors: vec![(1, [0.0; 6]), (2, [0.0, 1.0, 0.0, 0.0, 0.0, 0.0])],
+    };
+    let text = "1 0.0 1\n2 1.0 2\n";
+    let mut o = Options {
+        source: "t".into(),
+        antisymmetric: true,
+        component: Component::T2,
+        mirror: parse_mirror_pairs(text).unwrap(),
+        ..Default::default()
+    };
+    let (t, _) = flexible_table(
+        std::slice::from_ref(&mode),
+        &parse_node_map(text).unwrap(),
+        &o,
+    )
+    .unwrap();
+    assert_eq!(t["modes"][0]["phi"][1].as_float(), Some(1.0));
+    o.antisymmetric = false;
+    assert!(flexible_table(&[mode], &parse_node_map(text).unwrap(), &o).is_err());
+}
+
+#[test]
+fn node_map_third_column_is_all_or_none() {
+    assert!(parse_node_map("1 0.0 11\n2 1.0\n")
+        .unwrap_err()
+        .to_string()
+        .contains("every line"));
+    assert!(parse_node_map("1 0.0 x\n2 1.0 12\n").is_err());
+    assert!(parse_mirror_pairs("1 0.0\n2 1.0\n").unwrap().is_empty());
+}
