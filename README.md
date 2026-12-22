@@ -64,7 +64,7 @@ loads are reported **per component**, not only as a total.
 
 | Area | State |
 |---|---|
-| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.26) |
+| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.28) |
 | AVIDES and ORION importers | Implemented |
 | V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25 (CS-23 and CS-25 not implemented) (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (0.1.0) (`alder vn`) |
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (0.1.0) (`alder loads`) |

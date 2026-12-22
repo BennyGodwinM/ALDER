@@ -51,6 +51,8 @@ under **Unreleased**.
 - Contract 0.26 (additive) and the Part 23 ground handling cases of `alder ground`: design landing weight (23.473(b)), Appendix C inclined-reaction geometry, side load in both senses (also 25.485), braked roll in both level attitudes with a brake torque limit (23.493), tail wheel and bumper (23.497), steering torque (23.499(d), (e)), skiplane (23.505), jacking (23.507), towing (23.509), pivoting, dual wheels and deflated tire (23.511), tie-down hinge moments (23.415(c)), and load factors and angular accelerations for every case (23.471).
 - `alder mil-misc <input.toml>`: MIL-A-8865B(AS) miscellaneous loads: Table I crash factors, litters, assisted takeoff, ditching pressures, floors, Table III pilot control loads, 70 knot tail-to-wind hinge moments with Table IV, in-flight refuelling, external store and drag parachute loads, each marked limit or ultimate. Read from the page images; the probe and parachute loads are labelled estimates.
 - `alder mil-general <input.toml>`: MIL-A-8860B(AS) design gross weights (6.3.2), the takeoff and landing limit speed (6.3.3.8) and the casting, composite and fail-safe checks. MIL-A-8861B Amendment 1 only changes a document reference, so no code changed for it.
+- Engine mounts (contract 0.27, additive): `alder engine` gives the 23.361(b) turbine stoppage and acceleration torques, electric motor torque from your `limit_torque_factor`, the loads carried into the wing or fuselage (23.361(a), 25.361(a)(1), 23.363/25.363), 25.362 six-component transients from `failure_loads` (x1.0 and x1.25 with 1 g), thrust and `prop_normal_force_n` with the 23.371(a) conditions, and the commuter negative and lateral gust cases of 23.371(c).
+- Cabin, emergency landing and residual strength (contract 0.28, additive): `alder fuselage` combines flight loads with the pressure range, external and landing pressure and sudden-release partition loads (23.365/25.365), and adds 23.561(b)(2)(iv), (c)-(e), the 23.562(d) stall-speed multiplier and 25.561(c)(2); new `alder residual` (23.571-23.573 and 25.571 load sets, 25.302 factors of safety) and `alder truss` (23.369 rear lift truss).
 
 ### Fixed
 - Browser build: **Save contract** and report or FEA file downloads work (a plain download link skipped the service worker, and the list of exported files was lost between requests); each exported file has a **Download** button.
@@ -68,6 +70,9 @@ under **Unreleased**.
 - 25.493(b)(1): the all-wheel braked roll is in pitch equilibrium with the braking drag, which loads the nose wheel more. 25.495: turning moves load to the outer main wheel. 25.479(d)(3), 25.481(a)(3): landing loads act at the axle when its height is given.
 - Gust load factors (V-n of Parts 23 and 25, tail gusts) are evaluated at the critical altitude, not only at sea level and the design altitude, so the 20,000 ft case of 23.333(c)(1) is no longer missed.
 - Ground loads with `gear.kind` retractable, bicycle, skid or none no longer treat every leg as a main leg: retractable is read from the leg positions, the others are reported as not computed.
+- 23.361(a)(3): the turboprop propeller-malfunction torque now includes the 1.25 factor of 23.361(c)(1) (2.0 x mean torque, was 1.6 x: 20 % low).
+- 25.362(b)(2): the 1.25 factor for adjacent airframe now multiplies the 1 g load too, not only the torque.
+- `alder fuselage` no longer says 25.351 is not modelled.
 
 ### Release engineering
 - The release workflow signs `alder.exe` once a signing certificate is configured (see `RELEASING.md`); until then releases stay unsigned. The update check in CI now also downloads the real latest release from GitHub.
