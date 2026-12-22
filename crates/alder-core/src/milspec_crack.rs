@@ -34,9 +34,9 @@
 use serde::Deserialize;
 
 /// Metres per inch.
-const IN: f64 = 0.0254;
+pub const IN: f64 = 0.0254;
 /// MPa per ksi.
-const KSI: f64 = 6.894_757_293_168;
+pub const KSI: f64 = 6.894_757_293_168;
 /// Initial flaw floor (3.4.2.1), m.
 pub const A0_MIN_M: f64 = 0.010 * IN;
 /// Floor of the surface length at failure (3.4.2.1), m.
@@ -46,6 +46,32 @@ const STEP: f64 = 0.002;
 /// Spacing of the history points, as a ratio of crack size.
 const RECORD: f64 = 1.05;
 pub const DEFAULT_MAX_LIFETIMES: u32 = 20;
+/// Largest `--max-lifetimes`.
+pub const MAX_LIFETIMES_LIMIT: u32 = 10_000;
+
+/// What `alder mil-crack` takes, for the message when [`loading_ok`] is false.
+pub const LOADING_NEEDS: &str = "mil-crack needs a case file and a spectrum CSV, or a case file with --sequence <csv> and --stress-per-g-mpa or --stress-per-g-ksi above zero";
+/// Said with every result from a maneuver sequence.
+pub const SEQUENCE_NOTE: &str = "stresses are your stress per g times the load factors of the maneuver sequence (ALDER assumption: one cycle from 1 g per event). The sequence holds maneuvers only: gust, landing and ground loads are missing, so add them in a spectrum CSV for the full usage.";
+/// Warning for a sequence without a ground stress.
+pub const NO_GROUND_WARNING: &str =
+    "no ground-air-ground cycle: give --ground-stress-mpa or --ground-stress-ksi.";
+/// What the growth model leaves out.
+pub const METHOD_NOTE: &str = "no load-interaction (retardation) model, no sustained-load or environmental growth, no net-section check. beta must include the flaw shape and free-surface factors; ALDER does not derive it from a/c. 3.4.2.2 (composites) is shown by test and is not computed.";
+
+/// Either a spectrum (and no stress per g or ground stress), or a sequence with a stress per g above zero.
+pub fn loading_ok(
+    spectrum: bool,
+    sequence: bool,
+    stress_per_g_mpa: Option<f64>,
+    ground_mpa: Option<f64>,
+) -> bool {
+    match (spectrum, sequence) {
+        (true, false) => stress_per_g_mpa.is_none() && ground_mpa.is_none(),
+        (false, true) => stress_per_g_mpa.is_some_and(|x| x > 0.0),
+        _ => false,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -175,6 +201,15 @@ impl Case {
             CrackType::Surface => 2.0 * a / self.a_over_c,
             CrackType::Through => 2.0 * a,
             CrackType::Edge => a,
+        }
+    }
+
+    /// The crack as the listing names it.
+    pub fn kind_text(&self) -> String {
+        match self.kind {
+            CrackType::Surface => format!("surface flaw, a/c = {} held constant", self.a_over_c),
+            CrackType::Through => "through crack, two tips (surface length 2a)".into(),
+            CrackType::Edge => "through crack, one tip (surface length a)".into(),
         }
     }
 
@@ -587,6 +622,51 @@ pub struct Outcome {
     /// Plane strain, plane stress or mixed mode (textbook thickness indicator).
     pub mode: String,
     pub warnings: Vec<String>,
+}
+
+impl Outcome {
+    /// How long the flaw lasts, in words.
+    pub fn life_text(&self) -> String {
+        match self.end {
+            End::Critical => format!("critical after {:.3} lifetimes", self.lifetimes),
+            End::SpectrumFracture => format!(
+                "fracture under a spectrum stress after {:.3} lifetimes",
+                self.lifetimes
+            ),
+            End::Breakthrough => format!(
+                "through the thickness after {:.3} lifetimes (growth as a through crack is not modelled)",
+                self.lifetimes
+            ),
+            End::Survived => format!("more than {:.0} lifetimes (not critical)", self.lifetimes),
+            End::NoGrowth => "no growth: no cycle exceeds the threshold in tension".into(),
+        }
+    }
+
+    /// PASS, FAIL or NOT SHOWN for `growth_ok` or `length_ok`: a breakthrough ends the model, so a criterion it
+    /// cannot settle is not a demonstrated failure.
+    pub fn criterion(&self, ok: bool) -> &'static str {
+        match (ok, self.end) {
+            (true, _) => "PASS",
+            (false, End::Breakthrough) => "NOT SHOWN",
+            (false, _) => "FAIL",
+        }
+    }
+
+    /// The listed points of the history: at 0, 25, 50, 75, 90 and 100 % of the life run.
+    pub fn summary_points(&self) -> Vec<Point> {
+        let end = self.history.last().map_or(0.0, |p| p.lifetimes);
+        let mut rows: Vec<usize> = [0.0, 0.25, 0.5, 0.75, 0.9, 1.0]
+            .iter()
+            .map(|target| {
+                self.history
+                    .iter()
+                    .position(|p| p.lifetimes >= target * end - 1e-12)
+                    .unwrap_or(self.history.len() - 1)
+            })
+            .collect();
+        rows.dedup();
+        rows.into_iter().map(|i| self.history[i]).collect()
+    }
 }
 
 /// Smallest size in `[a0, end]` at which `K(a)` at `stress` reaches the toughness.

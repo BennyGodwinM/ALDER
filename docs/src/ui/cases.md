@@ -49,3 +49,22 @@ Every row carries its clause. A scope that needs a section the contract lacks (f
 ![Fuselage scope](../images/ui-cases-fuselage.png)
 
 ![Controls scope](../images/ui-cases-controls.png)
+
+## Manoeuvres
+
+Under **Manoeuvres** the same list has one view per manoeuvre command (`#/cases/flaps`, `/roll`, `/yaw`, `/pitch`, `/oei`, `/spin`). Each calls the same `alder-core` functions as the command, with the same defaults and checks.
+
+| View | Inputs | Same as |
+| --- | --- | --- |
+| Flaps | none | `alder flaps` |
+| Rolling | Rules: certification basis (optional aileron span and deflection for 23.349(b)) or MIL-A-8861B(AS) (aircraft class) | `alder roll`, `--aileron`, `--mil-class` |
+| Yaw (sideslip) | Aircraft class | `alder yaw --mil-class` |
+| Pitch | Aircraft class, basic mass (optional) | `alder pitch --mil-class --mil-basic-kg` |
+| Engine out | Aircraft class, basic mass (optional) | `alder oei --mil-class --mil-basic-kg` |
+| Spin | Aircraft class, engine position (from the project, wing or fuselage) | `alder spin --mil-class --engines` |
+
+Yaw, pitch, engine out and spin are MIL-A-8861B(AS) only. The aircraft class has no default: choose it, then **Compute**. The inputs are kept for the browser session. The MIL rolling cases need `cert_basis = "none"`; on a project with a certification basis the view says so.
+
+Below the tables are the warnings (those of the contract check are folded together), what is not modelled, and the assumptions. A missing section (`[rudder]`, `[aileron]`, `[pitch_control]`, VF, `cl_max_landing` and so on) is shown as an error with what to add.
+
+![Rolling view, dark](../images/ui-cases-rolling-desktop.png)

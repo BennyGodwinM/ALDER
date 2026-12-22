@@ -194,12 +194,8 @@ fn pitch_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().unwrap_or(f64::MAX);
     let t1 = class.table_i().t1_s;
-    let lim = move |m: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, m);
-        (l.n_pos, l.n_neg)
-    };
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get());
     let r = match alder_core::milspec_pitch::compute_with(&contract, t1, &lim, true, cm_alpha_dot) {
         Ok(r) => r,
         Err(issues) => {
@@ -305,11 +301,7 @@ fn oei_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().unwrap_or(f64::MAX);
-    let lim = move |m: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, m);
-        (l.n_pos, l.n_neg)
-    };
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get());
     let r = match alder_core::milspec_oei::compute(&contract, &lim) {
         Ok(r) => r,
         Err(issues) => {
@@ -382,23 +374,8 @@ fn spin_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    // Wing-mounted unless the engines sit within half the fuselage width of the centreline.
-    let wing_mounted = engines.unwrap_or_else(|| {
-        let w = contract
-            .fuselage
-            .as_ref()
-            .map(|f| f.max_width_m)
-            .unwrap_or(2.0);
-        contract
-            .propulsion
-            .iter()
-            .any(|p| p.position_m[1].abs() > 0.5 * w)
-    });
-    let basic = MIL_BASIC_KG.get().unwrap_or(f64::MAX);
-    let lim = move |m: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, m);
-        (l.n_pos, l.n_neg)
-    };
+    let wing_mounted = engines.unwrap_or_else(|| alder_core::milspec_spin::wing_mounted(&contract));
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get());
     let r = match alder_core::milspec_spin::compute(&contract, class, wing_mounted, &lim) {
         Ok(r) => r,
         Err(issues) => {
@@ -468,10 +445,7 @@ fn yaw_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let reversed = matches!(
-        class,
-        alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
-    );
+    let reversed = class.is_fighter_or_trainer();
     let (cases, assumptions, issues) = match alder_core::tail25::yaw_mil(&contract, reversed) {
         Ok(r) => r,
         Err(issues) => {
@@ -1569,18 +1543,7 @@ fn compute_vn(
         }
         (alder_core::contract::CertBasis::None, Some(l)) => {
             if let Some(mc) = MIL_CLASS.get() {
-                let basic = MIL_BASIC_KG.get().unwrap_or(c.aircraft.mtow_kg);
-                let mut r = alder_core::vn_user::compute_with(c, l, &|m| {
-                    alder_core::milspec::limits_at_mass(mc, basic, m)
-                })?;
-                alder_core::milspec::label(
-                    &mut r,
-                    mc,
-                    basic,
-                    c.speeds.vg_eas_ms.is_some(),
-                    c.speeds.vf_eas_ms,
-                );
-                Ok(r)
+                alder_core::milspec::vn(c, mc, l, MIL_BASIC_KG.get())
             } else {
                 alder_core::vn_user::compute(c, l)
             }
@@ -2918,8 +2881,8 @@ fn roll_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let mil_only = MIL_CLASS.get().is_some()
-        && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None;
+    let class = MIL_CLASS.get();
+    let mil_only = alder_core::rolling::mil_only(&contract, class);
     let r = if mil_only {
         alder_core::rolling::RollingLoads {
             cases: Vec::new(),
@@ -2935,22 +2898,8 @@ fn roll_cmd(args: &[String]) -> i32 {
             }
         }
     };
-    let mil_roll = MIL_CLASS.get().map(|mc| alder_core::rolling::MilRoll {
-        max_roll_rate_rad_s: 270.0_f64.to_radians(),
-        include_neg_one: matches!(
-            mc,
-            alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
-        ),
-    });
     let far25_roll = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
-    let manoeuvres = ((far25_roll
-        || (mil_roll.is_some()
-            && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None))
-        && contract.aileron.is_some())
-    .then(|| match (far25_roll, mil_roll) {
-        (false, Some(o)) => alder_core::rolling::mil_manoeuvres(&contract, &w, o),
-        _ => alder_core::rolling::manoeuvres(&contract, &w),
-    });
+    let manoeuvres = alder_core::rolling::steady_roll_cases(&contract, &w, class);
     let torsion =
         aileron.map(|(e0, e1, d)| alder_core::rolling::aileron_increment(&contract, &w, e0, e1, d));
     if collect::active() {
