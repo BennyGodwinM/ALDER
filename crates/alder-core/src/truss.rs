@@ -10,7 +10,7 @@
 //! between the two spars by the lever rule and takes the rear-spar root moment into the strut, the rear
 //! spar pinned at the root and on the fuselage centreline (both assumptions of this module).
 
-use crate::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
+use crate::contract::{Contract, Issue, Severity, SurfaceKind};
 
 /// CL of 23.369(b).
 pub const CL_REVERSED: f64 = -0.8;
@@ -64,12 +64,16 @@ pub fn applies(c: &Contract) -> bool {
 }
 
 pub fn compute(c: &Contract) -> Result<TrussLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<TrussLoads, Vec<Issue>> {
     let err = |path: &str, m: &str, a: &str| Err(vec![issue(Severity::Error, path, m, a)]);
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    if !c.aircraft.cert_basis.is_part23() {
         return err(
             "aircraft.cert_basis",
             "23.369 is a Part 23 condition",
-            "Use cert_basis = \"far23\".",
+            "Use cert_basis = \"far23\" or \"cs23\".",
         );
     }
     if !applies(c) {
@@ -163,3 +167,8 @@ pub fn to_json(t: &TrussLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    TrussLoads { assumptions, issues }
+}
+crate::cs_result!(TrussLoads);
