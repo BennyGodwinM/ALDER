@@ -119,6 +119,54 @@ pub struct LatAirplane {
     pub nacelle: Option<(f64, f64)>,
 }
 
+/// Mean aerodynamic chord of a trapezoidal surface from its root chord and taper ratio.
+fn mean_chord(root: f64, taper: f64) -> f64 {
+    2.0 / 3.0 * root * (1.0 + taper + taper * taper) / (1.0 + taper)
+}
+
+fn fin_leading_edge_x(f: &FinData) -> f64 {
+    f.x_ac() - 0.25 * mean_chord(f.root_chord(), f.taper)
+}
+
+fn wing_leading_edge_x(w: &WingLat) -> f64 {
+    let p = &w.planform;
+    let root = 2.0 * p.area_m2 / (p.span_m * (1.0 + p.taper));
+    w.x_ac_m - 0.25 * mean_chord(root, p.taper)
+}
+
+/// x of the point where the gust is at time zero of the unsteady lateral model: the most forward of the fin and
+/// wing leading edges (mean chord) and the body force point.
+fn gust_reference_x(ap: &LatAirplane) -> f64 {
+    let body = ap.body.map(|(_, _, ahead_m)| ap.x_cg_m - ahead_m);
+    [
+        Some(fin_leading_edge_x(&ap.fin)),
+        ap.wing.as_ref().map(wing_leading_edge_x),
+        body,
+    ]
+    .into_iter()
+    .flatten()
+    .fold(f64::INFINITY, f64::min)
+}
+
+/// The symmetric model counts time from the most forward wing leading edge, the lateral one from
+/// [`gust_reference_x`]. Delay the one whose reference is further forward, so that one gust crosses both.
+fn align_gust_clocks(ap: &LatAirplane, v_tas: f64, vertical: &mut Model, lateral: &mut Model) {
+    let Some(w) = &ap.wing else { return };
+    let tan = w.sweep_le_rad.tan();
+    let vertical_x = w
+        .planform
+        .eta()
+        .iter()
+        .map(|e| w.root_le_x_m + e * 0.5 * w.planform.span_m * tan)
+        .fold(f64::INFINITY, f64::min);
+    let offset = (gust_reference_x(ap) - vertical_x) / v_tas;
+    if offset > 0.0 {
+        lateral.delay_gust(offset);
+    } else {
+        vertical.delay_gust(-offset);
+    }
+}
+
 /// Build the lateral model of an airplane at a flight condition. `unsteady` selects the indicial lift lag and
 /// the gust arrival delay; without it the lift is quasi-steady and the gust acts everywhere at once.
 ///
@@ -208,7 +256,8 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
         strips: fin_strips,
         extra_wash: None,
     }];
-    let mut x_groups = vec![f.x_ac()];
+    // x of each group for the gust arrival: the leading edge of its mean chord (the body is a point)
+    let mut x_groups = vec![fin_leading_edge_x(f)];
     let mut body_group = None;
     if let Some((cy, ref_m2, ahead_m)) = ap.body {
         let mut shape = vec![0.0; nc];
@@ -270,7 +319,7 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
             })
             .collect();
         wing_group = Some(groups.len());
-        x_groups.push(wg.x_ac_m);
+        x_groups.push(wing_leading_edge_x(wg));
         groups.push(GenGroup {
             a_per_rad: wg.a_per_rad,
             gust_gain: -g,
@@ -282,13 +331,13 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
     }
     if unsteady {
         // The gust reaches each surface after it has passed the most forward one.
-        let x_ref = x_groups.iter().cloned().fold(f64::INFINITY, f64::min);
-        groups[0].delay_s = (f.x_ac() - x_ref) / v_tas;
+        let x_ref = gust_reference_x(ap);
+        groups[0].delay_s = (x_groups[0] - x_ref) / v_tas;
         if let Some(b) = body_group {
             groups[b].delay_s = (x_groups[b] - x_ref) / v_tas;
         }
         if let (Some(wi), Some(wg)) = (wing_group, &ap.wing) {
-            groups[wi].delay_s = (wg.x_ac_m - x_ref) / v_tas;
+            groups[wi].delay_s = (wing_leading_edge_x(wg) - x_ref) / v_tas;
         }
     }
     let zero = vec![0.0; n];
@@ -850,8 +899,11 @@ fn compute_with(
                     else {
                         continue;
                     };
-                    let vmodel = gustdyn::build(&valt.inputs);
-                    let lmodel = build_model(&ap, iso.density_kgm3, v_tas, unsteady);
+                    let mut vmodel = gustdyn::build(&valt.inputs);
+                    let mut lmodel = build_model(&ap, iso.density_kgm3, v_tas, unsteady);
+                    if unsteady {
+                        align_gust_clocks(&ap, v_tas, &mut vmodel, &mut lmodel);
+                    }
                     let idx = |m: &Model, n: &str| m.outputs.iter().position(|o| o.name == n);
                     let eval = |h_ft: f64| -> Vec<(f64, f64, f64, f64, f64)> {
                         let u_eas = uds_fps(uref, fg, h_ft);
@@ -1042,7 +1094,7 @@ fn compute_with(
     issues.extend(errors);
     assumptions.push("Gradient distance scanned from 30 to 350 ft for each load quantity (5 ft steps, then 1 ft around the maximum); evaluated at sea level, the design altitude and Zmo. The gust is lateral, the response is the increment over level flight (no steady lateral load); the opposite gust gives the mirror image.".into());
     assumptions.push(format!(
-        "Model: sway, yaw and roll of the airplane (Ixz neglected) with the antisymmetric wing and fin modes of `[[flexible]]` (`symmetry = \"antisymmetric\"`) when given, the vertical tail in {FIN_STRIPS} strips over its height and the wing in 40 strips with the dihedral effect (a lateral relative flow gives the wing a vertical one of the effective dihedral times it) with the whole-fin lift-curve slope spread in proportion to chord, constant speed. Unsteady lift (default) is the indicial Wagner and Kuessner lag of AC 25.341-1 para 7.4.2 as Jones' approximations ({:.3}/{:.4} and {:.3}/{:.4}, {:.2}/{:.2} and {:.2}/{:.2}) with the lag rates at the fin semi mean aerodynamic chord and the apparent mass, and the gust arrives at the fin after it passes the most forward lifting surface (AC 25.341-1 para 7.4.3).",
+        "Model: sway, yaw and roll of the airplane (Ixz neglected) with the antisymmetric wing and fin modes of `[[flexible]]` (`symmetry = \"antisymmetric\"`) when given, the vertical tail in {FIN_STRIPS} strips over its height and the wing in 40 strips with the dihedral effect (a lateral relative flow gives the wing a vertical one of the effective dihedral times it) with the whole-fin lift-curve slope spread in proportion to chord, constant speed. Unsteady lift (default) is the indicial Wagner and Kuessner lag of AC 25.341-1 para 7.4.2 as Jones' approximations ({:.3}/{:.4} and {:.3}/{:.4}, {:.2}/{:.2} and {:.2}/{:.2}) with the lag rates at the fin semi mean aerodynamic chord and the apparent mass, and the gust arrives at the fin, measured between the leading edges of the mean chords, after it passes the most forward lifting surface (AC 25.341-1 para 7.4.3).",
         WAGNER[0].0, WAGNER[0].1, WAGNER[1].0, WAGNER[1].1, KUESSNER[0].0, KUESSNER[0].1, KUESSNER[1].0, KUESSNER[1].1
     ));
     assumptions.push("Fin loads: net side force and bending moment about the fin root of the lift and the inertia of the `spanwise` fin items; torque is the aerodynamic side force of each strip about the elastic axis, summed (no sweep coupling and no apparent-mass or centre-of-pressure shift of unsteady lift). The yaw inertia and the fin and body aerodynamic factors come from `directional` where given.".into());
