@@ -388,7 +388,7 @@ pub fn from_tail(
     for k in t
         .cases
         .iter()
-        .filter(|k| k.surface == ht.name && k.clause != "25.445(b)")
+        .filter(|k| k.surface == ht.name && !k.clause.ends_with("25.445(b)"))
     {
         let semi = if k.side_loaded_n != 0.0 {
             k.side_loaded_n

@@ -4,7 +4,8 @@
 //! Text and the pitching-velocity formula (Table I note (c), printed p. 15) were read from the page images.
 //! `theta_dot_p = g / (1.69 V_TD) (L/W - 1)` with `V_TD` in knots (1.69 ft/s per knot) and `g = 32.2 ft/s^2`.
 //!
-//! ALDER does not know the barricade straps or the arresting forces (MIL-STD-2066, detail specification): those are inputs.
+//! ALDER does not know the barricade drag or the arresting forces (MIL-STD-2066, detail specification): those are inputs.
+//! The Figure 9 strap loads are in [`crate::milspec_barricade`].
 
 use crate::milspec_landing::{sink_speed, LandingType};
 
@@ -132,8 +133,8 @@ pub fn occupant_margin(n_seat: f64) -> f64 {
     20.0 - n_seat
 }
 
-pub const BARRICADE_NOTE: &str = "3.11.3.10: gear on the deck and alternately just clear of it with struts extended, strap slipping and the directions of Figures 8 and 9 are not modelled; the yaw moment is drag times the offset only.";
-pub const BUMPER_NOTE: &str = "3.14.5.1: the vertical load is yours, from the 3.11 tail-down landing; 0.2 side load per 3.14.5, drag 0.4 only for a skid or pad. 3.14.5.2 over-rotation needs pitch dynamics and is not computed.";
+pub const BARRICADE_NOTE: &str = "3.11.3.10: gear on the deck and alternately just clear of it with struts extended and strap slipping are not modelled; the yaw moment is drag times the offset only. Wing strap loads of Figure 9: alder mil-barricade.";
+pub const BUMPER_NOTE: &str = "3.14.5.1: the vertical load is yours, from the 3.11 tail-down landing; 0.2 side load per 3.14.5, drag 0.4 only for a skid or pad. 3.14.5.2 over-rotation is alder mil-bumper.";
 pub const OCCUPANT_NOTE: &str =
     "3.14.6: ALDER only compares the value you supply (from your seat/structure analysis) with 20.";
 

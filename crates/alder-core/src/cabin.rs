@@ -133,7 +133,7 @@ pub fn external_at(c: &Contract, x: f64) -> (f64, f64, f64) {
 /// 23.562(d)(1): `(VS0 / 61 kt)^2`, capped at 79 kt, for single-engine airplanes and multiengine
 /// airplanes of 6,000 lb or less that do not comply with 23.67(a)(1); 1 otherwise.
 pub fn stall_speed_factor(c: &Contract, issues: &mut Vec<Issue>) -> f64 {
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    if !c.aircraft.cert_basis.is_part23() {
         return 1.0;
     }
     let engines = c
@@ -176,11 +176,11 @@ pub fn compute(
         stall_speed_factor: 1.0,
         ..CabinLoads::default()
     };
-    if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) {
+    if !c.aircraft.cert_basis.is_part23() && !c.aircraft.cert_basis.is_part25() {
         return out;
     }
     pressure(c, cases, issues, assumptions, &mut out);
-    if c.aircraft.cert_basis == CertBasis::Far23 {
+    if c.aircraft.cert_basis.is_part23() {
         crash_cases(c, issues, assumptions, &mut out);
     }
     out
@@ -199,7 +199,7 @@ fn pressure(
     let Some(relief) = fus.delta_p_pa else {
         return;
     };
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+    let part25 = c.aircraft.cert_basis.is_part25();
     let sec = if part25 { "25.365" } else { "23.365" };
     let data = c.cabin_pressure.as_ref();
     if data.is_none_or(|d| d.external.is_empty()) {
@@ -371,7 +371,13 @@ fn crash_cases(
             );
         }
     }
-    for name in &data.engines_aft_of_cabin {
+    // 23.561(e)(1), an engine aft of the cabin, is a 14 CFR rule that CS-23 does not have.
+    let engines_aft: &[String] = if c.aircraft.cert_basis == CertBasis::Cs23 {
+        &[]
+    } else {
+        &data.engines_aft_of_cabin
+    };
+    for name in engines_aft {
         let Some(e) = c.propulsion.iter().find(|p| &p.name == name) else {
             continue;
         };
@@ -401,4 +407,10 @@ pub fn upward_factor(category: Category, basic: f64, multiplier: f64) -> f64 {
     } else {
         n
     }
+}
+
+crate::cite_fields! {
+    PartitionLoad { clause }
+    CrashCase { label, clause }
+    CabinLoads { partitions, crash_cases }
 }
