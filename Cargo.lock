@@ -93,6 +93,7 @@ dependencies = [
 name = "alder-web"
 version = "0.1.0"
 dependencies = [
+ "alder-cli",
  "alder-core",
  "alder-ui",
  "serde_json",

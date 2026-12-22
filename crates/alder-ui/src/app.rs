@@ -3,6 +3,7 @@
 //! carry the expected Host header (blocks DNS rebinding), and every POST must carry the per-run
 //! token that is embedded in the page (blocks other web pages from driving it).
 
+use crate::analyses;
 use crate::api::{self, report::Reply};
 use crate::assets;
 #[path = "api/cases.rs"]
@@ -40,11 +41,16 @@ mod overview_api;
 #[path = "api/welcome.rs"]
 mod welcome;
 
+const NO_ENGINE: &str =
+    "This build of ALDER cannot run analyses. Run them with the 'alder' command.";
+
 pub(crate) const LOGO: &str = include_str!("../../../docs/brand/favicon/favicon.svg");
 pub(crate) const INDEX: &str = include_str!("../assets/index.html");
 
 pub struct App {
     pub ctx: std::sync::RwLock<Ctx>,
+    /// The `alder` commands, handed in by the program. `None` without them.
+    pub engine: Option<analyses::Engine>,
     pub token: String,
     pub port: u16,
     /// Path of the running binary, taken at start (after a replace Linux reports "(deleted)").
@@ -112,6 +118,7 @@ impl App {
     pub fn new(ctx: Ctx, port: u16) -> App {
         App {
             ctx: std::sync::RwLock::new(ctx),
+            engine: None,
             token: random_hex(16),
             port,
             #[cfg(feature = "server")]
@@ -213,6 +220,17 @@ impl App {
                 400,
             );
         }
+        if get && url == "/api/analyses" {
+            return json_reply(200, analyses::list());
+        }
+        if get {
+            if let Some((command, key)) = url
+                .strip_prefix("/api/analyses/example/")
+                .and_then(|x| x.split_once('/'))
+            {
+                return result_reply(analyses::example(command, key), 400);
+            }
+        }
         if get && url == "/api/gust" {
             return self.cancellable(query, || {
                 result_reply(gust_api::gust(self.ctx().contract.as_deref(), query), 400)
@@ -268,6 +286,10 @@ impl App {
                 json!({"error": "Missing or wrong session token. Reload the page."}),
             );
         }
+        // A long analysis can be stopped, like a gust run.
+        if url == "/api/analyses/run" {
+            return self.cancellable(query, || result_reply(self.post(url, req.body, ""), 400));
+        }
         // Stop, the update routes and the MIL tools (read only) must not wait behind a slow change
         // to the project.
         let _serial = if url.starts_with("/api/update/")
@@ -304,6 +326,10 @@ impl App {
                 let scope = Scope::parse(&s(&v, "scope")?).ok_or("bad request: unknown scope")?;
                 let dir = service::install(&self.ctx(), &s(&v, "token")?, scope)?;
                 Ok(json!({"installed": dir}))
+            }
+            "/api/analyses/run" => {
+                let engine = self.engine.ok_or(NO_ENGINE)?;
+                analyses::run(engine, self.ctx().contract.as_deref(), body)
             }
             "/api/weight/items-csv" => weight_api::import_items(&self.ctx(), body),
             u if u.starts_with("/api/mil/") => {
@@ -418,7 +444,9 @@ impl App {
                 service::set_param(&self.ctx(), &s(&v, "id")?, &s(&v, "param")?, val)?;
                 Ok(json!({}))
             }
-            u if u.starts_with("/api/report/") => api::report::post(&self.ctx(), u, body),
+            u if u.starts_with("/api/report/") => {
+                api::report::post(&self.ctx(), self.engine, u, body)
+            }
             _ => project_api::post(&self.ctx(), url, body)
                 .or_else(|| welcome::route_post(&self.ctx(), url, body))
                 .unwrap_or(Err("Not found.".into())),

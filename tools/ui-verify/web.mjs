@@ -24,7 +24,7 @@ const srv = createServer((q, r) => {
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://localhost:${srv.address().port}/app/`;
-const ROUTES = ["overview", "project", "import", "weight", "vn", "cases", "margins", "spanwise", "gust", "mil", "report", "trace", "plugins"];
+const ROUTES = ["overview", "project", "import", "weight", "vn", "cases", "analyses", "margins", "spanwise", "gust", "mil", "report", "trace", "plugins"];
 const matrix = [
   ["chromium-desktop", chromium, { viewport: { width: 1440, height: 900 } }, false],
   ["webkit-desktop", webkit, { viewport: { width: 1440, height: 900 } }, false],
@@ -148,6 +148,11 @@ for (const [name, type, opts, ipad] of matrix) {
     const points = await page.locator(".mil-out tbody tr").count();
     if (points !== 3) fail(`${name}: MIL flutter listed ${points} points, expected 3`);
     await shot("mil-flutter");
+    // The Analyses screen runs a command in the browser: tail loads of the open project.
+    await page.goto(base + "#/analyses/tail");
+    await page.waitForSelector("#main tbody tr, #main .banner.e", { timeout: 60000 });
+    if (!(await page.locator("#main tbody tr").count())) fail(`${name}: the Analyses screen showed no tail loads`);
+    await shot("analyses-tail");
     const gear = fs.readFileSync(new URL("../../examples/light_twin_gear_far23.toml", import.meta.url));
     const mil = await page.evaluate(async (t) => {
       const H = { "X-Alder-Token": "web" };

@@ -2,9 +2,24 @@
 //! 2 invalid invocation. stdout carries parseable output; diagnostics go to stderr.
 
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
-use alder_core::manifest::{ResultRecord, RunManifest};
+use alder_core::manifest::RunManifest;
+
+/// Print an error, and keep it for the report or the interface when one is running the command.
+macro_rules! error_line {
+    ($($t:tt)*) => {{
+        let line = format!($($t)*);
+        eprintln!("{line}");
+        $crate::collect::message(line.strip_prefix("Error: ").unwrap_or(&line));
+    }};
+}
 
 mod collect;
+pub use collect::{command_names, engine, set_bail};
+
+/// The usage text, for the test that holds the interface forms to it.
+pub fn usage() -> &'static str {
+    USAGE
+}
 
 mod mil8860;
 mod mil8863;
@@ -65,7 +80,7 @@ const USAGE: &str = "Usage:
   alder mil-bumper <contract.toml|.json> --cl0 <cl> --takeoff-speed-ms <v> --bumper-x-m <x> --bumper-z-m <z> [--bumper-skid] [--stroke-m <s> --efficiency <eta>] [--cm0 <cm>] [--cl-max <cl>] [--speed-step-ms <v>] [--thrust-n <N> --thrust-arm-m <d>]   (MIL-A-8863C(AS) 3.14.5.2 over-rotation on take-off, ESTIMATE, needs [pitch_control] and tricycle [gear])
   alder mil-spectrum --landings <n> [--kind flared|non-flared] [--vv-fps <v> --sigma-fps <s> | --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>] [--taxi-runs <n>] [--catapults <n>] [--arrestments <n>] [--touch-and-go <n>] [--gag-cycles <n>] [--transport] [--life-hours <h> --exceedance <csv> [--flight-hours <h>] [--seed <n>] [--sequence-csv <out>]] [--vh-fraction <f>] [--json <out>]   (MIL-A-8866C(AS) fatigue usage spectrum: Table I and II ground cycles, 3.7 per-event counts, exceedance table to flight-by-flight spectrum)
   alder mil-crack <case.toml> <spectrum.csv> [--max-lifetimes <n>] [--csv <out>]   (MIL-A-8866C(AS) 3.4 damage tolerance: Paris/Walker/Forman crack growth from your data; or --sequence <seq.csv> --stress-per-g-mpa|ksi <s> [--ground-stress-mpa|ksi <s>] instead of the spectrum; exit 1 if it does not pass)
-  alder mil-translate <contract.toml|.json> --mil-class <class> [--dlc-dcl <dCL>] [--dlc-dcl-down <dCL>] [--dlc-x-m <x>] [--tvc-n <N>] [--tvc-down-n <N>] [--tvc-x-m <x>] [--ramp-s <s>]   (MIL-A-8861B(AS) 3.2.2.2 vertical translation with direct lift control or thrust vectoring, ESTIMATE)
+  alder mil-translate <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>] [--dlc-dcl <dCL>] [--dlc-dcl-down <dCL>] [--dlc-x-m <x>] [--tvc-n <N>] [--tvc-down-n <N>] [--tvc-x-m <x>] [--ramp-s <s>]   (MIL-A-8861B(AS) 3.2.2.2 vertical translation with direct lift control or thrust vectoring, ESTIMATE)
   alder mil-misc <input.toml> [--json <path>]   (MIL-A-8865B(AS): crash, assisted takeoff, ditching, floor, pilot, tail-to-wind, refuelling, store and drag parachute loads)
   alder mil-general <input.toml> [--json <path>]   (MIL-A-8860B(AS): design gross weights, takeoff and landing limit speed, casting, composite and fail-safe checks)
   alder mil-test <program.toml> [--json <out.json>] [--csv <matrix.csv>]   (MIL-A-8867C(AS) with Amendment 1 ground tests: static test matrix and load steps, pressure, proof, drop and fatigue programme, checks of your results; exit 1 if any fails)
@@ -140,7 +155,7 @@ fn civil_pitch_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -202,7 +217,7 @@ fn civil_pitch_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::pitch::to_json(&p)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -241,7 +256,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -348,7 +363,7 @@ fn oei_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -421,7 +436,7 @@ fn spin_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -490,7 +505,7 @@ fn civil_yaw_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -518,7 +533,7 @@ fn civil_yaw_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::yaw::to_json(&t)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -565,7 +580,7 @@ fn yaw_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -686,7 +701,7 @@ fn mil_field_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -917,7 +932,7 @@ fn mil_gear_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -987,7 +1002,7 @@ fn mil_flutter_cmd(args: &[String]) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("Error: could not read '{path}': {e}. Check the path.");
+            error_line!("Error: could not read '{path}': {e}. Check the path.");
             collect::message(&format!("could not read the envelope CSV: {e}"));
             return 1;
         }
@@ -996,7 +1011,7 @@ fn mil_flutter_cmd(args: &[String]) -> i32 {
     let (points, rows) = match res {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             collect::message(&e);
             return 1;
         }
@@ -1079,7 +1094,7 @@ fn mil_balance_cmd(args: &[String]) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             collect::message(&e);
             1
         }
@@ -1137,7 +1152,7 @@ fn mil_spectrum_cmd(args: &[String]) -> i32 {
         match std::fs::read_to_string(path) {
             Ok(t) => inp.exceedance = Some((format!("'{path}'"), t)),
             Err(e) => {
-                eprintln!("Error: could not read '{path}': {e}. Check the path.");
+                error_line!("Error: could not read '{path}': {e}. Check the path.");
                 let name = std::path::Path::new(path)
                     .file_name()
                     .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
@@ -1158,12 +1173,12 @@ fn mil_spectrum_cmd(args: &[String]) -> i32 {
         Ok(r) => r,
         Err(f::SpectrumError::Input(e)) => usage_error(&e),
         Err(f::SpectrumError::Usage(e)) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             collect::message(&e);
             return 2;
         }
         Err(f::SpectrumError::Data(e)) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             let e = match get("--exceedance") {
                 Some(path) => {
                     let name = std::path::Path::new(path)
@@ -1220,7 +1235,7 @@ fn mil_spectrum_cmd(args: &[String]) -> i32 {
         }
         if let (Some(q), Some(out)) = (&r.sequence, get("--sequence-csv")) {
             if let Err(e) = std::fs::write(out, &q.csv) {
-                eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+                error_line!("Error: could not write '{out}': {e}. Check the folder exists.");
                 return 1;
             }
             eprintln!("note: {} flights dealt at random with seed {} written to {out}; the dealing is an ALDER choice (3.3.1 asks for random order consistent with flight-by-flight operation).", q.flights, q.seed);
@@ -1241,7 +1256,7 @@ fn mil_spectrum_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = get("--json") {
         if let Err(e) = std::fs::write(out, f::spectrum_json(&r)) {
-            eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+            error_line!("Error: could not write '{out}': {e}. Check the folder exists.");
             return 1;
         }
     }
@@ -1261,14 +1276,14 @@ fn jssg_cmd(args: &[String]) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("Error: could not read '{path}': {e}. Check the path.");
+            error_line!("Error: could not read '{path}': {e}. Check the path.");
             return 1;
         }
     };
     let spec = match alder_core::jssg::parse(&text) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -1317,12 +1332,12 @@ fn jssg_cmd(args: &[String]) -> i32 {
         match serde_json::to_string_pretty(&r) {
             Ok(t) => {
                 if let Err(e) = std::fs::write(&out, t) {
-                    eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+                    error_line!("Error: could not write '{out}': {e}. Check the folder exists.");
                     return 1;
                 }
             }
             Err(e) => {
-                eprintln!("Error: {e}");
+                error_line!("Error: {e}");
                 return 1;
             }
         }
@@ -1364,7 +1379,7 @@ fn mil_ground_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -1463,7 +1478,11 @@ fn mil_landing_cmd(args: &[String]) -> i32 {
 }
 
 fn usage_error(msg: &str) -> ! {
-    eprintln!("Error: {msg}\n{USAGE}");
+    // Run by the report or the interface: give the message back instead of ending the process.
+    if collect::active() {
+        collect::bail(msg);
+    }
+    error_line!("Error: {msg}\n{USAGE}");
     std::process::exit(2);
 }
 
@@ -1482,7 +1501,7 @@ fn validate_cmd(args: &[String]) -> i32 {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("Error: cannot read '{path}': {e}. Check the path and permissions.");
+            error_line!("Error: cannot read '{path}': {e}. Check the path and permissions.");
             return 1;
         }
     };
@@ -1495,7 +1514,7 @@ fn validate_cmd(args: &[String]) -> i32 {
     let contract = match parsed {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}. Fix the file and run 'alder validate' again.");
+            error_line!("Error: {e}. Fix the file and run 'alder validate' again.");
             return 1;
         }
     };
@@ -1517,7 +1536,7 @@ fn validate_cmd(args: &[String]) -> i32 {
         if let Some(out) = manifest_out {
             let m = RunManifest::new(&bytes, SCHEMA_VERSION);
             if let Err(e) = std::fs::write(out, m.to_json_string()) {
-                eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+                error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
                 return 1;
             }
         }
@@ -1744,7 +1763,7 @@ fn vn_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -1793,7 +1812,7 @@ fn vn_cmd(args: &[String]) -> i32 {
     }
     if let Some(dir) = svg_dir {
         if let Err(e) = std::fs::create_dir_all(&dir) {
-            eprintln!("Error: cannot create '{dir}': {e}. Choose a writable directory.");
+            error_line!("Error: cannot create '{dir}': {e}. Choose a writable directory.");
             return 1;
         }
         for (k, d) in result.diagrams.iter().enumerate() {
@@ -1801,7 +1820,7 @@ fn vn_cmd(args: &[String]) -> i32 {
             let svg =
                 alder_core::plot::vn_svg(d, &format!("V-n diagram: {}", contract.aircraft.name));
             if let Err(e) = std::fs::write(&file, svg) {
-                eprintln!("Error: cannot write '{file}': {e}.");
+                error_line!("Error: cannot write '{file}': {e}.");
                 return 1;
             }
             println!("wrote {file}");
@@ -1809,7 +1828,7 @@ fn vn_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::vn::to_json(&result)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -1934,7 +1953,7 @@ fn import_cmd(args: &[String]) -> i32 {
     match run() {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             1
         }
     }
@@ -1995,7 +2014,7 @@ fn report_cmd(args: &[String]) -> i32 {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("Error: cannot read '{path}': {e}. Check the path and permissions.");
+            error_line!("Error: cannot read '{path}': {e}. Check the path and permissions.");
             return 1;
         }
     };
@@ -2008,7 +2027,7 @@ fn report_cmd(args: &[String]) -> i32 {
     let contract = match parsed {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}. Fix the file and run 'alder report' again.");
+            error_line!("Error: {e}. Fix the file and run 'alder report' again.");
             return 1;
         }
     };
@@ -2022,7 +2041,7 @@ fn report_cmd(args: &[String]) -> i32 {
             }) {
             Ok(r) => Some(r),
             Err(e) => {
-                eprintln!("Error: {e}.");
+                error_line!("Error: {e}.");
                 return 1;
             }
         },
@@ -2032,7 +2051,7 @@ fn report_cmd(args: &[String]) -> i32 {
         Some(f) => match collect::read_requests(f) {
             Ok((r, input)) => (r, Some(input)),
             Err(e) => {
-                eprintln!("Error: {e}.");
+                error_line!("Error: {e}.");
                 return 1;
             }
         },
@@ -2149,7 +2168,7 @@ fn report_cmd(args: &[String]) -> i32 {
                                     manifest.results.extend(recs);
                                 }
                                 Err(e) => {
-                                    eprintln!("Error: {e}");
+                                    error_line!("Error: {e}");
                                     return 1;
                                 }
                             }
@@ -2185,27 +2204,12 @@ fn report_cmd(args: &[String]) -> i32 {
             alder_core::contract::Basis::Estimated | alder_core::contract::Basis::Digitised
         )
     });
-    manifest.results.extend(
-        loads
-            .analyses
-            .iter()
-            .filter(|a| a.not_computed.is_none())
-            .map(|a| {
-                let clauses = a.clauses();
-                ResultRecord {
-                    id: format!("analysis.{}", a.id),
-                    source: if clauses.is_empty() {
-                        a.basis.clone()
-                    } else {
-                        format!("{} [{}]", a.basis, clauses.join(", "))
-                    },
-                    uses_estimated_inputs: estimated_inputs || a.estimated,
-                    verification: format!("computed by alder {}; {}", a.command, a.verification)
-                        .trim_end_matches("; ")
-                        .to_string(),
-                }
-            }),
-    );
+    manifest
+        .results
+        .extend(alder_report::analysis_manifest_records(
+            &loads.analyses,
+            estimated_inputs,
+        ));
     let report = alder_report::build(
         &alder_report::Input {
             contract: &contract,
@@ -2219,7 +2223,7 @@ fn report_cmd(args: &[String]) -> i32 {
             // the run manifest travels with the report, so the numbers stay traceable
             let mpath = std::path::Path::new(&out).join("alder_report_manifest.json");
             if let Err(e) = std::fs::write(&mpath, manifest.to_json_string()) {
-                eprintln!("Error: cannot write '{}': {e}.", mpath.display());
+                error_line!("Error: cannot write '{}': {e}.", mpath.display());
                 return 1;
             }
             files.push(mpath);
@@ -2227,13 +2231,13 @@ fn report_cmd(args: &[String]) -> i32 {
             match serde_json::to_string_pretty(&loads) {
                 Ok(s) => {
                     if let Err(e) = std::fs::write(&rpath, s) {
-                        eprintln!("Error: cannot write '{}': {e}.", rpath.display());
+                        error_line!("Error: cannot write '{}': {e}.", rpath.display());
                         return 1;
                     }
                     files.push(rpath);
                 }
                 Err(e) => {
-                    eprintln!("Error: cannot serialise results: {e}.");
+                    error_line!("Error: cannot serialise results: {e}.");
                     return 1;
                 }
             }
@@ -2243,7 +2247,7 @@ fn report_cmd(args: &[String]) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("Error: {e}. Choose a writable output folder.");
+            error_line!("Error: {e}. Choose a writable output folder.");
             1
         }
     }
@@ -2338,7 +2342,7 @@ fn import_modes(args: &[String]) -> i32 {
     match run() {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             1
         }
     }
@@ -2389,7 +2393,7 @@ fn import_orion(args: &[String], name: &str) -> i32 {
     match run() {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             1
         }
     }
@@ -2417,7 +2421,7 @@ fn flaps_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -2474,7 +2478,7 @@ fn flaps_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::flaps::to_json(&r)) {
-            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -2682,7 +2686,7 @@ fn turbulence_lateral_cmd(
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::gustlat::to_json(&r)) {
-            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -2725,7 +2729,7 @@ fn turbulence_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -2733,7 +2737,7 @@ fn turbulence_cmd(args: &[String]) -> i32 {
         return 1;
     }
     if !contract.aircraft.cert_basis.is_part25() {
-        eprintln!("Error: alder turbulence applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
+        error_line!("Error: alder turbulence applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
         return 1;
     }
     if lateral {
@@ -2826,7 +2830,7 @@ fn turbulence_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::turbulence::to_json(&r)) {
-            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -2846,7 +2850,7 @@ fn gust_lateral_cmd(
     json_out: Option<String>,
 ) -> i32 {
     if !contract.aircraft.cert_basis.is_part25() {
-        eprintln!("Error: alder gust --lateral applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
+        error_line!("Error: alder gust --lateral applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
         return 1;
     }
     let r = match if round_clock {
@@ -2940,7 +2944,7 @@ fn gust_lateral_cmd(
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::gustlat::to_json(&r)) {
-            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -2985,7 +2989,7 @@ fn gust_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -3002,7 +3006,7 @@ fn gust_cmd(args: &[String]) -> i32 {
         return gust_lateral_cmd(&contract, quasi_steady, multi_axis, round_clock, json_out);
     }
     if !contract.aircraft.cert_basis.is_part25() {
-        eprintln!("Error: alder gust applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
+        error_line!("Error: alder gust applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
         return 1;
     }
     let r = match if quasi_steady {
@@ -3111,7 +3115,7 @@ fn gust_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::gust25::to_json(&r)) {
-            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -3164,7 +3168,7 @@ fn roll_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -3342,7 +3346,7 @@ fn roll_cmd(args: &[String]) -> i32 {
             text = serde_json::to_string_pretty(&v).expect("json");
         }
         if let Err(err) = std::fs::write(&out, text) {
-            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -3384,7 +3388,7 @@ fn engine_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -3503,7 +3507,7 @@ fn engine_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::engine::to_json(&e)) {
-            eprintln!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -3545,7 +3549,7 @@ fn ground_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -3662,7 +3666,7 @@ fn ground_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::ground::to_json(&g)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -3835,7 +3839,7 @@ fn water_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -3944,7 +3948,7 @@ fn water_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::water::to_json(&r)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -3978,7 +3982,7 @@ fn tail_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -4035,7 +4039,7 @@ fn tail_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::tail::to_json(&t)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -4327,7 +4331,7 @@ fn controls_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -4436,7 +4440,7 @@ fn controls_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::controls::to_json(&r)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -4612,7 +4616,7 @@ fn fuselage_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -4691,7 +4695,7 @@ fn fuselage_cmd(args: &[String]) -> i32 {
     print_cabin(&f.cabin);
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::fuselage::to_json(&f)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -4914,7 +4918,7 @@ fn contract_and_json(
         i += 2;
     }
     let contract = load_contract(path).map_err(|e| {
-        eprintln!("Error: {e}");
+        error_line!("Error: {e}");
         1
     })?;
     if print_issues(&validate(&contract)) > 0 {
@@ -4961,7 +4965,7 @@ fn limit_load_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
         });
     if let Some(text) = annotated {
         if let Err(e) = std::fs::write(out, text) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
     }
@@ -4971,7 +4975,7 @@ fn limit_load_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
 fn write_json(out: Option<String>, json: impl Fn() -> String) -> i32 {
     if let Some(out) = out {
         if let Err(e) = std::fs::write(&out, json()) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -5004,7 +5008,7 @@ fn box_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -5115,7 +5119,7 @@ fn box_cmd(args: &[String]) -> i32 {
             &out,
             alder_core::wingbox::to_json_all(wing.as_ref(), &tails, fus_box.as_ref()),
         ) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("\nWrote {out}");
@@ -5212,7 +5216,7 @@ fn loads_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -5287,7 +5291,7 @@ fn loads_cmd(args: &[String]) -> i32 {
     }
     if let Some(dir) = svg_dir {
         if let Err(e) = std::fs::create_dir_all(&dir) {
-            eprintln!("Error: cannot create '{dir}': {e}. Choose a writable directory.");
+            error_line!("Error: cannot create '{dir}': {e}. Choose a writable directory.");
             return 1;
         }
         let top_b = w
@@ -5337,7 +5341,7 @@ fn loads_cmd(args: &[String]) -> i32 {
             );
             let file = format!("{dir}/{name}.svg");
             if let Err(e) = std::fs::write(&file, svg) {
-                eprintln!("Error: cannot write '{file}': {e}.");
+                error_line!("Error: cannot write '{file}': {e}.");
                 return 1;
             }
             println!("wrote {file}");
@@ -5345,7 +5349,7 @@ fn loads_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::wing::to_json(&w)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
         println!("wrote {out}");
@@ -5353,7 +5357,8 @@ fn loads_cmd(args: &[String]) -> i32 {
     i32::from(errors > 0)
 }
 
-fn main() {
+/// The `alder` program: dispatch on the process arguments.
+pub fn run_cli() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--version") | Some("-V") => println!("alder v{}", alder_core::VERSION),
@@ -5366,7 +5371,7 @@ fn main() {
                 .unwrap_or(env!("ALDER_TARGET"));
             let mut body = String::new();
             if std::io::Read::read_to_string(&mut std::io::stdin(), &mut body).is_err() {
-                eprintln!("Error: could not read release JSON from stdin.");
+                error_line!("Error: could not read release JSON from stdin.");
                 std::process::exit(1);
             }
             match alder_core::update::check(alder_core::VERSION, &body, target) {
@@ -5378,7 +5383,7 @@ fn main() {
                 ),
                 Ok(None) => println!("alder v{} is up to date", alder_core::VERSION),
                 Err(e) => {
-                    eprintln!("Error: {e}");
+                    error_line!("Error: {e}");
                     std::process::exit(1);
                 }
             }
@@ -5452,6 +5457,13 @@ fn main() {
 }
 
 /// `alder ui [contract.toml] [--port N] [--open]`: the local web interface (plugin manager).
+#[cfg(not(feature = "server"))]
+fn ui_cmd(_: &[String]) -> i32 {
+    error_line!("Error: this build has no local server.");
+    1
+}
+
+#[cfg(feature = "server")]
 fn ui_cmd(args: &[String]) -> i32 {
     let mut contract: Option<std::path::PathBuf> = None;
     let mut port = 0u16;
@@ -5475,21 +5487,22 @@ fn ui_cmd(args: &[String]) -> i32 {
     }
     if let Some(c) = &contract {
         if !c.is_file() {
-            eprintln!(
+            error_line!(
                 "Error: cannot read '{}'. Check the path to the contract file.",
                 c.display()
             );
             return 1;
         }
     }
-    let (app, server) =
+    let (mut app, server) =
         match alder_ui::server::App::bind(alder_ui::service::Ctx::from_env(contract), port) {
             Ok(x) => x,
             Err(e) => {
-                eprintln!("Error: {e}");
+                error_line!("Error: {e}");
                 return 1;
             }
         };
+    app.engine = Some(collect::engine);
     let url = format!("http://127.0.0.1:{}/", app.port);
     println!("{url}");
     eprintln!("ALDER interface running at {url} (press Ctrl+C to stop).");
@@ -5535,7 +5548,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
                     0
                 }
                 Err(e) => {
-                    eprintln!("Error: {e}");
+                    error_line!("Error: {e}");
                     1
                 }
             }
@@ -5580,12 +5593,12 @@ fn plugin_cmd(args: &[String]) -> i32 {
             let (sk, pk) = alder_plugin::sign::keygen();
             let (kf, pf) = (format!("{name}.key"), format!("{name}.pub"));
             if std::path::Path::new(&kf).exists() || std::path::Path::new(&pf).exists() {
-                eprintln!("Error: '{kf}' or '{pf}' already exists. Choose another name.");
+                error_line!("Error: '{kf}' or '{pf}' already exists. Choose another name.");
                 return 1;
             }
             let write = |f: &str, t: &str| std::fs::write(f, format!("{t}\n"));
             if let Err(e) = write(&kf, &sk).and_then(|_| write(&pf, &pk)) {
-                eprintln!("Error: cannot write the key files: {e}. Choose a writable folder.");
+                error_line!("Error: cannot write the key files: {e}. Choose a writable folder.");
                 return 1;
             }
             #[cfg(unix)]
@@ -5603,12 +5616,14 @@ fn plugin_cmd(args: &[String]) -> i32 {
             };
             let pl = load_dir(std::path::Path::new(dir));
             if let Some((p, m, a)) = pl.read_errors.first() {
-                eprintln!("Error: {p}: {m}. {a}");
+                error_line!("Error: {p}: {m}. {a}");
                 return 1;
             }
             let results = alder_plugin::validate::test_results(&pl);
             if results.is_empty() {
-                eprintln!("Error: the plugin has no golden tests. Add [[test]] entries in tests/.");
+                error_line!(
+                    "Error: the plugin has no golden tests. Add [[test]] entries in tests/."
+                );
                 return 1;
             }
             let mut failed = 0;
@@ -5657,7 +5672,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
                 Some(f) => match std::fs::read_to_string(f) {
                     Ok(t) => Some(t),
                     Err(e) => {
-                        eprintln!("Error: cannot read key '{f}': {e}. Create one with 'alder plugin keygen'.");
+                        error_line!("Error: cannot read key '{f}': {e}. Create one with 'alder plugin keygen'.");
                         return 1;
                     }
                 },
@@ -5684,7 +5699,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
                     0
                 }
                 Err(e) => {
-                    eprintln!("Error: {e}");
+                    error_line!("Error: {e}");
                     1
                 }
             }
@@ -5723,7 +5738,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
                     0
                 }
                 Err(e) => {
-                    eprintln!("Error: {e}");
+                    error_line!("Error: {e}");
                     1
                 }
             }
@@ -5734,11 +5749,11 @@ fn plugin_cmd(args: &[String]) -> i32 {
             };
             let pl = load_dir(std::path::Path::new(dir));
             if let Some((p, m, a)) = pl.read_errors.first() {
-                eprintln!("Error: {p}: {m}. {a}");
+                error_line!("Error: {p}: {m}. {a}");
                 return 1;
             }
             let Some(m) = pl.manifest.as_ref().map(|m| m.plugin.clone()) else {
-                eprintln!("Error: no manifest. Point at the plugin folder.");
+                error_line!("Error: no manifest. Point at the plugin folder.");
                 return 1;
             };
             let mut store = alder_plugin::approve::Approvals::load();
@@ -5749,7 +5764,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
                         0
                     }
                     Err(e) => {
-                        eprintln!("Error: {e}");
+                        error_line!("Error: {e}");
                         1
                     }
                 };
@@ -5766,7 +5781,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
                 .filter(|i| i.severity == alder_plugin::Severity::Error)
                 .collect();
             if let Some(i) = errs.first() {
-                eprintln!("Error: {}: {}. {}", i.path, i.message, i.action);
+                error_line!("Error: {}: {}. {}", i.path, i.message, i.action);
                 return 1;
             }
             eprintln!(
@@ -5799,7 +5814,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
                     0
                 }
                 Err(e) => {
-                    eprintln!("Error: {e}");
+                    error_line!("Error: {e}");
                     1
                 }
             }
@@ -5881,7 +5896,7 @@ fn fea_cmd(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -5925,7 +5940,7 @@ fn fea_cmd(args: &[String]) -> i32 {
     let model = match model {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -5937,7 +5952,7 @@ fn fea_cmd(args: &[String]) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             1
         }
     }
@@ -6022,11 +6037,11 @@ fn new_cmd(args: &[String]) -> i32 {
         usage_error("new needs an output path")
     };
     if std::path::Path::new(path).exists() {
-        eprintln!("Error: '{path}' already exists. Choose a new path or delete the file first.");
+        error_line!("Error: '{path}' already exists. Choose a new path or delete the file first.");
         return 1;
     }
     if let Err(e) = std::fs::write(path, alder_core::contract::TEMPLATE) {
-        eprintln!("Error: cannot write '{path}': {e}. Choose a writable path.");
+        error_line!("Error: cannot write '{path}': {e}. Choose a writable path.");
         return 1;
     }
     println!("Wrote {path}. Edit it, then run: alder validate {path}");

@@ -64,7 +64,7 @@ fn number(flag: &str, v: &str) -> f64 {
 
 fn fail(e: &str) -> i32 {
     crate::collect::message(e);
-    eprintln!("Error: {e}");
+    error_line!("Error: {e}");
     1
 }
 

@@ -1,5 +1,5 @@
 "use strict";
-// Wing box margins screen (mockup ui-mockups-avides/20-margins). Data: GET /api/margins
+// Margins screen (mockup ui-mockups-avides/20-margins): wing, tail and fuselage boxes. Data: GET /api/margins
 // (crates/alder-ui/src/api/margins.rs), the same numbers as `alder box`.
 (() => {
 const { el } = ALDER;
@@ -31,13 +31,24 @@ function issues(list) {
     el("b", {}, (i.path ? i.path + ": " : "")), `${i.message} ${i.action || ""}`));
 }
 
+// The boxes of the answer, wing first.
+function boxes(d) {
+  const named = (b, label) => ({...b, label});
+  return [d.sections.length ? named(d, "Wing") : null,
+    ...(d.tail_boxes || []).map(b => named(b, b.surface)),
+    d.fuselage_box ? named(d.fuselage_box, "Fuselage") : null].filter(Boolean);
+}
+// Wing and tail sections are placed by span fraction, fuselage sections by station.
+const at = s => s.x_m !== undefined ? `x ${s.x_m.toFixed(2)} m` : `η ${s.eta.toFixed(2)}`;
+const where = s => s.x_m !== undefined ? `Station ${at(s)}` : `Section ${at(s)} (y ${s.y_m.toFixed(2)} m)`;
+
 function results(d) {
-  let sec = d.critical ? Math.max(0, d.sections.findIndex(s => s.eta === d.critical.eta)) : 0, all = false;
+  let sec = d.critical ? Math.max(0, d.sections.findIndex(s => at(s) === at(d.critical))) : 0, all = false;
   const negatives = d.sections.reduce((n, s) => n + s.checks.filter(k => k.margin != null && k.margin < 0).length, 0);
   const c = d.critical;
   const kpi = (v, label, cls) => el("div", {class: "kpi"}, el("b", {class: cls || ""}, v), el("span", {}, label));
   const kpis = el("div", {class: "mg-kpis"},
-    c ? kpi(ms(c.margin), `lowest margin · ${c.element}, ${c.check}, η ${c.eta.toFixed(2)}`, tone(c.margin)) : null,
+    c ? kpi(ms(c.margin), `lowest margin · ${c.element}, ${c.check}, ${at(c)}`, tone(c.margin)) : null,
     kpi(String(negatives), "negative margins", negatives ? "neg" : ""),
     kpi(String(d.sections.length), "sections checked"),
     c ? kpi(c.case, "case that drives the lowest margin") : null);
@@ -51,10 +62,10 @@ function results(d) {
       el("td", {class: "mg-r"}, k.margin == null ? null : el("span", {class: "mg-bar", "aria-hidden": "true"},
         el("i", {class: tone(k.margin), style: `width:${Math.max(0, Math.min(100, k.margin / 2 * 100))}%`})), " ",
         el("span", {class: "mono mg-ms " + tone(k.margin)}, ms(k.margin)))));
-    const seg = el("span", {class: "seg", role: "group", "aria-label": "Wing section"}, d.sections.map((x, i) =>
-      el("button", {type: "button", "aria-checked": String(i === sec), role: "radio", onclick: () => { sec = i; paint("seg"); }}, `η ${x.eta.toFixed(2)}`)));
+    const seg = el("span", {class: "seg", role: "radiogroup", "aria-label": "Section"}, d.sections.map((x, i) =>
+      el("button", {type: "button", "aria-checked": String(i === sec), role: "radio", onclick: () => { sec = i; paint("seg"); }}, at(x))));
     card.replaceChildren(
-      el("h3", {}, el("span", {class: "mg-sec"}, `Section η ${s.eta.toFixed(2)} (y ${s.y_m.toFixed(2)} m)`), seg),
+      el("h3", {}, el("span", {class: "mg-sec"}, where(s)), seg),
       el("table", {}, el("thead", {}, el("tr", {}, ["Element", "Check", "Governing case", "Applied MPa", "Allowable MPa", "Margin of safety"].map((h, i) => el("th", {class: i > 2 ? "mg-r" : ""}, h)))),
         el("tbody", {}, rows)),
       checks.length > SHOWN ? el("button", {type: "button", class: "link", id: "mg-all", "aria-expanded": String(all), onclick: () => { all = !all; paint("all"); }},
@@ -63,17 +74,34 @@ function results(d) {
     if (focus === "all") card.querySelector("#mg-all").focus();
   }
   paint();
-  return [el("div", {class: "banner w", role: "note"}, el("b", {}, "Preliminary sizing. "), "Idealised two-spar box, textbook methods, your allowables. Not a stress substantiation."),
-    kpis, card, ...issues(d.issues),
+  return [kpis, card,
     el("details", {class: "card"}, el("summary", {}, `Assumptions and limits (${d.assumptions.length})`), el("ul", {class: "mg-note"}, d.assumptions.map(a => el("li", {}, a))))];
 }
 
+function screen(d) {
+  const list = boxes(d);
+  // Open on the box with the lowest margin.
+  const low = b => b.critical && b.critical.margin != null ? b.critical.margin : Infinity;
+  let box = list.reduce((best, b, i) => low(b) < low(list[best]) ? i : best, 0);
+  const pick = el("span", {class: "seg", role: "radiogroup", "aria-label": "Box"});
+  const body = el("div", {style: "display:flex;flex-direction:column;gap:14px"});
+  function paint(focus) {
+    pick.replaceChildren(...list.map((b, i) => el("button", {type: "button", role: "radio", "aria-checked": String(i === box), onclick: () => { box = i; paint(true); }},
+      b.label, " ", el("span", {class: "mono mg-ms " + tone(low(b) === Infinity ? null : low(b))}, low(b) === Infinity ? "" : ms(low(b))))));
+    body.replaceChildren(...results(list[box]));
+    if (focus) pick.querySelector("[aria-checked=true]").focus();
+  }
+  paint();
+  return [el("div", {class: "banner w", role: "note"}, el("b", {}, "Preliminary sizing. "), "Idealised boxes, textbook methods, your allowables. Not a stress substantiation."),
+    list.length > 1 ? el("div", {}, pick) : null, body, ...issues(d.issues)];
+}
+
 ALDER.register("margins", {
-  title: "Wing box margins",
+  title: "Margins of safety",
   async render(ctx) {
     ctx.side.replaceChildren();
-    const sub = el("div", {class: "sub"}, "Section stresses and margins of safety from the critical wing load cases.");
-    const head = el("div", {}, el("h1", {tabindex: "-1", id: "h"}, "Wing box margins"), sub);
+    const sub = el("div", {class: "sub"}, "Section stresses and margins of safety from the critical load cases.");
+    const head = el("div", {}, el("h1", {tabindex: "-1", id: "h"}, "Margins of safety"), sub);
     const out = el("div", {style: "display:flex;flex-direction:column;gap:14px", "aria-live": "polite"}, box("loading", "Computing margins…", "Running the load cases and the section checks."));
     ctx.main.replaceChildren(head, out);
     let d;
@@ -81,13 +109,13 @@ ALDER.register("margins", {
     catch (e) { return out.replaceChildren(box("error", "The margins did not compute.", e.message)); }
     if (!out.isConnected) return;
     if (d.state === "empty") return out.replaceChildren(box("empty", "No project is open.", "Open a project from the Welcome screen, then come back here.", el("a", {href: "#/welcome"}, "Go to Welcome")));
-    if (d.state === "no_box") return out.replaceChildren(box("empty", "This project has no wing box.",
-      "Add [wing_box] with cap, skin and web materials and at least one [[wing_box.sections]] entry, with material allowables under [structure]. The example 'light_twin_wing_box.toml' shows the layout; the guide page is 'Wing box margins'."));
+    if (d.state === "no_box") return out.replaceChildren(box("empty", "This project has no structural box.",
+      "Add [wing_box], [[tail_boxes]] or [fuselage_box], with material allowables under [structure]. The example 'light_twin_wing_box.toml' shows the layout; the guide page is 'Wing box margins'."));
     if (d.state === "needs_limits") return out.replaceChildren(box("empty", "Limit load factors needed.",
       "This project has no certification basis. Enter your limits on the Load cases screen, then come back here.", el("a", {href: "#/cases"}, "Go to Load cases")));
     if (d.state === "invalid") return out.replaceChildren(box("error", "The project has errors, so no margins were computed.", "Fix these on the Project screen or in the contract file."), ...issues(d.issues));
-    sub.textContent = `Section stresses and margins of safety from ${d.cases} wing load cases. Ultimate = ${d.ultimate_factor} × limit.`;
-    out.replaceChildren(...results(d));
+    sub.textContent = `Section stresses and margins of safety from the critical load cases (${d.cases} wing cases). Ultimate = ${d.ultimate_factor} × limit.`;
+    out.replaceChildren(...screen(d).filter(Boolean));
   },
 });
 })();

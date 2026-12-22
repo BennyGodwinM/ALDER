@@ -20,3 +20,9 @@ pub(crate) fn save<T: Serialize>(name: &str, value: &T) {
         let _ = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&f, bytes));
     }
 }
+
+/// Where the input files of one analysis run are written. The browser build has no temporary
+/// folder, so it uses the state folder.
+pub(crate) fn scratch_dir() -> PathBuf {
+    std::env::var_os("ALDER_STATE_DIR").map_or_else(std::env::temp_dir, PathBuf::from)
+}

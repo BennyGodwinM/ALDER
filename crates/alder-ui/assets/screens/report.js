@@ -57,6 +57,15 @@ async function run(kind, url, body) {
 }
 function progress(text) { return el("div", {role: "status"}, el("div", {class: "rf-bar"}, el("i")), el("div", {class: "sub"}, text)); }
 
+// Section 12 holds every analysis the contract supports; these are the ones added on top.
+function extras() {
+  const list = ALDER.reportList.get();
+  return el("div", {}, el("div", {class: "sec-t"}, "Analyses"),
+    el("div", {class: "sub"}, "Every load analysis the contract supports is included. ",
+      el("a", {href: "#/analyses"}, "Add others"), " (MIL, JSSG and runs with your own inputs) on the Analyses screen."),
+    list.length ? el("ul", {class: "rf-incl", style: "columns:1;margin-top:6px"}, list.map((r, i) => el("li", {}, r.label || r.command, " ",
+      el("button", {type: "button", class: "link", "aria-label": "Remove from report: " + (r.label || r.command), onclick: () => { ALDER.reportList.set(list.filter((_, k) => k !== i)); draw(); }}, "Remove")))) : null);
+}
 function reportCard() {
   const ready = S.state === "ready";
   const card = el("section", {class: "card rf-card", "aria-labelledby": "rf-rt"},
@@ -66,11 +75,12 @@ function reportCard() {
   card.append(el("div", {class: "sec-t"}, "Sections in this report"),
     el("ul", {class: "rf-incl"}, (S.sections || []).map(s => el("li", {}, s))));
   if (S.uses_estimated_inputs) card.append(el("div", {class: "msg w"}, "Some inputs are estimated or digitised. The report labels every result that depends on them."));
+  card.append(extras());
   const out = el("input", {id: "rf-out-r", type: "text", value: ui.out ?? S.default_out, "aria-describedby": "rf-out-r-m",
     oninput: e => { ui.out = e.target.value; }});
   card.append(field("rf-out-r", "Output folder", out, ui.err.rep));
   card.append(ui.busy === "rep" ? progress("Generating the " + ui.format.toUpperCase() + " report…") :
-    el("div", {class: "rf-row"}, el("button", {class: "primary", onclick: () => run("rep", "api/report/generate", {format: ui.format, out: ui.out ?? S.default_out})}, "Generate report")));
+    el("div", {class: "rf-row"}, el("button", {class: "primary", onclick: () => run("rep", "api/report/generate", {format: ui.format, out: ui.out ?? S.default_out, analyses: ALDER.reportList.get()})}, "Generate report")));
   if (ui.rep) card.append(filesList(ui.rep));
   const lastR = (S.last || []).filter(n => n.startsWith("alder_report"));
   if (!ui.rep && lastR.length) card.append(el("div", {class: "rf-files"}, el("b", {}, "Last export"), lastR.map(lastLink)));

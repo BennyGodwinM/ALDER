@@ -69,7 +69,7 @@ pub fn run(args: &[String]) -> i32 {
         Ok(x) => x,
         Err(e) => {
             crate::collect::message(&e);
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -139,7 +139,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     if let Some(out) = csv {
         if let Err(e) = std::fs::write(out, m::history_csv(&o)) {
-            eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+            error_line!("Error: could not write '{out}': {e}. Check the folder exists.");
             return 1;
         }
         println!("\nInspection data (size against life) written to {out}");

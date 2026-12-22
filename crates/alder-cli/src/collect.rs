@@ -5,8 +5,11 @@ use alder_core::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
 use alder_core::manifest::{sha256_hex, ExtraInput};
 use alder_core::massprops;
 use alder_report::{analyses, Analysis, AnalysisGroup, Coverage};
+use alder_ui::analyses::{Collected, EngineInput};
 use std::cell::RefCell;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Default)]
 struct Sink {
@@ -499,6 +502,11 @@ fn commands() -> Vec<Command> {
     ]
 }
 
+/// The commands an analyses file (and the interface) can run.
+pub fn command_names() -> Vec<&'static str> {
+    commands().iter().map(|c| c.name).collect()
+}
+
 /// One command of an analyses file.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -515,21 +523,45 @@ struct File_ {
     analysis: Vec<Request>,
 }
 
-/// What the collection adds to the report.
-#[derive(Default)]
-pub struct Collected {
-    pub analyses: Vec<Analysis>,
-    pub coverage: Vec<Coverage>,
-    pub extra_inputs: Vec<ExtraInput>,
+/// A wrong argument inside a collecting run.
+struct BadArgument(String);
+
+static BAIL: OnceLock<fn(&str)> = OnceLock::new();
+
+/// Where the process cannot unwind (the browser build), `hook` answers with the message and ends
+/// the process.
+pub fn set_bail(hook: fn(&str)) {
+    let _ = BAIL.set(hook);
 }
+
+/// Abandon the command being collected because of a wrong argument.
+pub fn bail(msg: &str) -> ! {
+    if let Some(hook) = BAIL.get() {
+        hook(msg);
+    }
+    // `resume_unwind` skips the panic hook, so nothing is printed.
+    resume_unwind(Box::new(BadArgument(msg.to_string())))
+}
+
+/// The commands keep `--mil-class` in process-wide settings, so one runs at a time.
+static RUNNING: Mutex<()> = Mutex::new(());
 
 /// Run one command in collecting mode. Returns its results, or why there are none.
 fn run(cmd: &Command, args: &[String]) -> Result<Vec<Analysis>, String> {
+    let _one = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     crate::reset_mil_class();
     SINK.with(|s| *s.borrow_mut() = Some(Sink::default()));
-    let code = (cmd.run)(args);
+    let ran = catch_unwind(AssertUnwindSafe(|| (cmd.run)(args)));
     let sink = SINK.with(|s| s.borrow_mut().take()).unwrap_or_default();
     crate::reset_mil_class();
+    let code = match ran {
+        Ok(code) => code,
+        Err(p) => match p.downcast::<BadArgument>() {
+            Ok(bad) => return Err(bad.0),
+            // a cancelled run (or a bug) carries on to whoever can handle it
+            Err(p) => resume_unwind(p),
+        },
+    };
     if sink.pushed.is_empty() {
         Err(if sink.messages.is_empty() {
             format!("alder {} returned exit code {code}", cmd.name)
@@ -802,6 +834,107 @@ fn usage_commands(usage: &str) -> Vec<&str> {
 }
 
 /// Run the automatic commands and the requested ones.
+/// Run one command of an analyses file (or of the interface).
+fn run_request(
+    r: &Request,
+    contract_path: Option<&str>,
+    base: &Path,
+    extra_inputs: &mut Vec<ExtraInput>,
+) -> (Vec<Analysis>, Coverage) {
+    let known = commands();
+    let cmd = known
+        .iter()
+        .find(|c| c.name == r.command)
+        .expect("known command");
+    let (mut args, files) = resolve_files(cmd, &r.args, base);
+    if cmd.takes == Takes::Contract {
+        args.insert(0, contract_path.unwrap_or_default().to_string());
+    }
+    let shown = std::iter::once(r.command.clone())
+        .chain(r.args.iter().cloned())
+        .collect::<Vec<_>>()
+        .join(" ");
+    eprintln!("Running requested analysis: alder {shown}");
+    let mut list = run(cmd, &args).unwrap_or_else(|why| {
+        eprintln!("Note: alder {shown} has no result: {why}");
+        // `pitch` and `yaw` are civil load analyses without --mil-class.
+        let civil = !args.iter().any(|a| a == "--mil-class");
+        let (group, title, basis) = match cmd.name {
+            "pitch" if civil => (
+                AnalysisGroup::Load,
+                "Pitch manoeuvres, horizontal tail loads",
+                "14 CFR 23.423(a) or 25.331(c)",
+            ),
+            "yaw" if civil => (
+                AnalysisGroup::Load,
+                "Rudder control reversal (ULTIMATE loads)",
+                "14 CFR 25.353",
+            ),
+            _ => (cmd.group, cmd.title, cmd.basis),
+        };
+        vec![analyses::not_computed(group, title, basis, &why)]
+    });
+    let ok = list.iter().all(|a| a.not_computed.is_none());
+    for a in &mut list {
+        a.id = cmd.name.to_string();
+        a.command = shown.clone();
+        for (n, h) in &files {
+            a.inputs.push((format!("file {n}"), format!("SHA-256 {h}")));
+            extra_inputs.push(ExtraInput {
+                name: n.clone(),
+                sha256: h.clone(),
+            });
+        }
+    }
+    let status = if ok { "included" } else { "not computed" }.into();
+    (
+        list,
+        Coverage {
+            command: shown,
+            status,
+        },
+    )
+}
+
+/// The analyses for the desktop and browser interface: the same code as `alder report`.
+pub fn engine(input: &EngineInput) -> Collected {
+    let requests: Vec<Request> = input
+        .requests
+        .iter()
+        .map(|(command, args)| Request {
+            command: command.clone(),
+            args: args.clone(),
+        })
+        .collect();
+    let known = commands();
+    if let Some(r) = requests
+        .iter()
+        .find(|r| !known.iter().any(|c| c.name == r.command))
+    {
+        let mut out = Collected::default();
+        out.analyses.push(analyses::not_computed(
+            AnalysisGroup::Load,
+            &r.command,
+            "",
+            "unknown command",
+        ));
+        return out;
+    }
+    match (input.contract, input.automatic) {
+        (Some(c), true) => collect(c, input.contract_path, &requests, input.base),
+        _ => {
+            let mut out = Collected::default();
+            let path = (!input.contract_path.is_empty()).then_some(input.contract_path);
+            for r in &requests {
+                let (list, coverage) = run_request(r, path, input.base, &mut out.extra_inputs);
+                out.analyses.extend(list);
+                out.coverage.push(coverage);
+            }
+            out
+        }
+    }
+}
+
 pub fn collect(
     contract: &Contract,
     contract_path: &str,
@@ -857,52 +990,9 @@ pub fn collect(
         }
     }
     for r in requests {
-        let cmd = find(&r.command);
-        let (mut args, files) = resolve_files(cmd, &r.args, base);
-        if cmd.takes == Takes::Contract {
-            args.insert(0, contract_path.to_string());
-        }
-        let shown = std::iter::once(r.command.clone())
-            .chain(r.args.iter().cloned())
-            .collect::<Vec<_>>()
-            .join(" ");
-        eprintln!("Running requested analysis: alder {shown}");
-        let list = run(cmd, &args).unwrap_or_else(|why| {
-            eprintln!("Note: alder {shown} has no result: {why}");
-            // `pitch` and `yaw` are civil load analyses without --mil-class.
-            let civil = !args.iter().any(|a| a == "--mil-class");
-            let (group, title, basis) = match cmd.name {
-                "pitch" if civil => (
-                    AnalysisGroup::Load,
-                    "Pitch manoeuvres, horizontal tail loads",
-                    "14 CFR 23.423(a) or 25.331(c)",
-                ),
-                "yaw" if civil => (
-                    AnalysisGroup::Load,
-                    "Rudder control reversal (ULTIMATE loads)",
-                    "14 CFR 25.353",
-                ),
-                _ => (cmd.group, cmd.title, cmd.basis),
-            };
-            vec![analyses::not_computed(group, title, basis, &why)]
-        });
-        let ok = list.iter().all(|a| a.not_computed.is_none());
-        for mut a in list {
-            a.id = cmd.name.to_string();
-            a.command = shown.clone();
-            for (n, h) in &files {
-                a.inputs.push((format!("file {n}"), format!("SHA-256 {h}")));
-                out.extra_inputs.push(ExtraInput {
-                    name: n.clone(),
-                    sha256: h.clone(),
-                });
-            }
-            found.push(a);
-        }
-        out.coverage.push(Coverage {
-            command: shown,
-            status: if ok { "included" } else { "not computed" }.into(),
-        });
+        let (list, coverage) = run_request(r, Some(contract_path), base, &mut out.extra_inputs);
+        found.extend(list);
+        out.coverage.push(coverage);
     }
     for cmd in &known {
         if !out

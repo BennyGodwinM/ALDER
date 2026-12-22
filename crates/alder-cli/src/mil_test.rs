@@ -32,7 +32,7 @@ pub fn run(args: &[String]) -> i32 {
         Ok(r) => r,
         Err(e) => {
             crate::collect::message(&e);
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -46,7 +46,7 @@ pub fn run(args: &[String]) -> i32 {
     for (out, data) in [(json, text), (csv, Ok(r.matrix_csv()))] {
         let Some(out) = out else { continue };
         if let Err(e) = data.and_then(|d| std::fs::write(&out, d).map_err(|e| e.to_string())) {
-            eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+            error_line!("Error: could not write '{out}': {e}. Check the folder exists.");
             return 1;
         }
     }

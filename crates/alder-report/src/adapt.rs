@@ -724,3 +724,29 @@ pub fn gust_dynamic_manifest_records(uses_estimated_inputs: bool) -> Vec<ResultR
             .into(),
     }]
 }
+
+/// Manifest records of the analyses of Sections 12 and 13.
+pub fn analysis_manifest_records(
+    analyses: &[crate::results::Analysis],
+    estimated_inputs: bool,
+) -> Vec<ResultRecord> {
+    analyses
+        .iter()
+        .filter(|a| a.not_computed.is_none())
+        .map(|a| {
+            let clauses = a.clauses();
+            ResultRecord {
+                id: format!("analysis.{}", a.id),
+                source: if clauses.is_empty() {
+                    a.basis.clone()
+                } else {
+                    format!("{} [{}]", a.basis, clauses.join(", "))
+                },
+                uses_estimated_inputs: estimated_inputs || a.estimated,
+                verification: format!("computed by alder {}; {}", a.command, a.verification)
+                    .trim_end_matches("; ")
+                    .to_string(),
+            }
+        })
+        .collect()
+}
