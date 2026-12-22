@@ -72,6 +72,7 @@ or unreadable, 2 bad invocation.
 
 ## Changes in 0.7 (additive)
 
+- `[[propulsion]].propeller_blades` (contract 0.31, at least 2): under `cs23`, AMC 23.371 doubles the gyroscopic couples of a two-blade propeller. Without it ALDER assumes two blades and says so.
 - `[[propulsion]].prop_polar_inertia_kgm2`, `max_continuous_rpm` and `rotation_sense` (`"clockwise"` or `"counterclockwise"`, seen from behind, the pilot's view): with them `alder engine` gives the gyroscopic moments of 23.371. `alder validate` warns, for each propeller engine (piston, turboprop, electric) of a `far23` contract, about every one that is missing. The polar inertia is that of the propeller plus any part turning with it (refer geared parts to propeller speed); `max_continuous_rpm` is separate from `rpm`, which is the speed at the power rating used for the torque cases.
 
 ## Changes in 0.8 (additive)
@@ -129,6 +130,12 @@ cannot drift from the code.
 
 - `[[gear.legs]]`: `max_brake_torque_nm` (23.493(c)), `swivel_trail_m` and `tail_wheel_lock` (23.497(b)), `steering_torque_nm`, `steering_torque_limit_nm` and `pedal_steering_ratio_m` (23.499(d), (e)).
 - `[gear]`: `skiplane` and `ski_side_force_point_m` (23.505), `[gear.tail_bumper]` (23.497(c)), `[[gear.jack_points]]` (23.507), `[[gear.tow_points]]` (23.509(b)).
+
+## Changes in 0.32 (additive)
+
+- `aircraft.max_ramp_mass_kg`: design ramp weight of 25.489.
+- `[gear]`: `tail_down_attitude_deg` (25.481(c)), `brake_drag_substantiated` (25.493(c)), `max_jacking_mass_kg`, `[gear.tie_down]` with wind coefficients and tie-down points (23.415(c), 25.519(c)).
+- `[[gear.legs]]`: `attach` (`"wing"` or `"fuselage"`), `static_brake_torque_nm` (25.507(a)), `static_deflection_m` and `max_reaction_deflection_m` (25.479(d)(2)(ii)).
 
 ## Schema and compatibility
 

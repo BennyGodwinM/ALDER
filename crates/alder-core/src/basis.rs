@@ -91,14 +91,15 @@ const SECTIONS: &[&str] = &[
     "23.397", "23.399", "23.405", "23.407", "23.409", "23.415", "23.421", "23.423", "23.425",
     "23.427", "23.441", "23.443", "23.445", "23.455", "23.459", "23.471", "23.473", "23.477",
     "23.479", "23.481", "23.483", "23.485", "23.493", "23.497", "23.499", "23.505", "23.507",
-    "23.509", "23.511", "23.561", "23.629", "23.723", "25.301", "25.302", "25.303", "25.305",
-    "25.321", "25.331", "25.333", "25.335", "25.337", "25.341", "25.343", "25.345", "25.349",
-    "25.351", "25.353", "25.361", "25.362", "25.363", "25.365", "25.367", "25.371", "25.373",
-    "25.391", "25.393", "25.395", "25.397", "25.399", "25.405", "25.407", "25.409", "25.415",
-    "25.421", "25.425", "25.427", "25.445", "25.457", "25.459", "25.473", "25.471", "25.477",
-    "25.479", "25.481", "25.483", "25.485", "25.487", "25.489", "25.491", "25.493", "25.495",
-    "25.497", "25.499", "25.503", "25.507", "25.509", "25.511", "25.519", "25.561", "25.562",
-    "25.563", "25.571", "25.629", "25.723", "25.1527",
+    "23.509", "23.511", "23.521", "23.523", "23.525", "23.527", "23.529", "23.531", "23.533",
+    "23.535", "23.537", "23.561", "23.571", "23.572", "23.573", "23.629", "23.723", "25.301",
+    "25.302", "25.303", "25.305", "25.321", "25.331", "25.333", "25.335", "25.337", "25.341",
+    "25.343", "25.345", "25.349", "25.351", "25.353", "25.361", "25.362", "25.363", "25.365",
+    "25.367", "25.371", "25.373", "25.391", "25.393", "25.395", "25.397", "25.399", "25.405",
+    "25.407", "25.409", "25.415", "25.421", "25.425", "25.427", "25.445", "25.457", "25.459",
+    "25.473", "25.471", "25.477", "25.479", "25.481", "25.483", "25.485", "25.487", "25.489",
+    "25.491", "25.493", "25.495", "25.497", "25.499", "25.503", "25.507", "25.509", "25.511",
+    "25.519", "25.561", "25.562", "25.563", "25.571", "25.629", "25.723", "25.1527",
 ];
 
 /// Fixed wording replaced before the paragraph numbers are prefixed. FAA advisory circular
@@ -109,6 +110,19 @@ const PHRASES: &[(&str, &str)] = &[
         "CS-23",
     ),
     (" (14 CFR edition of 1 Jan 2017)", ""),
+    // Statements of which printed pages a formula was transcribed from stay about the US rule.
+    (
+        " of the 1 Jan 2017 edition",
+        " of the US rule (1 Jan 2017 edition)",
+    ),
+    (
+        "the 1 Jan 2017 printed pages",
+        "the printed pages of the US rule (1 Jan 2017 edition)",
+    ),
+    (
+        "from Federal Register 89 FR",
+        "from the US rule, Federal Register 89 FR",
+    ),
     (" (Amdt 23-48 text)", ""),
     ("AC 25.341-1 (12/12/14) para ", "AC 25.341-1 para "),
     ("AC 25.341-1 (12/12/14) ", "AC 25.341-1 para "),
@@ -219,7 +233,7 @@ pub trait Cite {
 
 impl Cite for String {
     fn cite(&mut self) {
-        if ["23.", "25.", "CFR", "Part 2", "FAR "]
+        if ["23.", "25.", "CFR", "Part 2", "FAR ", "1 Jan 2017"]
             .iter()
             .any(|k| self.contains(k))
         {
@@ -376,6 +390,10 @@ pub fn amc2_paragraph(section: &str) -> Option<&'static str> {
         | "23.393" | "23.395" | "23.397" | "23.399" | "23.405" | "23.407" | "23.409" | "23.415"
         | "23.421" | "23.423" | "23.425" | "23.427" | "23.441" | "23.443" | "23.445" | "23.455"
         | "23.459" | "23.497" | "23.499" => "23.2225",
+        "23.521" | "23.523" | "23.525" | "23.527" | "23.537" => "23.2210",
+        "23.529" | "23.531" => "23.2220",
+        "23.533" | "23.535" => "23.2225",
+        "23.571" | "23.572" | "23.573" => "23.2240",
         "23.303" => "23.2230",
         "23.723" => "23.2235",
         "23.561" => "23.2270",
@@ -429,6 +447,11 @@ pub(crate) fn cs25_warning(c: &Contract, path: &str, message: &str, action: &str
     (c.aircraft.cert_basis == CertBasis::Cs25).then(|| warning(path, message, action))
 }
 
+/// A warning that only a CS-23 project gets.
+pub(crate) fn cs23_warning(c: &Contract, path: &str, message: &str, action: &str) -> Option<Issue> {
+    (c.aircraft.cert_basis == CertBasis::Cs23).then(|| warning(path, message, action))
+}
+
 /// Warnings that belong to a CS basis whatever is being computed.
 fn warnings(c: &Contract) -> Vec<Issue> {
     let mut out = Vec::new();
@@ -448,8 +471,8 @@ fn warnings(c: &Contract) -> Vec<Issue> {
             }
             out.push(warning(
                 "aircraft.cert_basis",
-                "CS 25.302 and Appendix K (system failures and their safety factors) are not \
-                 computed",
+                "CS 25.302 and Appendix K (safety factors for system failures) are not applied to \
+                 these loads; `alder residual` applies them to the failure loads you give",
                 "Assess flight control, load alleviation and similar systems separately.",
             ));
         }

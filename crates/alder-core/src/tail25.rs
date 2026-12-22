@@ -147,12 +147,12 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
     }
     crate::yaw::outboard_fins(c, "25.445(b)", &mut cases, &mut issues, &mut extra);
     if let Some(r) = &c.rudder {
-        if r.powered != Some(false) {
+        if r.powered != Some(false) || c.aircraft.cert_basis == crate::contract::CertBasis::Cs25 {
             issues.push(Issue {
                 severity: Severity::Warning,
                 path: "rudder.powered".into(),
                 message: "25.353 rudder reversal loads are ultimate and are not in these limit cases".into(),
-                action: "Run `alder yaw <contract>` (needs rudder.powered = true and the damping ratio).".into(),
+                action: "Run `alder yaw <contract>` (needs the damping ratio; on 14 CFR also rudder.powered = true).".into(),
             });
         }
     }

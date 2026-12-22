@@ -166,6 +166,7 @@ mass_kg = 190.0
 power_w = 190000.0
 # 23.371 gyroscopic loads (contract 0.7): propeller polar inertia, maximum continuous rpm, sense seen from behind.
 prop_polar_inertia_kgm2 = 4.2
+# propeller_blades = 2
 max_continuous_rpm = 2575.0
 rotation_sense = "clockwise"
 # Optional engine mount data (contract 0.27):
@@ -182,6 +183,7 @@ position_m = [-0.6, 2.2, 0.0]
 mass_kg = 190.0
 power_w = 190000.0
 prop_polar_inertia_kgm2 = 4.2
+# propeller_blades = 2
 max_continuous_rpm = 2575.0
 rotation_sense = "counterclockwise"
 
