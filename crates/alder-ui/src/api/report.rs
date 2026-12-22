@@ -345,6 +345,15 @@ fn remember(paths: &[PathBuf]) {
     state::save(LAST_FILE, &paths);
 }
 
+fn estimated(c: &Contract) -> bool {
+    c.provenance.iter().any(|p| {
+        matches!(
+            p.basis,
+            alder_core::contract::Basis::Estimated | alder_core::contract::Basis::Digitised
+        )
+    })
+}
+
 /// Section 12 and 13: the other load commands, as `alder report` runs them, plus the ones the
 /// page asked for (`analyses`, the request bodies of the Analyses screen).
 fn add_analyses(engine: Engine, r: &mut Run, v: &Value) -> Result<(), String> {
@@ -363,6 +372,24 @@ fn add_analyses(engine: Engine, r: &mut Run, v: &Value) -> Result<(), String> {
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // Section 11, dynamic gust, as `alder report` adds it.
+    if !r.contract.flexible.is_empty() && r.contract.aircraft.cert_basis.is_part25() {
+        match alder_core::gust25::compute(&r.contract) {
+            Ok(g) => {
+                let mut records =
+                    alder_report::gust_dynamic_manifest_records(estimated(&r.contract));
+                if r.contract.aircraft.cert_basis.is_easa() {
+                    alder_core::basis::Cite::cite(&mut records);
+                }
+                r.manifest.results.extend(records);
+                alder_report::add_gust_dynamic(&mut r.loads, &g);
+            }
+            Err(i) => r.notes.push(format!(
+                "Dynamic gust is not in the report: {}.",
+                issues_text(&i)
+            )),
+        }
+    }
     let scratch = Scratch::new(&built)?;
     let path = r.path.to_string_lossy().into_owned();
     let got = engine(&EngineInput {
@@ -383,17 +410,11 @@ fn add_analyses(engine: Engine, r: &mut Run, v: &Value) -> Result<(), String> {
         }
     }
     r.manifest.extra_inputs.extend(got.extra_inputs);
-    let estimated = r.contract.provenance.iter().any(|p| {
-        matches!(
-            p.basis,
-            alder_core::contract::Basis::Estimated | alder_core::contract::Basis::Digitised
-        )
-    });
     r.manifest
         .results
         .extend(alder_report::analysis_manifest_records(
             &r.loads.analyses,
-            estimated,
+            estimated(&r.contract),
         ));
     Ok(())
 }
