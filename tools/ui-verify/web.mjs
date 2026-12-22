@@ -197,6 +197,16 @@ for (const [name, type, opts, ipad] of matrix) {
     fail(`${name}: ${e.message.split("\n")[0]}`);
     await shot("FAILED").catch(() => {});
   }
+  // First visits, several times over: the start page hands over to the service worker while requests
+  // are in flight, and a race there only shows now and then.
+  for (let i = 0; i < 6; i++) {
+    const context = await browser.newContext(opts);
+    const first = await context.newPage();
+    first.on("pageerror", (e) => errs.push(`first visit ${i + 1}: pageerror: ${e.message}`));
+    await first.goto(base);
+    await first.waitForSelector("#welcome-file", { state: "attached", timeout: 90000 }).catch(() => fail(`${name}: first visit ${i + 1} did not reach the app`));
+    await context.close();
+  }
   const real = errs.filter((e) => !/favicon|status of 400/i.test(e));
   if (real.length) fail(`${name}: ${real.join(" | ")}`);
   await browser.close();
