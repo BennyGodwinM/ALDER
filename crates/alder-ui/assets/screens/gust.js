@@ -221,7 +221,7 @@ ALDER.register("gust", {
         clearInterval(tick); stop.remove(); run.disabled = false; ctrl = null;
       }
     }
-    ctx.main.replaceChildren(el("div", {}, h1, el("div", {class: "sub"}, "14 CFR 25.341: discrete gust (a) and continuous turbulence (b) on the flexible modal model of this project. Increments over 1 g or level flight.")), ctl, out);
+    ctx.main.replaceChildren(el("div", {}, h1, el("div", {class: "sub"}, "25.341 (14 CFR or CS-25): discrete gust (a) and continuous turbulence (b) on the flexible modal model of this project. Increments over 1 g or level flight.")), ctl, out);
     draw();
   },
 });
