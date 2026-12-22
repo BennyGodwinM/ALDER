@@ -11,8 +11,8 @@
 //! Wilson-Hilferty approximation of the Pearson Type III quantile, **an estimate, not a table
 //! lookup**. `P0` is read as the probability of exceeding the maximum on one side.
 //!
-//! Not done: the joint multivariate envelope with constant joint probability PT, the drop-test
-//! geometry (3.11.3.2) and the arresting gear cases. Feed the result to `alder ground
+//! Not done: the joint multivariate envelope with constant joint probability PT. The 3.11.3.2
+//! drop-test condition matrix is [`crate::milspec_drop`]; feed the result to `alder ground
 //! --n-inertia` through your own drop-test value.
 
 /// Landing type, as the columns of Table I.
@@ -58,7 +58,7 @@ impl LandingType {
 }
 
 /// Standard normal upper-tail deviate for a probability (bisection on erfc).
-fn normal_deviate(p: f64) -> f64 {
+pub(crate) fn normal_deviate(p: f64) -> f64 {
     let (mut lo, mut hi) = (0.0_f64, 10.0_f64);
     for _ in 0..200 {
         let mid = 0.5 * (lo + hi);

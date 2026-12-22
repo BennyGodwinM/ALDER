@@ -4,7 +4,8 @@
 //! Text and the pitching-velocity formula (Table I note (c), printed p. 15) were read from the page images.
 //! `theta_dot_p = g / (1.69 V_TD) (L/W - 1)` with `V_TD` in knots (1.69 ft/s per knot) and `g = 32.2 ft/s^2`.
 //!
-//! ALDER does not know the barricade straps or the arresting forces (MIL-STD-2066, detail specification): those are inputs.
+//! ALDER does not know the barricade drag or the arresting forces (MIL-STD-2066, detail specification): those are inputs.
+//! The Figure 9 strap loads are in [`crate::milspec_barricade`].
 
 use crate::milspec_landing::{sink_speed, LandingType};
 
