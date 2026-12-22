@@ -1,0 +1,20 @@
+[standard]
+id = "EX-STR-003"
+title = "Structural design criteria, utility aircraft"
+issuer = "Example Aircraft Company (fictional)"
+revision = "A"
+
+[[clause]]
+id = "4.1"
+title = "Limit manoeuvre load factors"
+cite = "EX-STR-003 rev A, section 4.1"
+
+[[clause]]
+id = "4.2"
+title = "Gust load factor"
+cite = "EX-STR-003 rev A, section 4.2"
+
+[[clause]]
+id = "5.1"
+title = "Factors of safety"
+cite = "EX-STR-003 rev A, section 5.1"

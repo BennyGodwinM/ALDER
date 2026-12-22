@@ -1,0 +1,21 @@
+# The first two cases bracket the gust check: the same aircraft passes at n_pos = 4.4 and fails at
+# 4.0. Aircraft inputs are those of examples/plugin_company_light_twin.toml.
+[[test]]
+check = "gust-within-manoeuvre"
+inputs = { mtow_kg = 1671.2, wing_area_m2 = 23.873, wing_span_m = 13.65, cl_alpha_per_rad = 5.29, vc_eas_ms = 69.45, n_pos = 4.4 }
+expect = "pass"
+
+[[test]]
+check = "gust-within-manoeuvre"
+inputs = { mtow_kg = 1671.2, wing_area_m2 = 23.873, wing_span_m = 13.65, cl_alpha_per_rad = 5.29, vc_eas_ms = 69.45, n_pos = 4.0 }
+expect = "fail"
+
+[[test]]
+check = "fitting-factor"
+inputs = { mtow_kg = 1671.2, wing_area_m2 = 23.873, wing_span_m = 13.65, cl_alpha_per_rad = 5.29, vc_eas_ms = 69.45, factor_fitting = 1.2 }
+expect = "pass"
+
+[[test]]
+check = "fitting-factor"
+inputs = { mtow_kg = 1671.2, wing_area_m2 = 23.873, wing_span_m = 13.65, cl_alpha_per_rad = 5.29, vc_eas_ms = 69.45, factor_fitting = 1.0 }
+expect = "fail"

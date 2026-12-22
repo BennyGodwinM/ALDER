@@ -198,8 +198,31 @@ plugin id, version and content hash: `alder plugin approve <folder>` shows the m
 file, inputs, outputs and limits, and approves with `--yes`; `alder plugin revoke <folder>`
 withdraws it. Approvals are kept in `~/.alder/approved_compute.toml` (or the file named by
 `ALDER_APPROVALS`). Changing anything in the plugin, the module included, needs a new approval.
-Signing does not replace approval. The worked example is `examples/plugins/example-compute` (its
-module is a fixed answer, standing in for a company algorithm).
+Signing does not replace approval.
+
+**Writing a module in Rust.** `examples/plugins/example-rust` is a complete fictional plugin whose
+module is one Rust file with no dependencies, `compute/gust.rs`: it integrates the response of the
+aircraft to a one-minus-cosine gust, a loop that no expression can do, and a check compares the
+result with the limit load factor. Build it with:
+
+```text
+rustup target add wasm32-unknown-unknown
+rustc --edition 2021 --target wasm32-unknown-unknown --crate-type cdylib \
+    -C opt-level=z -C lto -C panic=abort -C strip=symbols -o gust.wasm gust.rs
+```
+
+The standard library works (the file is about 70 KB, under the 1 MB limit), and the default fuel
+and memory limits are enough. Do not use anything that needs the host (files, clock, random
+numbers): the module may not import anything. Rebuild and re-run `alder plugin test` after every
+source change; ALDER runs the `.wasm`, not the source. Try it on the example contract, which is a
+light twin imported from AVIDES:
+
+```text
+alder plugin approve examples/plugins/example-rust --yes
+alder loads examples/plugin_company_light_twin.toml
+```
+
+`examples/plugins/example-compute` is a smaller one in WebAssembly text whose answer is fixed.
 
 ## What your plugin cannot do
 

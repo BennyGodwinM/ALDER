@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Example plugin with a compute module written in Rust (`examples/plugins/example-rust`, fictional): a one-minus-cosine gust response that needs a loop, built with a single `rustc` command for `wasm32-unknown-unknown`, checked against the exact solution and run on a contract imported from AVIDES (`examples/plugin_company_light_twin.toml`). The author guide shows how to build a Rust module.
 - `alder mil-crack <case.toml> <spectrum.csv>`: MIL-A-8866C(AS) 3.4 damage tolerance for metals, a linear elastic crack growth estimate (Paris, Walker or Forman with your data, constant or tabulated geometry factor, surface, through or edge cracks, MPa or ksi stated explicitly). Passes only if the flaw (at least 0.010 in) does not reach critical size at your residual strength stress within one lifetime and the critical surface length is at least 0.25 in (ALDER's reading of 3.4.2.1). Reports life in lifetimes, a size-against-life CSV and the plane strain/stress indicator; can take the `alder mil-spectrum` maneuver sequence with your stress per g. No load interaction; composites (3.4.2.2) are test-based and not computed. Examples are SYNTHETIC.
 - `alder mil-translate <contract> --mil-class <class>`: MIL-A-8861B(AS) 3.2.2.2 vertical translation with direct lift control and/or vertical thrust vectoring (ESTIMATE): control force, balancing tail load, instantaneous and 0.5 s ramp load factor capped at the design factor, at VS1, VA and VH per loading condition. `alder pitch` now points to it.
 - FEA export checks without Abaqus or ANSYS licences: the ANSYS deck is read by Ansys's own PyMAPDL library and compared with the loads, the Abaqus wing, tail and fuselage decks are solved in CalculiX, and `--check-model` decks now write their root reactions (`.dat` for Abaqus, `alder_reactions.csv` for ANSYS) so a licensed user can compare them with `scripts/check_reactions.py`. Abaqus and ANSYS themselves have still not run the files.
@@ -52,6 +53,13 @@ under **Unreleased**.
 - `alder import modes` skips a mode whose displacement on the mapped grids is only solver noise, instead of importing it.
 - Dynamic gust (unsteady): the gust now arrives at each surface when it reaches the leading edge, where the Kuessner lift growth starts, not at the quarter chord. Tapered wings may now be split into spanwise groups. Swept, tapered and tail results change slightly.
 - `alder gust --round-clock`: the vertical and lateral models now share one clock. Before, each counted time from its own foremost surface, which shifted one gust component against the other.
+- `alder ui`: the page could stop part way through loading, because the local web server left one of the browser's connections unanswered (measured on Linux: 7 of 25 loads). The server is now a small one of our own that answers one request per connection.
+- `alder ui`: **Stop** on the gust and turbulence screen now ends the computation in the local server, not only the wait for it; reloading or closing the page does too.
+- Windows: the restart after an in-app update no longer breaks when the program's folder or the project's file name contains `&` or `^`.
+- Known issue in 0.1.0 on Windows: after an in-app update the page can stay on "Loading…". The new version is installed; close ALDER and start it again.
+
+### Release engineering
+- The release workflow signs `alder.exe` once a signing certificate is configured (see `RELEASING.md`); until then releases stay unsigned. The update check in CI now also downloads the real latest release from GitHub.
 
 ## [0.1.0] - 2026-12-20
 
