@@ -121,11 +121,11 @@ or unreadable, 2 bad invocation.
 the same Rust types the validator uses, so editors can complete and check the file and the schema
 cannot drift from the code.
 
-## Changes in 0.23 (additive)
+## Changes in 0.25 (additive)
 
 - `[[gear.legs]].axle_height_m`: height of the wheel axle above the ground contact point; the landing loads of 25.479(d)(3) and 25.481(a)(3) act there.
 
-## Changes in 0.24 (additive)
+## Changes in 0.26 (additive)
 
 - `[[gear.legs]]`: `max_brake_torque_nm` (23.493(c)), `swivel_trail_m` and `tail_wheel_lock` (23.497(b)), `steering_torque_nm`, `steering_torque_limit_nm` and `pedal_steering_ratio_m` (23.499(d), (e)).
 - `[gear]`: `skiplane` and `ski_side_force_point_m` (23.505), `[gear.tail_bumper]` (23.497(c)), `[[gear.jack_points]]` (23.507), `[[gear.tow_points]]` (23.509(b)).

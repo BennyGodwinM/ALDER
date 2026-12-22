@@ -16,6 +16,7 @@ pub mod ground25;
 pub mod gust25;
 pub mod gustdyn;
 pub mod gustlat;
+pub mod hinge;
 pub mod import;
 pub mod jssg;
 pub mod loading;
@@ -45,6 +46,7 @@ pub mod verification;
 pub mod vn;
 pub mod vn25;
 pub mod vn_user;
+pub mod water;
 pub mod wing;
 pub mod wingbox;
 

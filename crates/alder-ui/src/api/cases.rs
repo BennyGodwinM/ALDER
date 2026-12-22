@@ -325,6 +325,37 @@ fn scope_tables(
                             ],
                             j["pilot_forces"].clone(),
                         ),
+                        table(
+                            "Flight-condition hinge moments",
+                            "One piece, from your hinge-moment derivatives (23.391, 25.391).",
+                            &[
+                                ("surface", "Surface", "text"),
+                                ("condition", "Condition", "text"),
+                                ("hinge_moment_nm", "Hinge moment", "Nm"),
+                                ("normal_force_n", "Normal force", "kN"),
+                            ],
+                            j["hinge_cases"].clone(),
+                        ),
+                        table(
+                            "Control systems",
+                            "Limit system loads as surface hinge moments (23.395, 25.395).",
+                            &[
+                                ("name", "System", "text"),
+                                ("design_nm", "Limit load", "Nm"),
+                                ("governed_by", "Governed by", "text"),
+                            ],
+                            j["control_systems"].clone(),
+                        ),
+                        table(
+                            "Tab loads",
+                            "One piece (23.409, 25.409).",
+                            &[
+                                ("tab", "Tab", "text"),
+                                ("condition", "Condition", "text"),
+                                ("normal_force_n", "Normal force", "kN"),
+                            ],
+                            j["tab_loads"].clone(),
+                        ),
                     ],
                     j["assumptions"].clone(),
                     j["issues"].clone(),
