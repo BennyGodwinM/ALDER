@@ -55,7 +55,18 @@ under **Unreleased**.
 - Contract 0.25 (additive): `gear.legs[].axle_height_m`. `alder ground` runs every loading condition of the mass items, gives each case's application points and moment about the CG, and for Part 25 adds the 6 ft/s landing cases at take-off weight (design landing weight from `aircraft.max_landing_mass_kg`), the 1.0 ramp-weight braked roll, the 45 degree tail-wheel reaction of 25.481(b)(2) and turning in both directions.
 - Contract 0.26 (additive) and the Part 23 ground handling cases of `alder ground`: design landing weight (23.473(b)), Appendix C inclined-reaction geometry, side load in both senses (also 25.485), braked roll in both level attitudes with a brake torque limit (23.493), tail wheel and bumper (23.497), steering torque (23.499(d), (e)), skiplane (23.505), jacking (23.507), towing (23.509), pivoting, dual wheels and deflated tire (23.511), tie-down hinge moments (23.415(c)), and load factors and angular accelerations for every case (23.471).
 
+- `alder mil-multivariate`: MIL-A-8863C(AS) 3.11.3.1 landing impact conditions of constant joint probability PT (Table I), a sample of the surface by the number of variables off their means.
+- `alder mil-hoist`: MIL-A-8863C(AS) 3.13.3.2 emergency hoisting (gear on a 45 degree plane, all azimuths, locked wheels, n = 2.0, vertical cable).
+- `alder mil-cg` (design CG limits, 8861B 3.1.2 and 8863C 3.2, asymmetric store moment), `alder mil-flight` (8861B 3.1.7, 3.1.12, 3.1.13, 3.3.3.8) and `alder mil-gust` (8861B 3.5.1 gust formulas, 3.5.2.2 gust velocities).
+- `alder mil-gear`: 3.10.1.2.2 tensioning load, 3.10.1.3 reduced tow force (`--primary-mission-kg`) and 3.11.3.9 offset hook force (`--hook-radius-m`). `alder mil-ground --jack-point` for 3.13.2 jack points off the gear. `alder mil-spectrum` lists the 3.7.2.1 free-flight share of arrested landings.
+- Docs: clause-by-clause coverage of the four MIL specifications (Concepts > MIL specification coverage).
+
+### Changed
+- `--mil-class` V-n and `alder pitch`: the Figure 2 buffet factor K is now applied to CNmax on the positive stall line (V-n) and varies with Mach (pitch). Point A moves to a lower speed, so loads at point A change.
+- Flared-landing sinking speed uses the exact Pearson Type III quantile (K = 4.821 instead of the approximate 4.848).
+
 ### Fixed
+- `--mil-class` V-n results said the gust factor Kw was taken as 1.0; the subsonic Kw of Figure 4 has been applied all along, and the note now says so.
 - Browser build: **Save contract** and report or FEA file downloads work (a plain download link skipped the service worker, and the list of exported files was lost between requests); each exported file has a **Download** button.
 - Browser build: Undo in the project editor works again. In both builds Undo keeps one history per file, so it can no longer write one project's text into another.
 - Browser build: a run that needs more memory than the browser allows says so, files over 20 MB are refused, the engine no longer logs every file operation to the console, and visiting Plugins no longer removes the Save contract button.

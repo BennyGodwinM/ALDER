@@ -24,8 +24,6 @@ use crate::loading::Condition;
 const G: f64 = 9.80665;
 /// Longest application time the clause allows, s.
 pub const T_APPLY_MAX_S: f64 = 0.5;
-/// Buffet factor of 3.2.2.1 (M below 0.6), used only to flag lift beyond the wing's reach.
-const K_BUFFET: f64 = 1.25;
 
 /// The user's controls. Positive values push up; the `_down` values are negative.
 #[derive(Clone, Copy, Debug, Default)]
@@ -219,8 +217,10 @@ pub fn compute(
                     };
                     let beyond_lift = c.aero.as_ref().is_some_and(|a| {
                         let cl = w / qs + dcl.unwrap_or(0.0);
-                        cl > K_BUFFET * a.cl_max_clean
-                            || cl < -K_BUFFET * a.cl_max_neg.map(f64::abs).unwrap_or(a.cl_max_clean)
+                        // Buffet factor of 3.2.2.1, only to flag lift beyond the wing's reach.
+                        let k = crate::milspec::figure2_k(v);
+                        cl > k * a.cl_max_clean
+                            || cl < -k * a.cl_max_neg.map(f64::abs).unwrap_or(a.cl_max_clean)
                     });
                     cases.push(TranslationCase {
                         condition: cond.name.clone(),

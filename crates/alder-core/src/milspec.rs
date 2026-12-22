@@ -134,6 +134,21 @@ pub fn limits_at_mass(class: MilClass, basic_kg: f64, mass_kg: f64) -> UserLimit
     }
 }
 
+/// Figure 2 (and 3.2.2.1) buffet factor `K` on the maximum normal force coefficient, sea level:
+/// 1.25 up to M 0.6, 1.625 - 0.625 M to M 1.0, then 1.0.
+pub fn figure2_k(v_eas_ms: f64) -> f64 {
+    let mach = v_eas_ms / SEA_LEVEL_SOUND_MS;
+    (1.625 - 0.625 * mach).clamp(1.0, 1.25)
+}
+
+const SEA_LEVEL_SOUND_MS: f64 = 340.294;
+
+/// Speed where the positive stall line `K(V) (V / vs1)^2` reaches load factor `n`.
+pub fn corner_speed(vs1: f64, n: f64, k: &dyn Fn(f64) -> f64) -> f64 {
+    let v0 = vs1 * n.sqrt();
+    (0..60).fold(v0, |v, _| v0 / k(v).sqrt())
+}
+
 /// Relabel a user-defined V-n result as MIL-A-8861B(AS) and add the assumptions.
 pub fn label(
     r: &mut crate::vn::VnResult,
@@ -182,7 +197,8 @@ pub fn label(
         } else {
             "Gust velocities 50 ft/s at VH and 25 ft/s at VL (3.5.1 b, c). The 66 ft/s gust at VG (3.5.1 a) is NOT drawn because speeds.vg_eas_ms is not set; set it. The 50 ft/s landing-approach gust (3.5.1 d) is not drawn either.".into()
         },
-        "Gust factor Kw (Figure 4) is taken as 1.0, conservative; no alleviation.".into(),
+        "Gust factor Kw = 0.88 mu/(5.3 + mu) (Figure 4, subsonic). The supersonic Kw is higher and is not applied here: above the critical Mach number use alder mil-gust.".into(),
+        "Positive stall line n = K rho0 Ve^2 CNmax / (2 W/S) with the Figure 2 buffet factor K (1.25 to M 0.6, 1.0 from M 1.0, sea-level Mach), CNmax = aero.cl_max_clean; no K on the negative side. If your buffet data give K above 1.25 (3.2.2.1), raise CNmax in proportion.".into(),
         "Source is the Navy (AS) version; the USAF MIL-A-8861 text and MIL-A-8860/8862/8864/8865/8867 are not yet applied.".into(),
     ]);
 }
@@ -201,6 +217,17 @@ mod tests {
         let p = MilClass::parse("VR").unwrap().table_i();
         assert_eq!((p.n_max_basic, p.n_max_mdgw, p.t1_s), (3.0, 2.5, 0.4));
         assert!(MilClass::parse("xx").is_none());
+    }
+
+    #[test]
+    fn figure2_buffet_factor() {
+        assert_eq!(figure2_k(100.0), 1.25);
+        assert_eq!(figure2_k(400.0), 1.0);
+        assert!((figure2_k(0.8 * 340.294) - 1.125).abs() < 1e-12);
+        // At the corner the stall line reaches n exactly.
+        let v = corner_speed(80.0, 7.5, &figure2_k);
+        assert!((figure2_k(v) * (v / 80.0).powi(2) - 7.5).abs() < 1e-9);
+        assert_eq!(corner_speed(40.0, 4.0, &|_| 1.0), 80.0);
     }
 
     #[test]
