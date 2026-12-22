@@ -22,15 +22,17 @@ traceability: every result records the inputs, tool versions and regulation clau
 
 ## Project status and schedule
 
-ALDER's latest release is **v0.1.0** (20 Dec 2026, milestone M1). It validates the input contract,
+ALDER's latest release is **v0.2.0** (22 Dec 2026). It validates the input contract,
 imports from AVIDES and ORION (and Nastran and MYSTRAN normal modes), computes the V-n envelope and
 the wing, tail, fuselage, ground, engine, roll, flap, control surface and gust loads for 14 CFR Part
 23 and Part 25, adds MIL-A-8861B/8863C/8866C/8870C and JSSG-2006 cases on a labelled user-defined
 basis, estimates wing box margins, exports FEA load files (Nastran, OptiStruct, CalculiX, Abaqus,
-ANSYS, CSV) and writes the technical report. `main` also has the app running in the browser, a gust
-screen, more gust and MIL cases and the EASA CS-23 and CS-25 bases, not yet in a release.
-Work is under way on M2 onward, including a clause-by-clause audit of Part 23 and Part 25 Subpart C
-(M4). The chart below is built from the GitHub milestones and issues; the table under
+ANSYS, CSV) and writes the technical report. Since 0.1.0 it also runs in the browser, has a gust
+screen, more gust, ground, water and MIL cases and the EASA CS-23 and CS-25 bases. Several 0.1.0
+results were wrong and are fixed in 0.2.0, so rerun earlier projects (see the
+[CHANGELOG](CHANGELOG.md)). Version numbers follow releases, not milestones one for one: some later
+milestone work is already in 0.2.0, and the M2 checks of the FEA files in commercial solvers are still
+open. The chart below is built from the GitHub milestones and issues; the table under
 "Features and load cases" says what is implemented, verified or planned.
 
 <p align="center"><a href="https://bennygodwinm.github.io/ALDER/roadmap/"><img src="https://bennygodwinm.github.io/ALDER/roadmap/status.svg" alt="ALDER progress by milestone, with planned end dates. The roadmap page has the details." width="840"></a></p>
@@ -66,21 +68,21 @@ loads are reported **per component**, not only as a total.
 |---|---|
 | Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.41) |
 | AVIDES and ORION importers | Implemented |
-| V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25, and CS-23 and CS-25 on `main` (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (0.1.0) (`alder vn`) |
-| Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (0.1.0) (`alder loads`) |
-| Tail loads (Part 23: 23.421-23.445; Part 25: 25.331(a), (c), 25.351, 25.353, 25.427(b)), landing and ground loads (23.473-23.499, 25.473-25.499), engine mounts (23.361, 23.363), rolling conditions (23.349(a), aileron torsion 23.349(b)), flaps (23.345), asymmetric wing masses | Implemented (0.1.0) (`alder tail`, `ground`, `engine`, `roll`, `flaps`; Part 25 discrete gust 25.341(a) and continuous turbulence 25.341(b) on a rigid airplane or with wing elastic modes, with indicial unsteady lift: `gust`, `turbulence`; lateral gust on the vertical tail: `gust --lateral`; on `main`, the same analyses with speed brakes or spoilers extended, 25.373(a)) |
-| Fuselage shear, bending and torsion by station with per-component breakdown, cabin pressure (23.365(d), 25.365(d)), emergency landing (23.561(b), 25.561) | Implemented (0.1.0) (`alder fuselage`) |
-| FEA export (`alder fea`): neutral nodal-load model for wing, horizontal tail and fuselage; Nastran BDF, CalculiX, Abaqus, ANSYS APDL | Implemented (0.1.0). Checked in open-source solvers (MYSTRAN, CalculiX within 1 %, Code_Aster). Not run in Abaqus or ANSYS: the Abaqus file is solved by CalculiX and the ANSYS file is read by Ansys's PyMAPDL library |
-| Wing box section stresses and margins of safety from the critical-case loads, for a user-defined two-spar box and your allowables, clearly preliminary sizing | Implemented (0.1.0) (`alder box`, contract 0.16) |
-| Part 23 Appendix A simplified route (`alder appendix-a`, n3/n4 digitised from the charts); canard, tandem wing and flick manoeuvre loads from your data (`alder special`) | On `main`; spanwise distribution of the forward surface not computed |
-| Control surface and system loads (`alder controls`) | Implemented (0.1.0). On `main`: flight-condition hinge moments from your derivatives, control system loads, secondary controls and tabs; tie-down point loads not modelled |
-| Part 25 dynamic gust: flexible modes, continuous turbulence, lateral, round-the-clock, and mode import from Nastran F06 (`alder import modes`) | Implemented (0.1.0). On `main`: gust penetration delay, time-correlated loads, nacelle loads, downwash lag, fuselage pitch moment, and punch and OP2 mode import with a symmetric/antisymmetric split. Preliminary methods, not validated against published cases; MSC/NX Nastran files are unverified |
-| MIL requirements as user-defined, labelled cases: MIL-A-8861B(AS) (`--mil-class`, `pitch`, `mil-translate`, `yaw`, `oei`, `spin`), MIL-A-8863C(AS) (`mil-ground`, `mil-gear`, `mil-landing`), MIL-A-8870C(AS) and MIL-A-8866C(AS) records (`mil-check`) and the MIL-A-8866C fatigue usage spectrum (`mil-spectrum`) and damage tolerance crack growth (`mil-crack`), further clauses (`mil-deck`, `mil-ski`, `mil-barricade`, `mil-drop`, `mil-retract`, `mil-hook`, `mil-bumper`, `mil-exposure`, `mil-sonic`, `mil-divergence`, `mil-stores`), MIL-A-8860B(AS) design weights and strength rules (`mil-general`), MIL-A-8865B(AS) miscellaneous loads (`mil-misc`), JSSG-2006 blanks (`jssg`), MIL-A-8867C(AS) with Amendment 1 ground test programme and result checks (`mil-test`) | Implemented, Navy versions, partly estimates (the `mil-ground`, `mil-gear`, `mil-field`, `mil-supplement`, `mil-spectrum`, `mil-flutter`, `mil-balance` and `jssg` commands are on `main`, after 0.1.0); each command states what it does not model. ASTM F3116/F3114 are not started (program-specific; companies add them as plugins) |
-| Seaplane and amphibian water loads (`alder water`): 23.521-23.537 with Appendix I, 25.521-25.537 with Appendix B, from your hull and float geometry | On main, not yet released |
-| Local app (`alder ui`): project editor, import, V-n, load cases, analyses (every load command), margins, spanwise, gust, report and FEA export, traceability, plugins, in-app update | Implemented (0.1.0; analyses, margins and gust screens on `main`) |
-| The same app in the browser (WebAssembly, no server): <https://bennygodwinm.github.io/ALDER/app/> | Implemented on `main`. Not verified on real iPad or Safari hardware |
-| Detailed weight and balance (`alder wb`): loadings, weight and CG envelope with limit load cases, inertias, mass distributions | Implemented on `main`; it has a Weight screen in the app; lateral CG limits and tank geometry are not covered |
-| Technical report export (`alder report`): PDF, HTML, Markdown, XLSX, CSV, JSON, LaTeX | Implemented (0.1.0) |
+| V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25, and CS-23 and CS-25 (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (`alder vn`) |
+| Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (`alder loads`) |
+| Tail loads (Part 23: 23.421-23.445; Part 25: 25.331(a), (c), 25.351, 25.353, 25.427(b)), landing and ground loads (23.473-23.499, 25.473-25.499), engine mounts (23.361, 23.363), rolling conditions (23.349(a), aileron torsion 23.349(b)), flaps (23.345), asymmetric wing masses | Implemented (`alder tail`, `ground`, `engine`, `roll`, `flaps`; Part 25 discrete gust 25.341(a) and continuous turbulence 25.341(b) on a rigid airplane or with wing elastic modes, with indicial unsteady lift: `gust`, `turbulence`; lateral gust on the vertical tail: `gust --lateral`; the same analyses with speed brakes or spoilers extended, 25.373(a)) |
+| Fuselage shear, bending and torsion by station with per-component breakdown, cabin pressure (23.365(d), 25.365(d)), emergency landing (23.561(b), 25.561) | Implemented (`alder fuselage`) |
+| FEA export (`alder fea`): neutral nodal-load model for wing, horizontal tail and fuselage; Nastran BDF, CalculiX, Abaqus, ANSYS APDL | Implemented. Checked in open-source solvers (MYSTRAN, CalculiX within 1 %, Code_Aster). Not run in Abaqus or ANSYS: the Abaqus file is solved by CalculiX and the ANSYS file is read by Ansys's PyMAPDL library |
+| Wing box section stresses and margins of safety from the critical-case loads, for a user-defined two-spar box and your allowables, clearly preliminary sizing | Implemented (`alder box`, contract 0.16) |
+| Part 23 Appendix A simplified route (`alder appendix-a`, n3/n4 digitised from the charts); canard, tandem wing and flick manoeuvre loads from your data (`alder special`) | Implemented; spanwise distribution of the forward surface not computed |
+| Control surface and system loads (`alder controls`) | Implemented, including flight-condition hinge moments from your derivatives, control system loads, secondary controls and tabs; tie-down point loads not modelled |
+| Part 25 dynamic gust: flexible modes, continuous turbulence, lateral, round-the-clock, and mode import from Nastran F06 (`alder import modes`) | Implemented, including gust penetration delay, time-correlated loads, nacelle loads, downwash lag, fuselage pitch moment, and punch and OP2 mode import with a symmetric/antisymmetric split. Preliminary methods, not validated against published cases; MSC/NX Nastran files are unverified |
+| MIL requirements as user-defined, labelled cases: MIL-A-8861B(AS) (`--mil-class`, `pitch`, `mil-translate`, `yaw`, `oei`, `spin`), MIL-A-8863C(AS) (`mil-ground`, `mil-gear`, `mil-landing`), MIL-A-8870C(AS) and MIL-A-8866C(AS) records (`mil-check`) and the MIL-A-8866C fatigue usage spectrum (`mil-spectrum`) and damage tolerance crack growth (`mil-crack`), further clauses (`mil-deck`, `mil-ski`, `mil-barricade`, `mil-drop`, `mil-retract`, `mil-hook`, `mil-bumper`, `mil-exposure`, `mil-sonic`, `mil-divergence`, `mil-stores`), MIL-A-8860B(AS) design weights and strength rules (`mil-general`), MIL-A-8865B(AS) miscellaneous loads (`mil-misc`), JSSG-2006 blanks (`jssg`), MIL-A-8867C(AS) with Amendment 1 ground test programme and result checks (`mil-test`) | Implemented, Navy versions, partly estimates; each command states what it does not model. ASTM F3116/F3114 are not started (program-specific; companies add them as plugins) |
+| Seaplane and amphibian water loads (`alder water`): 23.521-23.537 with Appendix I, 25.521-25.537 with Appendix B, from your hull and float geometry | Implemented |
+| Local app (`alder ui`): project editor, import, V-n, load cases, analyses (every load command), margins, spanwise, gust, report and FEA export, traceability, plugins, in-app update | Implemented |
+| The same app in the browser (WebAssembly, no server): <https://bennygodwinm.github.io/ALDER/app/> | Implemented. Not verified on real iPad or Safari hardware |
+| Detailed weight and balance (`alder wb`): loadings, weight and CG envelope with limit load cases, inertias, mass distributions | Implemented; it has a Weight screen in the app; lateral CG limits and tank geometry are not covered |
+| Technical report export (`alder report`): PDF, HTML, Markdown, XLSX, CSV, JSON, LaTeX | Implemented |
 | Company and program design-spec plugins (`alder plugin`) | Implemented: signing, trust store, load cases, factors, checks, WebAssembly compute with an approval step, and the plugin manager in `alder ui` |
 
 Staging and dates are on the [roadmap](https://bennygodwinm.github.io/ALDER/roadmap/).
@@ -89,7 +91,7 @@ Staging and dates are on the [roadmap](https://bennygodwinm.github.io/ALDER/road
 
 Tagged releases carry binaries for Windows, macOS (Apple silicon and Intel) and Linux, with
 checksums, on the [releases page](https://github.com/BennyGodwinM/ALDER/releases). The latest
-release is 0.1.0; newer work marked "on `main`" above needs a source build. To build from source with a stable
+release is 0.2.0. The binaries are not code signed, so Windows and macOS warn on first run. To build from source with a stable
 [Rust toolchain](https://rustup.rs) (1.89 or newer):
 
 ```sh
@@ -197,8 +199,8 @@ cargo test --workspace
 
 ## Releases
 
-Versions follow [Semantic Versioning](https://semver.org/) and are tied to milestones: M1 ships 0.1.0,
-M2 0.2.0, and so on. Bumping the version on `main` tags the release and publishes binaries and notes
+Versions follow [Semantic Versioning](https://semver.org/) and started from the milestones (M1 shipped
+0.1.0). Bumping the version on `main` tags the release and publishes binaries and notes
 taken from the CHANGELOG. See [RELEASING.md](RELEASING.md).
 
 ## Keeping this README current

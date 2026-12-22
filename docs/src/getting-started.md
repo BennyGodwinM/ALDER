@@ -6,7 +6,7 @@ There are three ways to use ALDER:
   [ALDER in the browser](web.md).
 - **A release binary** for Windows, macOS or Linux from the
   [releases page](https://github.com/BennyGodwinM/ALDER/releases).
-- **From source**, which also has the work that is not yet released.
+- **From source**, which also has any work merged since the last release.
 
 ## Build and run
 

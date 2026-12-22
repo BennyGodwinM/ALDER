@@ -14,8 +14,8 @@ but it never requires them.
 It is a workflow tool, not a solver. It wraps existing tools, and for every result it records the
 inputs, the tool versions and the regulation clause behind it, so a number can always be traced back.
 
-> **Status: v0.1.0 (released 20 Dec 2026)** is the latest release. The browser build, the gust screen,
-> newer gust and MIL cases and the CS bases are on `main` and not yet released. Each page of this guide marks what
+> **Status: v0.2.0 (released 22 Dec 2026)** is the latest release. Several 0.1.0 results were wrong
+> and are fixed, so rerun earlier projects (see the CHANGELOG). Each page of this guide marks what
 > is implemented and what is planned. See the [roadmap](roadmap.md).
 
 ## What ships and what is planned
@@ -24,7 +24,7 @@ inputs, the tool versions and the regulation clause behind it, so a number can a
 |---|---|
 | Data contract, validator, run manifest, importers (AVIDES, ORION) | Implemented |
 | V-n envelope and wing, tail, fuselage, ground, engine, roll, flap and gust loads, 14 CFR Part 23 and Part 25, with clause citations | Implemented (`alder vn`, `loads`, `tail`, `fuselage`, `ground`, `engine`, `roll`, `flaps`, `gust`); a clause-by-clause audit of Subpart C is under way |
-| CS-23 and CS-25 (EASA) | Implemented on `main`, not yet released: the loads computed for FAR 23 and 25, with CS paragraphs; CS-23 Amendment 5 and later by the AMC2 route only. See [EASA CS-23 and CS-25](concepts/easa.md) |
+| CS-23 and CS-25 (EASA) | Implemented: the loads computed for FAR 23 and 25, with CS paragraphs; CS-23 Amendment 5 and later by the AMC2 route only. See [EASA CS-23 and CS-25](concepts/easa.md) |
 | FEA export: Nastran, OptiStruct, CalculiX, Abaqus, ANSYS, CSV | Implemented; the CalculiX, Nastran (MYSTRAN) and Code_Aster runs are checked, Abaqus and ANSYS files are format-checked only. See [FEA export](fea.md) |
 | Technical report (PDF, HTML, Markdown, XLSX, CSV, JSON, LaTeX) | Implemented |
 | Company and program design-spec plugins | Implemented, including WebAssembly compute and the plugin manager |

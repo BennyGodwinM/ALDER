@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/alder-web", "crates/alder-ui", "crates/alder-core", "crates/alder-cli", "crates/alder-report", "crates/alder-fea", "crates/alder-plugin"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MIT"
