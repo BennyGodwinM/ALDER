@@ -413,7 +413,7 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             None => "aircraft.max_landing_mass_kg is not given: the design landing weight is the condition mass (conservative), and the 6 fps take-off weight case of 25.473(a)(3) is covered by the 10 fps case.".to_string(),
         },
         match ramp {
-            Some(r) => format!("25.489: the ground handling conditions of the full load are at the design ramp weight (aircraft.max_ramp_mass_kg = {r:.0} kg) at the full-load CG; 25.493(d) stays at the take-off weight."),
+            Some(r) => format!("25.489: the ground handling conditions of the loadings at the maximum mass are at the design ramp weight (aircraft.max_ramp_mass_kg = {r:.0} kg) at their CG; 25.493(d) stays at the take-off weight."),
             None => "25.489: no aircraft.max_ramp_mass_kg, so the condition mass is used as the design ramp weight.".to_string(),
         },
         "25.471(a)(2): every case is balanced by linear and angular inertia; complete conditions are also carried into the wing and fuselage. Where a clause names only one unit's loads (25.493(d), 25.497, 25.499(a), (e)), the other wheels take their share of 1 g so that the airplane is in equilibrium (ALDER's completion).".to_string(),

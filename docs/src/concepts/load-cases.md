@@ -896,9 +896,9 @@ outer main wheel, and both turn directions are listed.
 Rebound (25.487(b), printed p. 440) is 20 g on each leg's unsprung weight (`gear.legs[].unsprung_mass_kg`,
 schema 0.4); it is skipped with a warning when none is given.
 
-**Ramp weight (25.489).** `aircraft.max_ramp_mass_kg` (contract 0.35) is the design ramp weight: the full-load
+**Ramp weight (25.489).** `aircraft.max_ramp_mass_kg` (contract 0.35) is the design ramp weight: the maximum-mass
 ground handling cases (braked roll at 1.0, turning, yaw, one-side braking, pivoting, reversed braking, towing,
-jacking by the gear) use it at the full-load CG. Without it the condition mass serves. The 25.493(d) nose gear
+jacking by the gear) use it at the CG of those loadings. Without it the condition mass serves. The 25.493(d) nose gear
 braking stays at the take-off weight.
 
 **Cases that need your data** (each is warned as not computed, or not reduced, without it):
