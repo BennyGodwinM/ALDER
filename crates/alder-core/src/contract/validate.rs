@@ -305,6 +305,131 @@ fn special_checks(c: &Contract, v: &mut V) {
 }
 
 /// Checks of the hinge, tab, control system, secondary control and special device data.
+/// The flap settings, flap geometry, speed-control devices and reserve fuel.
+fn validate_high_lift(c: &Contract, v: &mut V) {
+    let finite = |v: &mut V, path: String, x: f64| {
+        if !x.is_finite() {
+            v.err(path, "must be a finite number", "Give a number.");
+        }
+    };
+    let span = |v: &mut V, path: String, a: f64, b: f64| {
+        if !(a.is_finite() && b.is_finite() && 0.0 <= a && a < b && b <= 1.0) {
+            v.err(
+                path,
+                format!("eta_start {a} and eta_end {b} must satisfy 0 <= eta_start < eta_end <= 1"),
+                "Give the span range as fractions of the wing semi-span.",
+            );
+        }
+    };
+    if let Some(h) = &c.high_lift {
+        let mut names = std::collections::BTreeSet::new();
+        for (i, f) in h.flap_settings.iter().enumerate() {
+            let p = format!("high_lift.flap_settings[{i}]");
+            if !names.insert(f.name.as_str()) {
+                v.err(
+                    format!("{p}.name"),
+                    format!("'{}' is used twice", f.name),
+                    "Give every flap setting and speed device its own name.",
+                );
+            }
+            v.pos(&format!("{p}.v_design_eas_ms"), f.v_design_eas_ms, "m/s");
+            v.pos(&format!("{p}.cl_max"), f.cl_max, "(dimensionless)");
+            if !(f.delta_cl.is_finite() && f.delta_cl >= 0.0) {
+                v.err(
+                    format!("{p}.delta_cl"),
+                    "must be zero or positive",
+                    "Give the lift coefficient increment of the flaps.",
+                );
+            }
+            finite(v, format!("{p}.cm_ac"), f.cm_ac);
+            for (name, x, unit) in [
+                ("v_operating_eas_ms", f.v_operating_eas_ms, "m/s"),
+                ("cl_alpha_per_rad", f.cl_alpha_per_rad, "per rad"),
+                ("cn_flap", f.cn_flap, "(dimensionless)"),
+            ] {
+                if let Some(x) = x {
+                    v.pos(&format!("{p}.{name}"), x, unit);
+                }
+            }
+            if f.cp_chord_frac.is_some_and(|x| !(0.0..=1.0).contains(&x)) {
+                v.err(
+                    format!("{p}.cp_chord_frac"),
+                    "must be between 0 and 1",
+                    "Give the centre of pressure as a fraction of the flap chord.",
+                );
+            }
+        }
+        if let Some(g) = &h.flap {
+            span(v, "high_lift.flap".into(), g.eta_start, g.eta_end);
+            v.pos("high_lift.flap.area_m2", g.area_m2, "m2");
+            v.pos("high_lift.flap.chord_m", g.chord_m, "m");
+            if let Some(x) = g.hinge_chord_frac {
+                finite(v, "high_lift.flap.hinge_chord_frac".into(), x);
+            }
+            if let Some(x) = g.actuator_arm_m {
+                v.pos("high_lift.flap.actuator_arm_m", x, "m");
+            }
+            if let Some([a, b]) = g.support_eta {
+                if !(a.is_finite() && b.is_finite() && 0.0 <= a && a < b && b <= 1.0) {
+                    v.err(
+                        "high_lift.flap.support_eta",
+                        "must be two increasing span fractions between 0 and 1",
+                        "Give the inboard and outboard support positions.",
+                    );
+                }
+            }
+        }
+        for (i, d) in h.speed_devices.iter().enumerate() {
+            let p = format!("high_lift.speed_devices[{i}]");
+            if !names.insert(d.name.as_str()) {
+                v.err(
+                    format!("{p}.name"),
+                    format!("'{}' is used twice", d.name),
+                    "Give every flap setting and speed device its own name.",
+                );
+            }
+            v.pos(&format!("{p}.v_design_eas_ms"), d.v_design_eas_ms, "m/s");
+            if let Some(x) = d.v_operating_eas_ms {
+                v.pos(&format!("{p}.v_operating_eas_ms"), x, "m/s");
+            }
+            finite(v, format!("{p}.delta_cl"), d.delta_cl);
+            finite(v, format!("{p}.cm_ac"), d.cm_ac);
+            span(v, p, d.eta_start, d.eta_end);
+        }
+    }
+    if let Some(r) = &c.structural_reserve_fuel {
+        if !(r.minutes.is_finite() && r.minutes > 0.0 && r.minutes <= 45.0) {
+            v.err(
+                "structural_reserve_fuel.minutes",
+                "must be greater than 0 and at most 45 (23.343(c), 25.343(a))",
+                "A structural reserve fuel may not exceed 45 minutes of fuel.",
+            );
+        }
+        if r.items.is_empty() {
+            v.err(
+                "structural_reserve_fuel.items",
+                "names no mass item",
+                "Name the [[mass.items]] that hold the reserve fuel.",
+            );
+        }
+        for name in &r.items {
+            match c.mass.items.iter().find(|it| &it.name == name) {
+                None => v.err(
+                    "structural_reserve_fuel.items",
+                    format!("no mass item named '{name}'"),
+                    "Use the name of an entry in [[mass.items]].",
+                ),
+                Some(it) if it.group != MassGroup::Fuel || it.variable => v.err(
+                    "structural_reserve_fuel.items",
+                    format!("'{name}' must be a fuel item with variable = false"),
+                    "Split the fuel into a fixed reserve item and variable usable fuel items.",
+                ),
+                Some(_) => {}
+            }
+        }
+    }
+}
+
 fn validate_controls(c: &Contract, v: &mut V) {
     let finite = |v: &mut V, path: String, x: f64| {
         if !x.is_finite() {
@@ -1454,6 +1579,7 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
     }
 
     special_checks(c, &mut v);
+    validate_high_lift(c, &mut v);
 
     // Structure.
     if let Some(st) = &c.structure {

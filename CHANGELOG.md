@@ -77,12 +77,11 @@ under **Unreleased**.
 - CS loads that 14 CFR does not have (contract 0.31, additive): CS 25.397(d) side-stick pilot forces in `alder controls`, the discrete ground load cases of AMC 25.491 in `alder ground`, doubled gyroscopic couples for two-blade propellers (AMC 23.371, new `[[propulsion]].propeller_blades`), and the AMC 23.393(b) hinge load factor for dihedral tails. New warnings for canard gusts, T-tail rolling moments and aerobatic snap rolls. The `alder tail` header cites 25.303 (not 23.303) for Part 25.
 - CS 25.353 rudder control reversal (`alder yaw`) now runs on `cs25` without `rudder.powered = true`: unlike 14 CFR, CS has no powered-surface limit.
 - CS-23 and CS-25 for `alder residual` (CS 25.302 by Appendix K25.2) and, on CS-23, `alder water` and `alder truss`, also in the technical report. CS-25 has no water load requirements. Report statements about which printed pages a formula was read from now name the US rule on CS projects.
+- High-lift and speed-control devices (`alder highlift`, contract 0.32 `[high_lift]`): design speed checks of 23.345(b) and 25.335(e)-(f); airplane (wing and fuselage) loads per flap position for 23.345(a) and 25.345(a), (c), (d), with the 25.345(a)(2) gust on a heaving airplane with indicial lift; speed-device manoeuvre and gust cases of 23.373 and 25.373; flap, hinge, actuator and support loads with slipstream, head-on gust and position transition (23.345(d), 25.345(b), 25.457). `alder fuel` computes zero fuel in the wing with a structural reserve fuel (23.343(c), 25.343(b)(1); `[structural_reserve_fuel]`).
 - `alder appendix-a`: the simplified criteria of Appendix A to Part 23 beyond the movable surfaces: applicability (now also tail volume, wing nearer the CG, canard, tandem, outboard fins), Table 1 factors, Figure A3 speeds, n3 and n4 DIGITISED from Figures A1 and A2, flight and flap conditions, unsymmetrical wing and aileron torsion, total and unsymmetrical tail loads with the Figure A7 and leading-edge cases, engine-mount supplements.
 - `alder special` (contract 0.33, additive `[forward_surface]` and `[[flick_manoeuvres]]`): canard and tandem wing balance, rational gust (23.341(b)), pitch manoeuvres (23.423) and unsymmetrical loads from your interference data, and flick manoeuvre loads (23.347(b)) from your flight-test or analysis values.
 
 ### Fixed
-
-- Appendix A to Part 23 is no longer applied to airplanes that A23.1 excludes but ALDER did not check before: a canard, a second wing, outboard fins, an excluded `aircraft.layout`, a tail volume coefficient below 0.34 or a wing farther from the CG than the tail.
 - Browser build: **Save contract** and report or FEA file downloads work (a plain download link skipped the service worker, and the list of exported files was lost between requests); each exported file has a **Download** button.
 - Browser build: Undo in the project editor works again. In both builds Undo keeps one history per file, so it can no longer write one project's text into another.
 - Browser build: a run that needs more memory than the browser allows says so, files over 20 MB are refused, the engine no longer logs every file operation to the console, and visiting Plugins no longer removes the Save contract button.
@@ -103,6 +102,7 @@ under **Unreleased**.
 - 23.361(a)(3): the turboprop propeller-malfunction torque now includes the 1.25 factor of 23.361(c)(1) (2.0 x mean torque, was 1.6 x: 20 % low).
 - 25.362(b)(2): the 1.25 factor for adjacent airframe now multiplies the 1 g load too, not only the torque.
 - `alder fuselage` no longer says 25.351 is not modelled.
+- Appendix A to Part 23 is no longer applied to airplanes that A23.1 excludes but ALDER did not check before: a canard, a second wing, outboard fins, an excluded `aircraft.layout`, a tail volume coefficient below 0.34 or a wing farther from the CG than the tail.
 
 ### Release engineering
 - The release workflow signs `alder.exe` once a signing certificate is configured (see `RELEASING.md`); until then releases stay unsigned. The update check in CI now also downloads the real latest release from GitHub.

@@ -30,6 +30,8 @@ const USAGE: &str = "Usage:
   alder residual <contract.toml|.json> [--json <out.json>]
   alder truss <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
+  alder highlift <contract.toml|.json> [--json <out.json>]   (flap positions and speed-control devices: 23.345, 23.373, 25.335(e)(f), 25.345, 25.373, 25.457; needs [high_lift])
+  alder fuel <contract.toml|.json> [--json <out.json>]   (zero fuel in the wing with a structural reserve fuel: 23.343(c), 25.343(b)(1); needs [structural_reserve_fuel])
   alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, modal strip model)
   alder gust <contract.toml|.json> [--quasi-steady] [--correlated] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
   alder appendix-a <contract.toml|.json> [--cylinders <n>] [--json <out.json>]   (simplified criteria of Appendix A to Part 23: load factors, speeds, flight conditions, tail loads)
@@ -2428,6 +2430,147 @@ fn flaps_cmd(args: &[String]) -> i32 {
     } else {
         0
     }
+}
+
+fn highlift_cmd(args: &[String]) -> i32 {
+    let (contract, json_out) = match contract_and_json("highlift", args) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let r = match alder_core::highlift::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "High-lift and speed-control devices, 14 CFR Part {} (limit loads)",
+        r.part
+    );
+    if !r.speed_checks.is_empty() {
+        println!("\nDesign speeds (EAS, m/s):");
+        for s in &r.speed_checks {
+            println!(
+                "  {:<22} {:<14} design {:>6.1}  required {:>6.1}  {}  ({})",
+                s.item,
+                s.clause,
+                s.design_eas_ms,
+                s.required_eas_ms,
+                if s.passes { "ok" } else { "SHORT" },
+                s.requirement
+            );
+        }
+    }
+    let mut item = String::new();
+    for k in &r.cases {
+        if k.item != item {
+            println!("\n[{}] airplane cases (right wing root)", k.item);
+            println!("  condition            point  V_EAS      n   tail N   shear N  bending Nm  torsion Nm  fus. bending Nm  clause");
+            item = k.item.clone();
+        }
+        println!(
+            "  {:<20} {:<5} {:>6.1} {:>6.2} {:>8.0} {:>9.0} {:>11.0} {:>11.0} {:>16}  {}",
+            k.condition,
+            k.point,
+            k.v_eas_ms,
+            k.n,
+            k.tail_load_n,
+            k.root_shear_n,
+            k.root_bending_nm,
+            k.root_torsion_nm,
+            k.fuselage_bending_nm
+                .map_or_else(|| "-".to_string(), |x| format!("{x:.0}")),
+            k.clause
+        );
+    }
+    if !r.flap_loads.is_empty() {
+        println!("\nFlap loads, one side (normal force, hinge moment, actuator, supports):");
+        let opt = |x: Option<f64>| x.map_or_else(|| "-".to_string(), |x| format!("{x:.0}"));
+        for f in &r.flap_loads {
+            println!(
+                "  {:<22} {:<46} V {:>6.1}  F {:>8.0} N  M {:>7} Nm  act {:>8} N  R {:>8} / {:>8} N  {}",
+                f.item,
+                f.case,
+                f.v_eas_ms,
+                f.normal_force_n,
+                opt(f.hinge_moment_nm),
+                opt(f.actuator_n),
+                opt(f.support_inboard_n),
+                opt(f.support_outboard_n),
+                f.clause
+            );
+        }
+    }
+    if !r.not_computed.is_empty() {
+        println!("\nNot computed:");
+        for n in &r.not_computed {
+            println!("  {n}");
+        }
+    }
+    println!("\nAssumptions:");
+    for a in &r.assumptions {
+        println!("  {a}");
+    }
+    let written = write_json(json_out, || alder_core::highlift::to_json(&r));
+    written.max(i32::from(errors > 0))
+}
+
+fn fuel_cmd(args: &[String]) -> i32 {
+    let (contract, json_out) = match contract_and_json("fuel", args) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let r = match alder_core::fuel::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "Zero fuel in the wing, {} (limit loads)",
+        if r.part == "25" {
+            "25.343(b)(1)"
+        } else {
+            "23.343(c)(1)"
+        }
+    );
+    println!(
+        "reserve fuel {:.0} kg ({:.0} min); wing fuel removed: {:.0} kg ({})",
+        r.reserve_mass_kg,
+        r.minutes,
+        r.wing_fuel_kg,
+        r.wing_fuel_items.join(", ")
+    );
+    println!(
+        "  condition            point  V_EAS      n   shear N  bending Nm  torsion Nm  clause"
+    );
+    for k in &r.wing.cases {
+        println!(
+            "  {:<20} {:<5} {:>6.1} {:>6.2} {:>9.0} {:>11.0} {:>11.0}  {}",
+            k.condition,
+            k.point,
+            k.v_eas_ms,
+            k.n,
+            k.root.shear_n,
+            k.root.bending_nm,
+            k.root.torsion_nm,
+            k.clause
+        );
+    }
+    println!("\nNot computed:");
+    for n in &r.not_computed {
+        println!("  {n}");
+    }
+    println!("\nAssumptions:");
+    for a in &r.assumptions {
+        println!("  {a}");
+    }
+    let written = write_json(json_out, || alder_core::fuel::to_json(&r));
+    written.max(i32::from(errors > 0))
 }
 
 fn turbulence_lateral_cmd(
@@ -4963,6 +5106,8 @@ fn main() {
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("flaps") => std::process::exit(flaps_cmd(&args[1..])),
+        Some("highlift") => std::process::exit(highlift_cmd(&args[1..])),
+        Some("fuel") => std::process::exit(fuel_cmd(&args[1..])),
         Some("gust") => std::process::exit(gust_cmd(&args[1..])),
         Some("turbulence") => std::process::exit(turbulence_cmd(&args[1..])),
         Some("roll") => std::process::exit(roll_cmd(&args[1..])),

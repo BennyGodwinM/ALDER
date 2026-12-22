@@ -528,16 +528,64 @@ the results. Equations without a recorded check, such as the Schrenk distributio
 FF at VF) and the 25 ft/s up and down gust points at VF (23.345(a), gust factor of 23.341(c)), for every loading condition.
 For 23.345(d) (head-on gust of 25 ft/s with slipstream at 75 % of maximum continuous power, and slipstream at take-off power) ALDER gives the
 slipstream velocity and dynamic pressure per propeller from actuator-disc momentum theory (propeller efficiency 0.8 assumed; needs `power_w` and
-`prop_diameter_m`; the one power rating stands for both conditions). With `propulsion[].flap_area_in_slipstream_m2` and `aero.cn_flap` (contract 0.6) the local flap normal force is q(slipstream) x area x CN. Mechanism and support loads are not computed (secondary structure, outside ALDER's primary-structure scope).
+`prop_diameter_m`; the one power rating stands for both conditions). With `propulsion[].flap_area_in_slipstream_m2` and `aero.cn_flap` (contract 0.6) the local flap normal force is q(slipstream) x area x CN. Mechanism and support loads are in `alder highlift`, below.
 
 With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed pages 430-431): n = 2.0 points, the 25 ft/s gust
 points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),
 and the 1.5 g case at maximum take-off weight. The
-slipstream and en route conditions of 25.345(b) and (c) are not modelled.
+slipstream and en route conditions of 25.345(b) and (c) are in `alder highlift`, below.
 For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
 - (i) 1.6 VS1 with take-off flaps at maximum take-off weight (needs `aero.cl_max_takeoff`; heaviest condition): an error.
 - (iii) 1.8 VS0 with landing flaps at **maximum landing weight**. The contract has no landing-weight field, so ALDER takes the heaviest `mass.conditions` entry whose name contains "landing" (any case) as the maximum landing weight; a shortfall is then an error. Without such an entry the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that tells you to add the landing condition. Declare it in `mass.conditions` (a declared condition that matches none of the conditions built from `mass.items` also draws the usual cross-check warning).
-- Not checked, and listed in the `flaps` warning: (e)(1) (VF sufficiently greater than the recommended operating speed for each flap position), (e)(2) (automatic flap positioning or load-limiting devices) and (e)(3)(ii) (1.8 VS1 with approach flaps, which needs an approach-flap CLmax the contract does not hold).
+- `alder flaps` does not check (e)(1), (e)(2) or (e)(3)(ii); `alder highlift` does, per flap position.
+
+## High-lift and speed-control devices (14 CFR 23.345, 23.373, 25.335(e)-(f), 25.345, 25.373, 25.457)
+
+`alder highlift <contract>` needs `[high_lift]` (contract 0.32): `flap_settings` (name, phase, design speed, `cl_max`,
+lift increment `delta_cl`, `cm_ac`; optional operating speed, lift slope, flap `cn_flap` and centre of pressure), the
+`flap` geometry of one side and `speed_devices` (design speed, `delta_cl`, `cm_ac`, span). All coefficients are yours.
+Without the block, or without a value a clause needs, the output says what is not computed.
+
+**Design speeds.** Per position, Part 25: (e)(1) not below the operating speed (the rule gives no margin, so judge it),
+(e)(3) 1.6 VS1 take-off at maximum take-off weight, 1.8 VS1 approach and 1.8 VS0 landing at maximum landing weight
+(a warning, not an error, for an `automatic` position, 25.335(e)(2), or without a landing weight). Part 23: 1.4 VS and
+1.8 VSF for the landing position (23.345(b)); an `automatic` position uses its schedule (23.345(b)(3)). Devices:
+25.335(f) VDD not below VD for `high_speed_descent` devices.
+
+**Airplane loads**, for every position, device and loading condition: balancing tail load, wing root shear, bending and
+torsion, and the fuselage bending maximum.
+
+| Points | Clause |
+| --- | --- |
+| n = 2.0 at the stall line and at VF; gust of 25 ft/s at VF (23.341(c)) | 23.345(a) |
+| n = 2.0; 25 ft/s gust, `H` = 12.5 mean chords (length 25 chords); head-on gust of 25 ft/s at n = 1.0; 1.5 g landing position at the heaviest condition | 25.345(a), (b)(2), (d) |
+| en route positions: n of 25.337(b) and the preliminary rigid gust with Uref (not a 25.341 analysis) | 25.345(c) |
+| devices: n of 23.337 / 25.337 and the negative envelope up to the device design speed; the gust load factors of the clean diagram at VC and at the device speed | 23.373(a), 25.373(a) |
+
+The 25.345(a)(2) gust is a rational estimate: rigid airplane free to heave, 1-cosine gust, indicial (Wagner and
+Kuessner) lift; pitch and elastic modes are not included.
+
+**The lift of a flap or device** (`delta_cl q S`) is spread over its span in proportion to chord, the remaining wing
+lift keeps the clean distribution, and `cm_ac` of the position acts over the whole span. This is an engineering
+approximation of ALDER, not part of the rules; replace it with measured distributions for certification.
+
+**Flap, mechanism and supports** (one side): normal force `cn q S_flap` at the design speed, in the head-on gust, with
+propeller slipstream (25.345(b)(1) at VF and at 1.4 VS; 23.345(d) at 75 % and full power; `flap_area_in_slipstream_m2`)
+and, Part 25, between adjacent positions (25.457: the larger CN at the higher speed, a bounding case). Hinge moment from
+the centre of pressure and hinge position, actuator force from its arm, the two support reactions by statics with the
+force at the spanwise centroid of the flap. Flap weight and chordwise forces are not included.
+
+Loads of slots, slats and spoilers themselves (23.459, 25.459) are test data: `[[special_devices]]`, reported by
+`alder controls`. Not computed: yawing manoeuvres and lateral gusts with a device extended, turbulence with flaps or
+devices, and automatic schedules other than the positions and speeds you list.
+
+## Zero fuel in the wing with a reserve fuel (14 CFR 23.343(c), 25.343(b)(1))
+
+`alder fuel <contract>` needs `[structural_reserve_fuel]` (the reserve fuel items, fixed, and the minutes, at most 45).
+The fixed reserve makes it the minimum fuel of every other flight load command. The command then removes all wing fuel
+and computes the wing root loads at 90 % of the 23.337 load factors and 85 % of the gust velocities (commuter), or at
+n = +2.25 and 85 % of the preliminary gust (Part 25). Turbulence at 85 % (25.343(b)(1)(ii)), fatigue and flutter with
+zero fuel are not computed. Without a reserve fuel, the flight loads run down to zero fuel at full load factors.
 
 ## Control surface and system loads (14 CFR 23.391-23.415, 25.391-25.415)
 
@@ -839,7 +887,7 @@ lever-rule share between the spars).
 
     alder special aircraft.toml
 
-The regulation prints no loads for these configurations, so they use your data (contract 0.31). Without it the command lists them as not
+The regulation prints no loads for these configurations, so they use your data (contract 0.33). Without it the command lists them as not
 computed.
 
 `[forward_surface]` gives the forward surface (a `canard`, or the forward `wing` of a tandem pair), the lift slopes of both surfaces, the

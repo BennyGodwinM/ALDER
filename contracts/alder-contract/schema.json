@@ -1152,6 +1152,154 @@
       ],
       "type": "object"
     },
+    "FlapGeometry": {
+      "additionalProperties": false,
+      "description": "The flap on one side of the airplane, and the statics of its mechanism.",
+      "properties": {
+        "actuator_arm_m": {
+          "description": "Effective moment arm of the actuator or control rod about the hinge axis (m).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "area_m2": {
+          "description": "Flap area of one side (m2).",
+          "format": "double",
+          "type": "number"
+        },
+        "chord_m": {
+          "description": "Mean flap chord (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "eta_end": {
+          "description": "Outboard end of the flap as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "eta_start": {
+          "description": "Inboard end of the flap as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "hinge_chord_frac": {
+          "description": "Hinge (or track pivot) axis as a fraction of the flap chord aft of the flap leading edge.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "support_eta": {
+          "description": "Span positions of the two flap supports, as fractions of the wing semi-span.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "eta_start",
+        "eta_end",
+        "area_m2",
+        "chord_m"
+      ],
+      "type": "object"
+    },
+    "FlapPhase": {
+      "enum": [
+        "takeoff",
+        "approach",
+        "landing",
+        "en_route"
+      ],
+      "type": "string"
+    },
+    "FlapSetting": {
+      "additionalProperties": false,
+      "description": "One flap position. Coefficients are for the whole airplane (or wing-body), flaps in this position.",
+      "properties": {
+        "automatic": {
+          "description": "The design speed is the highest the automatic flap positioning or load-limiting device allows in\nthis position (23.345(b)(3), 25.335(e)(2)).",
+          "type": "boolean"
+        },
+        "cl_alpha_per_rad": {
+          "description": "Lift-curve slope in this position, per radian; absent: `aero.cl_alpha_per_rad`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cl_max": {
+          "description": "Maximum lift coefficient with the flaps in this position.",
+          "format": "double",
+          "type": "number"
+        },
+        "cm_ac": {
+          "description": "Wing-body pitching-moment coefficient about the wing aerodynamic centre in this position (negative\n= nose down).",
+          "format": "double",
+          "type": "number"
+        },
+        "cn_flap": {
+          "description": "Largest flap normal-force coefficient (on flap area) of this position in the flight conditions;\nfor the landing position `aero.cn_flap` is used when this is absent.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cp_chord_frac": {
+          "description": "Centre of pressure of the flap normal force, as a fraction of the flap chord aft of the flap\nleading edge.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "delta_cl": {
+          "description": "Lift coefficient increment of the flaps at the same incidence, on the wing area (>= 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/FlapPhase"
+        },
+        "v_design_eas_ms": {
+          "description": "Design flap speed VF for this position, EAS (m/s).",
+          "format": "double",
+          "type": "number"
+        },
+        "v_operating_eas_ms": {
+          "description": "Operating speed recommended for the position, EAS (m/s), for the margin of 25.335(e)(1).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "phase",
+        "v_design_eas_ms",
+        "cl_max",
+        "delta_cl",
+        "cm_ac"
+      ],
+      "type": "object"
+    },
     "FlexibleModel": {
       "additionalProperties": false,
       "description": "Free-free symmetric structural modes of the airplane for one loading condition, from a finite\nelement normal-modes run (e.g. Nastran SOL 103). The rigid heave mode is added by ALDER.",
@@ -1669,6 +1817,38 @@
         "none"
       ],
       "type": "string"
+    },
+    "HighLift": {
+      "additionalProperties": false,
+      "description": "Flap positions, flap geometry and speed-control devices.",
+      "properties": {
+        "flap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlapGeometry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Geometry of the flap, and of its mechanism, on one side (needed for the flap loads)."
+        },
+        "flap_settings": {
+          "description": "One entry per flap position used in flight, in order of increasing deflection. With an automatic\nflap load limiter, give each position with the highest speed the mechanism allows.",
+          "items": {
+            "$ref": "#/$defs/FlapSetting"
+          },
+          "type": "array"
+        },
+        "speed_devices": {
+          "description": "Speed-control devices for en route use (spoilers, speed brakes, drag flaps), one entry per setting\n(23.373, 25.373). With an automatic or load-limiting device, give each position with the highest\nspeed the mechanism allows.",
+          "items": {
+            "$ref": "#/$defs/SpeedDevice"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
     },
     "HingeData": {
       "additionalProperties": false,
@@ -2595,6 +2775,29 @@
       ],
       "type": "object"
     },
+    "ReserveFuel": {
+      "additionalProperties": false,
+      "description": "Structural reserve fuel: the minimum fuel of the flight load conditions (23.343(c), 25.343(a), (b)).\nThe reserve itself is the mass of the named fuel items, which must not be `variable`.",
+      "properties": {
+        "items": {
+          "description": "Names of the `[[mass.items]]` that hold the reserve fuel.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "minutes": {
+          "description": "Flying time at maximum continuous power that the reserve stands for (minutes), at most 45.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "minutes"
+      ],
+      "type": "object"
+    },
     "RotationSense": {
       "description": "Direction a propeller turns as seen from behind the airplane looking forward (the pilot's view).",
       "enum": [
@@ -2886,6 +3089,61 @@
         "condition",
         "force_n",
         "source"
+      ],
+      "type": "object"
+    },
+    "SpeedDevice": {
+      "additionalProperties": false,
+      "description": "One setting of a speed-control device used en route.",
+      "properties": {
+        "cm_ac": {
+          "description": "Wing-body pitching-moment coefficient about the wing aerodynamic centre with the device extended.",
+          "format": "double",
+          "type": "number"
+        },
+        "delta_cl": {
+          "description": "Lift coefficient change at the same incidence, on the wing area (negative for a spoiler).",
+          "format": "double",
+          "type": "number"
+        },
+        "eta_end": {
+          "description": "Outboard end of the device as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "eta_start": {
+          "description": "Inboard end of the device as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "high_speed_descent": {
+          "description": "The device is used in high speed descents: VDD may not be less than VD (25.335(f)).",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "v_design_eas_ms": {
+          "description": "Design speed for this setting (placard speed; VDD of 25.335(f)), EAS (m/s).",
+          "format": "double",
+          "type": "number"
+        },
+        "v_operating_eas_ms": {
+          "description": "Speed recommended for operating the device, EAS (m/s).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "v_design_eas_ms",
+        "delta_cl",
+        "cm_ac",
+        "eta_start",
+        "eta_end"
       ],
       "type": "object"
     },
@@ -3852,6 +4110,17 @@
         }
       ]
     },
+    "high_lift": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HighLift"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Flap positions and speed-control devices for the high-lift and drag-device conditions\n(14 CFR 23.345, 23.373, 25.335(e)(f), 25.345, 25.373, 25.457); without it `alder highlift`\ndoes not compute them."
+    },
     "longitudinal": {
       "anyOf": [
         {
@@ -3942,6 +4211,17 @@
     "speeds": {
       "$ref": "#/$defs/Speeds"
     },
+    "structural_reserve_fuel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReserveFuel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Structural reserve fuel condition (14 CFR 23.343(c), 25.343)."
+    },
     "structure": {
       "anyOf": [
         {
@@ -3997,5 +4277,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.31"
+  "x-schema-version": "0.33"
 }
