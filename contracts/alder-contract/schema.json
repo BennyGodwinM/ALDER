@@ -47,6 +47,14 @@
             "null"
           ]
         },
+        "cm_ac_flaps": {
+          "description": "Wing-body pitching-moment coefficient about the wing aerodynamic centre with the flaps fully extended\n(negative = nose down), for the flaps-extended balancing and gust tail loads (23.421(b), 23.425(a)(2)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "cm_alpha_per_rad": {
           "format": "double",
           "type": [
@@ -941,7 +949,7 @@
     },
     "PitchControl": {
       "additionalProperties": false,
-      "description": "Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of\nthe accelerated pitch manoeuvres (MIL-A-8861B(AS) 3.2.2). All values are the designer's (wind tunnel, CFD,\nflight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.\nSign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).",
+      "description": "Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of\nthe pitch manoeuvres of 14 CFR 23.423(a) and 25.331(c) and MIL-A-8861B(AS) 3.2.2. All values are the designer's (wind tunnel, CFD,\nflight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.\nSign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).",
       "properties": {
         "cl_alpha_per_rad": {
           "description": "Airplane lift-curve slope per radian. Absent: the Helmbold estimate of the wing.",
@@ -974,10 +982,50 @@
           "format": "double",
           "type": "number"
         },
+        "deflection_va_deg": {
+          "description": "Deflection the limit pilot effort reaches at VA (23.397(b), 25.397(b)), degrees; at most the stop.\nApplied to both directions of the civil cases. Absent: the stops.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deflection_vc_deg": {
+          "description": "As `deflection_va_deg`, at VC.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deflection_vd_deg": {
+          "description": "As `deflection_va_deg`, at VD.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "max_deflection_deg": {
-          "description": "Elevator or stabilator travel to the stop, degrees (positive magnitude, same up and down).",
+          "description": "Elevator or stabilator travel to the stop, degrees (positive magnitude). The nose-up travel; also the\nnose-down travel unless `max_deflection_nose_down_deg` is given (the MIL cases use this value both ways).",
           "format": "double",
           "type": "number"
+        },
+        "max_deflection_nose_down_deg": {
+          "description": "Nose-down travel to the stop when it differs, degrees (positive magnitude). Civil cases only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_rate_deg_s": {
+          "description": "Fastest rate the pilot can move the surface through the control system, degrees per second\n(25.331(a)(1)), used for the sudden movements of 23.423(a) and 25.331(c)(1). Absent: instantaneous.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1933,5 +1981,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.22"
+  "x-schema-version": "0.23"
 }

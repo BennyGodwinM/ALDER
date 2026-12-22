@@ -96,22 +96,24 @@ pub struct EntrySpeed {
     pub contract_va_ms: f64,
 }
 
-struct Model {
-    qs_mv: f64,
-    qsc_i: f64,
-    qs_mg: f64,
-    cla: f64,
-    cld: f64,
-    cma: f64,
-    cmq_c2v: f64,
-    cmd: f64,
+/// The short-period model (shared with the civil manoeuvres of `pitch`).
+pub(crate) struct Model {
+    pub(crate) qs_mv: f64,
+    pub(crate) qsc_i: f64,
+    pub(crate) qs_mg: f64,
+    pub(crate) cla: f64,
+    pub(crate) cld: f64,
+    pub(crate) cma: f64,
+    pub(crate) cmq_c2v: f64,
+    pub(crate) cmd: f64,
 }
 
+/// One 1 ms sample: load factor increment, pitch rate (rad/s) and pitch acceleration (rad/s2).
 #[derive(Clone, Copy)]
-struct Resp {
-    n: f64,
-    q: f64,
-    qdot: f64,
+pub(crate) struct Resp {
+    pub(crate) n: f64,
+    pub(crate) q: f64,
+    pub(crate) qdot: f64,
 }
 
 impl Model {
@@ -123,7 +125,7 @@ impl Model {
         )
     }
     /// Response to a deflection history `d(t)`; returns the samples (dn, q, q') every step up to `t_end`.
-    fn run(&self, d: &dyn Fn(f64) -> f64, t_end: f64) -> Vec<Resp> {
+    pub(crate) fn run(&self, d: &dyn Fn(f64) -> f64, t_end: f64) -> Vec<Resp> {
         let h = 0.001;
         let steps = (t_end / h).ceil() as usize;
         let (mut a, mut q) = (0.0, 0.0);

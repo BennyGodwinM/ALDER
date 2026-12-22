@@ -7,8 +7,10 @@
 //!   symmetry and 80 % on the other. ALDER takes the largest upward and the largest downward tail load of each
 //!   loading condition.
 //!
-//! Not modelled: the dynamic pitch-control manoeuvres of 25.331(c) (they need a time history with the elevator
-//! and tail effectiveness data), the dynamic gust of 25.341 (the gust points B, C and D come from the preliminary
+//! * 25.331(c): pitch manoeuvre time histories from [`crate::pitch`] (needs `[pitch_control]`); the largest up
+//!   and down tail loads of (c)(1) and (c)(2) of each loading condition join the cases, so 25.427(b) sees them.
+//!
+//! Not modelled: the dynamic gust of 25.341 (the gust points B, C and D come from the preliminary
 //! rigid quasi-static estimate, flagged in the wing loads), 25.427(c) dihedral over 10 degrees, 25.427(a)
 //! slipstream and interference effects. The vertical-tail lateral gust is the
 //! Part 23 formula `L = Kgt Ude V a S / 498` with Ude = Uref (VC) and Uref/2 (VD) of 25.341(a)(5): a preliminary rigid
@@ -24,9 +26,10 @@
 
 use crate::contract::{Contract, Issue, Severity, SurfaceKind};
 use crate::tail::{TailCase, TailLoads};
+use crate::vn::VnResult;
 use crate::wing::WingLoads;
 
-pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
+pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
     let Some(ht) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail) else {
         return Err(vec![Issue {
             severity: Severity::Error,
@@ -51,8 +54,31 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> 
             side_opposite_n: 0.0,
         });
     }
-    let mut conds: Vec<&str> = cases.iter().map(|k| k.condition.as_str()).collect();
-    conds.dedup();
+    let mut pitch_issues = Vec::new();
+    let mut pitch_notes = Vec::new();
+    if let Some(p) = crate::pitch::for_tail(c, vn, wing, &mut pitch_issues, &mut pitch_notes) {
+        for (m, s, tag) in crate::pitch::governing(&p) {
+            cases.push(TailCase {
+                label: format!("{} / {}", m.condition, crate::pitch::case_label(m, &s, tag)),
+                surface: ht.name.clone(),
+                condition: m.condition.clone(),
+                clause: m.clause.clone(),
+                v_eas_ms: m.v_eas_ms,
+                n: s.n,
+                balancing_n: s.balancing_n,
+                increment_n: s.inertial_n,
+                total_n: s.tail_load_n,
+                side_loaded_n: 0.0,
+                side_opposite_n: 0.0,
+            });
+        }
+    }
+    let mut conds: Vec<&str> = Vec::new();
+    for k in &cases {
+        if !conds.contains(&k.condition.as_str()) {
+            conds.push(&k.condition);
+        }
+    }
     let mut unsym = Vec::new();
     for cond in conds {
         let in_cond: Vec<&TailCase> = cases.iter().filter(|k| k.condition == cond).collect();
@@ -80,8 +106,10 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> 
     let mut issues = vec![Issue {
         severity: Severity::Warning,
         path: "tail".into(),
-        message: "25.331(c) pitch manoeuvres, the dynamic gust of 25.341, 25.427(a) and (c) are not modelled".into(),
-        action: "Treat the gust-case tail loads as preliminary; use a dynamic analysis for compliance.".into(),
+        message: "the dynamic gust of 25.341 and 25.427(a) and (c) are not modelled".into(),
+        action:
+            "Treat the gust-case tail loads as preliminary; use a dynamic analysis for compliance."
+                .into(),
     }];
     if let Some(vt) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) {
         let conds = crate::loading::conditions(c);
@@ -98,7 +126,8 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> 
             &mut issues,
         );
     }
-    let mut extra: Vec<String> = Vec::new();
+    issues.extend(pitch_issues);
+    let mut extra: Vec<String> = pitch_notes;
     if let Some(vt) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) {
         match &c.rudder {
             Some(r) => yaw_manoeuvre(c, vt, r, &mut cases, &mut issues, &mut extra),

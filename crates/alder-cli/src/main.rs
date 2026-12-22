@@ -24,6 +24,7 @@ const USAGE: &str = "Usage:
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
+  alder pitch <contract.toml|.json> [--json <out.json>]   (14 CFR 23.423(a) or 25.331(c) pitch manoeuvre time histories and tail loads, needs [pitch_control])
   alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
   alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
   alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
@@ -56,8 +57,90 @@ const USAGE: &str = "Usage:
 
 /// `alder mil-check`: compare flutter, freeplay and fatigue numbers with MIL-A-8870C(AS) and
 /// MIL-A-8866C(AS) limits. ALDER computes none of them.
+/// `alder pitch` without `--mil-class`: the civil manoeuvres 23.423(a) or 25.331(c).
+fn civil_pitch_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("pitch needs a contract file")
+    };
+    let json_out = match &args[1..] {
+        [] => None,
+        [flag, out] if flag == "--json" => Some(out.clone()),
+        rest => usage_error(&format!("unknown argument '{}'", rest[0])),
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let p = match alder_core::pitch::compute(&contract, &vn, &w) {
+        Ok(p) => p,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&p.issues);
+    println!("Pitch manoeuvres, 14 CFR 23.423(a) / 25.331(c), limit horizontal tail loads (linear short-period model, designer's derivatives)");
+    println!("\n  condition              clause        dir   V    alt m  w rad/s  hold s  scale  d deg  n ext  q max  q' max  tail up N  tail down N  reached");
+    for m in &p.manoeuvres {
+        println!(
+            "  {:<22} {:<13} {:<5} {:<4} {:>5.0} {:>8} {:>7.2} {:>6.2} {:>6.1} {:>6.2} {:>6.2} {:>7.2} {:>10.0} {:>12.0}  {}",
+            m.condition,
+            m.clause,
+            if m.nose_up { "up" } else { "down" },
+            m.speed,
+            m.altitude_m,
+            m.omega_rad_s
+                .map(|x| format!("{x:.2}"))
+                .unwrap_or_else(|| "-".into()),
+            m.hold_s,
+            m.scale,
+            m.control_deg,
+            m.n_extreme,
+            m.pitch_rate_max_rad_s,
+            m.pitch_accel_max_rad_s2,
+            m.max_up.tail_load_n,
+            m.max_down.tail_load_n,
+            if m.reached { "yes" } else { "no" }
+        );
+    }
+    for a in &p.assumptions {
+        println!("\nnote: {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::pitch::to_json(&p)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    0
+}
+
 fn pitch_cmd(args: &[String]) -> i32 {
     let (args, _) = extract_limits(args);
+    if MIL_CLASS.get().is_none() {
+        return civil_pitch_cmd(&args);
+    }
     let Some(path) = args.first() else {
         usage_error("pitch needs a contract file")
     };

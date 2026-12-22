@@ -61,7 +61,21 @@ pub fn lookup(clause: &str) -> Option<Verification> {
             checked: DATE,
         });
     }
-    let (document, pages) = match first_section(clause)? {
+    let section = first_section(clause)?;
+    // Pitch manoeuvres, flap tail loads: pages read again for them.
+    let pitch_pages = match section {
+        "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),
+        "25.331" => Some((CFR25, "PDF pp. 40-42 (printed 423-425)")),
+        _ => None,
+    };
+    if let Some((document, pages)) = pitch_pages {
+        return Some(Verification {
+            document,
+            pages,
+            checked: "2026-12-22",
+        });
+    }
+    let (document, pages) = match section {
         "23.333" | "23.335" | "23.337" | "23.341" | "23.345" => {
             (CFR23, "PDF pp. 44-45 (printed 220-221)")
         }
@@ -97,7 +111,7 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.345" => (CFR25, "PDF pp. 47-48 (printed 430-431)"),
         "25.427" | "25.445" => (CFR25, "PDF p. 54 (printed 437)"),
         "25.341" => (CFR25, "PDF pp. 45-46 (printed 428-429)"),
-        "25.331" | "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
+        "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
     };
     Some(Verification {
@@ -130,6 +144,8 @@ mod tests {
             v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-13"
         );
         assert!(describe("25.337(b)").unwrap().contains("Part 25"));
+        let p = lookup("25.331(c)(2)").unwrap();
+        assert!(p.pages.contains("423-425") && p.checked == "2026-12-22");
         assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));
         assert!(lookup("25.519(b)(1)").unwrap().pages.contains("444"));
         assert!(lookup("25.361(a)(2)(ii)").unwrap().pages.contains("432"));

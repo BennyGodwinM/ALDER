@@ -289,6 +289,15 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             );
         }
     }
+    if let Some(cm) = c.aero.as_ref().and_then(|a| a.cm_ac_flaps) {
+        if !(-2.0..=0.5).contains(&cm) {
+            v.err(
+                "aero.cm_ac_flaps",
+                "is outside -2.0..0.5",
+                "Give the pitching-moment coefficient with flaps fully extended (usually negative).",
+            );
+        }
+    }
     if let Some(pc) = &c.pitch_control {
         v.pos(
             "pitch_control.max_deflection_deg",
@@ -310,6 +319,32 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             -pc.cm_q_per_rad,
             "(give a negative value: damped)",
         );
+        for (path, d) in [
+            (
+                "pitch_control.max_deflection_nose_down_deg",
+                pc.max_deflection_nose_down_deg,
+            ),
+            ("pitch_control.max_rate_deg_s", pc.max_rate_deg_s),
+        ] {
+            if let Some(d) = d {
+                v.pos(path, d, "degrees, or degrees per second");
+            }
+        }
+        for (path, d) in [
+            ("pitch_control.deflection_va_deg", pc.deflection_va_deg),
+            ("pitch_control.deflection_vc_deg", pc.deflection_vc_deg),
+            ("pitch_control.deflection_vd_deg", pc.deflection_vd_deg),
+        ] {
+            if let Some(d) = d {
+                if !(d > 0.0 && d <= pc.max_deflection_deg) {
+                    v.err(
+                        path,
+                        "must be positive and at most the stop deflection",
+                        "Give the pilot-effort-limited deflection in degrees, not above pitch_control.max_deflection_deg.",
+                    );
+                }
+            }
+        }
     }
     if let Some(r) = &c.rudder {
         v.pos("rudder.max_deflection_deg", r.max_deflection_deg, "degrees");

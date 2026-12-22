@@ -12,8 +12,12 @@
 //! * 23.443(c) vertical gust: `L = Kgt Ude V a_vt S_vt / 498`, `Kgt = 0.88 mu/(5.3 + mu)`,
 //!   `mu = 2W/(rho c a g S) (K/l)^2`.
 //!
-//! Not modelled: the abrupt pitch-control manoeuvre of 23.423(a) and the rudder and yaw manoeuvres
-//! of 23.441 (they need control-surface effectiveness data), 23.445 fins, and flap conditions.
+//! * 23.423(a) abrupt pitch control at VA: time history in [`crate::pitch`], with `[pitch_control]`.
+//! * 23.421(b), 23.425(a)(2), (c) with 23.345(a) (printed pp. 220-221): flaps fully extended at VF, balancing
+//!   loads at n = 1 and 2.0, and gusts of 25 ft/s added to the 1 g balancing load, with `aero.cm_ac_flaps`.
+//!
+//! Not modelled: the rudder and yaw manoeuvres of 23.441 (they need control-surface effectiveness data) and
+//! 23.445 fins.
 //! Estimates that are not in the regulation are listed in `assumptions` and as warnings.
 
 use crate::atmosphere::isa;
@@ -166,7 +170,7 @@ pub(crate) fn vertical_gust_cases(
 
 pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
     if c.aircraft.cert_basis == CertBasis::Far25 {
-        return crate::tail25::compute(c, wing);
+        return crate::tail25::compute(c, vn, wing);
     }
     if c.aircraft.cert_basis != CertBasis::Far23 {
         return Err(vec![issue(
@@ -179,7 +183,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
     let mut issues = vec![issue(
         Severity::Warning,
         "tail",
-        "23.423(a) abrupt pitch control, 23.441 rudder and yaw manoeuvres and 23.445 fins are not modelled",
+        "23.441 rudder and yaw manoeuvres and 23.445 fins are not modelled",
         "These need control-surface effectiveness and rudder data that the contract does not carry yet.",
     )];
     let mut assumptions = vec![
@@ -225,6 +229,12 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
             .map_or(sp.vc_eas_ms * 0.7, |p| p.v_eas_ms)
     });
     let mut cases = Vec::new();
+
+    let pitch = crate::pitch::for_tail(c, vn, wing, &mut issues, &mut assumptions);
+    let governing = pitch
+        .as_ref()
+        .map(crate::pitch::governing)
+        .unwrap_or_default();
 
     if let Some(ht) = htail {
         let (x_t, _) = x_ac_horizontal(ht);
@@ -275,6 +285,44 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
                     );
                 }
             }
+            // Flaps extended: 23.421(b) balancing to n = 2.0 (23.345(a)(1)) and 23.425(a)(2) gusts at VF.
+            if let (Some(vf), Some(cm_f)) = (sp.vf_eas_ms, aero.cm_ac_flaps) {
+                let flap_bal = |n: f64| {
+                    balancing_tail_load(c, cm_f, cond.cg_m[0], cond.mass_kg, n, vf).unwrap_or(0.0)
+                };
+                for n in [1.0, 2.0] {
+                    push(
+                        &format!("flaps balancing VF n={n:.0}"),
+                        "23.421(b), 23.345(a)(1)",
+                        vf,
+                        n,
+                        flap_bal(n),
+                        0.0,
+                    );
+                }
+                let w_psf = cond.mass_kg * G0 / wing_s.area_m2 / PA_PER_PSF;
+                let rho = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
+                let (_, kg, _) =
+                    gust_load_factor_us(w_psf, rho, m_to_ft(cbar_w), a_w, ms_to_kt(vf), 25.0);
+                let dl = kg
+                    * 25.0
+                    * ms_to_kt(vf)
+                    * a_t
+                    * (ht.area_m2 / (M_PER_FT * M_PER_FT))
+                    * one_minus_de
+                    / 498.0
+                    * 4.448_221_615_260_5;
+                for (sgn, tag) in [(1.0, "up"), (-1.0, "down")] {
+                    push(
+                        &format!("flaps {tag}-gust VF"),
+                        "23.425(a)(2), (c), 23.345(a)(2)",
+                        vf,
+                        1.0,
+                        flap_bal(1.0),
+                        sgn * dl,
+                    );
+                }
+            }
             // 23.423(b): checked manoeuvre at VA, VC and VD.
             for (vname, v) in [("VA", va), ("VC", sp.vc_eas_ms), ("VD", sp.vd_eas_ms)] {
                 let vk = ms_to_kt(v);
@@ -294,6 +342,17 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
                     nm,
                     bal(nm, v),
                     iyy * acc / arm,
+                );
+            }
+            // 23.423(a): largest up and down tail load of the abrupt manoeuvre histories.
+            for (m, s, tag) in governing.iter().filter(|g| g.0.condition == cond.name) {
+                push(
+                    &crate::pitch::case_label(m, s, tag),
+                    &m.clause,
+                    m.v_eas_ms,
+                    s.n,
+                    s.balancing_n,
+                    s.inertial_n,
                 );
             }
             // 23.425: gust at VC and VD (Ude 50 and 25 ft/s), added to the 1 g balancing load.
@@ -331,6 +390,14 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
         ));
     }
 
+    if htail.is_some() && (sp.vf_eas_ms.is_some() != aero.cm_ac_flaps.is_some()) {
+        issues.push(issue(
+            Severity::Warning,
+            "aero.cm_ac_flaps",
+            "23.421(b) and 23.425(a)(2) flaps-extended tail loads not computed: both speeds.vf_eas_ms and aero.cm_ac_flaps are needed",
+            "Give VF and the pitching-moment coefficient with flaps fully extended.",
+        ));
+    }
     if let Some(vt) = vtail {
         vertical_gust_cases(
             c,

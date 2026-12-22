@@ -393,14 +393,32 @@ pub struct Rudder {
 }
 
 /// Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of
-/// the accelerated pitch manoeuvres (MIL-A-8861B(AS) 3.2.2). All values are the designer's (wind tunnel, CFD,
+/// the pitch manoeuvres of 14 CFR 23.423(a) and 25.331(c) and MIL-A-8861B(AS) 3.2.2. All values are the designer's (wind tunnel, CFD,
 /// flight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.
 /// Sign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PitchControl {
-    /// Elevator or stabilator travel to the stop, degrees (positive magnitude, same up and down).
+    /// Elevator or stabilator travel to the stop, degrees (positive magnitude). The nose-up travel; also the
+    /// nose-down travel unless `max_deflection_nose_down_deg` is given (the MIL cases use this value both ways).
     pub max_deflection_deg: f64,
+    /// Nose-down travel to the stop when it differs, degrees (positive magnitude). Civil cases only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_deflection_nose_down_deg: Option<f64>,
+    /// Deflection the limit pilot effort reaches at VA (23.397(b), 25.397(b)), degrees; at most the stop.
+    /// Applied to both directions of the civil cases. Absent: the stops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_va_deg: Option<f64>,
+    /// As `deflection_va_deg`, at VC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_vc_deg: Option<f64>,
+    /// As `deflection_va_deg`, at VD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_vd_deg: Option<f64>,
+    /// Fastest rate the pilot can move the surface through the control system, degrees per second
+    /// (25.331(a)(1)), used for the sudden movements of 23.423(a) and 25.331(c)(1). Absent: instantaneous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rate_deg_s: Option<f64>,
     /// Pitching-moment coefficient per radian of deflection (about the CG, reference area and mean chord of the wing).
     pub cm_delta_per_rad: f64,
     /// Pitching-moment coefficient per radian of angle of attack about the CG; negative (statically stable).
@@ -509,6 +527,10 @@ pub struct Aero {
     /// Sectional distributions per surface (from StokesFOAM, AVL or VSPAERO).
     #[serde(default)]
     pub sectional: Vec<SectionalDistribution>,
+    /// Wing-body pitching-moment coefficient about the wing aerodynamic centre with the flaps fully extended
+    /// (negative = nose down), for the flaps-extended balancing and gust tail loads (23.421(b), 23.425(a)(2)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cm_ac_flaps: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
