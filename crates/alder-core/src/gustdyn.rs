@@ -96,7 +96,8 @@ pub fn shape_at(eta_tab: &[f64], phi_tab: &[f64], n: usize) -> Vec<f64> {
 /// Rigid pitch and the horizontal tail added to the symmetric model. The wing strips and the tail strips see
 /// the pitch angle `theta` (nose up) as an angle of attack and the pitch rate as a vertical velocity at their
 /// distance behind the CG; the tail sees the gust later than the wing (the time to fly the distance between
-/// them) reduced by the downwash `d(epsilon)/d(alpha)` of the wing, which is quasi-steady (no downwash lag).
+/// them) reduced by the downwash `d(epsilon)/d(alpha)` of the wing. With indicial lift and
+/// [`DynInputs::downwash_lag`] the downwash of the wing's own motion reaches the tail one travel time later.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PitchTail {
     pub iyy_kgm2: f64,
