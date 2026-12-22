@@ -204,6 +204,24 @@ rotation_sense = "counterclockwise"
 # rear_spar_frac = 0.65
 # attach_y_m = 3.0
 # strut_lower_m = [1.2, 0.5, -0.8]
+# [forward_surface]                # canard or tandem wing: 23.302, 23.341(b), 23.423 (`alder special`)
+# surface = "canard"               # a canard, or the forward wing of a tandem pair
+# lift_slope_per_rad = 4.0         # on its own area, without the aft wing's influence
+# aft_lift_slope_per_rad = 5.0
+# downwash_gradient_aft = 0.3      # d(epsilon)/d(alpha) at the aft wing from the forward surface
+# upwash_gradient_forward = 0.0
+# pitch_control = { surface = "canard", cl_delta_per_rad = 2.0, nose_up_deg = 20.0, nose_down_deg = 15.0 }
+# data_source = "wind-tunnel report"
+# flight_test_validated = false    # 23.301(b)
+# [[flick_manoeuvres]]             # 23.347(b), acrobatic category certified for flick manoeuvres
+# name = "flick right"
+# v_eas_ms = 60.0
+# n = 4.5
+# wing_left_n = 25000.0            # airload on each semi-wing, up positive
+# wing_right_n = 12000.0
+# htail_left_n = 1500.0
+# htail_right_n = -800.0
+# source = "flight test report"
 # [damage_tolerance]
 # discrete_source = { n_pos = 1.5, n_neg = 0.5 }   # 25.571(e)
 # [[failure_conditions]]           # 25.302

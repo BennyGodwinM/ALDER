@@ -696,8 +696,39 @@ Table 2 is printed on p. 344 as a graphic. It gives the chordwise shapes used fo
 multiplied by the higher of `(VA/VA_min)^2` and `(VC/VC_min)^2`, flap loadings by `(VF/VF_min)^2`, never by less than 1.
 
 When the airplane does not meet A23.1 the
-command says which criterion fails and skips this section. The criteria ALDER cannot check (tail volume coefficient, wing nearer the CG than the tail,
-symmetrical tail airfoils, unconventional arrangements) are named in the output.
+command says which criterion fails and skips this section. The criteria ALDER cannot check (symmetrical tail airfoils; T, V, cruciform, delta,
+slatted or winglet arrangements not named in `aircraft.layout`) are named in the output.
+
+### Appendix A flight conditions and tail loads: `alder appendix-a`
+
+    alder appendix-a aircraft.toml --cylinders 4
+
+For an airplane that meets A23.1 the command gives the rest of the appendix (printed pp. 340-350). 23.301(d) says the **whole** appendix
+replaces 23.321 to 23.459, so do not mix these numbers with the rational cases of the other commands.
+
+- **Applicability (A23.1):** besides the limits above, a canard, a second wing, outboard fins, a tail volume coefficient below 0.34 (arm between
+  the mean-chord quarter points of wing and tail), a wing farther from the CG than the tail, or an excluded `aircraft.layout` refuses the appendix.
+- **Load factors (Table 1):** `n1` 3.8 / 4.4 / 6.0, `n2 = -0.5 n1`, flaps down `0.5 n1` and zero.
+- **Minimum speeds (Figure A3):** `VA = 15 sqrt(x)` (need not exceed VC), `VC = 17 sqrt(x)` (need not exceed 0.9 VH), `VD = 24 sqrt(x)` (need not
+  exceed `1.4 sqrt(n1/3.8) VC min`), `VF = 11 sqrt(x)`, with `x = n1 W/S` in lb/ft2 and speeds in knots. A design speed below its minimum is an
+  error. The print of the VD relief reads `1.4 sqrt(n1)/3.8`; ALDER uses `1.4 sqrt(n1/3.8)`, the literal form would put VD below VC.
+- **Gust factors `n3`, `n4` (Figures A1, A2):** these are graphs with no equation. ALDER holds values **digitised** from the page images (to
+  about 0.01 in `n/n1`; the two charts agree with each other within 2 percent), at `K = VC / VC min` from 1.0 to 1.5 and `n1 W/S` from 5. Outside
+  that range they are reported as not computed. They are given at the design weight and at the lightest loading condition (A23.7(c)).
+- **Flight conditions (Figure A4):** A, D, E, G, plus C when `n3 > n1` and F when `n4` is below `n2`. A and G speeds come from the load factor
+  and `CNA` (`aero.cl_max_clean` and `cl_max_neg`, else 1.35). The wing airload is `1.05 n W` for positive and `n W` for negative conditions
+  (A23.7(e)(1)), with estimated chordwise components; flap conditions when the airplane has flaps.
+- **Unsymmetrical (A23.9(c)):** 100 / 70 percent of the condition A wing load (60 percent acrobatic); 75 percent on both sides with the aileron
+  torsion of (c)(3)-(4), `dCm = +/-0.01 delta`, the critical deflection and speed chosen with the printed `K` (needs `[aileron]`; both ailerons
+  move equally).
+- **Tail (A23.11(c)(1)):** total load on each whole tail surface from Figure A5 with the Table 2 speed factor, the unsymmetrical 65 percent
+  (50 percent acrobatic) side, Figure A7 pressures at centre of pressure 0, 0.25 and 0.5 chord, and the case with the leading 10 percent of chord
+  raised by 50 percent at the same total (given for the most forward centre of pressure).
+- **Engine mount (A23.9(d)):** `n1` vertical with METO torque (`power_w`, `rpm`; factor 1.33, 2, 3, 4 by `--cylinders`, or
+  `limit_torque_factor` for electric) and the side load factor 1.47 (2.0 acrobatic). The rear lift truss alternative is `alder truss`.
+
+Not computed: certification in several categories at once (A23.5), the pilot-force relief of A23.11(b), and outboard fins (they exclude the
+appendix). Movable-surface loadings, hinge moments and control-system loads (A23.13) stay in `alder controls`.
 
 ## Rolling conditions (14 CFR 23.349)
 
@@ -856,6 +887,33 @@ With a strut surface or `[rear_lift_truss]`: reversed airflow at V = 8.7 sqrt(W/
 weight), CL = -0.8 triangular from zero at the leading edge to a peak at the trailing edge (printed p. 223). ALDER gives the
 air load, wing root shear, bending and torsion and, with the truss geometry, the strut force (rear spar pinned at the centreline,
 lever-rule share between the spars).
+
+### Canard, tandem and flick manoeuvre: `alder special`
+
+    alder special aircraft.toml
+
+The regulation prints no loads for these configurations, so they use your data (contract 0.33). Without it the command lists them as not
+computed.
+
+`[forward_surface]` gives the forward surface (a `canard`, or the forward `wing` of a tandem pair), the lift slopes of both surfaces, the
+downwash at the aft wing and upwash at the forward surface, the pitch control, and the `data_source`; 23.301(b) asks for flight-test validation
+of the method unless it is shown reliable or conservative, and `flight_test_validated = false` is flagged. For every loading condition:
+
+- **Balance (23.302, 23.421(a)):** lift and pitching moment about the CG solved for both surfaces at each manoeuvre point of the V-n diagram.
+- **Gust (23.341(b)):** each surface takes `Kg Ude V a_i S_i / 498` with its interference factor, on the balanced 1 g load, with the pitch
+  acceleration from the unbalanced moment (23.331(b)). If 23.341(c) with `aero.cl_alpha_per_rad` gives a larger total, the surface increments
+  are scaled up to it. Gust penetration is covered only by also giving the pitch acceleration with the forward surface's load alone.
+- **Pitch manoeuvres (23.423):** the sudden control movement at VA (instantaneous, no pitch response) and the checked manoeuvre with
+  `+/-39 nm (nm - 1.5) / V` rad/s2, both surfaces solved.
+- **Unsymmetrical (23.302(a), 23.349(a)):** semi-span loads of the forward surface at condition A (75 percent on the other side; 60 percent and
+  also condition F for acrobatic).
+
+The spanwise distribution and structure of the forward surface, its flaps-extended cases and Subpart D are not computed, and `alder loads`
+still distributes only the first wing.
+
+`[[flick_manoeuvres]]` (23.347(b), acrobatic airplanes certified for flick manoeuvres) takes the semi-span wing loads and half-tail loads from
+flight test or analysis; ALDER gives the totals, the rolling moment at the mean-chord stations (estimate), the roll acceleration and the
+force the inertia reacts beyond `n W`.
 
 ## User-defined envelope (military and special requirements)
 
