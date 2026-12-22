@@ -13,6 +13,7 @@ mod pdf;
 mod pdfw;
 mod results;
 mod text;
+mod wb;
 mod xlsx;
 
 pub use adapt::{

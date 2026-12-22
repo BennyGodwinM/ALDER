@@ -52,12 +52,7 @@ pub fn run(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
-    let lim = move |mass: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, mass);
-        (l.n_pos, l.n_neg)
-    };
-    let r = match m::compute(&contract, &ctl, &lim) {
+    let r = match m::compute_mil(&contract, &ctl, class, MIL_BASIC_KG.get().copied()) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);

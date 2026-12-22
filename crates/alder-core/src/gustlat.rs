@@ -586,7 +586,7 @@ fn fin_mass_per_strip(
     let eta: Vec<f64> = (0..n).map(|k| (k as f64 + 0.5) / n as f64).collect();
     let mut out = vec![0.0; n];
     let mut any = false;
-    for &i in &cond.item_indices {
+    for &(i, mass) in &cond.items {
         let it = &c.mass.items[i];
         let Some(sp) = &it.spanwise else { continue };
         if sp.surface != fin.name {
@@ -600,7 +600,7 @@ fn fin_mass_per_strip(
         }
         let tot: f64 = ks.iter().map(|&k| fd.chord(eta[k])).sum();
         for &k in &ks {
-            out[k] += it.mass_kg * fd.chord(eta[k]) / tot;
+            out[k] += mass * fd.chord(eta[k]) / tot;
         }
         any = true;
     }
@@ -609,15 +609,15 @@ fn fin_mass_per_strip(
 
 /// Roll inertia about the CG of a condition from the mass items (kg m2).
 fn ixx_from_items(c: &Contract, cond: &Condition) -> f64 {
-    cond.item_indices
+    cond.items
         .iter()
-        .map(|&i| {
+        .map(|&(i, mass)| {
             let it = &c.mass.items[i];
             let (dy, dz) = (
                 it.position_m[1] - cond.cg_m[1],
                 it.position_m[2] - cond.cg_m[2],
             );
-            it.mass_kg * (dy * dy + dz * dz) + it.inertia_kgm2.map_or(0.0, |o| o[0])
+            mass * (dy * dy + dz * dz) + it.inertia_kgm2.map_or(0.0, |o| o[0] * cond.fraction(c, i))
         })
         .sum()
 }
@@ -872,7 +872,7 @@ fn compute_with(
             span_m: wing.span_m,
             taper: wing.taper,
         };
-        let wing_mass = crate::gust25::wing_mass_per_strip(c, &cond.item_indices, wing, &pf);
+        let wing_mass = crate::gust25::wing_mass_per_strip(c, &cond.items, wing, &pf);
         if wing_mass.is_none() && !warned_wing_mass {
             warned_wing_mass = true;
             issues.push(warn(

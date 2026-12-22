@@ -7,6 +7,7 @@ use alder_core::manifest::RunManifest;
 mod mil8870;
 mod mil_crack;
 mod mil_translate;
+mod wb;
 
 const USAGE: &str = "Usage:
   alder --version
@@ -17,6 +18,7 @@ const USAGE: &str = "Usage:
     cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
     or --mil-class <VF|VT|VO|VU|VS|VP> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) Table I limits, Navy version; constant n.W above the basic weight)
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
+  alder wb <contract.toml|.json> [--json <out.json>] [--csv <dir>] [--svg <dir>]   (detailed weight and balance: every loading condition with CG, percent MAC and inertias, the weight and CG envelope check, fuel burn travel, mass distributions)
   alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing, tail and fuselage stresses and margins of safety from the critical-case loads; needs [wing_box], [[tail_boxes]] or [fuselage_box])
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
@@ -58,6 +60,7 @@ const USAGE: &str = "Usage:
                  (Nastran normal modes -> [[flexible]] for alder gust/turbulence)
   alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
                  (alder import stokesfoam is a deprecated alias: ORION was called StokesFOAM)
+  alder import mass <items.csv> --into <contract.toml> -o <out.toml> [--append]   (mass item list -> [[mass.items]])
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
@@ -208,12 +211,8 @@ fn pitch_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
     let t1 = class.table_i().t1_s;
-    let lim = move |m: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, m);
-        (l.n_pos, l.n_neg)
-    };
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get().copied());
     let r = match alder_core::milspec_pitch::compute_with(&contract, t1, &lim, true, cm_alpha_dot) {
         Ok(r) => r,
         Err(issues) => {
@@ -313,11 +312,7 @@ fn oei_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
-    let lim = move |m: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, m);
-        (l.n_pos, l.n_neg)
-    };
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get().copied());
     let r = match alder_core::milspec_oei::compute(&contract, &lim) {
         Ok(r) => r,
         Err(issues) => {
@@ -384,23 +379,8 @@ fn spin_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    // Wing-mounted unless the engines sit within half the fuselage width of the centreline.
-    let wing_mounted = engines.unwrap_or_else(|| {
-        let w = contract
-            .fuselage
-            .as_ref()
-            .map(|f| f.max_width_m)
-            .unwrap_or(2.0);
-        contract
-            .propulsion
-            .iter()
-            .any(|p| p.position_m[1].abs() > 0.5 * w)
-    });
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
-    let lim = move |m: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, m);
-        (l.n_pos, l.n_neg)
-    };
+    let wing_mounted = engines.unwrap_or_else(|| alder_core::milspec_spin::wing_mounted(&contract));
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get().copied());
     let r = match alder_core::milspec_spin::compute(&contract, class, wing_mounted, &lim) {
         Ok(r) => r,
         Err(issues) => {
@@ -463,10 +443,7 @@ fn yaw_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let reversed = matches!(
-        class,
-        alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
-    );
+    let reversed = class.is_fighter_or_trainer();
     let (cases, assumptions, issues) = match alder_core::tail25::yaw_mil(&contract, reversed) {
         Ok(r) => r,
         Err(issues) => {
@@ -1425,19 +1402,7 @@ fn compute_vn(
         }
         (alder_core::contract::CertBasis::None, Some(l)) => {
             if let Some(mc) = MIL_CLASS.get() {
-                let basic = MIL_BASIC_KG.get().copied().unwrap_or(c.aircraft.mtow_kg);
-                let mc = *mc;
-                let mut r = alder_core::vn_user::compute_with(c, l, &|m| {
-                    alder_core::milspec::limits_at_mass(mc, basic, m)
-                })?;
-                alder_core::milspec::label(
-                    &mut r,
-                    mc,
-                    basic,
-                    c.speeds.vg_eas_ms.is_some(),
-                    c.speeds.vf_eas_ms,
-                );
-                Ok(r)
+                alder_core::milspec::vn(c, *mc, l, MIL_BASIC_KG.get().copied())
             } else {
                 alder_core::vn_user::compute(c, l)
             }
@@ -1566,6 +1531,7 @@ fn import_cmd(args: &[String]) -> i32 {
         Some("avides") => {}
         Some("orion") => return import_orion(&args[1..], "orion"),
         Some("modes") => return import_modes(&args[1..]),
+        Some("mass") => return wb::import_mass(&args[1..]),
         Some("stokesfoam") => {
             eprintln!("Note: `alder import stokesfoam` is a deprecated alias of `alder import orion` (StokesFOAM was renamed ORION).");
             return import_orion(&args[1..], "stokesfoam");
@@ -2698,8 +2664,8 @@ fn roll_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let mil_only = MIL_CLASS.get().is_some()
-        && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None;
+    let class = MIL_CLASS.get().copied();
+    let mil_only = alder_core::rolling::mil_only(&contract, class);
     let r = if mil_only {
         alder_core::rolling::RollingLoads {
             cases: Vec::new(),
@@ -2741,23 +2707,8 @@ fn roll_cmd(args: &[String]) -> i32 {
         }
     }
     let mut man_json = None;
-    let mil_roll = MIL_CLASS.get().map(|mc| alder_core::rolling::MilRoll {
-        max_roll_rate_rad_s: 270.0_f64.to_radians(),
-        include_neg_one: matches!(
-            mc,
-            alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
-        ),
-    });
     let far25_roll = contract.aircraft.cert_basis.is_part25();
-    if (far25_roll
-        || (mil_roll.is_some()
-            && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None))
-        && contract.aileron.is_some()
-    {
-        let res = match (far25_roll, mil_roll) {
-            (false, Some(o)) => alder_core::rolling::mil_manoeuvres(&contract, &w, o),
-            _ => alder_core::rolling::manoeuvres(&contract, &w),
-        };
+    if let Some(res) = alder_core::rolling::steady_roll_cases(&contract, &w, class) {
         match res {
             Ok(m) => {
                 if far25_roll {
@@ -4383,6 +4334,7 @@ fn main() {
         Some("residual") => std::process::exit(residual_cmd(&args[1..])),
         Some("truss") => std::process::exit(truss_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
+        Some("wb") => std::process::exit(wb::run(&args[1..])),
         Some("box") => std::process::exit(box_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),

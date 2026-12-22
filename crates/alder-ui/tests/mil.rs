@@ -43,6 +43,21 @@ fn run(tool: &str, body: Value) -> Value {
     v
 }
 
+/// Run a tool that needs no project and expect a result.
+fn free(tool: &str, body: Value) -> Value {
+    let (status, v) = request(None, "POST", &format!("/api/mil/{tool}"), &body);
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["state"], "ok", "{v}");
+    v
+}
+
+/// A SYNTHETIC example as the screen's "Load example" gets it.
+fn load(name: &str) -> String {
+    let (status, v) = request(None, "GET", &format!("/api/mil/example/{name}"), &json!({}));
+    assert_eq!(status, 200, "{v}");
+    v["text"].as_str().unwrap().to_string()
+}
+
 /// The number went through JSON text, which can differ in the last bit (seen on Windows).
 fn close(got: &Value, want: f64) {
     let got = got.as_f64().expect("a number");
@@ -135,7 +150,7 @@ fn field_tables_match_the_core() {
 
 #[test]
 fn project_tools_say_when_there_is_no_usable_project() {
-    for tool in ["ground", "gear", "field"] {
+    for tool in ["ground", "gear", "field", "translate"] {
         let (_, v) = request(None, "POST", &format!("/api/mil/{tool}"), &json!({}));
         assert_eq!(v["state"], "empty", "{v}");
     }
@@ -278,4 +293,224 @@ fn posts_need_the_session_token() {
         body: b"{\"mass-kg\":\"1\"}",
     });
     assert_eq!(r.status, 403);
+}
+
+#[test]
+fn vertical_translation_matches_the_core() {
+    use alder_core::{milspec::MilClass, milspec_translate as t};
+    let ctl = t::Controls {
+        dlc_dcl_up: Some(0.2),
+        dlc_x_m: Some(2.5),
+        tvc_down_n: Some(-3000.0),
+        tvc_x_m: Some(6.0),
+        ramp_s: t::T_APPLY_MAX_S,
+        ..Default::default()
+    };
+    let core = t::compute_mil(&contract(), &ctl, MilClass::Vu, Some(1500.0)).unwrap();
+    let v = run(
+        "translate",
+        json!({"mil-class": "VU", "mil-basic-kg": "1500", "dlc-dcl": "0.2", "dlc-x-m": "2.5",
+            "tvc-down-n": "-3000", "tvc-x-m": "6"}),
+    );
+    assert_eq!(v["state"], "ok", "{v}");
+    let r = rows(&v, "translation");
+    assert_eq!(r.len(), core.cases.len());
+    for (row, k) in r.iter().zip(&core.cases) {
+        close(&row["dlc_force_n"], k.dlc_force_n);
+        close(&row["n_peak"], k.n_peak);
+        close(&row["n_design"], k.n_design);
+        assert_eq!(row["clause"], "3.2.2.2");
+    }
+}
+
+#[test]
+fn crack_growth_matches_the_core_for_both_loadings() {
+    use alder_core::milspec_crack as m;
+    let (case, spectrum, sequence) = (
+        load("crack-case"),
+        load("crack-spectrum"),
+        load("crack-sequence"),
+    );
+    let parsed = m::parse_case(&case).unwrap();
+    let check = |v: &Value, o: &m::Outcome| {
+        let history = rows(v, "history");
+        let points = o.summary_points();
+        assert_eq!(history.len(), points.len());
+        for (row, p) in history.iter().zip(&points) {
+            close(&row["lifetimes"], p.lifetimes);
+            close(&row["a_mm"], p.a_m * 1e3);
+        }
+        assert_eq!(rows(v, "criteria")[0]["pass"], o.growth_ok);
+        assert_eq!(rows(v, "criteria")[1]["pass"], o.length_ok);
+        assert_eq!(v["downloads"][0]["text"], m::history_csv(o));
+    };
+
+    let o = m::analyse(&parsed, &m::parse_spectrum(&spectrum).unwrap(), 20).unwrap();
+    let v = free("crack", json!({"case": case, "spectrum": spectrum}));
+    check(&v, &o);
+    assert!(v["summary"].to_string().contains("Result: PASS"), "{v}");
+
+    let blocks = m::sequence_spectrum(&sequence, 30.0 * m::KSI, Some(-20.0)).unwrap();
+    let o = m::analyse(&parsed, &blocks, 3).unwrap();
+    let v = free(
+        "crack",
+        json!({"case": case, "sequence": sequence, "stress-per-g-ksi": "30",
+            "ground-stress-mpa": "-20", "max-lifetimes": "3"}),
+    );
+    check(&v, &o);
+    assert!(!v["warnings"].to_string().contains("ground-air-ground"));
+}
+
+#[test]
+fn a_failing_crack_case_says_fail() {
+    let case = load("crack-case");
+    let v = free(
+        "crack",
+        json!({"case": case, "spectrum": "min_mpa,max_mpa,cycles\n0,250,10000000"}),
+    );
+    assert_eq!(rows(&v, "criteria")[0]["pass"], false, "{v}");
+    assert!(v["summary"].to_string().contains("Result: FAIL"), "{v}");
+}
+
+#[test]
+fn exposure_sonic_and_divergence_match_the_core() {
+    use alder_core::{milspec_divergence as dv, milspec_vibro as vb};
+    let service = vb::Service {
+        flight_hours: 6000.0,
+        catapult_launches: 1000,
+        jbd_exposures: None,
+    };
+    let core = vb::exposure(service, &[("low level".into(), 600.0)]).unwrap();
+    let v = free(
+        "exposure",
+        json!({"flight-hours": "6000", "catapults": "1000", "condition": "low level = 600\n\n"}),
+    );
+    let r = rows(&v, "exposure");
+    assert_eq!(r.len(), core.len());
+    for (row, e) in r.iter().zip(&core) {
+        assert_eq!(row["condition"], e.name);
+        close(&row["hours"], e.hours);
+        close(&row["demonstrate"], e.demonstration_hours());
+    }
+
+    let text = load("sonic");
+    let core = vb::sonic(&vb::parse_sonic(&text).unwrap()).unwrap();
+    let v = free("sonic", json!({"panel": text}));
+    close(&rows(&v, "damage")[0]["damage"], core.damage_with_scatter);
+    assert_eq!(rows(&v, "damage")[0]["pass"], core.pass().unwrap());
+    let r = rows(&v, "conditions");
+    assert_eq!(r.len(), core.conditions.len());
+    close(&r[1]["stress_rms_mpa"], core.conditions[1].stress_rms_mpa);
+    // A condition left out is INCOMPLETE, not a pass.
+    let cut = text.split("[[condition]]\nname = \"high-speed").next();
+    let v = free("sonic", json!({"panel": cut.unwrap()}));
+    assert_eq!(rows(&v, "damage")[0]["pass"], "INCOMPLETE", "{v}");
+    assert!(!rows(&v, "missing").is_empty());
+
+    let text = load("divergence");
+    let core = dv::divergence(&dv::parse(&text).unwrap()).unwrap();
+    let v = free("divergence", json!({"wing": text}));
+    close(&rows(&v, "divergence")[2]["value"], core.eas_mps.unwrap());
+    assert_eq!(rows(&v, "result")[0]["pass"], core.pass);
+}
+
+#[test]
+fn store_configurations_match_the_core() {
+    use alder_core::milspec_stores as st;
+    let (text, results) = (load("stores"), load("stores-results"));
+    let input = st::parse(&text).unwrap();
+    let e = st::enumerate(&input, st::DEFAULT_LIMIT).unwrap();
+    let status = st::check(
+        &e.configurations,
+        &st::parse_results(&results).unwrap(),
+        input.limit_speed_with_stores_eas_mps,
+    )
+    .unwrap();
+    let v = free("stores", json!({"stores": text, "results": results}));
+    assert_eq!(
+        v["downloads"][0]["text"],
+        st::listing_csv(&e.configurations, &status)
+    );
+    // More than the table holds: the checked configurations are kept in view.
+    assert!(e.configurations.len() > 500);
+    let r = rows(&v, "configurations");
+    assert_eq!(r.len(), 500);
+    let passes = status.iter().filter(|s| **s == st::Status::Pass).count();
+    assert_eq!(r.iter().filter(|x| x["status"] == true).count(), passes);
+
+    let v = free("stores", json!({"stores": text}));
+    assert!(skipped(&v).contains("--results"), "{v}");
+
+    let first = &e.configurations[0].id;
+    let v = free(
+        "stores",
+        json!({"stores": text, "results": format!("{first},1,0.5")}),
+    );
+    assert_eq!(rows(&v, "configurations")[0]["status"], false, "{v}");
+}
+
+#[test]
+fn wrong_inputs_of_the_newer_tools_name_the_box_to_fix() {
+    let case = load("crack-case");
+    let stores = load("stores");
+    let seq = "flight,event,nz\n1,1,3";
+    for (tool, body, field) in [
+        ("translate", json!({}), "mil-class"),
+        ("translate", json!({"mil-class": "VF"}), "dlc-dcl"),
+        (
+            "translate",
+            json!({"mil-class": "VF", "dlc-dcl": "0.2"}),
+            "dlc-x-m",
+        ),
+        (
+            "translate",
+            json!({"mil-class": "VF", "tvc-down-n": "5", "tvc-x-m": "1"}),
+            "tvc-down-n",
+        ),
+        ("crack", json!({}), "case"),
+        ("crack", json!({"case": case}), "spectrum"),
+        (
+            "crack",
+            json!({"case": case, "sequence": seq}),
+            "stress-per-g-mpa",
+        ),
+        (
+            "crack",
+            json!({"case": case, "spectrum": "min_mpa,max_mpa,cycles\n0,1,1", "ground-stress-mpa": "1"}),
+            "ground-stress-mpa",
+        ),
+        (
+            "crack",
+            json!({"case": case, "spectrum": "a,b"}),
+            "spectrum",
+        ),
+        (
+            "crack",
+            json!({"case": case, "sequence": seq, "stress-per-g-mpa": "1", "max-lifetimes": "0"}),
+            "max-lifetimes",
+        ),
+        ("exposure", json!({"flight-hours": "1"}), "catapults"),
+        (
+            "exposure",
+            json!({"flight-hours": "1", "catapults": "0", "condition": "cruise"}),
+            "condition",
+        ),
+        (
+            "exposure",
+            json!({"flight-hours": "0", "catapults": "0"}),
+            "flight-hours",
+        ),
+        ("sonic", json!({"panel": "x = 1"}), "panel"),
+        ("divergence", json!({}), "wing"),
+        ("stores", json!({"stores": stores, "max": "10"}), "max"),
+        (
+            "stores",
+            json!({"stores": stores, "results": "nope,1,1"}),
+            "results",
+        ),
+    ] {
+        let v = run(tool, body.clone());
+        assert_eq!(v["state"], "bad_input", "{tool} {body}: {v}");
+        assert_eq!(v["field"], field, "{tool} {body}: {v}");
+    }
 }
