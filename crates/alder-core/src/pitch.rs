@@ -25,14 +25,12 @@
 //! out-of-trim conditions of 25.255 (25.331(a)(2)), Mach, thrust and flexibility effects, nonlinear lift.
 
 use crate::contract::{CertBasis, Contract, Issue, PitchControl, Severity, SurfaceKind};
-use crate::milspec_pitch::{Model, Resp};
+use crate::milspec_pitch::{Airframe, Sample, ShortPeriod, STEP_S};
 use crate::vn::VnResult;
 use crate::wing::{balancing_tail_load, WingLoads};
 use std::f64::consts::PI;
 
 const G: f64 = 9.80665;
-/// Time step of [`Model::run`], s.
-const H: f64 = 0.001;
 /// History output interval in steps (0.02 s).
 const EVERY: usize = 20;
 /// Longest simulated time of a held input, s.
@@ -118,7 +116,7 @@ fn checked_shape(t: f64, w: f64, dt: f64, rev: f64) -> f64 {
 }
 
 struct Case<'a> {
-    model: Model,
+    model: ShortPeriod,
     cond: &'a str,
     mass_kg: f64,
     cg_x: f64,
@@ -129,17 +127,17 @@ struct Case<'a> {
 }
 
 impl Case<'_> {
-    fn sample(&self, c: &Contract, k: usize, r: &Resp, d_rad: f64) -> PitchSample {
-        let n = 1.0 + r.n;
+    fn sample(&self, c: &Contract, k: usize, r: &Sample, d_rad: f64) -> PitchSample {
+        let n = 1.0 + r.dn;
         let bal = balancing_tail_load(c, self.cm_ac, self.cg_x, self.mass_kg, n, self.v)
             .expect("wing and tail checked");
-        let inertial = -self.iyy * r.qdot / self.arm;
+        let inertial = -self.iyy * r.qdot_rad_s2 / self.arm;
         PitchSample {
-            t_s: k as f64 * H,
+            t_s: k as f64 * STEP_S,
             control_deg: d_rad.to_degrees(),
             n,
-            pitch_rate_rad_s: r.q,
-            pitch_accel_rad_s2: r.qdot,
+            pitch_rate_rad_s: r.q_rad_s,
+            pitch_accel_rad_s2: r.qdot_rad_s2,
             balancing_n: bal,
             inertial_n: inertial,
             tail_load_n: bal + inertial,
@@ -157,14 +155,14 @@ impl Case<'_> {
         stop: &dyn Fn(f64) -> bool,
     ) -> (Manoeuvre, bool) {
         let (clause, nose_up, speed, altitude_m) = meta;
-        let r = self.model.run(d, t_end);
-        let last = r.iter().position(|x| stop(1.0 + x.n));
+        let r = self.model.response(d, t_end);
+        let last = r.iter().position(|x| stop(1.0 + x.dn));
         let cut = last.is_some();
         let last = last.unwrap_or(r.len() - 1);
         let samples: Vec<PitchSample> = r[..=last]
             .iter()
             .enumerate()
-            .map(|(k, x)| self.sample(c, k, x, d(k as f64 * H)))
+            .map(|(k, x)| self.sample(c, k, x, d(k as f64 * STEP_S)))
             .collect();
         let by = |a: &&PitchSample, b: &&PitchSample| a.tail_load_n.total_cmp(&b.tail_load_n);
         let max_up = *samples.iter().max_by(by).expect("non-empty");
@@ -197,7 +195,7 @@ impl Case<'_> {
             n_extreme,
             pitch_accel_max_rad_s2: largest(&|x| x.pitch_accel_rad_s2),
             pitch_rate_max_rad_s: largest(&|x| x.pitch_rate_rad_s),
-            end_s: last as f64 * H,
+            end_s: last as f64 * STEP_S,
             max_up,
             max_down,
             history: samples
@@ -332,16 +330,22 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchLoa
                 let qbar = 0.5 * rho0 * v * v;
                 let v_tas = v * (rho0 / crate::atmosphere::isa(alt).density_kgm3).sqrt();
                 let case = Case {
-                    model: Model {
-                        qs_mv: qbar * s / (cond.mass_kg * v_tas),
-                        qsc_i: qbar * s * cbar / iyy,
-                        qs_mg: qbar * s / (cond.mass_kg * G),
-                        cla,
-                        cld,
-                        cma: pc.cm_alpha_per_rad,
-                        cmq_c2v: pc.cm_q_per_rad * cbar / (2.0 * v_tas),
-                        cmd: pc.cm_delta_per_rad,
-                    },
+                    model: ShortPeriod::new(
+                        &Airframe {
+                            area_m2: s,
+                            chord_m: cbar,
+                            mass_kg: cond.mass_kg,
+                            iyy_kgm2: iyy,
+                            cl_alpha: cla,
+                            cl_delta: cld,
+                            cm_alpha: pc.cm_alpha_per_rad,
+                            cm_q: pc.cm_q_per_rad,
+                            cm_alpha_dot: 0.0,
+                            cm_delta: pc.cm_delta_per_rad,
+                        },
+                        qbar,
+                        v_tas,
+                    ),
                     cond: &cond.name,
                     mass_kg: cond.mass_kg,
                     cg_x: cond.cg_m[0],
@@ -392,8 +396,8 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchLoa
                 }
                 // (c)(2).
                 let m = &case.model;
-                let wn2 = -m.qsc_i * m.cma - m.qs_mv * m.cla * m.qsc_i * m.cmq_c2v;
-                let w = wn2.max(0.0).sqrt().max(PI * v / (2.0 * va));
+                // NaN for a statically unstable airplane, so the floor then applies.
+                let w = m.frequency_damping().0.max(PI * v / (2.0 * va));
                 for nose_up in [true, false] {
                     let (d1, d_rev, sign) = if nose_up {
                         (lim_up, lim_dn, 1.0)
@@ -405,9 +409,9 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchLoa
                     let target = if nose_up { n_pos - 1.0 } else { 1.0 };
                     let t_max = |dt: f64| 3.0 * PI / (2.0 * w) + dt;
                     let peak = |dt: f64| {
-                        m.run(&|t| sign * d1 * checked_shape(t, w, dt, rev), t_max(dt))
+                        m.response(&|t| sign * d1 * checked_shape(t, w, dt, rev), t_max(dt))
                             .iter()
-                            .map(|x| sign * x.n)
+                            .map(|x| sign * x.dn)
                             .fold(0.0, f64::max)
                     };
                     let p0 = peak(0.0);
@@ -451,7 +455,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchLoa
         }
     }
     let mut assumptions = vec![format!(
-        "{what}: linear two-degree-of-freedom short-period model at constant speed from 1 g trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}), used unchanged for every loading condition; surface deflection proportional to the flight deck control. Tail load = balancing load at the instantaneous n and entry speed minus Iyy q' over the {arm:.2} m between the wing and tail aerodynamic centres (wing pitching moment only, no fuselage moment). Sea level and {:.0} m; no Mach, thrust or flexibility effects. Stick pushers and other system inputs (25.331(c)(2)(iv)) and out-of-trim conditions (25.255) are not modelled.",
+        "{what}: linear two-degree-of-freedom short-period model at constant speed from 1 g trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}), used unchanged for every loading condition; surface deflection proportional to the flight deck control; Cm_alphadot is taken as zero (less pitch damping than the airplane has). Tail load = balancing load at the instantaneous n and entry speed minus Iyy q' over the {arm:.2} m between the wing and tail aerodynamic centres (wing pitching moment only, no fuselage moment). Sea level and {:.0} m; no Mach, thrust or flexibility effects. Stick pushers and other system inputs (25.331(c)(2)(iv)) and out-of-trim conditions (25.255) are not modelled.",
         pc.cm_alpha_per_rad,
         pc.cm_q_per_rad,
         pc.cm_delta_per_rad,

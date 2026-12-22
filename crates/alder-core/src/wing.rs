@@ -273,6 +273,20 @@ impl Frame<'_> {
     }
 }
 
+/// Streamwise position of the mean aerodynamic chord's quarter point of the wing and of the horizontal tail
+/// (or canard), the points `balancing_tail_load` uses.
+pub(crate) fn wing_tail_ac_x(c: &Contract) -> Option<(f64, f64)> {
+    let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing)?;
+    let tail = c
+        .surfaces
+        .iter()
+        .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard))?;
+    Some((
+        Planform::new(wing, 0.40).x_ac_mac(),
+        Planform::new(tail, 0.4).x_ac_mac(),
+    ))
+}
+
 /// Balancing tail load (N, up) that holds pitch equilibrium about the CG at load factor `n` and
 /// speed `v_eas_ms` with no pitching acceleration (14 CFR 23.421): the same moment balance that
 /// `compute` uses for each governing V-n point. `None` when there is no wing or tail.
