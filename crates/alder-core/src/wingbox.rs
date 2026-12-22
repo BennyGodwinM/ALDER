@@ -41,12 +41,17 @@
 //!   buckling stress of the section, which ALDER does not compute) and no cladding factor is applied
 //!   (`eta = 1`). Needham's own paper (J. Aeronautical Sciences, 1954) was not available, so his
 //!   method is used only as it is reported in TN 3784.
+//! * **Column buckling.** Where the stiffener also gives `radius_of_gyration_m`, the stringer between
+//!   ribs is checked as a column (Euler with Johnson's 2.0 parabola, NASA TM X-73306, section C1.3.2,
+//!   read from the page image), cut off at the lower of the crippling and compressive yield stresses.
+//! * **Joints.** See [`crate::boxjoint`].
 //! * **Margin of safety** `MS = allowable / applied - 1`; negative means the check fails.
 //!
-//! Not modelled: column buckling of the caps, shear lag, fastener and joint
-//! strength, cut-outs, fatigue and damage tolerance, thermal and fuel-pressure loads, skin and web
+//! Not modelled: torsional instability of stringers, shear lag, secondary bending and prying at
+//! joints, fastener tension, cut-outs, fatigue and damage tolerance, thermal and fuel-pressure loads, skin and web
 //! plasticity beyond the Johnson-Euler cutoff, and a spanwise-varying section between stations.
 
+use crate::boxjoint::{check_joint, JointLoad};
 use crate::contract::{Contract, Issue, Material, Severity, SurfaceKind};
 use crate::wing::{Resultant, WingLoads};
 use std::f64::consts::PI;
@@ -100,7 +105,12 @@ impl BoxResult {
     }
 }
 
-fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<String>) -> Issue {
+pub(crate) fn issue(
+    sev: Severity,
+    path: &str,
+    msg: impl Into<String>,
+    act: impl Into<String>,
+) -> Issue {
     Issue {
         severity: sev,
         path: path.to_string(),
@@ -238,6 +248,14 @@ pub fn crippling_stress(st: &crate::contract::Stiffener, e: f64, fcy: f64) -> (f
     }
 }
 
+/// Critical stress of a torsionally stable column of length `length`, radius of gyration `rho` and
+/// end fixity `c`: Euler `c pi^2 E / (length/rho)^2`, and below half of `cutoff` (the lower of the
+/// crippling and compressive yield stresses) Johnson's 2.0 parabola (NASA TM X-73306, Fig. C1.3.2-3).
+pub fn column_stress(e: f64, cutoff: f64, length: f64, rho: f64, c: f64) -> f64 {
+    let euler = c * PI * PI * e / (length / rho).powi(2);
+    johnson_euler(euler, cutoff)
+}
+
 /// Johnson-Euler plasticity cutoff: the elastic stress up to half of `f`, then `f (1 - f / (4 s))`.
 pub fn johnson_euler(sigma_e: f64, f: f64) -> f64 {
     if sigma_e <= 0.5 * f {
@@ -247,7 +265,7 @@ pub fn johnson_euler(sigma_e: f64, f: f64) -> f64 {
     }
 }
 
-fn margin(allow: f64, applied: f64) -> f64 {
+pub(crate) fn margin(allow: f64, applied: f64) -> f64 {
     if applied.abs() < 1e-9 {
         f64::INFINITY
     } else {
@@ -329,6 +347,24 @@ pub fn check_section(
                 f_cc,
                 "Gerard crippling F_cc/F_cy = beta [(g t^2/A)(E/F_cy)^p]^m (NACA TN 3784), capped at 0.75 F_cy",
             );
+            // Column between ribs, cut off by the crippling stress.
+            if let (Some(rho), Some(pitch)) = (st.radius_of_gyration_m, s.rib_pitch_m) {
+                let f_col = column_stress(
+                    cap.e,
+                    f_cc.min(cap.fcy),
+                    pitch,
+                    rho,
+                    s.end_fixity.unwrap_or(1.0),
+                );
+                push(
+                    name,
+                    "column buckling",
+                    "compression",
+                    sig * ult,
+                    f_col,
+                    "Euler column c pi^2 E / (L/rho)^2 with Johnson's 2.0 parabola from the crippling stress (NASA TM X-73306, Fig. C1.3.2-3)",
+                );
+            }
         }
     }
 
@@ -426,6 +462,28 @@ pub fn check_section(
             "simply supported plate, ks = 5.34 + 4 (b/a)^2, Johnson-Euler cutoff; no tension field",
         );
     }
+    // Fastened joints.
+    for j in &s.joints {
+        use crate::contract::JointElement::*;
+        let (sigma, q, t, area, sheet) = match j.element {
+            UpperSkin => (sig_u_lim, q_t, s.upper_skin_thickness_m, 0.0, skin),
+            LowerSkin => (sig_l_lim, q_t, s.lower_skin_thickness_m, 0.0, skin),
+            FrontWeb | RearWeb => {
+                let t = if j.element == FrontWeb { tf } else { tr };
+                let q_v = v_lim.abs() * t / (tf + tr) / h;
+                (0.0, q_v + q_t, t, 0.0, web)
+            }
+            UpperCap => (sig_u_lim, 0.0, 0.0, s.upper_cap_area_m2, cap),
+            LowerCap => (sig_l_lim, 0.0, 0.0, s.lower_cap_area_m2, cap),
+        };
+        let load = JointLoad {
+            sigma_pa: sigma,
+            shear_flow_n_per_m: q,
+            element_thickness_m: t,
+            cap_area_m2: area,
+        };
+        out.borrow_mut().extend(check_joint(j, &load, sheet, ult));
+    }
     out.into_inner()
 }
 
@@ -461,24 +519,6 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
             "Add [wing_box] with the cap, skin and web materials and at least one [[wing_box.sections]] entry (see docs/src/box.md).",
         )]);
     };
-    let mats: &[Material] = c
-        .structure
-        .as_ref()
-        .map(|s| &s.materials[..])
-        .unwrap_or(&[]);
-    let find = |n: &str| mats.iter().find(|m| m.name == n);
-    let (Some(cm), Some(sm), Some(wm)) = (
-        find(&b.cap_material),
-        find(&b.skin_material),
-        find(&b.web_material),
-    ) else {
-        return Err(vec![issue(
-            Severity::Error,
-            "wing_box",
-            "a wing_box material is not in [structure].materials",
-            "Add the materials with sourced allowables, or fix the names.",
-        )]);
-    };
     if let Some(n) = &b.surface {
         if n != &w.surface {
             return Err(vec![issue(
@@ -501,93 +541,200 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
             "Add the wing to [[surfaces]].",
         )]);
     }
+    evaluate(
+        c,
+        BoxInput {
+            surface: &w.surface,
+            path: "wing_box",
+            materials: [&b.cap_material, &b.skin_material, &b.web_material],
+            sections: &b.sections,
+            span_m: w.y_m.last().copied().unwrap_or(0.0),
+            ultimate_factor: w.ultimate_factor,
+            assumptions: Vec::new(),
+        },
+        |eta| {
+            w.cases
+                .iter()
+                .map(|case| (case.label.clone(), interp(w, &case.stations, eta)))
+                .collect()
+        },
+    )
+}
+
+/// One box to evaluate, on the wing or a tail.
+pub(crate) struct BoxInput<'a> {
+    pub surface: &'a str,
+    /// Contract path used in messages.
+    pub path: &'a str,
+    /// Cap, skin and web material names.
+    pub materials: [&'a String; 3],
+    pub sections: &'a [crate::contract::WingBoxSection],
+    /// Root-to-tip length the section `eta` refers to.
+    pub span_m: f64,
+    pub ultimate_factor: f64,
+    /// Assumptions particular to this box, listed before the common ones.
+    pub assumptions: Vec<String>,
+}
+
+/// Margins of every section of a box, each over the limit loads `loads_at(eta)` returns as
+/// (case name, resultant).
+pub(crate) fn evaluate(
+    c: &Contract,
+    b: BoxInput,
+    loads_at: impl Fn(f64) -> Vec<(String, Resultant)>,
+) -> Result<BoxResult, Vec<Issue>> {
+    let mats: &[Material] = c
+        .structure
+        .as_ref()
+        .map(|s| &s.materials[..])
+        .unwrap_or(&[]);
+    let find = |n: &str| mats.iter().find(|m| m.name == n);
+    let [cap_name, skin_name, web_name] = b.materials;
+    let (Some(cm), Some(sm), Some(wm)) = (find(cap_name), find(skin_name), find(web_name)) else {
+        return Err(vec![issue(
+            Severity::Error,
+            b.path,
+            "a box material is not in [structure].materials",
+            "Add the materials with sourced allowables, or fix the names.",
+        )]);
+    };
     let mut notes = Vec::new();
     let cap = allowables(cm, &mut notes);
-    let mut seen = std::collections::HashSet::new();
     let (skin, web) = (allowables(sm, &mut notes), allowables(wm, &mut notes));
-    notes.retain(|n| seen.insert(n.clone()));
-    let mut issues: Vec<Issue> = notes
-        .iter()
-        .map(|n| {
-            issue(
-                Severity::Warning,
-                "structure.materials",
-                n.clone(),
-                "Check the allowable against its source.",
-            )
-        })
-        .collect();
-
-    let semi = w.y_m.last().copied().unwrap_or(0.0);
     let mut sections = Vec::new();
-    for sec in &b.sections {
-        let mut best: Vec<BoxCheck> = Vec::new();
-        for case in &w.cases {
-            let lim = interp(w, &case.stations, sec.eta);
-            for mut ck in check_section(sec, &cap, &skin, &web, &lim, w.ultimate_factor) {
-                ck.case = case.label.clone();
-                match best
-                    .iter_mut()
-                    .find(|x| x.element == ck.element && x.check == ck.check)
-                {
-                    Some(x) => {
-                        if ck.margin < x.margin {
-                            *x = ck;
-                        }
-                    }
-                    None => best.push(ck),
-                }
+    for sec in b.sections {
+        let best = reduce(loads_at(sec.eta).into_iter().flat_map(|(label, lim)| {
+            let mut v = check_section(sec, &cap, &skin, &web, &lim, b.ultimate_factor);
+            for ck in v.iter_mut() {
+                ck.case = label.clone();
             }
-        }
-        for ck in best.iter_mut() {
+            v
+        }));
+        sections.push(SectionMargins::new(sec.eta, sec.eta * b.span_m, best));
+    }
+    let mut assumptions = b.assumptions;
+    assumptions.extend([
+        "PRELIMINARY SIZING, not a stress analysis: idealised two-spar box with lumped caps, shear in the webs and Bredt-Batho torsion in the closed cell.".to_string(),
+        "Caps carry all bending (put stringers and effective skin into the cap areas); the skin carries the cap stress at its level.".to_string(),
+        "The torque is about the elastic axis, taken as the shear centre of the box; the shear and torsion flows are added in magnitude on both webs (conservative).".to_string(),
+        "Margins use ultimate loads (limit x ultimate factor) for strength and buckling, limit loads for yield; MS = allowable / applied - 1.".to_string(),
+        "Compression strength uses the compressive yield strength as a crippling stand-in; plate buckling is simply supported with a Johnson-Euler plasticity cutoff and no post-buckling credit.".to_string(),
+        "Loads are quasi-static critical cases; each section is evaluated at its own span station only.".to_string(),
+        "Stringer crippling uses Gerard's empirical formulas (NACA TN 3784) where a stiffener is given, capped at 0.75 Fcy with no cladding factor. A stringer column check is made where a radius of gyration is given, and joint checks where joints are listed. Not modelled: torsional instability of stringers, shear lag, fastener tension, prying and secondary bending at joints, cut-outs, fatigue and damage tolerance, thermal and fuel pressure loads.".to_string(),
+    ]);
+    Ok(finish(
+        b.surface,
+        b.path,
+        b.ultimate_factor,
+        sections,
+        assumptions,
+        notes,
+    ))
+}
+
+impl SectionMargins {
+    /// A section from its enveloped checks, ordered by element and check.
+    pub(crate) fn new(eta: f64, y_m: f64, mut checks: Vec<BoxCheck>) -> Self {
+        for ck in checks.iter_mut() {
             if ck.margin.is_infinite() {
                 ck.case = "not loaded".to_string();
             }
         }
-        let order = |k: &BoxCheck| {
-            let e = [
-                "upper cap",
-                "lower cap",
-                "upper stiffener",
-                "lower stiffener",
-                "upper skin",
-                "lower skin",
-                "front web",
-                "rear web",
-            ]
-            .iter()
-            .position(|x| *x == k.element)
-            .unwrap_or(9);
-            let c = [
-                "ultimate strength",
-                "yield at limit",
-                "crippling",
-                "shear strength",
-                "shear buckling",
-                "compression buckling",
-                "compression + shear interaction",
-            ]
-            .iter()
-            .position(|x| *x == k.check)
-            .unwrap_or(9);
-            (e, c)
-        };
-        best.sort_by_key(order);
+        checks.sort_by_key(order);
         let (mut min_margin, mut critical) = (f64::INFINITY, None);
-        for (i, ck) in best.iter().enumerate() {
+        for (i, ck) in checks.iter().enumerate() {
             if ck.margin < min_margin {
                 min_margin = ck.margin;
                 critical = Some(i);
             }
         }
-        sections.push(SectionMargins {
-            eta: sec.eta,
-            y_m: sec.eta * semi,
-            checks: best,
+        SectionMargins {
+            eta,
+            y_m,
+            checks,
             min_margin,
             critical,
-        });
+        }
     }
+}
+
+fn order(k: &BoxCheck) -> (usize, usize) {
+    let e = [
+        "upper cap",
+        "lower cap",
+        "upper stiffener",
+        "lower stiffener",
+        "stringer",
+        "skin",
+        "upper skin",
+        "lower skin",
+        "front web",
+        "rear web",
+    ]
+    .iter()
+    .position(|x| *x == k.element)
+    .unwrap_or(10);
+    let c = [
+        "ultimate strength",
+        "yield at limit",
+        "tension ultimate",
+        "tension yield at limit",
+        "hoop tension",
+        "compression ultimate",
+        "crippling",
+        "column buckling",
+        "shear strength",
+        "shear buckling",
+        "compression buckling",
+        "compression + shear interaction",
+    ]
+    .iter()
+    .position(|x| *x == k.check)
+    .unwrap_or(12);
+    (e, c)
+}
+
+/// The governing (lowest margin) check of each element and check over all the load states.
+pub(crate) fn reduce(checks: impl Iterator<Item = BoxCheck>) -> Vec<BoxCheck> {
+    let mut best: Vec<BoxCheck> = Vec::new();
+    for ck in checks {
+        match best
+            .iter_mut()
+            .find(|x| x.element == ck.element && x.check == ck.check)
+        {
+            Some(x) => {
+                if ck.margin < x.margin {
+                    *x = ck;
+                }
+            }
+            None => best.push(ck),
+        }
+    }
+    best
+}
+
+/// The box result: critical check, warnings for estimated allowables and negative margins.
+pub(crate) fn finish(
+    surface: &str,
+    path: &str,
+    ultimate_factor: f64,
+    sections: Vec<SectionMargins>,
+    assumptions: Vec<String>,
+    mut notes: Vec<String>,
+) -> BoxResult {
+    let mut seen = std::collections::HashSet::new();
+    notes.retain(|n| seen.insert(n.clone()));
+    let mut issues: Vec<Issue> = notes
+        .into_iter()
+        .map(|n| {
+            issue(
+                Severity::Warning,
+                "structure.materials",
+                n,
+                "Check the allowable against its source.",
+            )
+        })
+        .collect();
     let mut critical = None;
     let mut lo = f64::INFINITY;
     for (si, s) in sections.iter().enumerate() {
@@ -597,12 +744,10 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
                 critical = Some((si, ci));
             }
         }
-    }
-    for s in &sections {
         for ck in s.checks.iter().filter(|k| k.margin < 0.0) {
             issues.push(issue(
                 Severity::Warning,
-                &format!("wing_box.sections[eta={}]", s.eta),
+                &format!("{path}.sections[eta={:.3}]", s.eta),
                 format!(
                     "negative margin {:.2} on the {} {} ({})",
                     ck.margin, ck.element, ck.check, ck.case
@@ -611,27 +756,58 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
             ));
         }
     }
-    let assumptions = vec![
-        "PRELIMINARY SIZING, not a stress analysis: idealised two-spar box with lumped caps, shear in the webs and Bredt-Batho torsion in the closed cell.".to_string(),
-        "Caps carry all bending (put stringers and effective skin into the cap areas); the skin carries the cap stress at its level.".to_string(),
-        "The torque is about the elastic axis, taken as the shear centre of the box; the shear and torsion flows are added in magnitude on both webs (conservative).".to_string(),
-        "Margins use ultimate loads (limit x ultimate factor) for strength and buckling, limit loads for yield; MS = allowable / applied - 1.".to_string(),
-        "Compression strength uses the compressive yield strength as a crippling stand-in; plate buckling is simply supported with a Johnson-Euler plasticity cutoff and no post-buckling credit.".to_string(),
-        "Loads come from the quasi-static critical cases of `alder loads`; the section is evaluated at its own span station only.".to_string(),
-        "Stringer crippling uses Gerard's empirical formulas (NACA TN 3784) where a stiffener is given, capped at 0.75 Fcy with no cladding factor. Not modelled: column buckling of the stringers, shear lag, joints and fasteners, cut-outs, fatigue and damage tolerance, thermal and fuel pressure loads.".to_string(),
-    ];
-    Ok(BoxResult {
-        surface: w.surface.clone(),
-        ultimate_factor: w.ultimate_factor,
+    BoxResult {
+        surface: surface.to_string(),
+        ultimate_factor,
         sections,
         critical,
         assumptions,
         issues,
-    })
+    }
 }
 
 /// JSON form of a result.
 pub fn to_json(r: &BoxResult) -> String {
+    serde_json::to_string_pretty(&to_value(r)).expect("json")
+}
+
+/// JSON form of the wing box (if any) with the tail boxes under `tail_boxes` and the fuselage under
+/// `fuselage_box`, each only present when computed. Fuselage sections give `x_m` instead of `y_m`
+/// and `eta`.
+pub fn to_json_all(
+    wing: Option<&BoxResult>,
+    tails: &[BoxResult],
+    fuselage: Option<&BoxResult>,
+) -> String {
+    let mut v = match wing {
+        Some(r) => to_value(r),
+        None => serde_json::json!({
+            "status": "preliminary sizing, not a stress substantiation",
+            "surface": null, "critical": null, "assumptions": [], "issues": [], "sections": [],
+        }),
+    };
+    if !tails.is_empty() {
+        v["tail_boxes"] = tails.iter().map(to_value).collect();
+    }
+    if let Some(f) = fuselage {
+        let mut j = to_value(f);
+        if let Some(secs) = j["sections"].as_array_mut() {
+            for s in secs.iter_mut().filter_map(|s| s.as_object_mut()) {
+                let x = s.remove("y_m");
+                s.remove("eta");
+                s.insert("x_m".into(), x.unwrap_or_default());
+            }
+        }
+        if let Some(k) = j["critical"].as_object_mut() {
+            k.remove("eta");
+            k.insert("x_m".into(), f.critical_check().map(|(s, _)| s.y_m).into());
+        }
+        v["fuselage_box"] = j;
+    }
+    serde_json::to_string_pretty(&v).expect("json")
+}
+
+fn to_value(r: &BoxResult) -> serde_json::Value {
     use serde_json::{json, Value};
     let num = |x: f64| -> Value {
         if x.is_finite() {
@@ -665,5 +841,5 @@ pub fn to_json(r: &BoxResult) -> String {
             "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),
         "sections": secs,
     });
-    serde_json::to_string_pretty(&v).expect("json")
+    v
 }

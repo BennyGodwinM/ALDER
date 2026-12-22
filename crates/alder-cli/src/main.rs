@@ -19,7 +19,7 @@ const USAGE: &str = "Usage:
     cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
     or --mil-class <VF|VT|VO|VU|VS|VP> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) Table I limits, Navy version; constant n.W above the basic weight)
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
-  alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing box stresses and margins of safety from the critical-case loads; needs [wing_box])
+  alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing, tail and fuselage stresses and margins of safety from the critical-case loads; needs [wing_box], [[tail_boxes]] or [fuselage_box])
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder residual <contract.toml|.json> [--json <out.json>]
@@ -32,6 +32,7 @@ const USAGE: &str = "Usage:
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
+  alder pitch <contract.toml|.json> [--json <out.json>]   (14 CFR 23.423(a) or 25.331(c) pitch manoeuvre time histories and tail loads, needs [pitch_control])
   alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>] [--cm-alpha-dot <per rad>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
   alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
   alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
@@ -73,6 +74,85 @@ const USAGE: &str = "Usage:
 
 /// `alder mil-check`: compare flutter, freeplay and fatigue numbers with MIL-A-8870C(AS) and
 /// MIL-A-8866C(AS) limits. ALDER computes none of them.
+/// `alder pitch` without `--mil-class`: the civil manoeuvres 23.423(a) or 25.331(c).
+fn civil_pitch_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("pitch needs a contract file")
+    };
+    let json_out = match &args[1..] {
+        [] => None,
+        [flag, out] if flag == "--json" => Some(out.clone()),
+        rest => usage_error(&format!("unknown argument '{}'", rest[0])),
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let p = match alder_core::pitch::compute(&contract, &vn, &w) {
+        Ok(p) => p,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&p.issues);
+    println!("Pitch manoeuvres, 14 CFR 23.423(a) / 25.331(c), limit horizontal tail loads (linear short-period model, designer's derivatives)");
+    println!("\n  condition              clause        dir   V    alt m  w rad/s  hold s  scale  d deg  n ext  q max  q' max  tail up N  tail down N  reached");
+    for m in &p.manoeuvres {
+        println!(
+            "  {:<22} {:<13} {:<5} {:<4} {:>5.0} {:>8} {:>7.2} {:>6.2} {:>6.1} {:>6.2} {:>6.2} {:>7.2} {:>10.0} {:>12.0}  {}",
+            m.condition,
+            m.clause,
+            if m.nose_up { "up" } else { "down" },
+            m.speed,
+            m.altitude_m,
+            m.omega_rad_s
+                .map(|x| format!("{x:.2}"))
+                .unwrap_or_else(|| "-".into()),
+            m.hold_s,
+            m.scale,
+            m.control_deg,
+            m.n_extreme,
+            m.pitch_rate_max_rad_s,
+            m.pitch_accel_max_rad_s2,
+            m.max_up.tail_load_n,
+            m.max_down.tail_load_n,
+            if m.reached { "yes" } else { "no" }
+        );
+    }
+    for a in &p.assumptions {
+        println!("\nnote: {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::pitch::to_json(&p)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    0
+}
+
 fn pitch_cmd(args: &[String]) -> i32 {
     let (mut args, _) = extract_limits(args);
     let mut cm_alpha_dot = None;
@@ -84,6 +164,12 @@ fn pitch_cmd(args: &[String]) -> i32 {
             .unwrap_or_else(|| usage_error("--cm-alpha-dot needs a number (per radian)"));
         cm_alpha_dot = Some(v);
         args.drain(k..k + 2);
+    }
+    if MIL_CLASS.get().is_none() {
+        if cm_alpha_dot.is_some() {
+            usage_error("--cm-alpha-dot applies with --mil-class only");
+        }
+        return civil_pitch_cmd(&args);
     }
     let Some(path) = args.first() else {
         usage_error("pitch needs a contract file")
@@ -104,12 +190,8 @@ fn pitch_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
     let t1 = class.table_i().t1_s;
-    let lim = move |m: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, m);
-        (l.n_pos, l.n_neg)
-    };
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get().copied());
     let r = match alder_core::milspec_pitch::compute_with(&contract, t1, &lim, true, cm_alpha_dot) {
         Ok(r) => r,
         Err(issues) => {
@@ -209,11 +291,7 @@ fn oei_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
-    let lim = move |m: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, m);
-        (l.n_pos, l.n_neg)
-    };
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get().copied());
     let r = match alder_core::milspec_oei::compute(&contract, &lim) {
         Ok(r) => r,
         Err(issues) => {
@@ -280,23 +358,8 @@ fn spin_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    // Wing-mounted unless the engines sit within half the fuselage width of the centreline.
-    let wing_mounted = engines.unwrap_or_else(|| {
-        let w = contract
-            .fuselage
-            .as_ref()
-            .map(|f| f.max_width_m)
-            .unwrap_or(2.0);
-        contract
-            .propulsion
-            .iter()
-            .any(|p| p.position_m[1].abs() > 0.5 * w)
-    });
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
-    let lim = move |m: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, m);
-        (l.n_pos, l.n_neg)
-    };
+    let wing_mounted = engines.unwrap_or_else(|| alder_core::milspec_spin::wing_mounted(&contract));
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get().copied());
     let r = match alder_core::milspec_spin::compute(&contract, class, wing_mounted, &lim) {
         Ok(r) => r,
         Err(issues) => {
@@ -359,10 +422,7 @@ fn yaw_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let reversed = matches!(
-        class,
-        alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
-    );
+    let reversed = class.is_fighter_or_trainer();
     let (cases, assumptions, issues) = match alder_core::tail25::yaw_mil(&contract, reversed) {
         Ok(r) => r,
         Err(issues) => {
@@ -1316,19 +1376,7 @@ fn compute_vn(
         }
         (alder_core::contract::CertBasis::None, Some(l)) => {
             if let Some(mc) = MIL_CLASS.get() {
-                let basic = MIL_BASIC_KG.get().copied().unwrap_or(c.aircraft.mtow_kg);
-                let mc = *mc;
-                let mut r = alder_core::vn_user::compute_with(c, l, &|m| {
-                    alder_core::milspec::limits_at_mass(mc, basic, m)
-                })?;
-                alder_core::milspec::label(
-                    &mut r,
-                    mc,
-                    basic,
-                    c.speeds.vg_eas_ms.is_some(),
-                    c.speeds.vf_eas_ms,
-                );
-                Ok(r)
+                alder_core::milspec::vn(c, *mc, l, MIL_BASIC_KG.get().copied())
             } else {
                 alder_core::vn_user::compute(c, l)
             }
@@ -1721,6 +1769,26 @@ fn report_cmd(args: &[String]) -> i32 {
                                 }
                                 Err(issues) => {
                                     eprintln!("Note: dynamic gust not included in the report:");
+                                    print_issues_to_stderr(&issues);
+                                }
+                            }
+                        }
+                        if !contract.tail_boxes.is_empty() {
+                            match alder_core::tail::compute(&contract, &r, &w).and_then(|t| {
+                                alder_core::tailbox::compute_all(&contract, &t, w.ultimate_factor)
+                            }) {
+                                Ok(boxes) => {
+                                    for bx in &boxes {
+                                        alder_report::add_tail_box(&mut loads, bx);
+                                    }
+                                    if contract.wing_box.is_none() {
+                                        manifest
+                                            .results
+                                            .extend(alder_report::wing_box_manifest_records(est));
+                                    }
+                                }
+                                Err(issues) => {
+                                    eprintln!("Note: tail box margins not included in the report:");
                                     print_issues_to_stderr(&issues);
                                 }
                             }
@@ -2568,8 +2636,8 @@ fn roll_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let mil_only = MIL_CLASS.get().is_some()
-        && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None;
+    let class = MIL_CLASS.get().copied();
+    let mil_only = alder_core::rolling::mil_only(&contract, class);
     let r = if mil_only {
         alder_core::rolling::RollingLoads {
             cases: Vec::new(),
@@ -2611,23 +2679,8 @@ fn roll_cmd(args: &[String]) -> i32 {
         }
     }
     let mut man_json = None;
-    let mil_roll = MIL_CLASS.get().map(|mc| alder_core::rolling::MilRoll {
-        max_roll_rate_rad_s: 270.0_f64.to_radians(),
-        include_neg_one: matches!(
-            mc,
-            alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
-        ),
-    });
     let far25_roll = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
-    if (far25_roll
-        || (mil_roll.is_some()
-            && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None))
-        && contract.aileron.is_some()
-    {
-        let res = match (far25_roll, mil_roll) {
-            (false, Some(o)) => alder_core::rolling::mil_manoeuvres(&contract, &w, o),
-            _ => alder_core::rolling::manoeuvres(&contract, &w),
-        };
+    if let Some(res) = alder_core::rolling::steady_roll_cases(&contract, &w, class) {
         match res {
             Ok(m) => {
                 if far25_roll {
@@ -3854,26 +3907,114 @@ fn box_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let r = match alder_core::wingbox::compute(&contract, &w) {
-        Ok(r) => r,
-        Err(issues) => {
-            print_issues(&issues);
-            return 1;
+    // The wing box, unless the contract only has tail boxes.
+    let wing = if contract.wing_box.is_some()
+        || (contract.tail_boxes.is_empty() && contract.fuselage_box.is_none())
+    {
+        match alder_core::wingbox::compute(&contract, &w) {
+            Ok(r) => Some(r),
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
+    let mut errors = print_issues(&vn.issues) + print_issues(&w.issues);
+    let mut tails = Vec::new();
+    let mut tail_cases = 0;
+    let tail = if contract.tail_boxes.is_empty() && contract.fuselage_box.is_none() {
+        None
+    } else {
+        match alder_core::tail::compute(&contract, &vn, &w) {
+            Ok(t) => Some(t),
+            // The fuselage can be loaded without tail cases (no lateral cases then).
+            Err(issues) => {
+                print_issues(&issues);
+                if !contract.tail_boxes.is_empty() {
+                    return 1;
+                }
+                None
+            }
         }
     };
-    let errors = print_issues(&vn.issues) + print_issues(&w.issues) + print_issues(&r.issues);
-    println!(
-        "Wing box margins of safety, {} ({} critical cases; ultimate = {} x limit)",
-        r.surface,
-        w.cases.len(),
-        r.ultimate_factor
-    );
-    println!("PRELIMINARY SIZING: idealised two-spar box, textbook methods, user allowables. Not a stress substantiation.");
+    if let (Some(t), false) = (&tail, contract.tail_boxes.is_empty()) {
+        tail_cases = t.cases.len();
+        tails = match alder_core::tailbox::compute_all(&contract, t, w.ultimate_factor) {
+            Ok(r) => r,
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        };
+    }
+    let mut fus_box = None;
+    if let Some(b) = &contract.fuselage_box {
+        fus_box = match alder_core::fuselage::compute(&contract, &w, tail.as_ref())
+            .and_then(|f| alder_core::fusebox::compute(&contract, b, &f))
+        {
+            Ok(r) => Some(r),
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        };
+    }
+    if let Some(r) = &wing {
+        errors += print_issues(&r.issues);
+        println!(
+            "Wing box margins of safety, {} ({} critical cases; ultimate = {} x limit)",
+            r.surface,
+            w.cases.len(),
+            r.ultimate_factor
+        );
+        print_box(r, TWO_SPAR, false);
+    }
+    for r in &tails {
+        errors += print_issues(&r.issues);
+        println!(
+            "\nTail box margins of safety, {} (from {tail_cases} tail load cases; ultimate = {} x limit)",
+            r.surface, r.ultimate_factor
+        );
+        print_box(r, TWO_SPAR, false);
+    }
+    if let Some(r) = &fus_box {
+        errors += print_issues(&r.issues);
+        println!(
+            "\nFuselage margins of safety (ultimate = {} x limit)",
+            r.ultimate_factor
+        );
+        print_box(r, "stiffened shell", true);
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(
+            &out,
+            alder_core::wingbox::to_json_all(wing.as_ref(), &tails, fus_box.as_ref()),
+        ) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("\nWrote {out}");
+    }
+    i32::from(errors > 0)
+}
+
+const TWO_SPAR: &str = "two-spar box";
+
+fn print_box(r: &alder_core::wingbox::BoxResult, model: &str, fuselage: bool) {
+    println!("PRELIMINARY SIZING: idealised {model}, textbook methods, user allowables. Not a stress substantiation.");
+    let at = |s: &alder_core::wingbox::SectionMargins| {
+        if fuselage {
+            format!("x = {:.2} m", s.y_m)
+        } else {
+            format!("eta {:.2} (y {:.2} m)", s.eta, s.y_m)
+        }
+    };
     for s in &r.sections {
         println!(
-            "\nSection eta {:.2} (y {:.2} m): lowest margin {}",
-            s.eta,
-            s.y_m,
+            "\nSection {}: lowest margin {}",
+            at(s),
             fmt_ms(s.min_margin)
         );
         println!(
@@ -3894,10 +4035,10 @@ fn box_cmd(args: &[String]) -> i32 {
     }
     if let Some((s, k)) = r.critical_check() {
         println!(
-            "\nCritical: {} {} at eta {:.2}, MS {} ({})",
+            "\nCritical: {} {} at {}, MS {} ({})",
             k.element,
             k.check,
-            s.eta,
+            at(s),
             fmt_ms(k.margin),
             k.case
         );
@@ -3906,14 +4047,6 @@ fn box_cmd(args: &[String]) -> i32 {
     for a in &r.assumptions {
         println!("  - {a}");
     }
-    if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::wingbox::to_json(&r)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
-            return 1;
-        }
-        println!("\nWrote {out}");
-    }
-    i32::from(errors > 0)
 }
 
 fn fmt_ms(x: f64) -> String {

@@ -64,8 +64,9 @@ const ALDER = (() => {
   }
   async function get(url) {
     const r = await fetch(url);
-    const j = await r.json().catch(() => ({error: "The server sent an unreadable answer. Reload the page."}));
-    if (!r.ok) throw new Error(j.error || "Request failed.");
+    // An unreadable body (e.g. a request cut off by a reload) is an error even with status 200.
+    const j = await r.json().catch(() => null);
+    if (!r.ok || j === null) throw new Error((j && j.error) || (r.ok ? "The server sent an unreadable answer. Reload the page." : "Request failed."));
     return j;
   }
   // Open a contract file in the running session (no restart). Updates the header and state, then

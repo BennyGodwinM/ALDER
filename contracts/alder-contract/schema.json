@@ -47,6 +47,14 @@
             "null"
           ]
         },
+        "cm_ac_flaps": {
+          "description": "Wing-body pitching-moment coefficient about the wing aerodynamic centre with the flaps fully extended\n(negative = nose down), for the flaps-extended balancing and gust tail loads (23.421(b), 23.425(a)(2)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "cm_alpha_per_rad": {
           "format": "double",
           "type": [
@@ -363,6 +371,123 @@
       "required": [
         "x_m",
         "deadrise_deg"
+      ],
+      "type": "object"
+    },
+    "BoxJoint": {
+      "additionalProperties": false,
+      "description": "One fastened joint (riveted or bolted, loaded in shear). Fasteners are taken to share the load\nequally, with no friction and no eccentricity (NASA TM X-73305, section B1.1.1).",
+      "properties": {
+        "allowable_source": {
+          "description": "Where the fastener and bearing allowables come from.",
+          "type": "string"
+        },
+        "bearing_ultimate_pa": {
+          "description": "Ultimate bearing allowable of the sheet for this edge distance, Pa.",
+          "format": "double",
+          "type": "number"
+        },
+        "bearing_yield_pa": {
+          "description": "Bearing yield allowable, Pa, checked at limit load. Optional.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "edge_distance_m": {
+          "description": "Distance from the fastener centre to the sheet edge, m.",
+          "format": "double",
+          "type": "number"
+        },
+        "element": {
+          "$ref": "#/$defs/JointElement"
+        },
+        "fastener_diameter_m": {
+          "description": "Nominal fastener (shank) diameter, m.",
+          "format": "double",
+          "type": "number"
+        },
+        "fastener_shear_n": {
+          "description": "Allowable single-shear load of one fastener at ultimate, N.",
+          "format": "double",
+          "type": "number"
+        },
+        "fasteners": {
+          "description": "Cap splice only: number of fasteners on one side of the splice that share the cap load.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fitting_factor": {
+          "description": "Fitting factor (14 CFR 23.625(a), 25.625(a)). Default 1.15. 1.0 is allowed for joints covered\nby comprehensive test data, such as continuous joints in metal plating (23.625(b), 25.625(b)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hole_diameter_m": {
+          "description": "Hole diameter, m, for the net section. Default: the fastener diameter.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/JointKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pitch_m": {
+          "description": "Fastener spacing along the joint line, m. Needed for skin and web joints.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rows": {
+          "description": "Number of fastener rows carrying the load (skin and web joints), or the number of fasteners\nside by side in one cross-section of a cap splice. Default 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shear_planes": {
+          "description": "Shear planes per fastener (1 = single shear, 2 = double shear). Default 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sheet_thickness_m": {
+          "description": "Thickness of the thinnest joined sheet, m. Default: the skin or web thickness. Needed for caps.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "element",
+        "kind",
+        "fastener_diameter_m",
+        "edge_distance_m",
+        "fastener_shear_n",
+        "bearing_ultimate_pa",
+        "allowable_source"
       ],
       "type": "object"
     },
@@ -1026,6 +1151,94 @@
       ],
       "type": "object"
     },
+    "FuselageBox": {
+      "additionalProperties": false,
+      "description": "Idealised stiffened fuselage shell, checked by `alder box` with the loads of the fuselage module:\na thin elliptical skin with evenly spaced stringers. Needs `[fuselage]`.",
+      "properties": {
+        "skin_material": {
+          "description": "`structure.materials` name of the skin.",
+          "type": "string"
+        },
+        "stations": {
+          "description": "Stations to check, nose to tail (`x_m` strictly increasing).",
+          "items": {
+            "$ref": "#/$defs/FuselageBoxStation"
+          },
+          "type": "array"
+        },
+        "stringer_material": {
+          "description": "`structure.materials` name of the stringers.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "skin_material",
+        "stringer_material",
+        "stations"
+      ],
+      "type": "object"
+    },
+    "FuselageBoxStation": {
+      "additionalProperties": false,
+      "description": "One checked fuselage station.",
+      "properties": {
+        "end_fixity": {
+          "description": "End fixity coefficient of the stringer column between frames. Default 1 (pin ended).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "frame_pitch_m": {
+          "description": "Frame spacing, m: skin panel length and stringer column length.",
+          "format": "double",
+          "type": "number"
+        },
+        "height_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "skin_thickness_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "stringer": {
+          "$ref": "#/$defs/Stiffener",
+          "description": "One stringer: corners, form, area and thickness, with `radius_of_gyration_m` for the column check."
+        },
+        "stringers": {
+          "description": "Number of evenly spaced stringers around the section.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width_m": {
+          "description": "Outer width and height of the section, m. Default: interpolated from `fuselage.stations`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x_m": {
+          "description": "Fuselage station, m (same x as the mass items).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_m",
+        "skin_thickness_m",
+        "stringers",
+        "stringer",
+        "frame_pitch_m"
+      ],
+      "type": "object"
+    },
     "FuselageStation": {
       "additionalProperties": false,
       "properties": {
@@ -1334,6 +1547,33 @@
         "stations"
       ],
       "type": "object"
+    },
+    "JointElement": {
+      "description": "Which part of the box a joint fastens.",
+      "enum": [
+        "upper_skin",
+        "lower_skin",
+        "front_web",
+        "rear_web",
+        "upper_cap",
+        "lower_cap"
+      ],
+      "type": "string"
+    },
+    "JointKind": {
+      "description": "Direction of a joint line, which sets the load it carries.",
+      "oneOf": [
+        {
+          "const": "attachment",
+          "description": "Spanwise fastener line (skin or web to spar cap): carries the shear flow.",
+          "type": "string"
+        },
+        {
+          "const": "splice",
+          "description": "Splice across the load path at this station: a skin splice carries the direct stress and the\nshear flow, a web splice the shear flow, a cap splice the axial cap load.",
+          "type": "string"
+        }
+      ]
     },
     "LoadingCondition": {
       "additionalProperties": false,
@@ -1675,7 +1915,7 @@
     },
     "PitchControl": {
       "additionalProperties": false,
-      "description": "Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of\nthe accelerated pitch manoeuvres (MIL-A-8861B(AS) 3.2.2). All values are the designer's (wind tunnel, CFD,\nflight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.\nSign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).",
+      "description": "Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of\nthe pitch manoeuvres of 14 CFR 23.423(a) and 25.331(c) and MIL-A-8861B(AS) 3.2.2. All values are the designer's (wind tunnel, CFD,\nflight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.\nSign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).",
       "properties": {
         "cl_alpha_per_rad": {
           "description": "Airplane lift-curve slope per radian. Absent: the Helmbold estimate of the wing.",
@@ -1708,10 +1948,50 @@
           "format": "double",
           "type": "number"
         },
+        "deflection_va_deg": {
+          "description": "Deflection the limit pilot effort reaches at VA (23.397(b), 25.397(b)), degrees; at most the stop.\nApplied to both directions of the civil cases. Absent: the stops.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deflection_vc_deg": {
+          "description": "As `deflection_va_deg`, at VC.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deflection_vd_deg": {
+          "description": "As `deflection_va_deg`, at VD.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "max_deflection_deg": {
-          "description": "Elevator or stabilator travel to the stop, degrees (positive magnitude, same up and down).",
+          "description": "Elevator or stabilator travel to the stop, degrees (positive magnitude). The nose-up travel; also the\nnose-down travel unless `max_deflection_nose_down_deg` is given (the MIL cases use this value both ways).",
           "format": "double",
           "type": "number"
+        },
+        "max_deflection_nose_down_deg": {
+          "description": "Nose-down travel to the stop when it differs, degrees (positive magnitude). Civil cases only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_rate_deg_s": {
+          "description": "Fastest rate the pilot can move the surface through the control system, degrees per second\n(25.331(a)(1)), used for the sudden movements of 23.423(a) and 25.331(c)(1). Absent: instantaneous.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2385,6 +2665,14 @@
         "form": {
           "$ref": "#/$defs/StiffenerForm"
         },
+        "radius_of_gyration_m": {
+          "description": "Radius of gyration of the stringer (alone, or with the effective skin you choose to count)\nabout its centroidal axis parallel to the skin, m. Switches on the column buckling check.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "thickness_m": {
           "description": "Thickness of the stringer material, m (constant thickness assumed).",
           "format": "double",
@@ -2650,6 +2938,53 @@
       ],
       "type": "string"
     },
+    "TailBox": {
+      "additionalProperties": false,
+      "description": "Idealised two-spar box of a horizontal or vertical tail, checked by `alder box` like the wing box\nwith the loads of `alder tail`. The sections run from the root (`eta` = 0) to the tip.",
+      "properties": {
+        "cap_material": {
+          "description": "`structure.materials` name of the spar caps and stringers.",
+          "type": "string"
+        },
+        "cp_chord_fracs": {
+          "description": "Chordwise positions of the tail force to try, fractions of the local chord. Default 0.25 and 0.5.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/WingBoxSection"
+          },
+          "type": "array"
+        },
+        "skin_material": {
+          "description": "`structure.materials` name of the skins.",
+          "type": "string"
+        },
+        "surface": {
+          "description": "Name of the htail or vtail surface.",
+          "type": "string"
+        },
+        "web_material": {
+          "description": "`structure.materials` name of the spar webs.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "cap_material",
+        "skin_material",
+        "web_material",
+        "sections"
+      ],
+      "type": "object"
+    },
     "TailBumper": {
       "additionalProperties": false,
       "properties": {
@@ -2887,6 +3222,14 @@
           "format": "double",
           "type": "number"
         },
+        "end_fixity": {
+          "description": "End fixity coefficient `c` of the stringer columns between ribs: the effective column length is\n`rib_pitch_m / sqrt(c)`. 1 = pin ended (default), 4 = both ends fully fixed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "eta": {
           "description": "Span fraction of the semi-span, 0 at the root to 1 at the tip. Strictly increasing along the list.",
           "format": "double",
@@ -2895,6 +3238,13 @@
         "front_web_thickness_m": {
           "format": "double",
           "type": "number"
+        },
+        "joints": {
+          "description": "Fastened joints of this section, checked for fastener shear, bearing, shear-out and net section.",
+          "items": {
+            "$ref": "#/$defs/BoxJoint"
+          },
+          "type": "array"
         },
         "lower_cap_area_m2": {
           "description": "Total lower cap area, m2.",
@@ -3099,6 +3449,17 @@
         }
       ]
     },
+    "fuselage_box": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FuselageBox"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Stiffened fuselage shell for the preliminary margin check."
+    },
     "gear": {
       "anyOf": [
         {
@@ -3216,6 +3577,13 @@
       },
       "type": "array"
     },
+    "tail_boxes": {
+      "description": "Tail boxes for the preliminary margin check.",
+      "items": {
+        "$ref": "#/$defs/TailBox"
+      },
+      "type": "array"
+    },
     "water": {
       "anyOf": [
         {
@@ -3247,5 +3615,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.28"
+  "x-schema-version": "0.29"
 }
