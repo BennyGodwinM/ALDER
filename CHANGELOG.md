@@ -55,6 +55,7 @@ under **Unreleased**.
 - `alder ui`: **Stop** on the gust and turbulence screen now ends the computation in the local server, not only the wait for it; reloading or closing the page does too.
 - Windows: the restart after an in-app update no longer breaks when the program's folder or the project's file name contains `&` or `^`.
 - Known issue in 0.1.0 on Windows: after an in-app update the page can stay on "Loading…". The new version is installed; close ALDER and start it again.
+- `alder controls`, Appendix A to Part 23: the Table 2 note factor (V selected / V minimum)^2 was not applied (loads low when design speeds exceed the Figure A3 minima). Table 2 is printed (p. 344, as a graphic): aileron, flap and tab hinge moments are now computed, flap and tab loads use its printed ordinates 2w and w (1.5 w on average, 50 percent higher than before), flap-down is 0.25 x up, and the 65 percent unsymmetrical horizontal tail loading is added.
 
 ### Release engineering
 - The release workflow signs `alder.exe` once a signing certificate is configured (see `RELEASING.md`); until then releases stay unsigned. The update check in CI now also downloads the real latest release from GitHub.
