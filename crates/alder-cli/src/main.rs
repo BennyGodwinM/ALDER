@@ -17,7 +17,7 @@ const USAGE: &str = "Usage:
     cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
     or --mil-class <VF|VT|VO|VU|VS|VP> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) Table I limits, Navy version; constant n.W above the basic weight)
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
-  alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing box stresses and margins of safety from the critical-case loads; needs [wing_box])
+  alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing, tail and fuselage stresses and margins of safety from the critical-case loads; needs [wing_box], [[tail_boxes]] or [fuselage_box])
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder residual <contract.toml|.json> [--json <out.json>]
@@ -1858,6 +1858,26 @@ fn report_cmd(args: &[String]) -> i32 {
                                 }
                                 Err(issues) => {
                                     eprintln!("Note: dynamic gust not included in the report:");
+                                    print_issues_to_stderr(&issues);
+                                }
+                            }
+                        }
+                        if !contract.tail_boxes.is_empty() {
+                            match alder_core::tail::compute(&contract, &r, &w).and_then(|t| {
+                                alder_core::tailbox::compute_all(&contract, &t, w.ultimate_factor)
+                            }) {
+                                Ok(boxes) => {
+                                    for bx in &boxes {
+                                        alder_report::add_tail_box(&mut loads, bx);
+                                    }
+                                    if contract.wing_box.is_none() {
+                                        manifest
+                                            .results
+                                            .extend(alder_report::wing_box_manifest_records(est));
+                                    }
+                                }
+                                Err(issues) => {
+                                    eprintln!("Note: tail box margins not included in the report:");
                                     print_issues_to_stderr(&issues);
                                 }
                             }
@@ -4241,26 +4261,114 @@ fn box_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let r = match alder_core::wingbox::compute(&contract, &w) {
-        Ok(r) => r,
-        Err(issues) => {
-            print_issues(&issues);
-            return 1;
+    // The wing box, unless the contract only has tail boxes.
+    let wing = if contract.wing_box.is_some()
+        || (contract.tail_boxes.is_empty() && contract.fuselage_box.is_none())
+    {
+        match alder_core::wingbox::compute(&contract, &w) {
+            Ok(r) => Some(r),
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
+    let mut errors = print_issues(&vn.issues) + print_issues(&w.issues);
+    let mut tails = Vec::new();
+    let mut tail_cases = 0;
+    let tail = if contract.tail_boxes.is_empty() && contract.fuselage_box.is_none() {
+        None
+    } else {
+        match alder_core::tail::compute(&contract, &vn, &w) {
+            Ok(t) => Some(t),
+            // The fuselage can be loaded without tail cases (no lateral cases then).
+            Err(issues) => {
+                print_issues(&issues);
+                if !contract.tail_boxes.is_empty() {
+                    return 1;
+                }
+                None
+            }
         }
     };
-    let errors = print_issues(&vn.issues) + print_issues(&w.issues) + print_issues(&r.issues);
-    println!(
-        "Wing box margins of safety, {} ({} critical cases; ultimate = {} x limit)",
-        r.surface,
-        w.cases.len(),
-        r.ultimate_factor
-    );
-    println!("PRELIMINARY SIZING: idealised two-spar box, textbook methods, user allowables. Not a stress substantiation.");
+    if let (Some(t), false) = (&tail, contract.tail_boxes.is_empty()) {
+        tail_cases = t.cases.len();
+        tails = match alder_core::tailbox::compute_all(&contract, t, w.ultimate_factor) {
+            Ok(r) => r,
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        };
+    }
+    let mut fus_box = None;
+    if let Some(b) = &contract.fuselage_box {
+        fus_box = match alder_core::fuselage::compute(&contract, &w, tail.as_ref())
+            .and_then(|f| alder_core::fusebox::compute(&contract, b, &f))
+        {
+            Ok(r) => Some(r),
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        };
+    }
+    if let Some(r) = &wing {
+        errors += print_issues(&r.issues);
+        println!(
+            "Wing box margins of safety, {} ({} critical cases; ultimate = {} x limit)",
+            r.surface,
+            w.cases.len(),
+            r.ultimate_factor
+        );
+        print_box(r, TWO_SPAR, false);
+    }
+    for r in &tails {
+        errors += print_issues(&r.issues);
+        println!(
+            "\nTail box margins of safety, {} (from {tail_cases} tail load cases; ultimate = {} x limit)",
+            r.surface, r.ultimate_factor
+        );
+        print_box(r, TWO_SPAR, false);
+    }
+    if let Some(r) = &fus_box {
+        errors += print_issues(&r.issues);
+        println!(
+            "\nFuselage margins of safety (ultimate = {} x limit)",
+            r.ultimate_factor
+        );
+        print_box(r, "stiffened shell", true);
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(
+            &out,
+            alder_core::wingbox::to_json_all(wing.as_ref(), &tails, fus_box.as_ref()),
+        ) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("\nWrote {out}");
+    }
+    i32::from(errors > 0)
+}
+
+const TWO_SPAR: &str = "two-spar box";
+
+fn print_box(r: &alder_core::wingbox::BoxResult, model: &str, fuselage: bool) {
+    println!("PRELIMINARY SIZING: idealised {model}, textbook methods, user allowables. Not a stress substantiation.");
+    let at = |s: &alder_core::wingbox::SectionMargins| {
+        if fuselage {
+            format!("x = {:.2} m", s.y_m)
+        } else {
+            format!("eta {:.2} (y {:.2} m)", s.eta, s.y_m)
+        }
+    };
     for s in &r.sections {
         println!(
-            "\nSection eta {:.2} (y {:.2} m): lowest margin {}",
-            s.eta,
-            s.y_m,
+            "\nSection {}: lowest margin {}",
+            at(s),
             fmt_ms(s.min_margin)
         );
         println!(
@@ -4281,10 +4389,10 @@ fn box_cmd(args: &[String]) -> i32 {
     }
     if let Some((s, k)) = r.critical_check() {
         println!(
-            "\nCritical: {} {} at eta {:.2}, MS {} ({})",
+            "\nCritical: {} {} at {}, MS {} ({})",
             k.element,
             k.check,
-            s.eta,
+            at(s),
             fmt_ms(k.margin),
             k.case
         );
@@ -4293,14 +4401,6 @@ fn box_cmd(args: &[String]) -> i32 {
     for a in &r.assumptions {
         println!("  - {a}");
     }
-    if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::wingbox::to_json(&r)) {
-            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
-            return 1;
-        }
-        println!("\nWrote {out}");
-    }
-    i32::from(errors > 0)
 }
 
 fn fmt_ms(x: f64) -> String {

@@ -1,10 +1,12 @@
 //! Wing box margins: textbook plate buckling values and hand-calculated section stresses.
 use alder_core::contract::{
-    validate, Contract, Severity, Stiffener, StiffenerForm, WingBoxSection,
+    validate, BoxJoint, Contract, JointElement, JointKind, Severity, Stiffener, StiffenerForm,
+    WingBoxSection,
 };
 use alder_core::wing::{self, Resultant};
 use alder_core::wingbox::*;
 use alder_core::{vn, wingbox};
+use std::f64::consts::PI;
 
 const EXAMPLE: &str = include_str!("../../../examples/light_twin_wing_box.toml");
 
@@ -62,6 +64,8 @@ fn section() -> WingBoxSection {
         rib_pitch_m: Some(0.4),
         upper_stiffener: None,
         lower_stiffener: None,
+        end_fixity: None,
+        joints: Vec::new(),
     }
 }
 
@@ -236,6 +240,7 @@ fn stringer(corners: u32, form: StiffenerForm, t: f64, a: f64) -> Stiffener {
         form,
         area_m2: a,
         thickness_m: t,
+        radius_of_gyration_m: None,
     }
 }
 
@@ -288,4 +293,154 @@ fn stiffener_crippling_check_appears_under_compression_only() {
     assert!((k.margin - (k.allowable_pa / 150e6 - 1.0)).abs() < 1e-9);
     assert!((k.allowable_pa - 189.2e6).abs() < 0.3e6);
     assert!(v.iter().all(|c| c.element != "lower stiffener"));
+}
+
+#[test]
+fn column_stress_matches_hand_values() {
+    // E = 72.4 GPa, L = 0.4 m, rho = 8 mm: L/rho = 50, Euler = pi^2 E / 2500 = 285.82 MPa.
+    // Above half of a 300 MPa cut-off: 300 (1 - 300 / (4 x 285.82)) = 221.28 MPa (Johnson).
+    let f = column_stress(72.4e9, 300e6, 0.4, 0.008, 1.0);
+    assert!((f - 221.28e6).abs() < 0.05e6, "{f}");
+    // Johnson's parabola written with the slenderness (NASA TM X-73306 Fig. C1.3.2-3) is the same.
+    let fig = 300e6 * (1.0 - 300e6 * 50.0f64.powi(2) / (4.0 * PI * PI * 72.4e9));
+    assert!((f - fig).abs() < 1.0);
+    // A long column stays on Euler; fixed ends (c = 4) halve the effective length.
+    let long = column_stress(72.4e9, 300e6, 0.8, 0.008, 1.0);
+    assert!((long - PI * PI * 72.4e9 / 1e4).abs() < 1.0);
+    assert!((column_stress(72.4e9, 300e6, 0.8, 0.008, 4.0) - f).abs() < 1.0);
+}
+
+#[test]
+fn column_check_uses_the_crippling_cutoff() {
+    let (cap, skin, web) = (mat("c"), mat("s"), mat("w"));
+    let mut sec = section();
+    let mut st = stringer(4, StiffenerForm::Formed, 1e-3, 2e-4);
+    st.radius_of_gyration_m = Some(0.008);
+    sec.upper_stiffener = Some(st);
+    let lim = bending_only(20e3);
+    let v = check_section(&sec, &cap, &skin, &web, &lim, 1.5);
+    let cr = find(&v, "upper stiffener", "crippling").allowable_pa;
+    let k = find(&v, "upper stiffener", "column buckling");
+    let want = column_stress(cap.e, cr.min(cap.fcy), 0.4, 0.008, 1.0);
+    assert!((k.allowable_pa - want).abs() < 1.0);
+    assert!(k.allowable_pa < cr);
+    assert!((k.margin - (want / 150e6 - 1.0)).abs() < 1e-9);
+}
+
+fn bending_only(m: f64) -> Resultant {
+    Resultant {
+        shear_n: 0.0,
+        mx_nm: m,
+        my_nm: 0.0,
+        bending_nm: m,
+        torsion_nm: 0.0,
+    }
+}
+
+fn joint(name: &str, element: JointElement, kind: JointKind) -> BoxJoint {
+    BoxJoint {
+        name: name.into(),
+        element,
+        kind,
+        fastener_diameter_m: 4e-3,
+        hole_diameter_m: None,
+        pitch_m: Some(20e-3),
+        rows: None,
+        fasteners: None,
+        edge_distance_m: 8e-3,
+        sheet_thickness_m: None,
+        fastener_shear_n: 3000.0,
+        shear_planes: None,
+        bearing_ultimate_pa: 800e6,
+        bearing_yield_pa: Some(600e6),
+        fitting_factor: None,
+        allowable_source: "test".into(),
+    }
+}
+
+#[test]
+fn web_joint_matches_hand_calculation() {
+    let (cap, skin, web) = (mat("c"), mat("s"), mat("w"));
+    let mut sec = section();
+    sec.joints = vec![joint("rear", JointElement::RearWeb, JointKind::Attachment)];
+    // V = 10 kN shared equally by two 2 mm webs, h = 0.2 m: q_v = 25 kN/m; T = 1 kN m,
+    // A = 0.1 m2: q_t = 5 kN/m. Per 20 mm pitch: P = 600 N, with 1.15 and 1.5: 1035 N.
+    let lim = Resultant {
+        shear_n: 10e3,
+        mx_nm: 0.0,
+        my_nm: 0.0,
+        bending_nm: 0.0,
+        torsion_nm: 1e3,
+    };
+    let v = check_section(&sec, &cap, &skin, &web, &lim, 1.5);
+    let k = find(&v, "joint rear", "fastener shear");
+    assert!(
+        (k.margin - (3000.0 / 1035.0 - 1.0)).abs() < 1e-9,
+        "{}",
+        k.margin
+    );
+    let b = find(&v, "joint rear", "bearing");
+    assert!((b.applied_pa - 1035.0 / (4e-3 * 2e-3)).abs() < 1.0);
+    let y = find(&v, "joint rear", "bearing yield at limit");
+    assert!((y.applied_pa - 690.0 / 8e-6).abs() < 1.0);
+    let so = find(&v, "joint rear", "shear-out");
+    assert!((so.applied_pa - 1035.0 / (2.0 * 2e-3 * 6e-3)).abs() < 1.0);
+    // Net shear: 30 kN/m x 1.5 x 1.15 x 20 / (16 x 2 mm).
+    let ns = find(&v, "joint rear", "net section shear");
+    assert!((ns.applied_pa - 30e3 * 1.725 * 20e-3 / (16e-3 * 2e-3)).abs() < 1.0);
+    assert!(!v.iter().any(|k| k.check == "net section tension"));
+}
+
+#[test]
+fn skin_and_cap_splices_carry_the_direct_stress() {
+    let (cap, skin, web) = (mat("c"), mat("s"), mat("w"));
+    let mut sec = section();
+    let mut cs = joint("cap", JointElement::LowerCap, JointKind::Splice);
+    cs.pitch_m = None;
+    cs.fasteners = Some(10);
+    cs.rows = Some(2);
+    cs.sheet_thickness_m = Some(5e-3);
+    let mut ss = joint("skin", JointElement::LowerSkin, JointKind::Splice);
+    ss.rows = Some(2);
+    ss.fitting_factor = Some(1.0);
+    sec.joints = vec![cs, ss];
+    // M = 20 kN m, h = 0.2 m, A = 1000 mm2: 100 MPa tension in the lower cap and skin.
+    let v = check_section(&sec, &cap, &skin, &web, &bending_only(20e3), 1.5);
+    // Cap: 100 kN over 10 fasteners = 10 kN each, x 1.725 = 17.25 kN.
+    let k = find(&v, "joint cap", "fastener shear");
+    assert!((k.margin - (3000.0 / 17250.0 - 1.0)).abs() < 1e-9);
+    // Net section: 100 MPa x 1000 / (1000 - 2 x 4 x 5) x 1.725.
+    let n = find(&v, "joint cap", "net section tension");
+    assert!((n.applied_pa - 100e6 * 1000.0 / 960.0 * 1.725).abs() < 1.0);
+    // Skin: 100 MPa x 2 mm = 200 kN/m, x 20 mm / 2 rows = 2 kN per fastener, x 1.5 = 3 kN.
+    let s = find(&v, "joint skin", "fastener shear");
+    assert!(s.margin.abs() < 1e-9, "{}", s.margin);
+    let t = find(&v, "joint skin", "net section tension");
+    assert!((t.applied_pa - 150e6 * 20.0 / 16.0).abs() < 1.0);
+}
+
+#[test]
+fn joint_contract_errors_and_warnings() {
+    let mut c = Contract::from_toml_str(EXAMPLE).unwrap();
+    let b = c.wing_box.as_mut().unwrap();
+    let mut j = joint("a", JointElement::UpperCap, JointKind::Attachment);
+    j.fitting_factor = Some(0.9);
+    j.edge_distance_m = 5e-3;
+    b.sections[0].joints = vec![j];
+    let out = validate(&c);
+    for want in [
+        ".kind",
+        ".fasteners",
+        ".sheet_thickness_m",
+        ".fitting_factor",
+    ] {
+        assert!(
+            out.iter()
+                .any(|i| i.severity == Severity::Error && i.path.ends_with(want)),
+            "{want}: {out:?}"
+        );
+    }
+    assert!(out
+        .iter()
+        .any(|i| i.severity == Severity::Warning && i.path.ends_with(".edge_distance_m")));
 }

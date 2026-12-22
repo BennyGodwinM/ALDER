@@ -451,6 +451,8 @@ pub fn fuselage_manifest_records(
 }
 
 const BOX_NOTE: &str = "alder box, preliminary sizing";
+const ASM1: &str = "NASA TM X-73305, Astronautic Structures Manual, volume I";
+const ASM2: &str = "NASA TM X-73306, Astronautic Structures Manual, volume II";
 const TN3781: &str =
     "NACA TN 3781 (Gerard and Becker, Handbook of Structural Stability Part I, 1957)";
 const TN3784: &str = "NACA TN 3784 (Gerard, Handbook of Structural Stability Part IV, 1957)";
@@ -514,8 +516,8 @@ fn box_equations() -> Vec<Equation> {
             name: "Johnson-Euler plasticity cutoff".into(),
             expression: "F_cr = sigma_E up to F/2, then F (1 - F / (4 sigma_E))".into(),
             symbols: vec![sym("sigma_E", "elastic buckling stress (Pa)"), sym("F", "reference yield strength (Pa)")],
-            source: format!("Bruhn; Niu; Peery; {BOX_NOTE}"),
-            verified_against: None,
+            source: format!("{ASM2}, Fig. C1.3.2-3 (Johnson 2.0 parabola); Bruhn; Niu; Peery; {BOX_NOTE}"),
+            verified_against: Some(format!("{ASM2}, Fig. C1.3.2-3, section C1 page 20, read from the page image. The figure gives it for columns; ALDER also applies it to plate buckling, which the figure does not cover (checked by ALDER, 2026-12-22)")),
         },
         Equation {
             id: "E-B8".into(),
@@ -536,12 +538,49 @@ fn box_equations() -> Vec<Equation> {
             source: "definition".into(),
             verified_against: Some("definition".into()),
         },
+        Equation {
+            id: "E-B10".into(),
+            name: "Stringer column between ribs".into(),
+            expression: "F_c = c pi^2 E / (L/rho)^2, and below F'/2 slenderness F' [1 - F' (L/rho)^2 / (4 c pi^2 E)]".into(),
+            symbols: vec![
+                sym("c", "end fixity coefficient (1 = pin ended)"),
+                sym("L, rho", "rib pitch and radius of gyration (m)"),
+                sym("F'", "lower of the crippling and compressive yield stresses (Pa)"),
+            ],
+            source: format!("{ASM2}, section C1.3, Fig. C1.3.2-3; {BOX_NOTE}"),
+            verified_against: Some(format!("{ASM2}, Fig. C1.3.2-3, section C1 page 20, read from the page image; torsional instability is not covered (checked by ALDER, 2026-12-22)")),
+        },
+        Equation {
+            id: "E-B11".into(),
+            name: "Fastened joint stresses".into(),
+            expression: "tau = P / (planes pi d^2 / 4), f_br = P / (d t), net tension over the area less the holes; P includes the fitting factor 1.15".into(),
+            symbols: vec![sym("P", "load per fastener, equal sharing (N)"), sym("d, t", "fastener diameter and sheet thickness (m)")],
+            source: format!("{ASM1}, section B1.1.1; 14 CFR 23.625(a), 25.625(a); {BOX_NOTE}"),
+            verified_against: Some(format!("{ASM1}, section B1.1.1, pages 1 and 2; 14 CFR (2017) 23.625 p. 245 and 25.625 p. 455, read from the page images (checked by ALDER, 2026-12-22). The shear-out form P / (2 t (e - d/2)) is not in those pages and is not verified")),
+        },
     ]
 }
 
 /// Add the wing box margins to the report results.
 pub fn add_wing_box(out: &mut LoadsResults, b: &BoxResult) {
-    out.wing_box = Some(BoxMargins {
+    out.wing_box = Some(box_margins(b));
+    add_box_method(out, b);
+}
+
+/// Add the margins of one tail box to the report results.
+pub fn add_tail_box(out: &mut LoadsResults, b: &BoxResult) {
+    out.tail_boxes.push(box_margins(b));
+    add_box_method(out, b);
+}
+
+/// Add the fuselage station margins to the report results.
+pub fn add_fuselage_box(out: &mut LoadsResults, b: &BoxResult) {
+    out.fuselage_box = Some(box_margins(b));
+    add_box_method(out, b);
+}
+
+fn box_margins(b: &BoxResult) -> BoxMargins {
+    BoxMargins {
         surface: b.surface.clone(),
         ultimate_factor: b.ultimate_factor,
         sections: b
@@ -572,10 +611,17 @@ pub fn add_wing_box(out: &mut LoadsResults, b: &BoxResult) {
             .iter()
             .map(|i| format!("{}: {}. {}", i.path, i.message, i.action))
             .collect(),
-    });
+    }
+}
+
+/// The box method, listed once however many boxes there are.
+fn add_box_method(out: &mut LoadsResults, b: &BoxResult) {
+    if out.methods.iter().any(|m| m.id == "wing_box") {
+        return;
+    }
     out.methods.push(Method {
         id: "wing_box".into(),
-        name: format!("Wing box margins of safety, preliminary sizing ({})", b.surface),
+        name: format!("Box margins of safety, preliminary sizing ({})", b.surface),
         equations: box_equations(),
         assumptions: b.assumptions.clone(),
         limitations: vec![
@@ -591,7 +637,7 @@ pub fn wing_box_manifest_records(uses_estimated_inputs: bool) -> Vec<ResultRecor
         id: "wing_box.margins".into(),
         source: format!("thin-walled beam and plate theory, Gerard crippling ({TN3784}); {BOX_NOTE}"),
         uses_estimated_inputs,
-        verification: "computed by alder box; hand-calculated in tests; formulas E-B4 to E-B6 and E-B8 compared with NACA TN 3781 and TN 3784 pages, others unverified".into(),
+        verification: "computed by alder box; hand-calculated in tests; formulas E-B4 to E-B8, E-B10 and E-B11 compared with NACA TN 3781 and 3784 and NASA TM X-73305 and 73306 pages, others (and the joint shear-out form) unverified".into(),
     }]
 }
 

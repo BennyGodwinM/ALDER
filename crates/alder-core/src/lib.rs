@@ -5,12 +5,14 @@
 
 pub mod appendix_a;
 pub mod atmosphere;
+pub mod boxjoint;
 pub mod cabin;
 pub mod cancel;
 pub mod contract;
 pub mod controls;
 pub mod engine;
 pub mod flaps;
+pub mod fusebox;
 pub mod fuselage;
 pub mod ground;
 pub mod ground23;
@@ -47,6 +49,7 @@ pub mod rolling;
 pub mod special;
 pub mod tail;
 pub mod tail25;
+pub mod tailbox;
 pub mod truss;
 pub mod turbulence;
 pub mod units;
