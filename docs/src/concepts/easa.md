@@ -40,16 +40,18 @@ An amendment that is not a CS-23 one (for example `"Amdt 23-64"`, which is 14 CF
 | Landing gear over rough ground, AMC 25.491 | not in the rule | the discrete 1.7 times static load and the 0.9, drag and side cases built on it |
 | Gyroscopic couples, AMC 23.371 | as computed | doubled for a two-blade propeller (`propeller_blades`) |
 | Hinge loads on dihedral tails, AMC 23.393(b) | K of 23.393 | K = 12 sqrt(4 - 3/(1 + tan² v)) on non-vertical surfaces with more than 10° dihedral |
+| Water loads, 23.521 to 23.537 | as printed | same numbers; the auxiliary float side coefficient 0.25 is used and the printed 3.25 reported beside it |
+| Residual strength, 23.571 to 23.573, 25.571 | as printed | same factors; 25.571(e) names bird impact only |
+| System failures, 25.302 | 25.302 figures | CS-25 Appendix K25.2, same figures |
 | Applicability, 23.1 | not checked | warns above 5,670 kg (normal, utility, aerobatic) or 8,618 kg (commuter), and when a commuter is not a propeller twin |
 
 ## What CS asks for that ALDER does not compute
 
-Water loads (`alder water`), residual strength load sets (23.571 to 23.573, 25.571, 25.302) and
-the rear lift truss (23.369) run on the 14 CFR bases only for now.
+Water loads: CS-25 has no water load requirements, so `alder water` computes nothing on `cs25`.
 
 These are stated as warnings in the results they affect:
 
-- CS 25.302 and Appendix K, safety factors for system failures.
+- CS 25.302 and Appendix K factors on the flight, ground and fuselage load sets (`alder residual` applies them to the failure loads you give).
 - CS 25.335(b)(1)(ii), dive speed with a high speed protection function.
 - CS 25.349(a), the extra rolling conditions for electronic flight controls.
 - AMC 23.405, the secondary control loads.

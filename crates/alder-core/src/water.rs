@@ -389,19 +389,40 @@ fn pitch_radius(
 
 /// Compute the water loads of `[water]`.
 pub fn compute(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis == CertBasis::Cs25 {
+        return Err(error(
+            "aircraft.cert_basis",
+            "CS-25 has no water load requirements, so none are computed",
+            "Agree a special condition with EASA, or use cert_basis = \"far25\" for the FAA water rules.",
+        ));
+    }
     let mut issues = Vec::new();
     let mut assumptions = Vec::new();
     let part: &'static str = match c.aircraft.cert_basis {
         CertBasis::Far25 | CertBasis::Cs25 => "25",
         _ => "23",
     };
-    if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) {
+    if !matches!(
+        c.aircraft.cert_basis,
+        CertBasis::Far23 | CertBasis::Far25 | CertBasis::Cs23
+    ) {
         issues.push(issue(
             Severity::Warning,
             "aircraft.cert_basis",
             format!("is not far23 or far25; the water loads follow 14 CFR Part {part} (2017 text)"),
             "Confirm that these rules are acceptable for your basis.",
         ));
+    }
+    if c.aircraft.cert_basis == CertBasis::Cs23 {
+        assumptions.push(
+            "23.527(a)(2): VS0 is squared as in (a)(1); the CS-23 Amendment 4 print of the bow and \
+             stern formula has no exponent."
+                .into(),
+        );
     }
     let Some(w) = &c.water else {
         return Err(error(
@@ -710,7 +731,9 @@ pub fn compute(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
                             None,
                         ),
                     ];
-                    let printed = if part == "25" { 3.25 } else { 0.025 };
+                    // The 2017 print of 23.535(d) has 0.025; 25.535(d) and CS 23.535(d) print 3.25.
+                    let far23_print = part == "23" && c.aircraft.cert_basis != CertBasis::Cs23;
+                    let printed = if far23_print { 0.025 } else { 3.25 };
                     issues.push(issue(
                         Severity::Warning,
                         "water.aux_float",
@@ -849,3 +872,12 @@ pub fn to_json(r: &WaterLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    LandingCase { clause, label }
+    Takeoff { clause }
+    FloatCase { clause, label }
+    FloatLoads { cases }
+    WaterLoads { landing, takeoff, aux_float, not_computed, assumptions, issues }
+}
+crate::cs_result!(WaterLoads);
