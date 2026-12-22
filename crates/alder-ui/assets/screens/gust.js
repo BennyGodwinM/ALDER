@@ -188,7 +188,12 @@ ALDER.register("gust", {
       run.disabled = true;
       ctrl = new AbortController();
       const t0 = performance.now();
-      const stop = el("button", {type: "button", id: "gu-stop", onclick: () => ctrl.abort()}, "Stop");
+      // The desktop app computes in the local server, which needs to be told to stop; a browser
+      // abort only drops the answer. A reload or a closed tab stops the run too.
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      const stopServer = () => { if (!ctx.state.web) fetch("api/stop", {method: "POST", keepalive: true, headers: {"X-Alder-Token": document.querySelector("meta[name=alder-token]").content}, body: JSON.stringify({run: id})}).catch(() => {}); };
+      addEventListener("pagehide", stopServer);
+      const stop = el("button", {type: "button", id: "gu-stop", onclick: () => { stopServer(); ctrl.abort(); }}, "Stop");
       const status = el("div", {class: "gu-state", role: "status"}, "Running the analysis…");
       const tick = setInterval(() => { status.firstChild.textContent = `Running the analysis… ${Math.round((performance.now() - t0) / 1000)} s`; }, 500);
       run.after(stop);
@@ -207,7 +212,7 @@ ALDER.register("gust", {
           status = res.status;
           j = JSON.parse(new TextDecoder().decode(res.body));
         } else {
-          const r = await fetch("api/gust" + query(opts), {signal: ctrl.signal});
+          const r = await fetch("api/gust" + query(opts) + "&run=" + id, {signal: ctrl.signal});
           status = r.status;
           j = await r.json().catch(() => ({error: "The server sent an unreadable answer. Reload the page."}));
         }
@@ -218,6 +223,7 @@ ALDER.register("gust", {
           ? el("div", {class: "gu-state", role: "status"}, "Stopped. Press Run analysis to start again.")
           : el("div", {class: "banner e", role: "alert"}, "The analysis did not run. " + e.message));
       } finally {
+        removeEventListener("pagehide", stopServer);
         clearInterval(tick); stop.remove(); run.disabled = false; ctrl = null;
       }
     }

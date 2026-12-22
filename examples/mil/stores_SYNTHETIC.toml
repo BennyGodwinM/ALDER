@@ -1,0 +1,56 @@
+# SYNTHETIC example for `alder mil-stores`. Masses and stations are invented.
+limit_speed_with_stores_eas_mps = 270.0
+scope = "full"                # or "symmetric-plus-one" (does not cover all combinations)
+
+[[store]]
+id = "missile"
+mass_kg = 90
+
+[[store]]
+id = "bomb"
+mass_kg = 250
+
+[[store]]
+id = "tank"
+mass_kg = 900                 # full
+empty_mass_kg = 90            # expendable: full, half-full and empty
+fuel_tank = true              # half-full forward and half-full aft (4.2.1.1.1.1a)
+
+[[loadout]]
+id = "rail"
+store = "missile"
+rack_mass_kg = 25
+
+[[loadout]]
+id = "pylon"
+store = "bomb"
+rack_mass_kg = 40
+
+[[loadout]]
+id = "rack3"
+store = "bomb"
+count = 3
+rack_mass_kg = 75
+downloadings = [3, 2, 0]      # omit for every number from 0 to count
+
+[[loadout]]
+id = "tank-pylon"
+store = "tank"
+rack_mass_kg = 60
+
+[[station]]
+id = "tip"
+y_m = 5.6                     # above 0: a left and right pair
+wingtip = true
+loadouts = ["rail"]
+
+[[station]]
+id = "wing"
+y_m = 2.4
+loadouts = ["pylon", "rack3", "tank-pylon"]
+
+[[station]]
+id = "bay"
+y_m = 0.0
+internal = true               # every load is taken stowed and deployed
+loadouts = ["pylon"]

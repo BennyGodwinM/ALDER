@@ -1,0 +1,25 @@
+# SYNTHETIC example for `alder mil-divergence`. Not a real wing.
+name = "outer wing (SYNTHETIC)"
+sweep_deg = 10.0              # positive aft; forward sweep is refused
+lift_slope_per_rad = 4.8      # include finite-span effects
+limit_speed_eas_mps = 330.0
+limit_mach = 0.6              # optional: Prandtl-Glauert at 1.15 ML
+
+# y, chord and e are measured along and normal to the elastic axis; e is the aerodynamic centre AHEAD of the axis.
+[[station]]
+y_m = 0.0
+chord_m = 3.0
+e_m = 0.30
+gj_nm2 = 5.2e6
+
+[[station]]
+y_m = 3.0
+chord_m = 2.2
+e_m = 0.22
+gj_nm2 = 2.6e6
+
+[[station]]
+y_m = 6.0
+chord_m = 1.4
+e_m = 0.14
+gj_nm2 = 0.9e6

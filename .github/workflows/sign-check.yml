@@ -1,0 +1,39 @@
+name: Sign check
+# Runs the Windows signing script with a throwaway self-signed certificate, so that it is known to
+# work before a real certificate is configured. No secrets are used.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "scripts/sign-windows.ps1"
+      - ".github/workflows/sign-check.yml"
+      - ".github/workflows/release.yml"
+permissions:
+  contents: read
+jobs:
+  sign:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: sign with a test certificate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign and verify a test program
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Set-Content probe.rs 'fn main() { println!("ok"); }'
+          rustc probe.rs
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=ALDER signing test" -CertStoreLocation Cert:\CurrentUser\My
+          $password = "test-only"
+          Export-PfxCertificate -Cert $cert -FilePath test.pfx -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          $env:WINDOWS_CERTIFICATE_BASE64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\test.pfx"))
+          $env:WINDOWS_CERTIFICATE_PASSWORD = $password
+          ./scripts/sign-windows.ps1 probe.exe
+          ./scripts/sign-windows.ps1 -VerifyOnly -AllowUntrusted probe.exe
+          if ((Get-AuthenticodeSignature probe.exe).SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw "signed with another certificate" }
+          if ((./probe.exe) -ne "ok") { throw "the signed program does not run" }
+          # A self-signed certificate must not pass the release check.
+          $refused = $false
+          try { ./scripts/sign-windows.ps1 -VerifyOnly probe.exe } catch { $refused = $true }
+          if (-not $refused) { throw "an untrusted signature was accepted" }
