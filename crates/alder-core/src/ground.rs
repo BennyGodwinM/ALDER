@@ -934,6 +934,18 @@ fn dynamics_json(d: &DynamicsResults) -> serde_json::Value {
             "name": o.name, "clause": o.clause, "ground_factor": o.ground_factor,
             "amplification": o.amplification, "load_factor": o.load_factor,
             "vertical_n": o.vertical_n})).collect::<Vec<_>>(),
+        "deflated_wheel_loads": d.deflated_wheel_loads.iter().map(|w| json!({
+            "case": w.case, "leg": w.leg, "deflated": w.deflated,
+            "unit_vertical_n": w.unit_vertical_n, "inflated_wheel_n": w.inflated_wheel_n,
+            "deflated_wheel_n": w.deflated_wheel_n})).collect::<Vec<_>>(),
+        "dynamic_landing": d.drop.rows.iter().map(|r| json!({
+            "condition": r.condition, "touchdown": r.touchdown, "sink_ms": r.sink_ms,
+            "weight_n": r.weight_n, "leg": r.leg, "peak_n": r.peak_n, "time_s": r.time_s,
+            "stroke_m": r.stroke_m, "tire_deflection_m": r.tire_deflection_m, "n_cg": r.n_cg,
+            "over_stroke": r.over_stroke})).collect::<Vec<_>>(),
+        "structural_modes": d.drop.modes.iter().map(|m| json!({
+            "name": m.name, "frequency_hz": m.frequency_hz, "amplification": m.amplification,
+            "load": m.load})).collect::<Vec<_>>(),
     })
 }
 

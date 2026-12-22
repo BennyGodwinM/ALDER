@@ -4043,6 +4043,74 @@ fn print_gear_dynamics(d: &alder_core::gear_dyn::DynamicsResults) {
             }
         }
     }
+    if !d.deflated_wheel_loads.is_empty() {
+        println!(
+            "\n  wheel loads with deflated tires, 25.511(c): largest inflated wheel of each leg (all cases in --json)\n  {:<12} {:<52} {:>8} {:>11} {:>11} {:>11}",
+            "leg", "case", "deflated", "unit N", "inflated N", "deflated N"
+        );
+        let mut legs: Vec<&str> = d
+            .deflated_wheel_loads
+            .iter()
+            .map(|w| w.leg.as_str())
+            .collect();
+        legs.sort_unstable();
+        legs.dedup();
+        for leg in legs {
+            if let Some(w) = d
+                .deflated_wheel_loads
+                .iter()
+                .filter(|w| w.leg == leg)
+                .max_by(|a, b| a.inflated_wheel_n.total_cmp(&b.inflated_wheel_n))
+            {
+                println!(
+                    "  {:<12} {:<52} {:>8} {:>11.0} {:>11.0} {:>11.0}",
+                    w.leg,
+                    w.case,
+                    w.deflated,
+                    w.unit_vertical_n,
+                    w.inflated_wheel_n,
+                    w.deflated_wheel_n
+                );
+            }
+        }
+    }
+    if !d.drop.rows.is_empty() {
+        println!(
+            "\n  dynamic landing with your gear curves, 25.473(c) (ALDER heave and pitch model): governing condition (all in --json)\n  {:<20} {:<17} {:<12} {:>8} {:>11} {:>8} {:>9} {:>9} {:>6}",
+            "condition", "touchdown", "leg", "sink m/s", "peak N", "t s", "stroke m", "tire m", "n CG"
+        );
+        for r in d.drop.governing() {
+            println!(
+                "  {:<20} {:<17} {:<12} {:>8.2} {:>11.0} {:>8.3} {:>9.3} {:>9.3} {:>6.2}{}",
+                r.condition,
+                r.touchdown,
+                r.leg,
+                r.sink_ms,
+                r.peak_n,
+                r.time_s,
+                r.stroke_m,
+                r.tire_deflection_m,
+                r.n_cg,
+                if r.over_stroke {
+                    " past the stroke"
+                } else {
+                    ""
+                }
+            );
+        }
+    }
+    if !d.drop.modes.is_empty() {
+        println!(
+            "\n  transient response of structural modes, 25.305(c) (ALDER single-mode estimate)\n  {:<24} {:>8} {:>8}  load history",
+            "mode", "Hz", "DAF"
+        );
+        for m in &d.drop.modes {
+            println!(
+                "  {:<24} {:>8.2} {:>8.3}  {}",
+                m.name, m.frequency_hz, m.amplification, m.load
+            );
+        }
+    }
     if !d.overhung.is_empty() {
         println!(
             "\n  overhung masses in the level landing (ALDER single-mode estimate)\n  {:<16} {:<13} {:>8} {:>8} {:>8} {:>12}",

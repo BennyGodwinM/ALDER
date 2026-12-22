@@ -192,6 +192,9 @@ variable = true
 # min_mass_kg = 1300.0
 # forward = [{ mass_kg = 1300.0, pct_mac = 10.0 }, { mass_kg = 2000.0, pct_mac = 18.0 }]
 # aft = [{ mass_kg = 2000.0, pct_mac = 32.0 }]
+# vertical_m = [0.1, 0.4]           # lowest and highest CG height, 25.471(b)
+# lateral_m = [-0.03, 0.03]         # lateral CG range, 25.471(b)
+# lateral_random_loading = true     # it is random loading, with instructions: 103 % relief of 25.471(b)
 #
 # An item spread along the fuselage takes `lengthwise = { x_start_m = 0.0, x_end_m = 6.0 }`.
 
@@ -282,6 +285,7 @@ rotation_sense = "counterclockwise"
 # position_m = [1.6, -1.5, -1.2]    # ground contact point
 # stroke_m = 0.22
 # wheels = 1
+# multi_strut_deflated_share = 0.1  # 25.511(c)(2), units with two or more shock struts only
 # axle_height_m = 0.20              # axle above the ground contact point
 # [gear.legs.dynamics]              # gear dynamic loads (contract 0.34); every value is yours
 # wheel_inertia_kgm2 = 0.15         # one wheel with tire and rotating brake parts (spin-up)
@@ -295,6 +299,11 @@ rotation_sense = "counterclockwise"
 # tire_diameter_differential_m = 0.01   # worst tolerance + growth + wear, two or more wheels
 # wheel_spacing_m = 0.35                # across the axle
 # truck_pair_fraction = 0.55            # trucks: largest share of the unit load on one axle pair
+# attitude_axle_tilt_deg = 1.0          # axle angle from the airplane attitude, 25.511(b)(5)
+# structural_axle_tilt_deg = 0.5        # axle angle from structural deflection, 25.511(b)(6)
+# strut_curve_m_n = [[0.0, 4000.0], [0.15, 12000.0], [0.22, 40000.0]]  # dynamic landing, 25.473(c): [stroke, force]
+# tire_curve_m_n = [[0.0, 0.0], [0.06, 20000.0]]                       # all tires of the leg: [deflection, force]
+# strut_damping_quadratic_ns2pm2 = 3000.0
 # [gear.dynamics]
 # friction_coefficient = 0.8        # 25.473(e); Part 23 fixes 0.8
 # landing_altitudes_m = [0.0, 1600.0]   # airports, hot-day VL2 of 25.479(a)
@@ -303,6 +312,7 @@ rotation_sense = "counterclockwise"
 # roll_speeds_ms = [5.0, 15.0, 30.0]
 # taxi_load_factor = 1.7            # from test: total vertical ground reaction over weight
 # overhung_masses = [{ name = "tip tank", mass_kg = 80.0, vertical_frequency_hz = 4.0, damping_ratio = 0.02 }]
+# structural_modes = [{ name = "wing first bending", frequency_hz = 5.0, damping_ratio = 0.02 }]  # 25.305(c)
 
 # Add [[structure.materials]] with allowable_source (e.g. MMPDS table) before margin checks.
 [structure]

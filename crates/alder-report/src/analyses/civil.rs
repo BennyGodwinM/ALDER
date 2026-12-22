@@ -885,11 +885,101 @@ pub fn ground(g: &GroundLoads, part25: bool, n_inertia_given: Option<f64>) -> An
         );
         a.assumptions.extend(f.assumptions.iter().cloned());
     }
+    let d = &g.dynamics;
+    a.table(
+        "wheel loads, 25.511(b), tires inflated (drag and side of the heavier wheel)",
+        &[
+            "Case", "Leg", "Unit N", "Heavy N", "Light N", "Drag N", "Side N",
+        ],
+        d.wheel_loads
+            .iter()
+            .map(|w| {
+                vec![
+                    w.case.clone(),
+                    w.leg.clone(),
+                    num(w.unit_vertical_n, 0),
+                    num(w.heavy_wheel_n, 0),
+                    num(w.light_wheel_n, 0),
+                    num(w.heavy_drag_n, 0),
+                    num(w.heavy_side_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "wheel loads with deflated tires, 25.511(c)",
+        &[
+            "Case",
+            "Leg",
+            "Deflated",
+            "Unit N",
+            "Inflated wheel N",
+            "Deflated wheel N",
+        ],
+        d.deflated_wheel_loads
+            .iter()
+            .map(|w| {
+                vec![
+                    w.case.clone(),
+                    w.leg.clone(),
+                    w.deflated.to_string(),
+                    num(w.unit_vertical_n, 0),
+                    num(w.inflated_wheel_n, 0),
+                    num(w.deflated_wheel_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "dynamic landing with your gear curves, 25.473(c) (ALDER heave and pitch model)",
+        &[
+            "Condition",
+            "Touchdown",
+            "Leg",
+            "Sink m/s",
+            "Peak N",
+            "Time s",
+            "Stroke m",
+            "n CG",
+        ],
+        d.drop
+            .governing()
+            .into_iter()
+            .map(|r| {
+                vec![
+                    r.condition.clone(),
+                    r.touchdown.clone(),
+                    r.leg.clone(),
+                    num(r.sink_ms, 2),
+                    num(r.peak_n, 0),
+                    num(r.time_s, 3),
+                    num(r.stroke_m, 3),
+                    num(r.n_cg, 2),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "transient response of structural modes to the landing load, 25.305(c)",
+        &["Mode", "Frequency Hz", "Amplification", "Load history"],
+        d.drop
+            .modes
+            .iter()
+            .map(|m| {
+                vec![
+                    m.name.clone(),
+                    num(m.frequency_hz, 2),
+                    num(m.amplification, 3),
+                    m.load.clone(),
+                ]
+            })
+            .collect(),
+    );
     a.limitations = if part25 {
         lines(&[
             "25.491 taxi, take-off and landing roll (needs a runway profile).",
-            "25.511(b) wheel-to-wheel distribution and (c)(2) strut distribution.",
-            "Spin-up and springback (25.473(c)(2)).",
+            "25.511(b) wheel loads, spin-up and springback (25.473(c)(2)), the dynamic landing (25.473(c)) and transient stresses (25.305(c)) need gear and structure data; without it they are not computed (see the warnings).",
+            "25.473(d): validation of the gear characteristics is by test.",
             "Cases that need designer data (tail-down attitude, steering torque, brake torque, tie-down and jack points) are left out or not reduced without it (see the warnings).",
         ])
     } else {
