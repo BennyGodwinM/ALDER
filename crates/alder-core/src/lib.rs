@@ -3,6 +3,7 @@
 //! ALDER orchestrates existing open-source tools and AVIDES/StokesFOAM results into consistent,
 //! traceable structural loads. It is not a solver. The data contract lives in `contract` (M0).
 
+pub mod appendix_a;
 pub mod atmosphere;
 pub mod basis;
 pub mod boxjoint;
@@ -15,6 +16,7 @@ pub mod flaps;
 pub mod fuel;
 pub mod fusebox;
 pub mod fuselage;
+pub mod gear_dyn;
 pub mod ground;
 pub mod ground23;
 pub mod ground25;
@@ -64,6 +66,7 @@ pub mod pitch;
 pub mod plot;
 pub mod residual;
 pub mod rolling;
+pub mod special;
 pub mod tail;
 pub mod tail25;
 pub mod tailbox;

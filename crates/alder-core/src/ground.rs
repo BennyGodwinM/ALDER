@@ -20,13 +20,14 @@
 //! 23.505-23.511, 23.415(c)) are in [`crate::ground23`].
 //!
 //! Every case is balanced by inertia (23.471): the result gives the load factors and angular
-//! accelerations. Not modelled: spin-up and spring-back (Appendix D, only the 23.479(b) minimum of
-//! 25 % is applied through K) and tip tank dynamics (23.479(d)). The distribution of the loads and of
+//! accelerations. Spin-up and spring-back (Appendix D) and the response of tip tanks and overhung masses
+//! (23.479(d)) are in [`crate::gear_dyn`], driven by designer data. The distribution of the loads and of
 //! the balancing inertia along the wing and fuselage is in [`crate::ground_airframe`].
 //!
 //! Axes: x aft, y right, z up. Vertical is positive up, drag positive aft, side positive +y.
 
 use crate::contract::{Contract, Gear, GearAttach, GearLeg, GearType, Issue, Severity};
+use crate::gear_dyn::DynamicsResults;
 use crate::ground23::{Ctx, Special, TieDownLoad};
 use crate::loading::{full_load_first, Condition};
 use crate::units::*;
@@ -428,6 +429,8 @@ pub struct GroundLoads {
     pub tie_points: Option<crate::tiedown::TieDownResult>,
     /// The complete ground conditions carried into the wing and fuselage; `None` without a wing.
     pub airframe: Option<crate::ground_airframe::AirframeLoads>,
+    /// Spin-up, rough-ground, wheel-distribution and overhung-mass results.
+    pub dynamics: DynamicsResults,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
 }
@@ -623,6 +626,37 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             "Give each leg's axle height above the ground contact point.",
         ));
     }
+    let mut dynamics = DynamicsResults::default();
+    let mut dynamics_assumptions = Vec::new();
+    crate::gear_dyn::overhung(
+        c,
+        gear,
+        &lay,
+        &all,
+        &mut dynamics,
+        &mut dynamics_assumptions,
+        &mut issues,
+    );
+    crate::gear_dyn::add_spin_up(
+        c,
+        gear,
+        &mut all,
+        &mut dynamics,
+        &mut dynamics_assumptions,
+        &mut issues,
+    );
+    if gear
+        .dynamics
+        .as_ref()
+        .is_some_and(|d| d.taxi_load_factor.is_some() || !d.runway_profile_m.is_empty())
+    {
+        issues.push(issue(
+            Severity::Warning,
+            "gear.dynamics",
+            "the taxi load factor and runway profile are not used: Part 23 has no rough-ground clause (25.491 is Part 25)",
+            "Use a drop-test or design load factor that covers taxiing, 23.473(g).",
+        ));
+    }
     let points = GearPoints {
         gear,
         axle_clauses: &[
@@ -640,14 +674,9 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
     }
     let tie_points = crate::tiedown::compute(c, "23.415(c)", &mut issues);
     let (cases, balance) = envelope(all, &points);
+    crate::gear_dyn::prune_spin_up(&cases, &mut dynamics);
     dedup_issues(&mut issues);
-    issues.push(issue(
-        Severity::Warning,
-        "gear",
-        "Appendix D spin-up and spring-back and 23.479(d) tip tank dynamics are not modelled",
-        "Add them before relying on the gear and fuselage attachment loads.",
-    ));
-    let assumptions = vec![
+    let mut assumptions = vec![
         "Every loading condition of the mass items is run (23.321(b)(2), 23.473(a)); the full-load set of each case is listed, and other conditions where they raise a leg load. The header values are those of the full load.".to_string(),
         match mlw {
             Some(m) => format!("Design landing weight is aircraft.max_landing_mass_kg ({m:.0} kg), or the condition mass when lighter, for 23.479-23.483; everything else is at the condition mass (23.473(a))."),
@@ -662,6 +691,7 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         "Conditions on one wheel or point (23.497, 23.499, the tail bumper) list only that load: the reactions of the other wheels are not prescribed, so the balance is of the listed loads alone.".to_string(),
         "Loads are limit loads; the 23.505 skiplane force takes a factor of safety of 1.".to_string(),
     ];
+    assumptions.extend(dynamics_assumptions);
     Ok(GroundLoads {
         weight_n: w,
         descent_velocity_ms: v,
@@ -674,6 +704,7 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         tie_down,
         tie_points,
         airframe,
+        dynamics,
         assumptions,
         issues,
     })
@@ -878,12 +909,41 @@ fn nose_wheel(x: &Ctx) -> Vec<GroundCase> {
     .collect()
 }
 
+fn dynamics_json(d: &DynamicsResults) -> serde_json::Value {
+    use serde_json::json;
+    json!({
+        "speeds": d.speeds.as_ref().map(|s| json!({
+            "vs0_eas_ms": s.vs0_eas_ms, "vl1_ms": s.vl1_ms, "vl2_ms": s.vl2_ms,
+            "vl2_altitude_m": s.vl2_altitude_m, "tailwind_added_ms": s.tailwind_added_ms,
+            "level_contact_ms": s.level_ms, "tail_down_contact_ms": s.tail_down_ms})),
+        "spin_up": d.spin_up.iter().map(|r| json!({
+            "case": r.case, "condition": r.condition, "leg": r.leg, "wheels": r.wheels,
+            "vertical_max_n": r.vertical_max_n, "contact_speed_ms": r.contact_speed_ms,
+            "time_s": r.time_s, "vertical_spin_up_n": r.vertical_spin_up_n,
+            "drag_appendix_d_n": r.drag_appendix_d_n, "drag_design_n": r.drag_design_n,
+            "friction_limited": r.capped})).collect::<Vec<_>>(),
+        "rough_ground": d.roll.iter().map(|r| json!({
+            "condition": r.condition, "leg": r.leg, "speed_ms": r.speed_ms, "static_n": r.static_n,
+            "peak_n": r.peak_n, "peak_stroke_m": r.peak_stroke_m, "over_stroke": r.over_stroke,
+            "liftoff": r.liftoff})).collect::<Vec<_>>(),
+        "wheel_loads": d.wheel_loads.iter().map(|w| json!({
+            "case": w.case, "leg": w.leg, "unit_vertical_n": w.unit_vertical_n,
+            "heavy_wheel_n": w.heavy_wheel_n, "light_wheel_n": w.light_wheel_n,
+            "heavy_drag_n": w.heavy_drag_n, "heavy_side_n": w.heavy_side_n})).collect::<Vec<_>>(),
+        "overhung": d.overhung.iter().map(|o| json!({
+            "name": o.name, "clause": o.clause, "ground_factor": o.ground_factor,
+            "amplification": o.amplification, "load_factor": o.load_factor,
+            "vertical_n": o.vertical_n})).collect::<Vec<_>>(),
+    })
+}
+
 pub fn to_json(g: &GroundLoads) -> String {
     use serde_json::json;
     let v = json!({
         "weight_n": g.weight_n, "descent_velocity_ms": g.descent_velocity_ms,
         "n_inertia": g.n_inertia, "n_inertia_basis": g.n_inertia_basis,
         "lift_fraction": g.lift_fraction, "k": g.k,
+        "dynamics": dynamics_json(&g.dynamics),
         "assumptions": g.assumptions,
         "tie_down": g.tie_down.iter().map(|t| json!({
             "surface": t.surface, "position": t.position, "k": t.k, "clause": t.clause,

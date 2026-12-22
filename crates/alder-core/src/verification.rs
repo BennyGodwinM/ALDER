@@ -189,6 +189,14 @@ pub fn lookup(clause: &str) -> Option<Verification> {
             checked: DATE_CONTROLS,
         });
     }
+    // Appendix A flight, load factor and engine-mount conditions (A23.1 to A23.9).
+    if clause.contains("A23.") {
+        return Some(Verification {
+            document: CFR23,
+            pages: "PDF pp. 164-174 (printed 340-350), Figures A1 to A4 and Table 1",
+            checked: "2026-12-22",
+        });
+    }
     if let Some((document, pages)) = first_section(clause).and_then(water_pages) {
         return Some(Verification {
             document,
@@ -222,6 +230,19 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         });
     }
     // Pitch manoeuvres, flap tail loads: pages read again for them.
+    let special_pages = match section {
+        "23.302" => Some((CFR23, "PDF p. 40 (printed 216)")),
+        "23.341" if clause.contains("(b)") => Some((CFR23, "PDF p. 44 (printed 220)")),
+        "23.347" if clause.contains("(b)") => Some((CFR23, "PDF p. 45 (printed 221)")),
+        _ => None,
+    };
+    if let Some((document, pages)) = special_pages {
+        return Some(Verification {
+            document,
+            pages,
+            checked: "2026-12-22",
+        });
+    }
     let pitch_pages = match section {
         "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),
         "25.331" => Some((CFR25, "PDF pp. 40-42 (printed 423-425)")),
@@ -240,7 +261,8 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.333" | "23.415" | "23.425" | "23.443" | "23.471" | "23.473" | "23.477" | "23.479"
         | "23.481" | "23.483" | "23.485" | "23.493" | "23.497" | "23.499" | "23.505" | "23.507"
         | "23.509" | "23.511" | "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485"
-        | "25.489" | "25.493" | "25.495" | "25.497" | "25.499" => DATE_GROUND,
+        | "25.489" | "25.491" | "25.493" | "25.495" | "25.497" | "25.499" | "25.511" | "23.725"
+        | "25.305" => DATE_GROUND,
         // Engine mount, cabin, landing and residual strength sections read again from the page images on 2026-12-22.
         "23.361" | "23.365" | "23.369" | "23.371" | "23.561" | "23.562" | "23.571" | "23.572"
         | "23.573" | "25.302" | "25.361" | "25.362" | "25.365" | "25.561" | "25.571" => {
@@ -273,7 +295,13 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.407" | "25.409" | "25.415" => (CFR25, "PDF pp. 53-54 (printed 436-437)"),
         "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
         "23.471" | "23.473" | "23.477" => (CFR23, "PDF pp. 54-55 (printed 230-231)"),
-        "23.479" | "23.481" | "23.483" | "23.485" => (
+        "23.479" => (
+            CFR23,
+            "PDF p. 55 (printed 231), Appendix C and Appendix D (PDF pp. 175-176, printed 351-352)",
+        ),
+        "23.725" => (CFR23, "PDF pp. 76-77 (printed 252-253)"),
+        "25.305" => (CFR25, "PDF p. 39 (printed 422)"),
+        "23.481" | "23.483" | "23.485" => (
             CFR23,
             "PDF pp. 55-56 (printed 231-232), Appendix C (PDF pp. 174-175, printed 350-351)",
         ),

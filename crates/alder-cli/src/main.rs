@@ -39,6 +39,8 @@ const USAGE: &str = "Usage:
   alder fuel <contract.toml|.json> [--json <out.json>]   (zero fuel in the wing with a structural reserve fuel: 23.343(c), 25.343(b)(1); needs [structural_reserve_fuel])
   alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, modal strip model)
   alder gust <contract.toml|.json> [--quasi-steady] [--correlated] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
+  alder appendix-a <contract.toml|.json> [--cylinders <n>] [--json <out.json>]   (simplified criteria of Appendix A to Part 23: load factors, speeds, flight conditions, tail loads)
+  alder special <contract.toml|.json> [--json <out.json>]   (canard and tandem wing loads and flick manoeuvre: 23.302, 23.341(b), 23.347(b), 23.423)
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
@@ -3622,6 +3624,7 @@ fn ground_cmd(args: &[String]) -> i32 {
     if let Some(a) = &g.airframe {
         print_ground_airframe(a);
     }
+    print_gear_dynamics(&g.dynamics);
     println!("\n  assumptions:");
     for a in &g.assumptions {
         println!("  - {a}");
@@ -3676,6 +3679,106 @@ fn print_ground_airframe(a: &alder_core::ground_airframe::AirframeLoads) {
     );
     for t in &a.assumptions {
         println!("  - {t}");
+    }
+}
+
+/// The gear dynamic results of `alder ground`; sections without data print nothing (the warnings say
+/// what was not computed).
+fn print_gear_dynamics(d: &alder_core::gear_dyn::DynamicsResults) {
+    if let Some(s) = &d.speeds {
+        println!(
+            "\n  landing contact speeds, true airspeed: level {:.2} m/s",
+            s.level_ms
+        );
+        if let (Some(vl2), Some(td)) = (s.vl2_ms, s.tail_down_ms) {
+            println!(
+                "  25.479(a): VL1 {:.2} m/s, VL2 {vl2:.2} m/s, tail-down {td:.2} m/s, downwind added {:.2} m/s",
+                s.vl1_ms, s.tailwind_added_ms
+            );
+        }
+    }
+    if !d.spin_up.is_empty() {
+        println!(
+            "\n  wheel spin-up (23 App. D), loads per leg\n  {:<52} {:<12} {:>9} {:>9} {:>11} {:>11} {:>11} {:>9}",
+            "case", "leg", "V_H m/s", "t s", "vertical N", "App. D N", "design N", "friction"
+        );
+        for r in &d.spin_up {
+            let case = if r.condition == "full load" {
+                r.case.clone()
+            } else {
+                format!("{}, {}", r.case, r.condition)
+            };
+            println!(
+                "  {case:<52} {:<12} {:>9.2} {:>9.4} {:>11.0} {:>11.0} {:>11.0} {:>9}",
+                r.leg,
+                r.contact_speed_ms,
+                r.time_s,
+                r.vertical_spin_up_n,
+                r.drag_appendix_d_n,
+                r.drag_design_n,
+                if r.capped { "limit" } else { "-" }
+            );
+        }
+    }
+    if !d.roll.is_empty() {
+        println!(
+            "\n  rough-ground roll, 25.491 (ALDER quarter-car estimate), worst speed per leg\n  {:<12} {:<24} {:>9} {:>11} {:>11} {:>10}",
+            "leg", "condition", "speed m/s", "static N", "peak N", "stroke m"
+        );
+        for r in &d.roll {
+            println!(
+                "  {:<12} {:<24} {:>9.2} {:>11.0} {:>11.0} {:>10.3}{}{}",
+                r.leg,
+                r.condition,
+                r.speed_ms,
+                r.static_n,
+                r.peak_n,
+                r.peak_stroke_m,
+                if r.over_stroke {
+                    " past the stroke"
+                } else {
+                    ""
+                },
+                if r.liftoff {
+                    " wheel leaves the ground"
+                } else {
+                    ""
+                }
+            );
+        }
+    }
+    if !d.wheel_loads.is_empty() {
+        println!(
+            "\n  wheel loads, 25.511(b), tires inflated: heaviest wheel of each leg over all cases (all cases in --json)\n  {:<12} {:<52} {:>11} {:>11} {:>11}",
+            "leg", "case", "unit N", "heavy N", "light N"
+        );
+        let mut legs: Vec<&str> = d.wheel_loads.iter().map(|w| w.leg.as_str()).collect();
+        legs.dedup();
+        for leg in legs {
+            if let Some(w) = d
+                .wheel_loads
+                .iter()
+                .filter(|w| w.leg == leg)
+                .max_by(|a, b| a.heavy_wheel_n.total_cmp(&b.heavy_wheel_n))
+            {
+                println!(
+                    "  {:<12} {:<52} {:>11.0} {:>11.0} {:>11.0}",
+                    w.leg, w.case, w.unit_vertical_n, w.heavy_wheel_n, w.light_wheel_n
+                );
+            }
+        }
+    }
+    if !d.overhung.is_empty() {
+        println!(
+            "\n  overhung masses in the level landing (ALDER single-mode estimate)\n  {:<16} {:<13} {:>8} {:>8} {:>8} {:>12}",
+            "mass", "clause", "ground", "DAF", "n total", "vertical N"
+        );
+        for o in &d.overhung {
+            println!(
+                "  {:<16} {:<13} {:>8.3} {:>8.3} {:>8.3} {:>12.0}",
+                o.name, o.clause, o.ground_factor, o.amplification, o.load_factor, o.vertical_n
+            );
+        }
     }
 }
 
@@ -3909,6 +4012,256 @@ fn tail_cmd(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+fn appendix_a_cmd(args: &[String]) -> i32 {
+    let mut rest = args.to_vec();
+    let mut cylinders = None;
+    if let Some(i) = rest.iter().position(|a| a == "--cylinders") {
+        cylinders = Some(
+            rest.get(i + 1)
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or_else(|| usage_error("--cylinders needs a whole number")),
+        );
+        rest.drain(i..i + 2);
+    }
+    let (contract, json_out) = match contract_and_json("appendix-a", &rest) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let r = match alder_core::appendix_a::compute(&contract, cylinders) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!(
+        "Appendix A to Part 23, simplified design load criteria (limit; ultimate = limit x 1.5)"
+    );
+    println!(
+        "Table 1: n1 = {:.2}, n2 = {:.2}, flaps down {:.2} and {:.2}; CNA {:+.2} / {:+.2}",
+        r.n1, r.n2, r.n_flap[0], r.n_flap[1], r.cna[0], r.cna[1]
+    );
+    println!("\nMinimum design speeds (Figure A3) and gust factors (Figures A1, A2, DIGITISED)");
+    let f = |x: Option<f64>| x.map_or("not computed".to_string(), |v| format!("{v:.2}"));
+    for w in &r.weights {
+        let m = w.min_speeds;
+        println!(
+            "  {} ({:.0} kg, n1 W/S {:.1} lb/ft2, K {:.2}): VA {:.1}, VC {:.1}, VD {:.1}, VF {:.1} m/s EAS; n3 = {}, n4 = {}",
+            w.name,
+            w.mass_kg,
+            w.n1_ws_psf,
+            w.k,
+            m.va_ms,
+            m.vc_ms,
+            m.vd_ms,
+            m.vf_ms,
+            f(w.n3),
+            f(w.n4)
+        );
+    }
+    println!("\nFlight conditions at design weight (Figure A4; wing load normal to the wind)");
+    println!("  condition        V m/s     n   wing load N   chordwise N  clause");
+    for k in &r.conditions {
+        println!(
+            "  {:<14} {:>7.1} {:>5.2} {:>13.0} {:>13}  [{}]",
+            k.label,
+            k.v_eas_ms,
+            k.n,
+            k.wing_airload_n,
+            k.chordwise_n.map_or("-".to_string(), |v| format!("{v:.0}")),
+            k.clause
+        );
+    }
+    let u = &r.unsymmetrical;
+    println!(
+        "\nUnsymmetrical wing (A23.9(c)(2)): {:.0} N on one side, {:.0} N on the other ({:.0} percent), rolling moment about {:.0} N m",
+        u.loaded_side_n,
+        u.other_side_n,
+        100.0 * u.other_fraction,
+        u.rolling_moment_nm
+    );
+    if let Some(a) = &r.aileron {
+        println!(
+            "Aileron torsion (A23.9(c)(3), (4)): {:.0} N per side; deflections at VA {:.1} deg total, at VC {:.1}, at VD {:.1}; K = {:.3}, critical {} {:.1} m/s, delta {:.1} deg; torsion about the aerodynamic centre per semi-wing: up-aileron side {:.0} N m, down-aileron side {:.0} N m",
+            a.per_side_n,
+            a.delta_p_deg,
+            a.delta_a_deg,
+            a.delta_b_deg,
+            a.k,
+            a.critical_speed,
+            a.v_eas_ms,
+            a.delta_deg,
+            a.torsion_up_side_nm,
+            a.torsion_down_side_nm
+        );
+    }
+    println!(
+        "\nTail surface loads (A23.11(c)(1), Figure A5; speed factor {:.3})",
+        r.speed_factor
+    );
+    for t in &r.tail {
+        let un = t.unsymmetrical_n.map_or(String::new(), |[a, b]| {
+            format!(", unsymmetrical {a:.0} N one side and {b:.0} N the other")
+        });
+        println!(
+            "  {:<12} w = {:>6.0} Pa, load {:>7.0} N ({}){un}",
+            t.surface,
+            t.w_pa,
+            t.load_n,
+            if t.vertical {
+                "right or left"
+            } else {
+                "up or down"
+            }
+        );
+    }
+    for k in &r.chordwise {
+        println!(
+            "  {:<12} Figure A7, d' = {:.2}, E = {:.2}: P1 = {:.0} Pa, P2 = {:.0} Pa",
+            k.surface, k.d, k.e, k.p1_pa, k.p2_pa
+        );
+    }
+    for k in &r.leading_edge {
+        println!(
+            "  {:<12} leading 10 percent +50 percent: {:.0} Pa at the leading edge, {:.0} Pa at 10 percent chord, pressures aft x {:.3}",
+            k.surface, k.p_le_pa, k.p_10_pa, k.aft_factor
+        );
+    }
+    if let Some(v) = r.aft_attachment_side_n {
+        println!("Aft fuselage-to-wing attachment (A23.9(c)(1)): vertical surface load {v:.0} N");
+    }
+    for e in &r.engines {
+        println!(
+            "Engine mount '{}' (A23.9(d)(2), (3)): {:.0} N vertical with torque {}; side load {:.0} N (factor {})",
+            e.engine,
+            e.vertical_n,
+            e.torque_nm
+                .map_or("not computed".to_string(), |t| format!("{t:.0} N m")),
+            e.side_n,
+            e.side_factor
+        );
+    }
+    println!("\nAssumptions:");
+    for a in &r.assumptions {
+        println!("  - {a}");
+    }
+    println!("\nNot computed here:");
+    for n in &r.not_computed {
+        println!("  - {n}");
+    }
+    let code = write_json(json_out, || alder_core::appendix_a::to_json(&r));
+    if errors > 0 {
+        1
+    } else {
+        code
+    }
+}
+
+fn special_cmd(args: &[String]) -> i32 {
+    let (contract, json_out) = match contract_and_json("special", args) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let vn = if contract.forward_surface.is_some() {
+        match alder_core::vn::compute(&contract) {
+            Ok(v) => Some(v),
+            Err(issues) => {
+                print_issues(&issues);
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
+    let r = match alder_core::special::compute(&contract, vn.as_ref()) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let errors = print_issues(&r.issues);
+    println!("Special configurations, 14 CFR Part 23 (limit; ultimate = limit x 1.5)");
+    if let Some(f) = &r.forward {
+        println!(
+            "\nForward surface '{}' with aft wing '{}': largest up {:.0} N, down {:.0} N (mean-chord station {:.2} m)",
+            f.surface, f.aft_surface, f.max_up_n, f.max_down_n, f.y_mean_m
+        );
+        println!("  condition / case                                  V m/s      n  forward N      aft N  qdot rad/s2  clause");
+        let row = |p: &alder_core::special::SurfacePair| {
+            println!(
+                "  {:<48} {:>6.1} {:>6.2} {:>10.0} {:>10.0} {:>12.2}  [{}]",
+                format!("{} / {}", p.condition, p.case),
+                p.v_eas_ms,
+                p.n,
+                p.forward_n,
+                p.aft_n,
+                p.pitch_accel,
+                p.clause
+            )
+        };
+        f.balance.iter().for_each(row);
+        f.gusts.iter().for_each(|g| row(&g.pair));
+        f.manoeuvres.iter().for_each(row);
+        for g in f.gusts.iter().filter(|g| g.pair.n > 1.0) {
+            println!(
+                "  {} / {}: rational n {:.2}, 23.341(c) n {:.2}, {:.0} ft; forward surface alone {:.2} rad/s2",
+                g.pair.condition,
+                g.pair.case,
+                g.n_rational,
+                g.n_formula_c,
+                alder_core::units::m_to_ft(g.altitude_m),
+                g.pitch_accel_forward_alone
+            );
+        }
+        for u in &f.unsymmetrical {
+            println!(
+                "  {} / unsymmetrical at {} (23.302(a), 23.349(a)): {:.0} N on one half, {:.0} N on the other",
+                u.condition, u.point, u.loaded_side_n, u.other_side_n
+            );
+        }
+    }
+    if !r.flick.is_empty() {
+        println!("\nFlick manoeuvre loads (23.347(b))");
+        for k in &r.flick {
+            println!(
+                "  {}: n {:.2} at {:.1} m/s; wing {:.0} N, tail {:.0} N, rolling moment {:.0} N m, roll acceleration {:.2} rad/s2, unbalanced force {:.0} N ({})",
+                k.name,
+                k.n,
+                k.v_eas_ms,
+                k.wing_total_n,
+                k.htail_total_n,
+                k.rolling_moment_nm,
+                k.roll_accel,
+                k.unbalanced_force_n,
+                k.source
+            );
+        }
+    }
+    if r.forward.is_none() && r.flick.is_empty() {
+        println!("Nothing computed.");
+    }
+    if !r.assumptions.is_empty() {
+        println!("\nAssumptions:");
+        for a in &r.assumptions {
+            println!("  - {a}");
+        }
+    }
+    if !r.not_computed.is_empty() {
+        println!("\nNot computed:");
+        for n in &r.not_computed {
+            println!("  - {n}");
+        }
+    }
+    let code = write_json(json_out, || alder_core::special::to_json(&r));
+    if errors > 0 {
+        1
+    } else {
+        code
     }
 }
 
@@ -4991,6 +5344,8 @@ fn main() {
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
         Some("mil-multivariate") => std::process::exit(mil_multivariate::run(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
+        Some("appendix-a") => std::process::exit(appendix_a_cmd(&args[1..])),
+        Some("special") => std::process::exit(special_cmd(&args[1..])),
         Some("controls") => std::process::exit(controls_cmd(&args[1..])),
         Some("fuselage") => std::process::exit(fuselage_cmd(&args[1..])),
         Some("residual") => std::process::exit(residual_cmd(&args[1..])),
