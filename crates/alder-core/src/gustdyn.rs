@@ -205,6 +205,12 @@ impl Model {
     fn nx(&self) -> usize {
         self.nx
     }
+    /// Start the gust `tau` seconds later at every surface, to put two models on one clock.
+    pub(crate) fn delay_gust(&mut self, tau: f64) {
+        for d in &mut self.delays {
+            *d += tau;
+        }
+    }
     /// Set the delay of gust input `m` (tests only).
     #[cfg(test)]
     pub(crate) fn set_delay_for_test(&mut self, m: usize, tau: f64) {
@@ -799,11 +805,28 @@ pub fn build(inp: &DynInputs) -> Model {
             scale: 1.0 / G0,
         },
     }];
-    // Gust penetration along the span: with a swept wing the strips are split into a few groups, each meeting
-    // the gust after the most forward strip has met it.
-    let pen = match (&inp.strip_x_m, inp.unsteady) {
-        (Some(x), true) if x.len() == STRIPS => {
-            let xmin = x.iter().cloned().fold(f64::INFINITY, f64::min);
+    // Gust penetration: the Kuessner function covers the passage of the gust across each chord and starts when
+    // the leading edge meets the gust, so arrival times are those of the strips' leading edges.
+    let leading_edge = |quarter_chord: &[f64]| -> Vec<f64> {
+        quarter_chord
+            .iter()
+            .zip(&chord)
+            .map(|(x, c)| x - 0.25 * c)
+            .collect()
+    };
+    let wing_le: Option<Vec<f64>> = inp
+        .strip_x_m
+        .as_deref()
+        .or(inp.pitch.as_ref().map(|pt| pt.wing_arm_m.as_slice()))
+        .filter(|x| x.len() == STRIPS)
+        .map(leading_edge);
+    let first_le = wing_le
+        .as_ref()
+        .map(|x| x.iter().cloned().fold(f64::INFINITY, f64::min));
+    // With a swept wing the strips are split into a few groups, each meeting the gust after the most forward
+    // strip has met it, and each with the lag rates of its own chord.
+    let pen = match (&wing_le, first_le, inp.strip_x_m.is_some() && inp.unsteady) {
+        (Some(x), Some(xmin), true) => {
             let xmax = x.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
             ((xmax - xmin) / inp.v_tas_ms > PENETRATION_MIN_SPREAD_S).then_some((x.clone(), xmin))
         }
@@ -914,13 +937,11 @@ pub fn build(inp: &DynInputs) -> Model {
                 }
             })
             .collect();
-        // the tail meets the gust after it has passed the wing's aerodynamic centre
+        // the gust reaches the tail leading edge after the wing's most forward leading edge (the reference of the
+        // wing groups)
         let tail_arm = arm.iter().sum::<f64>() / n as f64;
-        let delay = match &pen {
-            // measured from the most forward wing strip, the same reference as the wing groups
-            Some((_, xmin)) => (tail_arm - xmin).max(0.0) / inp.v_tas_ms,
-            None => (tail_arm - pt.wing_ac_arm_m).max(0.0) / inp.v_tas_ms,
-        };
+        let tail_le = tail_arm - 0.25 * tchord.iter().sum::<f64>() / n as f64;
+        let delay = (tail_le - first_le.unwrap_or(pt.wing_ac_arm_m)).max(0.0) / inp.v_tas_ms;
         // the wing's own wash from its motion at its aerodynamic centre: -z' + ac theta' + V theta
         let extra_wash = (lagged && delay > 0.0).then(|| {
             let mut src_q = vec![0.0; nc];
@@ -1712,6 +1733,52 @@ mod tests {
             respond(&md, uds, v, h).max[1],
         );
         assert!(sb < sa && sb > 0.5 * sa, "{sb} vs {sa}");
+    }
+
+    #[test]
+    fn gust_arrival_is_measured_at_the_leading_edges() {
+        // straight quarter-chord line on a tapered wing: the tip leading edge is aft of the root one
+        let mut inp = unsteady(base(Vec::new(), true));
+        inp.planform.taper = 0.25;
+        inp.strip_x_m = Some(vec![10.0; STRIPS]);
+        let v = inp.v_tas_ms;
+        let chord: Vec<f64> = inp
+            .planform
+            .eta()
+            .iter()
+            .map(|&e| inp.planform.chord(e))
+            .collect();
+        let le: Vec<f64> = chord.iter().map(|c| 10.0 - 0.25 * c).collect();
+        let spread = (le[STRIPS - 1] - le[0]) / v;
+        assert!(spread > PENETRATION_MIN_SPREAD_S, "{spread}");
+        let m = build(&inp);
+        assert_eq!(m.delays.len(), PENETRATION_GROUPS + 1);
+        let per = STRIPS / PENETRATION_GROUPS;
+        let last: f64 = le[STRIPS - per..].iter().sum::<f64>() / per as f64;
+        assert!((m.max_delay() - (last - le[0]) / v).abs() < 1e-12);
+    }
+
+    #[test]
+    fn tail_delay_runs_from_the_wing_leading_edge_to_the_tail_leading_edge() {
+        let inp = pitch_inputs(12.0, false);
+        let pt = inp.pitch.clone().unwrap();
+        let v = inp.v_tas_ms;
+        let wing_le = pt
+            .wing_arm_m
+            .iter()
+            .zip(inp.planform.eta())
+            .map(|(x, e)| x - 0.25 * inp.planform.chord(e))
+            .fold(f64::INFINITY, f64::min);
+        let n = TAIL_STRIPS as f64;
+        let tail_le = (0..TAIL_STRIPS)
+            .map(|k| {
+                let e = (k as f64 + 0.5) / n;
+                pt.tail_root_le_arm_m + e * 0.5 * pt.tail.span_m * pt.tail_sweep_le_rad.tan()
+            })
+            .sum::<f64>()
+            / n;
+        let m = build(&inp);
+        assert!((m.max_delay() - (tail_le - wing_le) / v).abs() < 1e-12);
     }
 
     #[test]
