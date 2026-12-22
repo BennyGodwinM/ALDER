@@ -1,3 +1,5 @@
 examples/** text eol=lf
 # Golden contract files are compared byte for byte, so they keep LF on every platform.
 contracts/** text eol=lf
+# WebAssembly modules are binary: their bytes are part of the plugin content hash.
+*.wasm binary
