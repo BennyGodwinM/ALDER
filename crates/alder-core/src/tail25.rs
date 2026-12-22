@@ -7,8 +7,10 @@
 //!   symmetry and 80 % on the other. ALDER takes the largest upward and the largest downward tail load of each
 //!   loading condition.
 //!
-//! Not modelled: the dynamic pitch-control manoeuvres of 25.331(c) (they need a time history with the elevator
-//! and tail effectiveness data), the dynamic gust of 25.341 (the gust points B, C and D come from the preliminary
+//! * 25.331(c): pitch manoeuvre time histories from [`crate::pitch`] (needs `[pitch_control]`); the largest up
+//!   and down tail loads of (c)(1) and (c)(2) of each loading condition join the cases, so 25.427(b) sees them.
+//!
+//! Not modelled: the dynamic gust of 25.341 (the gust points B, C and D come from the preliminary
 //! rigid quasi-static estimate, flagged in the wing loads), 25.427(c) dihedral over 10 degrees, 25.427(a)
 //! slipstream and interference effects. The vertical-tail lateral gust is the
 //! Part 23 formula `L = Kgt Ude V a S / 498` with Ude = Uref (VC) and Uref/2 (VD) of 25.341(a)(5): a preliminary rigid
@@ -24,9 +26,10 @@
 
 use crate::contract::{Contract, Issue, Severity, SurfaceKind};
 use crate::tail::{TailCase, TailLoads};
+use crate::vn::VnResult;
 use crate::wing::WingLoads;
 
-pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
+pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
     let Some(ht) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail) else {
         return Err(vec![Issue {
             severity: Severity::Error,
@@ -51,8 +54,31 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> 
             side_opposite_n: 0.0,
         });
     }
-    let mut conds: Vec<&str> = cases.iter().map(|k| k.condition.as_str()).collect();
-    conds.dedup();
+    let mut pitch_issues = Vec::new();
+    let mut pitch_notes = Vec::new();
+    if let Some(p) = crate::pitch::for_tail(c, vn, wing, &mut pitch_issues, &mut pitch_notes) {
+        for (m, s, tag) in crate::pitch::governing(&p) {
+            cases.push(TailCase {
+                label: format!("{} / {}", m.condition, crate::pitch::case_label(m, &s, tag)),
+                surface: ht.name.clone(),
+                condition: m.condition.clone(),
+                clause: m.clause.clone(),
+                v_eas_ms: m.v_eas_ms,
+                n: s.n,
+                balancing_n: s.balancing_n,
+                increment_n: s.inertial_n,
+                total_n: s.tail_load_n,
+                side_loaded_n: 0.0,
+                side_opposite_n: 0.0,
+            });
+        }
+    }
+    let mut conds: Vec<&str> = Vec::new();
+    for k in &cases {
+        if !conds.contains(&k.condition.as_str()) {
+            conds.push(&k.condition);
+        }
+    }
     let mut unsym = Vec::new();
     for cond in conds {
         let in_cond: Vec<&TailCase> = cases.iter().filter(|k| k.condition == cond).collect();
@@ -80,8 +106,10 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> 
     let mut issues = vec![Issue {
         severity: Severity::Warning,
         path: "tail".into(),
-        message: "25.331(c) pitch manoeuvres, the dynamic gust of 25.341, 25.427(a) and (c) are not modelled".into(),
-        action: "Treat the gust-case tail loads as preliminary; use a dynamic analysis for compliance.".into(),
+        message: "the dynamic gust of 25.341 and 25.427(a) and (c) are not modelled".into(),
+        action:
+            "Treat the gust-case tail loads as preliminary; use a dynamic analysis for compliance."
+                .into(),
     }];
     if let Some(vt) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) {
         let conds = crate::loading::conditions(c);
@@ -100,7 +128,8 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> 
             &mut issues,
         );
     }
-    let mut extra: Vec<String> = Vec::new();
+    issues.extend(pitch_issues);
+    let mut extra: Vec<String> = pitch_notes;
     if let Some(vt) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) {
         match &c.rudder {
             Some(r) => yaw_manoeuvre(c, vt, r, &mut cases, &mut issues, &mut extra),
@@ -112,59 +141,14 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> 
             }),
         }
     }
-    // 25.445(b): outboard fins above and below the horizontal surface. The critical vertical-surface loading per unit
-    // area (here: the largest lateral load of the vertical-tail cases of the condition divided by the fin area) acts
-    // 100 % on the fins on one side of the horizontal surface and 80 % on the fins on the other.
-    if let Some(ht) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail) {
-        let (a_up, a_dn) = (
-            ht.fin_above_m2.unwrap_or(0.0),
-            ht.fin_below_m2.unwrap_or(0.0),
-        );
-        if let (true, Some(vt)) = (
-            a_up + a_dn > 0.0,
-            c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail),
-        ) {
-            let lateral: Vec<TailCase> = cases
-                .iter()
-                .filter(|k| k.surface == vt.name)
-                .cloned()
-                .collect();
-            for cond in crate::loading::conditions(c) {
-                let Some(k) = lateral
-                    .iter()
-                    .filter(|k| k.condition == cond.name)
-                    .max_by(|a, b| a.total_n.abs().partial_cmp(&b.total_n.abs()).unwrap())
-                else {
-                    continue;
-                };
-                let p = k.total_n.abs() / vt.area_m2;
-                for (tag, full, part) in [
-                    ("above 100 %, below 80 %", a_up, a_dn),
-                    ("below 100 %, above 80 %", a_dn, a_up),
-                ] {
-                    let total = p * (full + 0.8 * part);
-                    cases.push(TailCase {
-                        label: format!("{} / outboard fins {tag}", cond.name),
-                        surface: ht.name.clone(),
-                        condition: cond.name.clone(),
-                        clause: "25.445(b)".into(),
-                        v_eas_ms: k.v_eas_ms,
-                        n: 1.0,
-                        balancing_n: 0.0,
-                        increment_n: total,
-                        total_n: total,
-                        side_loaded_n: 0.0,
-                        side_opposite_n: 0.0,
-                    });
-                }
-            }
-            extra.push("25.445(b): the loading per unit area of the vertical surface is taken from the largest lateral load of the vertical-tail cases in each condition (ALDER's reading of the 'critical vertical surface loading'); the total lateral force on the outboard fins is given, 100 % on one side of the horizontal surface and 80 % on the other. 25.445(a), the aerodynamic interference, is not modelled.".into());
-        } else if a_up + a_dn > 0.0 {
+    crate::yaw::outboard_fins(c, "25.445(b)", &mut cases, &mut issues, &mut extra);
+    if let Some(r) = &c.rudder {
+        if r.powered != Some(false) {
             issues.push(Issue {
                 severity: Severity::Warning,
-                path: "surfaces".into(),
-                message: "outboard fins given on the horizontal tail but there is no vertical tail to take the loading from; 25.445(b) skipped".into(),
-                action: "Add the vertical tail ([[surfaces]] kind = \"vtail\").".into(),
+                path: "rudder.powered".into(),
+                message: "25.353 rudder reversal loads are ultimate and are not in these limit cases".into(),
+                action: "Run `alder yaw <contract>` (needs rudder.powered = true and the damping ratio).".into(),
             });
         }
     }

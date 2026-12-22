@@ -47,6 +47,14 @@
             "null"
           ]
         },
+        "cm_ac_flaps": {
+          "description": "Wing-body pitching-moment coefficient about the wing aerodynamic centre with the flaps fully extended\n(negative = nose down), for the flaps-extended balancing and gust tail loads (23.421(b), 23.425(a)(2)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "cm_alpha_per_rad": {
           "format": "double",
           "type": [
@@ -366,6 +374,123 @@
       ],
       "type": "object"
     },
+    "BoxJoint": {
+      "additionalProperties": false,
+      "description": "One fastened joint (riveted or bolted, loaded in shear). Fasteners are taken to share the load\nequally, with no friction and no eccentricity (NASA TM X-73305, section B1.1.1).",
+      "properties": {
+        "allowable_source": {
+          "description": "Where the fastener and bearing allowables come from.",
+          "type": "string"
+        },
+        "bearing_ultimate_pa": {
+          "description": "Ultimate bearing allowable of the sheet for this edge distance, Pa.",
+          "format": "double",
+          "type": "number"
+        },
+        "bearing_yield_pa": {
+          "description": "Bearing yield allowable, Pa, checked at limit load. Optional.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "edge_distance_m": {
+          "description": "Distance from the fastener centre to the sheet edge, m.",
+          "format": "double",
+          "type": "number"
+        },
+        "element": {
+          "$ref": "#/$defs/JointElement"
+        },
+        "fastener_diameter_m": {
+          "description": "Nominal fastener (shank) diameter, m.",
+          "format": "double",
+          "type": "number"
+        },
+        "fastener_shear_n": {
+          "description": "Allowable single-shear load of one fastener at ultimate, N.",
+          "format": "double",
+          "type": "number"
+        },
+        "fasteners": {
+          "description": "Cap splice only: number of fasteners on one side of the splice that share the cap load.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fitting_factor": {
+          "description": "Fitting factor (14 CFR 23.625(a), 25.625(a)). Default 1.15. 1.0 is allowed for joints covered\nby comprehensive test data, such as continuous joints in metal plating (23.625(b), 25.625(b)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hole_diameter_m": {
+          "description": "Hole diameter, m, for the net section. Default: the fastener diameter.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/JointKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pitch_m": {
+          "description": "Fastener spacing along the joint line, m. Needed for skin and web joints.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rows": {
+          "description": "Number of fastener rows carrying the load (skin and web joints), or the number of fasteners\nside by side in one cross-section of a cap splice. Default 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shear_planes": {
+          "description": "Shear planes per fastener (1 = single shear, 2 = double shear). Default 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sheet_thickness_m": {
+          "description": "Thickness of the thinnest joined sheet, m. Default: the skin or web thickness. Needed for caps.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "element",
+        "kind",
+        "fastener_diameter_m",
+        "edge_distance_m",
+        "fastener_shear_n",
+        "bearing_ultimate_pa",
+        "allowable_source"
+      ],
+      "type": "object"
+    },
     "CabinPressure": {
       "additionalProperties": false,
       "description": "Cabin pressure data (23.365, 25.365, 23.571-23.573, 25.571).",
@@ -440,6 +565,34 @@
           "type": "string"
         }
       ]
+    },
+    "CgLimit": {
+      "additionalProperties": false,
+      "description": "One point of a forward or aft centre-of-gravity limit. Give exactly one of `x_m` (contract axes)\nand `pct_mac` (percent of the wing mean aerodynamic chord aft of its leading edge).",
+      "properties": {
+        "mass_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "pct_mac": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mass_kg"
+      ],
+      "type": "object"
     },
     "ControlKind": {
       "description": "What a movable surface does. It selects the ground-gust hinge-moment factor of 14 CFR 23.415 and\n25.415 and the average surface loading of Appendix A of Part 23.",
@@ -843,6 +996,49 @@
       },
       "type": "object"
     },
+    "Envelope": {
+      "additionalProperties": false,
+      "description": "Weight and centre-of-gravity envelope (14 CFR 23.23, 23.25, 25.23 to 25.27). The limits vary linearly\nwith mass between the points and are constant beyond the first and last one.",
+      "properties": {
+        "aft": {
+          "description": "Aft limit points, by increasing mass.",
+          "items": {
+            "$ref": "#/$defs/CgLimit"
+          },
+          "type": "array"
+        },
+        "cases": {
+          "description": "Whether ALDER adds loading conditions at the forward and aft limits to the load cases. Default true.",
+          "type": "boolean"
+        },
+        "forward": {
+          "description": "Forward limit points, by increasing mass.",
+          "items": {
+            "$ref": "#/$defs/CgLimit"
+          },
+          "type": "array"
+        },
+        "max_mass_kg": {
+          "description": "Maximum mass of the envelope (kg). Absent: `aircraft.mtow_kg`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_mass_kg": {
+          "description": "Minimum flying mass (kg).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "min_mass_kg",
+        "forward",
+        "aft"
+      ],
+      "type": "object"
+    },
     "ExternalPressure": {
       "additionalProperties": false,
       "description": "External skin pressure at one station, relative to ambient static pressure (negative is suction), Pa.",
@@ -925,6 +1121,34 @@
       "required": [
         "name",
         "probability_per_fh"
+      ],
+      "type": "object"
+    },
+    "Fill": {
+      "additionalProperties": false,
+      "description": "How much of one variable mass item a loading carries: `fraction` of the item's mass, or `mass_kg`.\nNeither means the whole item.",
+      "properties": {
+        "fraction": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "item": {
+          "description": "Name of the entry in `[[mass.items]]`.",
+          "type": "string"
+        },
+        "mass_kg": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "item"
       ],
       "type": "object"
     },
@@ -1023,6 +1247,94 @@
         "max_width_m",
         "max_height_m",
         "pressurised"
+      ],
+      "type": "object"
+    },
+    "FuselageBox": {
+      "additionalProperties": false,
+      "description": "Idealised stiffened fuselage shell, checked by `alder box` with the loads of the fuselage module:\na thin elliptical skin with evenly spaced stringers. Needs `[fuselage]`.",
+      "properties": {
+        "skin_material": {
+          "description": "`structure.materials` name of the skin.",
+          "type": "string"
+        },
+        "stations": {
+          "description": "Stations to check, nose to tail (`x_m` strictly increasing).",
+          "items": {
+            "$ref": "#/$defs/FuselageBoxStation"
+          },
+          "type": "array"
+        },
+        "stringer_material": {
+          "description": "`structure.materials` name of the stringers.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "skin_material",
+        "stringer_material",
+        "stations"
+      ],
+      "type": "object"
+    },
+    "FuselageBoxStation": {
+      "additionalProperties": false,
+      "description": "One checked fuselage station.",
+      "properties": {
+        "end_fixity": {
+          "description": "End fixity coefficient of the stringer column between frames. Default 1 (pin ended).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "frame_pitch_m": {
+          "description": "Frame spacing, m: skin panel length and stringer column length.",
+          "format": "double",
+          "type": "number"
+        },
+        "height_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "skin_thickness_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "stringer": {
+          "$ref": "#/$defs/Stiffener",
+          "description": "One stringer: corners, form, area and thickness, with `radius_of_gyration_m` for the column check."
+        },
+        "stringers": {
+          "description": "Number of evenly spaced stringers around the section.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width_m": {
+          "description": "Outer width and height of the section, m. Default: interpolated from `fuselage.stations`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x_m": {
+          "description": "Fuselage station, m (same x as the mass items).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_m",
+        "skin_thickness_m",
+        "stringers",
+        "stringer",
+        "frame_pitch_m"
       ],
       "type": "object"
     },
@@ -1335,6 +1647,72 @@
       ],
       "type": "object"
     },
+    "JointElement": {
+      "description": "Which part of the box a joint fastens.",
+      "enum": [
+        "upper_skin",
+        "lower_skin",
+        "front_web",
+        "rear_web",
+        "upper_cap",
+        "lower_cap"
+      ],
+      "type": "string"
+    },
+    "JointKind": {
+      "description": "Direction of a joint line, which sets the load it carries.",
+      "oneOf": [
+        {
+          "const": "attachment",
+          "description": "Spanwise fastener line (skin or web to spar cap): carries the shear flow.",
+          "type": "string"
+        },
+        {
+          "const": "splice",
+          "description": "Splice across the load path at this station: a skin splice carries the direct stress and the\nshear flow, a web splice the shear flow, a cap splice the axial cap load.",
+          "type": "string"
+        }
+      ]
+    },
+    "Lengthwise": {
+      "additionalProperties": false,
+      "description": "A mass spread along the fuselage between two stations, with a density that varies linearly so that\nits centre of gravity is the item's `position_m` x. The x must lie in the middle third of the range.",
+      "properties": {
+        "x_end_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "x_start_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_start_m",
+        "x_end_m"
+      ],
+      "type": "object"
+    },
+    "Loading": {
+      "additionalProperties": false,
+      "description": "A declared loading case (fuel, payload, stores). Items that are not `variable` are always present;\na variable item is present only if listed.",
+      "properties": {
+        "fill": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Fill"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "LoadingCondition": {
       "additionalProperties": false,
       "description": "A named loading condition: a total, a CG and inertias (or the items that make it).",
@@ -1440,9 +1818,30 @@
           },
           "type": "array"
         },
+        "derived_conditions": {
+          "description": "Whether the combinations built by switching variable groups off stay in the load cases when\nloadings or envelope limit cases exist. Default true.",
+          "type": "boolean"
+        },
+        "envelope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Envelope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "items": {
           "items": {
             "$ref": "#/$defs/MassItem"
+          },
+          "type": "array"
+        },
+        "loadings": {
+          "description": "Declared loading cases; each becomes a loading condition of the load cases.",
+          "items": {
+            "$ref": "#/$defs/Loading"
           },
           "type": "array"
         }
@@ -1470,6 +1869,15 @@
     "MassItem": {
       "additionalProperties": false,
       "properties": {
+        "burn_order": {
+          "description": "Order in which variable fuel items burn (lowest first; equal numbers burn together in\nproportion). Fuel without it burns last.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "group": {
           "$ref": "#/$defs/MassGroup"
         },
@@ -1485,6 +1893,17 @@
             "array",
             "null"
           ]
+        },
+        "lengthwise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lengthwise"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The item is spread along the fuselage (structure, systems, a cargo floor) instead of acting at a\npoint. `position_m` stays its centre of gravity and `y` must be 0."
         },
         "mass_kg": {
           "format": "double",
@@ -1675,7 +2094,7 @@
     },
     "PitchControl": {
       "additionalProperties": false,
-      "description": "Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of\nthe accelerated pitch manoeuvres (MIL-A-8861B(AS) 3.2.2). All values are the designer's (wind tunnel, CFD,\nflight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.\nSign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).",
+      "description": "Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of\nthe pitch manoeuvres of 14 CFR 23.423(a) and 25.331(c) and MIL-A-8861B(AS) 3.2.2. All values are the designer's (wind tunnel, CFD,\nflight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.\nSign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).",
       "properties": {
         "cl_alpha_per_rad": {
           "description": "Airplane lift-curve slope per radian. Absent: the Helmbold estimate of the wing.",
@@ -1708,10 +2127,50 @@
           "format": "double",
           "type": "number"
         },
+        "deflection_va_deg": {
+          "description": "Deflection the limit pilot effort reaches at VA (23.397(b), 25.397(b)), degrees; at most the stop.\nApplied to both directions of the civil cases. Absent: the stops.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deflection_vc_deg": {
+          "description": "As `deflection_va_deg`, at VC.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deflection_vd_deg": {
+          "description": "As `deflection_va_deg`, at VD.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "max_deflection_deg": {
-          "description": "Elevator or stabilator travel to the stop, degrees (positive magnitude, same up and down).",
+          "description": "Elevator or stabilator travel to the stop, degrees (positive magnitude). The nose-up travel; also the\nnose-down travel unless `max_deflection_nose_down_deg` is given (the MIL cases use this value both ways).",
           "format": "double",
           "type": "number"
+        },
+        "max_deflection_nose_down_deg": {
+          "description": "Nose-down travel to the stop when it differs, degrees (positive magnitude). Civil cases only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_rate_deg_s": {
+          "description": "Fastest rate the pilot can move the surface through the control system, degrees per second\n(25.331(a)(1)), used for the sudden movements of 23.423(a) and 25.331(c)(1). Absent: instantaneous.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2024,7 +2483,7 @@
     },
     "Rudder": {
       "additionalProperties": false,
-      "description": "Rudder and vertical-tail data for the yaw manoeuvre of 14 CFR 25.351. Every value is the\ndesigner's: ALDER does not estimate the control system.",
+      "description": "Rudder and vertical-tail data for the yaw manoeuvres of 14 CFR 23.441, 25.351 and 25.353. Every value is the\ndesigner's: ALDER does not estimate the control system.",
       "properties": {
         "cl_alpha_per_rad": {
           "description": "Vertical-tail lift-curve slope per radian; when absent the Helmbold estimate is used.",
@@ -2039,8 +2498,16 @@
           "format": "double",
           "type": "number"
         },
+        "deflection_200lb_va_deg": {
+          "description": "Deflection reached with 200 lb at VA and VMC (25.353); at most the stop. Absent: the stop.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "deflection_va_deg": {
-          "description": "Deflection reached with the limit pilot force of 300 lb at VA (25.351(a)(2)); at most the stop.",
+          "description": "Deflection reached with the limit pilot force at VA: 300 lb for far25 (25.351(a)(2)), 200 lb for far23\n(23.441(a)(1), (b)(1)); at most the stop.",
           "format": "double",
           "type": [
             "number",
@@ -2048,7 +2515,15 @@
           ]
         },
         "deflection_vc_deg": {
-          "description": "Deflection reached with the limit pilot force of 200 lb at VC (and VD); at most the stop.",
+          "description": "Deflection reached with the limit pilot force at VC (and VD): 200 lb for far25, 133 lb for far23\ncommuter airplanes (23.441(b)(1)); at most the stop.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_attainable_yaw_deg": {
+          "description": "23.441(c): largest yaw angle that cannot be exceeded in steady slips, uncoordinated rolls from steep\nbanks or an engine failure with delayed action, when you have justified one below the 15 degrees of\n23.441(a)(3).",
           "format": "double",
           "type": [
             "number",
@@ -2059,6 +2534,13 @@
           "description": "Rudder deflection at the control stops (degrees, positive magnitude).",
           "format": "double",
           "type": "number"
+        },
+        "powered": {
+          "description": "The rudder surface is powered: 25.353 then applies. Absent: not stated, and 25.353 is not computed.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "sideslip_per_deflection": {
           "description": "Static equilibrium sideslip angle per unit rudder deflection (rad/rad) with the rudder held,\nfrom the yaw moment balance (from wind-tunnel or CFD data, or the designer's estimate).",
@@ -2347,6 +2829,14 @@
             "null"
           ]
         },
+        "vmc_eas_ms": {
+          "description": "Minimum control speed VMC, for the rudder reversals of 25.353.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "vs0_eas_ms": {
           "format": "double",
           "type": [
@@ -2384,6 +2874,14 @@
         },
         "form": {
           "$ref": "#/$defs/StiffenerForm"
+        },
+        "radius_of_gyration_m": {
+          "description": "Radius of gyration of the stringer (alone, or with the effective skin you choose to count)\nabout its centroidal axis parallel to the skin, m. Switches on the column buckling check.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "thickness_m": {
           "description": "Thickness of the stringer material, m (constant thickness assumed).",
@@ -2650,6 +3148,53 @@
       ],
       "type": "string"
     },
+    "TailBox": {
+      "additionalProperties": false,
+      "description": "Idealised two-spar box of a horizontal or vertical tail, checked by `alder box` like the wing box\nwith the loads of `alder tail`. The sections run from the root (`eta` = 0) to the tip.",
+      "properties": {
+        "cap_material": {
+          "description": "`structure.materials` name of the spar caps and stringers.",
+          "type": "string"
+        },
+        "cp_chord_fracs": {
+          "description": "Chordwise positions of the tail force to try, fractions of the local chord. Default 0.25 and 0.5.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/WingBoxSection"
+          },
+          "type": "array"
+        },
+        "skin_material": {
+          "description": "`structure.materials` name of the skins.",
+          "type": "string"
+        },
+        "surface": {
+          "description": "Name of the htail or vtail surface.",
+          "type": "string"
+        },
+        "web_material": {
+          "description": "`structure.materials` name of the spar webs.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "cap_material",
+        "skin_material",
+        "web_material",
+        "sections"
+      ],
+      "type": "object"
+    },
     "TailBumper": {
       "additionalProperties": false,
       "properties": {
@@ -2887,6 +3432,14 @@
           "format": "double",
           "type": "number"
         },
+        "end_fixity": {
+          "description": "End fixity coefficient `c` of the stringer columns between ribs: the effective column length is\n`rib_pitch_m / sqrt(c)`. 1 = pin ended (default), 4 = both ends fully fixed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "eta": {
           "description": "Span fraction of the semi-span, 0 at the root to 1 at the tip. Strictly increasing along the list.",
           "format": "double",
@@ -2895,6 +3448,13 @@
         "front_web_thickness_m": {
           "format": "double",
           "type": "number"
+        },
+        "joints": {
+          "description": "Fastened joints of this section, checked for fastener shear, bearing, shear-out and net section.",
+          "items": {
+            "$ref": "#/$defs/BoxJoint"
+          },
+          "type": "array"
         },
         "lower_cap_area_m2": {
           "description": "Total lower cap area, m2.",
@@ -3099,6 +3659,17 @@
         }
       ]
     },
+    "fuselage_box": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FuselageBox"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Stiffened fuselage shell for the preliminary margin check."
+    },
     "gear": {
       "anyOf": [
         {
@@ -3216,6 +3787,13 @@
       },
       "type": "array"
     },
+    "tail_boxes": {
+      "description": "Tail boxes for the preliminary margin check.",
+      "items": {
+        "$ref": "#/$defs/TailBox"
+      },
+      "type": "array"
+    },
     "water": {
       "anyOf": [
         {
@@ -3247,5 +3825,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.28"
+  "x-schema-version": "0.30"
 }

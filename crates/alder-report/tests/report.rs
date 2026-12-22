@@ -30,14 +30,16 @@ fn pending(r: &Report) -> usize {
 fn twelve_numbered_sections_and_three_appendices() {
     let r = report(false);
     let c = r.contents();
-    assert_eq!(c.len(), 17);
+    assert_eq!(c.len(), 19);
     assert!(c[0].starts_with("1 Introduction"));
     assert!(c[1].starts_with("2 Governing equations"));
     assert!(c[2].starts_with("3 Assumptions and limitations"));
     assert!(c[9].starts_with("10 Wing box margins"));
     assert!(c[10].starts_with("11 Dynamic gust response"));
-    assert!(c[13].starts_with("14 Open items"));
-    assert!(c[14].starts_with("Appendix A"));
+    assert!(c[11].starts_with("12 Other load analyses"));
+    assert!(c[12].starts_with("13 Military specification"));
+    assert!(c[15].starts_with("16 Open items"));
+    assert!(c[16].starts_with("Appendix A"));
 }
 
 #[test]
@@ -94,7 +96,7 @@ fn method_assumptions_and_limitations_are_carried_into_the_report() {
     let md = markdown(&report(true));
     assert!(md.contains("M-stat.A1."));
     assert!(md.contains("M-stat.L2."));
-    assert!(md.contains("L3. No fatigue"));
+    assert!(md.contains("L3. No damage-tolerance"));
 }
 
 #[test]
@@ -433,20 +435,29 @@ fn wing_box_equations_carry_their_true_verification_status() {
             .unwrap_or_else(|| panic!("{id}"))
     };
     // verified against printed pages: plate buckling, shear buckling, interaction, Gerard crippling
-    for id in ["E-B4", "E-B5", "E-B6", "E-B8"] {
+    // (NACA TN 3781 and 3784), Johnson parabola, stringer column and joints (NASA TM X-73305/73306)
+    for (id, source) in [
+        ("E-B4", "NACA TN 3781"),
+        ("E-B5", "NACA TN 3781"),
+        ("E-B6", "NACA TN 3781"),
+        ("E-B7", "NASA TM X-73306"),
+        ("E-B8", "NACA TN 3784"),
+        ("E-B10", "NASA TM X-73306"),
+        ("E-B11", "NASA TM X-73305"),
+    ] {
         assert!(
             get(id)[5].starts_with("verified against"),
             "{id}: {}",
             get(id)[5]
         );
-        assert!(get(id)[5].contains("NACA TN 378"), "{id}");
+        assert!(get(id)[5].contains(source), "{id}");
     }
     // textbook beam theory was not checked against a page: stays flagged
-    for id in ["E-B1", "E-B2", "E-B3", "E-B7"] {
+    for id in ["E-B1", "E-B2", "E-B3"] {
         assert!(get(id)[5].starts_with("NOT verified"), "{id}");
     }
     let md = markdown(&r);
-    assert!(md.contains("E-B1, E-B2, E-B3, E-B7."));
+    assert!(md.contains("E-B1, E-B2, E-B3."));
 }
 
 #[test]

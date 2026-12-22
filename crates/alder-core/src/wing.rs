@@ -311,6 +311,17 @@ pub fn balancing_tail_load(
     Some((m0 - dw * n * mass_kg * G0) / (xt - pf.x_ac_mac()))
 }
 
+/// Distance from the wing aerodynamic centre to the tail aerodynamic centre used by
+/// [`balancing_tail_load`] (m, positive for an aft tail).
+pub(crate) fn balancing_arm_m(c: &Contract) -> Option<f64> {
+    let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing)?;
+    let tail = c
+        .surfaces
+        .iter()
+        .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard))?;
+    Some(Planform::new(tail, 0.4).x_ac_mac() - Planform::new(wing, 0.40).x_ac_mac())
+}
+
 /// Compute wing loads for every governing point of every V-n diagram.
 pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
     if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) && vn.part != "user" {
@@ -545,8 +556,9 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             comps.push(("wing aerodynamic lift".into(), lift));
             comps.push(("wing section pitching moment".into(), pitch));
             for (i, name, cum) in &inertia {
-                if cond.item_indices.contains(i) {
-                    comps.push((format!("inertia: {name}"), cum.scaled(p.n)));
+                let share = cond.fraction(c, *i);
+                if share > 0.0 {
+                    comps.push((format!("inertia: {name}"), cum.scaled(p.n * share)));
                 }
             }
             for (_, cum) in &comps {
@@ -559,14 +571,12 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
                 }
             }
             for (i, _, cum) in &inertia_left {
-                if cond.item_indices.contains(i) {
-                    total_left.add(&cum.scaled(p.n));
-                }
+                total_left.add(&cum.scaled(p.n * cond.fraction(c, *i)));
             }
             // Spanwise items are shared by both wings; their inertia is already in the right-wing sum.
             for (i, _, cum) in &inertia {
-                if cond.item_indices.contains(i) && c.mass.items[*i].spanwise.is_some() {
-                    total_left.add(&cum.scaled(p.n));
+                if c.mass.items[*i].spanwise.is_some() {
+                    total_left.add(&cum.scaled(p.n * cond.fraction(c, *i)));
                 }
             }
             let root_left = fr.resultant(&total_left, 0);

@@ -48,9 +48,20 @@ const S_COMP: usize = 8;
 const S_CRIT: usize = 9;
 const S_BOX: usize = 10;
 const S_GUST: usize = 11;
-const S_FEA: usize = 12;
-const S_TRACE: usize = 13;
-const S_OPEN: usize = 14;
+const S_LOADS: usize = 12;
+const S_MIL: usize = 13;
+const S_FEA: usize = 14;
+const S_TRACE: usize = 15;
+const S_OPEN: usize = 16;
+
+/// Four significant figures, for plugin values of any magnitude.
+fn sig(x: f64) -> String {
+    if x == 0.0 || !x.is_finite() {
+        return num(x, 0);
+    }
+    let dp = (3 - x.abs().log10().floor() as i32).clamp(0, 9) as usize;
+    num(x, dp)
+}
 
 fn tag<T: Serialize>(v: &T) -> String {
     match serde_json::to_value(v) {
@@ -60,7 +71,8 @@ fn tag<T: Serialize>(v: &T) -> String {
     }
 }
 
-pub(crate) fn num(x: f64, dp: usize) -> String {
+/// Fixed-decimal number as the report prints it (no negative zero, `n/a` when not finite).
+pub fn num(x: f64, dp: usize) -> String {
     if !x.is_finite() {
         return "n/a".into();
     }
@@ -119,6 +131,183 @@ impl B {
             rows,
         });
     }
+}
+
+/// One section of further analyses: a subsection per analysis, tables numbered through the section.
+fn analysis_section(b: &mut B, n: usize, list: &[&Analysis]) {
+    let mut table = 0;
+    for (i, a) in list.iter().enumerate() {
+        b.h3(&format!("{n}.{} {}", i + 1, a.title));
+        b.p(format!(
+            "Basis: {}. Command: alder {}.{}",
+            a.basis,
+            a.command,
+            if a.estimated {
+                " ESTIMATE: the method is ALDER's estimate, not a printed method."
+            } else {
+                ""
+            }
+        ));
+        if !a.verification.is_empty() {
+            b.p(format!(
+                "Verification: {}.",
+                a.verification.trim_end_matches('.')
+            ));
+        }
+        if !a.inputs.is_empty() {
+            b.p("Inputs given outside the contract:");
+            b.bullets(a.inputs.iter().map(|(k, v)| format!("{k}: {v}")).collect());
+        }
+        for note in &a.notes {
+            b.p(note.clone());
+        }
+        if let Some(why) = &a.not_computed {
+            b.pending(format!("Not computed. {why}"));
+        }
+        for t in &a.tables {
+            table += 1;
+            let head: Vec<&str> = t.head.iter().map(String::as_str).collect();
+            b.table(
+                &format!("T{n}-{table}"),
+                &format!("{}: {}", a.title, t.caption),
+                &head,
+                t.rows.clone(),
+            );
+        }
+        if !a.assumptions.is_empty() {
+            b.p("Assumptions:");
+            b.bullets(a.assumptions.clone());
+        }
+        if !a.limitations.is_empty() {
+            b.p("Not modelled and limitations:");
+            b.bullets(a.limitations.clone());
+        }
+    }
+}
+
+/// Tables, negative margins, warnings and assumptions of box number `n` (0 is the wing).
+fn box_margin_tables(b: &mut B, bx: &BoxMargins, n: usize) {
+    b.p(format!(
+                "Margin of safety MS = allowable / applied - 1 (equation E-B9); negative fails. Strength and buckling use ultimate loads (limit x {}), yield uses limit loads. Each margin is the smallest over all load cases and names the case. Equations E-B1 to E-B11 are listed with their verification status in Section {S_EQ}.",
+                num(bx.ultimate_factor, 2)
+            ));
+    let mpa = |x: f64| num(x / 1e6, 1);
+    let ms = |m: Option<f64>| match m {
+        Some(v) => format!("{v:+.2}"),
+        None => s("not loaded"),
+    };
+    let lowest = |sec: &BoxSectionRecord| {
+        sec.checks
+            .iter()
+            .filter(|k| k.margin.is_some())
+            .min_by(|x, y| {
+                x.margin
+                    .partial_cmp(&y.margin)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .cloned()
+    };
+    b.table(
+        &format!("T10-{}", 2 * n + 1),
+        &format!(
+            "Lowest margin of safety at each section of the {} box (preliminary sizing)",
+            bx.surface
+        ),
+        &[
+            "Station eta",
+            "y (m)",
+            "Lowest MS",
+            "Element",
+            "Check",
+            "Governing case",
+        ],
+        bx.sections
+            .iter()
+            .map(|sec| match lowest(sec) {
+                Some(k) => vec![
+                    num(sec.eta, 3),
+                    num(sec.y_m, 2),
+                    ms(k.margin),
+                    k.element,
+                    k.check,
+                    k.case,
+                ],
+                None => vec![
+                    num(sec.eta, 3),
+                    num(sec.y_m, 2),
+                    s("not loaded"),
+                    s("-"),
+                    s("-"),
+                    s("-"),
+                ],
+            })
+            .collect(),
+    );
+    b.table(
+                &format!("T10-{}", 2 * n + 2),
+                &format!(
+                    "All margin checks of the {} box (stresses in MPa; applied is ultimate for strength and buckling, limit for yield)",
+                    bx.surface
+                ),
+                &[
+                    "Station eta",
+                    "Element",
+                    "Check",
+                    "Mode",
+                    "Applied",
+                    "Allowable",
+                    "MS",
+                    "Governing case",
+                ],
+                bx.sections
+                    .iter()
+                    .flat_map(|sec| {
+                        sec.checks.iter().map(move |k| {
+                            vec![
+                                num(sec.eta, 3),
+                                k.element.clone(),
+                                k.check.clone(),
+                                k.mode.clone(),
+                                mpa(k.applied_pa),
+                                mpa(k.allowable_pa),
+                                ms(k.margin),
+                                k.case.clone(),
+                            ]
+                        })
+                    })
+                    .collect(),
+            );
+    let neg: Vec<String> = bx
+        .sections
+        .iter()
+        .flat_map(|sec| {
+            sec.checks
+                .iter()
+                .filter(|k| k.margin.is_some_and(|m| m < 0.0))
+                .map(move |k| {
+                    format!(
+                        "eta {}: {} {} MS {:+.2} ({})",
+                        num(sec.eta, 3),
+                        k.element,
+                        k.check,
+                        k.margin.unwrap_or(0.0),
+                        k.case
+                    )
+                })
+        })
+        .collect();
+    if neg.is_empty() {
+        b.p("No check has a negative margin at the stations given.");
+    } else {
+        b.p("Negative margins (warnings: the box as defined does not pass these preliminary checks):");
+        b.bullets(neg);
+    }
+    if !bx.warnings.is_empty() {
+        b.p("Warnings of the run (estimated allowables and similar):");
+        b.bullets(bx.warnings.clone());
+    }
+    b.p("Assumptions and limitations of the box method:");
+    b.bullets(bx.assumptions.clone());
 }
 
 fn basis_of(c: &Contract, name: &str) -> String {
@@ -363,7 +552,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
     ]);
     b.h3("How this report is organised");
     b.p(format!(
-        "Section {S_EQ} gives the governing equations and Section {S_ASSUME} the assumptions and limitations. Sections {S_INPUT} and {S_CERT} give the input data, certification basis and design speeds. Sections {S_CASES} to {S_CRIT} give the load cases, the V-n diagram, the component loads and the critical cases. Section {S_BOX} gives the preliminary wing box margins of safety. Section {S_GUST} gives the dynamic gust response where the contract has flexible modes. Section {S_FEA} lists finite-element load files, Section {S_TRACE} the traceability record, and Section {S_OPEN} the open items. Appendix A lists the complete input."
+        "Section {S_EQ} gives the governing equations and Section {S_ASSUME} the assumptions and limitations. Sections {S_INPUT} and {S_CERT} give the input data, certification basis and design speeds. Sections {S_CASES} to {S_CRIT} give the load cases, the V-n diagram, the component loads and the critical cases. Section {S_BOX} gives the preliminary wing box margins of safety. Section {S_GUST} gives the dynamic gust response where the contract has flexible modes. Section {S_LOADS} gives the other Part 23 and Part 25 load analyses of the run and Section {S_MIL} the military specification and JSSG-2006 analyses. Section {S_FEA} lists finite-element load files, Section {S_TRACE} the traceability record, and Section {S_OPEN} the open items. Appendix A lists the complete input."
     ));
     b.p("The report is generated by ALDER (Airframe Loads, Design Envelopes and Reporting) from a data contract and a run manifest. It is deterministic: identical inputs give an identical report, and it contains no timestamp.");
 
@@ -487,7 +676,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
     let mut l_items = vec![
         "L1. Primary structure only. Secondary structure, systems, installations and attachments are not covered.".to_string(),
         "L2. Only the load cases listed in the load-case table are covered. This is not a complete certification load set unless that table is.".to_string(),
-        "L3. No fatigue, damage-tolerance, flutter, aeroelastic, thermal or buckling assessment is made. Loads are not strengths: no margin of safety is computed.".to_string(),
+        format!("L3. No damage-tolerance (crack growth), flutter, static aeroelastic or thermal analysis is made. Fatigue usage spectra and flutter-margin checks appear only where Section {S_MIL} lists them. Loads are not strengths: the only margins of safety are the preliminary wing box margins of Section {S_BOX}."),
         "L4. Peak values in the critical-case table are the largest at the supplied stations, so a true peak between stations can be missed.".to_string(),
         "L5. The report is not a certification document and has no regulatory authority approval.".to_string(),
     ];
@@ -739,6 +928,8 @@ pub fn build(inp: &Input, o: &Options) -> Report {
             );
         }
     }
+
+    b.0.extend(crate::wb::blocks(c));
 
     // ---------------------------------------------------------------- 5 Cert basis and speeds
     b.h2(S_CERT, "Certification basis and design speeds");
@@ -1106,7 +1297,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         );
     }
 
-    // ---------------------------------------------------------------- 10 Wing box margins
+    // ---------------------------------------------------------------- 10 Box margins
     b.h2(S_BOX, "Wing box margins of safety (preliminary sizing)");
     match &res.wing_box {
         None => b.pending(
@@ -1117,122 +1308,19 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                 "PRELIMINARY SIZING, not a stress substantiation. This section turns the critical-case shear, bending moment and torque of Section {S_COMP} into stresses and margins of safety for the idealised two-spar box the contract defines on the {}, with the allowables the contract gives. It is an aid for early sizing and for finding which case and element govern. It is not the stress report, the finite element model or test evidence.",
                 bx.surface
             ));
-            b.p(format!(
-                "Margin of safety MS = allowable / applied - 1 (equation E-B9); negative fails. Strength and buckling use ultimate loads (limit x {}), yield uses limit loads. Each margin is the smallest over all load cases and names the case. Equations E-B1 to E-B9 are listed with their verification status in Section {S_EQ}.",
-                num(bx.ultimate_factor, 2)
-            ));
-            let mpa = |x: f64| num(x / 1e6, 1);
-            let ms = |m: Option<f64>| match m {
-                Some(v) => format!("{v:+.2}"),
-                None => s("not loaded"),
-            };
-            let lowest = |sec: &BoxSectionRecord| {
-                sec.checks
-                    .iter()
-                    .filter(|k| k.margin.is_some())
-                    .min_by(|x, y| {
-                        x.margin
-                            .partial_cmp(&y.margin)
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    })
-                    .cloned()
-            };
-            b.table(
-                "T10-1",
-                "Lowest margin of safety at each box section (preliminary sizing)",
-                &[
-                    "Station eta",
-                    "y (m)",
-                    "Lowest MS",
-                    "Element",
-                    "Check",
-                    "Governing case",
-                ],
-                bx.sections
-                    .iter()
-                    .map(|sec| match lowest(sec) {
-                        Some(k) => vec![
-                            num(sec.eta, 3),
-                            num(sec.y_m, 2),
-                            ms(k.margin),
-                            k.element,
-                            k.check,
-                            k.case,
-                        ],
-                        None => vec![
-                            num(sec.eta, 3),
-                            num(sec.y_m, 2),
-                            s("not loaded"),
-                            s("-"),
-                            s("-"),
-                            s("-"),
-                        ],
-                    })
-                    .collect(),
-            );
-            b.table(
-                "T10-2",
-                "All margin checks (stresses in MPa; applied is ultimate for strength and buckling, limit for yield)",
-                &[
-                    "Station eta",
-                    "Element",
-                    "Check",
-                    "Mode",
-                    "Applied",
-                    "Allowable",
-                    "MS",
-                    "Governing case",
-                ],
-                bx.sections
-                    .iter()
-                    .flat_map(|sec| {
-                        sec.checks.iter().map(move |k| {
-                            vec![
-                                num(sec.eta, 3),
-                                k.element.clone(),
-                                k.check.clone(),
-                                k.mode.clone(),
-                                mpa(k.applied_pa),
-                                mpa(k.allowable_pa),
-                                ms(k.margin),
-                                k.case.clone(),
-                            ]
-                        })
-                    })
-                    .collect(),
-            );
-            let neg: Vec<String> = bx
-                .sections
-                .iter()
-                .flat_map(|sec| {
-                    sec.checks
-                        .iter()
-                        .filter(|k| k.margin.is_some_and(|m| m < 0.0))
-                        .map(move |k| {
-                            format!(
-                                "eta {}: {} {} MS {:+.2} ({})",
-                                num(sec.eta, 3),
-                                k.element,
-                                k.check,
-                                k.margin.unwrap_or(0.0),
-                                k.case
-                            )
-                        })
-                })
-                .collect();
-            if neg.is_empty() {
-                b.p("No check has a negative margin at the stations given.");
-            } else {
-                b.p("Negative margins (warnings: the box as defined does not pass these preliminary checks):");
-                b.bullets(neg);
-            }
-            if !bx.warnings.is_empty() {
-                b.p("Warnings of the run (estimated allowables and similar):");
-                b.bullets(bx.warnings.clone());
-            }
-            b.p("Assumptions and limitations of the box method:");
-            b.bullets(bx.assumptions.clone());
+            box_margin_tables(&mut b, bx, 0);
         }
+    }
+    for (n, bx) in res.tail_boxes.iter().enumerate() {
+        b.p(format!(
+            "PRELIMINARY SIZING of the {} box, from the tail load cases, with the tail force spread by Schrenk's approximation. It is not a stress substantiation.",
+            bx.surface
+        ));
+        box_margin_tables(&mut b, bx, n + 1);
+    }
+    if let Some(bx) = &res.fuselage_box {
+        b.p("PRELIMINARY SIZING of the fuselage stations (thin elliptical shell with smeared stringers, loads of the fuselage module; in the tables eta is the fraction of the fuselage length and y the station x). It is not a stress substantiation.");
+        box_margin_tables(&mut b, bx, res.tail_boxes.len() + 1);
     }
 
     // ---------------------------------------------------------------- 11 Dynamic gust
@@ -1318,13 +1406,55 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         }
     }
 
-    // ---------------------------------------------------------------- 12 FEA
+    // ---------------------------------------------------------------- 12 and 13 Further analyses
+    let load: Vec<&Analysis> = res
+        .analyses
+        .iter()
+        .filter(|a| a.group == AnalysisGroup::Load)
+        .collect();
+    let mil: Vec<&Analysis> = res
+        .analyses
+        .iter()
+        .filter(|a| a.group == AnalysisGroup::Military)
+        .collect();
+    b.h2(S_LOADS, "Other load analyses");
+    b.p(format!(
+        "Results of the other alder load commands, with limit loads unless a table says otherwise. These cases are not part of the critical-case tables of Section {S_CRIT}, the wing box margins of Section {S_BOX} or the finite-element files of Section {S_FEA}."
+    ));
+    if !res.coverage.is_empty() {
+        b.table(
+            "T12-0",
+            "Load commands covered by this report",
+            &["Command", "In this report"],
+            res.coverage
+                .iter()
+                .map(|x| vec![format!("alder {}", x.command), x.status.clone()])
+                .collect(),
+        );
+    }
+    if load.is_empty() {
+        b.p(if res.coverage.is_empty() {
+            "The other load analyses are not part of this report. A report made with the alder report command line runs them."
+        } else {
+            "No other load analysis was run for this report."
+        });
+    }
+    analysis_section(&mut b, S_LOADS, &load);
+    b.h2(S_MIL, "Military specification and JSSG-2006 analyses");
+    if mil.is_empty() {
+        b.p("None were requested. List them in an analyses file and pass it with --analyses.");
+    } else {
+        b.p("These follow the specification editions named in each subsection, which are not civil certification requirements. Check the limits against the program specification.");
+    }
+    analysis_section(&mut b, S_MIL, &mil);
+
+    // ---------------------------------------------------------------- 14 FEA
     b.h2(S_FEA, "FEA export references");
     if res.fea_exports.is_empty() {
         b.p("No finite-element load files were written in this run. Planned export order: Nastran BDF (MYSTRAN-compatible), CalculiX .inp, Abaqus, ANSYS.");
     } else {
         b.table(
-            "T10-1",
+            "T14-1",
             "Finite-element load files written by this run",
             &["Format", "File", "SHA-256"],
             res.fea_exports
@@ -1334,10 +1464,10 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         );
     }
 
-    // ---------------------------------------------------------------- 11 Traceability
+    // ---------------------------------------------------------------- 15 Traceability
     b.h2(S_TRACE, "Traceability and verification");
     b.table(
-        "T11-1",
+        "T15-1",
         "Run identity",
         &["Item", "Value"],
         vec![
@@ -1345,13 +1475,20 @@ pub fn build(inp: &Input, o: &Options) -> Report {
             vec![s("ALDER version"), m.alder_version.clone()],
             vec![s("Contract schema"), m.schema_version.clone()],
             vec![s("Report number"), report_no.clone()],
-        ],
+        ]
+        .into_iter()
+        .chain(
+            m.extra_inputs
+                .iter()
+                .map(|x| vec![format!("SHA-256 of {}", x.name), x.sha256.clone()]),
+        )
+        .collect(),
     );
     if m.tools.is_empty() {
         b.p("Tools: no external solver or tool was used in this run.");
     } else {
         b.table(
-            "T11-2",
+            "T15-2",
             "Tools",
             &["Tool", "Version"],
             m.tools
@@ -1362,7 +1499,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
     }
     if !m.plugins.is_empty() {
         b.table(
-            "T11-2a",
+            "T15-2a",
             "Plugins used",
             &[
                 "Plugin",
@@ -1406,7 +1543,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
             .collect();
         if !factors.is_empty() {
             b.table(
-                "T11-2b",
+                "T15-2b",
                 "Plugin factors (declared by the plugin author, not verified by ALDER)",
                 &[
                     "Plugin",
@@ -1435,10 +1572,40 @@ pub fn build(inp: &Input, o: &Options) -> Report {
             .collect();
         if !checks.is_empty() {
             b.table(
-                "T11-2c",
+                "T15-2c",
                 "Plugin checks (conditions declared by the plugin author)",
                 &["Plugin", "Check", "Clause", "Result"],
                 checks,
+            );
+        }
+        let compute: Vec<Vec<String>> = m
+            .plugins
+            .iter()
+            .flat_map(|p| {
+                p.compute.iter().map(move |c| {
+                    let list = |v: &[(String, f64, String)]| {
+                        v.iter()
+                            .map(|(n, x, u)| format!("{n} = {} {u}", sig(*x)).trim().to_string())
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    };
+                    vec![
+                        p.id.clone(),
+                        c.id.clone(),
+                        c.module.clone(),
+                        format!("{}: {}", c.clause, c.cite),
+                        list(&c.inputs),
+                        list(&c.outputs),
+                    ]
+                })
+            })
+            .collect();
+        if !compute.is_empty() {
+            b.table(
+                "T15-2d",
+                "Plugin compute modules run (WebAssembly; outputs are declared by the plugin author, not verified by ALDER)",
+                &["Plugin", "Module id", "File", "Clause", "Inputs (SI)", "Outputs"],
+                compute,
             );
         }
         b.p("Requirements, limit load factors and gust velocities taken from plugins are declared by the plugin author. They have not been verified by ALDER, and results that use them are not a regulatory compliance result. The plugin hash identifies the exact content that produced them.");
@@ -1447,7 +1614,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         b.p("The manifest holds no result records: this run computed no results.");
     } else {
         b.table(
-            "T11-3",
+            "T15-3",
             "Result records (one per result, with its source)",
             &["Result id", "Source", "Estimated inputs", "Verification"],
             m.results
@@ -1473,7 +1640,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
     }
     if !c.provenance.is_empty() {
         b.table(
-            "T11-4",
+            "T15-4",
             "Input provenance",
             &["Covers", "Tool", "Version", "Basis", "Source SHA-256"],
             c.provenance
@@ -1491,7 +1658,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         );
     }
 
-    // ---------------------------------------------------------------- 12 Open items
+    // ---------------------------------------------------------------- 16 Open items
     b.h2(S_OPEN, "Open items");
     let mut open = Vec::new();
     if !estimated.is_empty() {
@@ -1528,6 +1695,30 @@ pub fn build(inp: &Input, o: &Options) -> Report {
             "The contract has {errors} validation error(s); results from it are not valid."
         ));
     }
+    let failed: Vec<&str> = res
+        .analyses
+        .iter()
+        .filter(|a| a.not_computed.is_some())
+        .map(|a| a.title.as_str())
+        .collect();
+    if !failed.is_empty() {
+        open.push(format!(
+            "Requested analyses that were not computed: {}.",
+            failed.join(", ")
+        ));
+    }
+    let estimates: Vec<&str> = res
+        .analyses
+        .iter()
+        .filter(|a| a.estimated && a.not_computed.is_none())
+        .map(|a| a.title.as_str())
+        .collect();
+    if !estimates.is_empty() {
+        open.push(format!(
+            "Analyses whose method is an ALDER estimate and needs confirming: {}.",
+            estimates.join(", ")
+        ));
+    }
     open.push(format!(
         "Limitations L1 to L5 in Section {S_ASSUME} remain in force."
     ));
@@ -1556,6 +1747,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         .iter()
         .map(|r| r.source.clone())
         .chain(res.cases.iter().map(|k| k.clause.clone()))
+        .chain(res.analyses.iter().map(|a| a.basis.clone()))
         .chain(
             res.methods
                 .iter()

@@ -55,10 +55,15 @@ pub fn run(a: &[String]) -> i32 {
     {
         Ok(o) => o,
         Err(e) => {
+            crate::collect::message(&e);
             eprintln!("Error: {e}");
             return 1;
         }
     };
+    if crate::collect::active() {
+        crate::collect::push(alder_report::analyses::mil_misc(&out));
+        return 0;
+    }
     println!("MIL-A-8865B(AS) miscellaneous loads");
     println!("\n  clause        level     item / case                                   load");
     for r in &out.rows {

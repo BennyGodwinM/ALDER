@@ -31,10 +31,16 @@ pub fn run(args: &[String]) -> i32 {
     let r = match report {
         Ok(r) => r,
         Err(e) => {
+            crate::collect::message(&e);
             eprintln!("Error: {e}");
             return 1;
         }
     };
+    if crate::collect::active() {
+        // a failed check is still a result
+        crate::collect::push(alder_report::analyses::mil_test(&r));
+        return 0;
+    }
     print(&r);
     let text = serde_json::to_string_pretty(&r).map_err(|e| e.to_string());
     for (out, data) in [(json, text), (csv, Ok(r.matrix_csv()))] {

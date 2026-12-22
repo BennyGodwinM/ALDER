@@ -102,6 +102,13 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// Engine mounting when none is stated: wing-mounted unless every engine sits within half the fuselage
+/// width of the centreline (2 m width when there is no `[fuselage]`).
+pub fn wing_mounted(c: &Contract) -> bool {
+    let w = c.fuselage.as_ref().map(|f| f.max_width_m).unwrap_or(2.0);
+    c.propulsion.iter().any(|p| p.position_m[1].abs() > 0.5 * w)
+}
+
 pub fn compute(
     c: &Contract,
     class: MilClass,
@@ -124,7 +131,7 @@ pub fn compute(
         if table.is_empty() {
             table = rs.clone();
         }
-        for &i in &cond.item_indices {
+        for &(i, mass) in &cond.items {
             let it = &c.mass.items[i];
             let d = [
                 it.position_m[0] - cond.cg_m[0],
@@ -135,17 +142,13 @@ pub fn compute(
             for r in &rs {
                 let w = [-r.roll, r.pitch, -r.yaw];
                 let a = cross(w, cross(w, d));
-                let f = [
-                    it.mass_kg * a[0],
-                    it.mass_kg * a[1],
-                    it.mass_kg * (r.n * G + a[2]),
-                ];
+                let f = [mass * a[0], mass * a[1], mass * (r.n * G + a[2])];
                 let res = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
                 if best.as_ref().is_none_or(|b| res > b.resultant_n) {
                     best = Some(SpinItemLoad {
                         condition: cond.name.clone(),
                         item: it.name.clone(),
-                        mass_kg: it.mass_kg,
+                        mass_kg: mass,
                         row: r.no,
                         pitch_rad_s: r.pitch,
                         force_n: f,

@@ -78,6 +78,12 @@ pub struct Contract {
     /// Two-spar wing box definition for the preliminary section stress and margin check (`alder box`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wing_box: Option<WingBox>,
+    /// Tail boxes for the preliminary margin check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tail_boxes: Vec<TailBox>,
+    /// Stiffened fuselage shell for the preliminary margin check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuselage_box: Option<FuselageBox>,
     /// Plugins used by this project, pinned by version (and optionally content hash).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PluginRef>,
@@ -526,6 +532,9 @@ pub struct Speeds {
     /// it; when absent that gust is not drawn and the result says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vg_eas_ms: Option<f64>,
+    /// Minimum control speed VMC, for the rudder reversals of 25.353.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vmc_eas_ms: Option<f64>,
     /// Maximum speed in level flight with maximum continuous power (VH). Only used for the relief
     /// "VC min need not exceed 0.9 VH" of Figure A3 of Appendix A to Part 23.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -538,17 +547,19 @@ pub struct Speeds {
     pub max_operating_altitude_m: Option<f64>,
 }
 
-/// Rudder and vertical-tail data for the yaw manoeuvre of 14 CFR 25.351. Every value is the
+/// Rudder and vertical-tail data for the yaw manoeuvres of 14 CFR 23.441, 25.351 and 25.353. Every value is the
 /// designer's: ALDER does not estimate the control system.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Rudder {
     /// Rudder deflection at the control stops (degrees, positive magnitude).
     pub max_deflection_deg: f64,
-    /// Deflection reached with the limit pilot force of 300 lb at VA (25.351(a)(2)); at most the stop.
+    /// Deflection reached with the limit pilot force at VA: 300 lb for far25 (25.351(a)(2)), 200 lb for far23
+    /// (23.441(a)(1), (b)(1)); at most the stop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deflection_va_deg: Option<f64>,
-    /// Deflection reached with the limit pilot force of 200 lb at VC (and VD); at most the stop.
+    /// Deflection reached with the limit pilot force at VC (and VD): 200 lb for far25, 133 lb for far23
+    /// commuter airplanes (23.441(b)(1)); at most the stop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deflection_vc_deg: Option<f64>,
     /// Vertical-tail side-force coefficient per radian of rudder deflection (on the vertical-tail area).
@@ -563,17 +574,46 @@ pub struct Rudder {
     /// an undamped response (factor 2, conservative).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yaw_damping_ratio: Option<f64>,
+    /// The rudder surface is powered: 25.353 then applies. Absent: not stated, and 25.353 is not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub powered: Option<bool>,
+    /// Deflection reached with 200 lb at VA and VMC (25.353); at most the stop. Absent: the stop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_200lb_va_deg: Option<f64>,
+    /// 23.441(c): largest yaw angle that cannot be exceeded in steady slips, uncoordinated rolls from steep
+    /// banks or an engine failure with delayed action, when you have justified one below the 15 degrees of
+    /// 23.441(a)(3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_attainable_yaw_deg: Option<f64>,
 }
 
 /// Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of
-/// the accelerated pitch manoeuvres (MIL-A-8861B(AS) 3.2.2). All values are the designer's (wind tunnel, CFD,
+/// the pitch manoeuvres of 14 CFR 23.423(a) and 25.331(c) and MIL-A-8861B(AS) 3.2.2. All values are the designer's (wind tunnel, CFD,
 /// flight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.
 /// Sign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PitchControl {
-    /// Elevator or stabilator travel to the stop, degrees (positive magnitude, same up and down).
+    /// Elevator or stabilator travel to the stop, degrees (positive magnitude). The nose-up travel; also the
+    /// nose-down travel unless `max_deflection_nose_down_deg` is given (the MIL cases use this value both ways).
     pub max_deflection_deg: f64,
+    /// Nose-down travel to the stop when it differs, degrees (positive magnitude). Civil cases only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_deflection_nose_down_deg: Option<f64>,
+    /// Deflection the limit pilot effort reaches at VA (23.397(b), 25.397(b)), degrees; at most the stop.
+    /// Applied to both directions of the civil cases. Absent: the stops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_va_deg: Option<f64>,
+    /// As `deflection_va_deg`, at VC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_vc_deg: Option<f64>,
+    /// As `deflection_va_deg`, at VD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_vd_deg: Option<f64>,
+    /// Fastest rate the pilot can move the surface through the control system, degrees per second
+    /// (25.331(a)(1)), used for the sudden movements of 23.423(a) and 25.331(c)(1). Absent: instantaneous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rate_deg_s: Option<f64>,
     /// Pitching-moment coefficient per radian of deflection (about the CG, reference area and mean chord of the wing).
     pub cm_delta_per_rad: f64,
     /// Pitching-moment coefficient per radian of angle of attack about the CG; negative (statically stable).
@@ -872,6 +912,10 @@ pub struct Aero {
     /// Sectional distributions per surface (from StokesFOAM, AVL or VSPAERO).
     #[serde(default)]
     pub sectional: Vec<SectionalDistribution>,
+    /// Wing-body pitching-moment coefficient about the wing aerodynamic centre with the flaps fully extended
+    /// (negative = nose down), for the flaps-extended balancing and gust tail loads (23.421(b), 23.425(a)(2)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cm_ac_flaps: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -922,6 +966,85 @@ pub struct MassItem {
     /// a point. `position_m` stays its overall centre of gravity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spanwise: Option<Spanwise>,
+    /// The item is spread along the fuselage (structure, systems, a cargo floor) instead of acting at a
+    /// point. `position_m` stays its centre of gravity and `y` must be 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lengthwise: Option<Lengthwise>,
+    /// Order in which variable fuel items burn (lowest first; equal numbers burn together in
+    /// proportion). Fuel without it burns last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub burn_order: Option<u32>,
+}
+
+/// A mass spread along the fuselage between two stations, with a density that varies linearly so that
+/// its centre of gravity is the item's `position_m` x. The x must lie in the middle third of the range.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Lengthwise {
+    pub x_start_m: f64,
+    pub x_end_m: f64,
+}
+
+/// A declared loading case (fuel, payload, stores). Items that are not `variable` are always present;
+/// a variable item is present only if listed.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Loading {
+    pub name: String,
+    #[serde(default)]
+    pub fill: Vec<Fill>,
+}
+
+/// How much of one variable mass item a loading carries: `fraction` of the item's mass, or `mass_kg`.
+/// Neither means the whole item.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Fill {
+    /// Name of the entry in `[[mass.items]]`.
+    pub item: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fraction: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_kg: Option<f64>,
+}
+
+/// One point of a forward or aft centre-of-gravity limit. Give exactly one of `x_m` (contract axes)
+/// and `pct_mac` (percent of the wing mean aerodynamic chord aft of its leading edge).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CgLimit {
+    pub mass_kg: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pct_mac: Option<f64>,
+}
+
+/// Weight and centre-of-gravity envelope (14 CFR 23.23, 23.25, 25.23 to 25.27). The limits vary linearly
+/// with mass between the points and are constant beyond the first and last one.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Envelope {
+    /// Minimum flying mass (kg).
+    pub min_mass_kg: f64,
+    /// Maximum mass of the envelope (kg). Absent: `aircraft.mtow_kg`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mass_kg: Option<f64>,
+    /// Forward limit points, by increasing mass.
+    pub forward: Vec<CgLimit>,
+    /// Aft limit points, by increasing mass.
+    pub aft: Vec<CgLimit>,
+    /// Whether ALDER adds loading conditions at the forward and aft limits to the load cases. Default true.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub cases: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(b: &bool) -> bool {
+    *b
 }
 
 /// A mass spread along one surface in proportion to local chord, over a span fraction range.
@@ -952,6 +1075,15 @@ pub struct Mass {
     pub items: Vec<MassItem>,
     #[serde(default)]
     pub conditions: Vec<LoadingCondition>,
+    /// Declared loading cases; each becomes a loading condition of the load cases.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loadings: Vec<Loading>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<Envelope>,
+    /// Whether the combinations built by switching variable groups off stay in the load cases when
+    /// loadings or envelope limit cases exist. Default true.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub derived_conditions: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -1296,6 +1428,61 @@ pub struct WingBox {
     pub sections: Vec<WingBoxSection>,
 }
 
+/// Idealised two-spar box of a horizontal or vertical tail, checked by `alder box` like the wing box
+/// with the loads of `alder tail`. The sections run from the root (`eta` = 0) to the tip.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TailBox {
+    /// Name of the htail or vtail surface.
+    pub surface: String,
+    /// `structure.materials` name of the spar caps and stringers.
+    pub cap_material: String,
+    /// `structure.materials` name of the skins.
+    pub skin_material: String,
+    /// `structure.materials` name of the spar webs.
+    pub web_material: String,
+    /// Chordwise positions of the tail force to try, fractions of the local chord. Default 0.25 and 0.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cp_chord_fracs: Option<Vec<f64>>,
+    pub sections: Vec<WingBoxSection>,
+}
+
+/// Idealised stiffened fuselage shell, checked by `alder box` with the loads of the fuselage module:
+/// a thin elliptical skin with evenly spaced stringers. Needs `[fuselage]`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FuselageBox {
+    /// `structure.materials` name of the skin.
+    pub skin_material: String,
+    /// `structure.materials` name of the stringers.
+    pub stringer_material: String,
+    /// Stations to check, nose to tail (`x_m` strictly increasing).
+    pub stations: Vec<FuselageBoxStation>,
+}
+
+/// One checked fuselage station.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FuselageBoxStation {
+    /// Fuselage station, m (same x as the mass items).
+    pub x_m: f64,
+    /// Outer width and height of the section, m. Default: interpolated from `fuselage.stations`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_m: Option<f64>,
+    pub skin_thickness_m: f64,
+    /// Number of evenly spaced stringers around the section.
+    pub stringers: u32,
+    /// One stringer: corners, form, area and thickness, with `radius_of_gyration_m` for the column check.
+    pub stringer: Stiffener,
+    /// Frame spacing, m: skin panel length and stringer column length.
+    pub frame_pitch_m: f64,
+    /// End fixity coefficient of the stringer column between frames. Default 1 (pin ended).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_fixity: Option<f64>,
+}
+
 /// One wing box section. All dimensions in metres (areas in m2) at span fraction `eta`.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -1326,6 +1513,82 @@ pub struct WingBoxSection {
     /// Stiffener (stringer) of the lower skin, for the crippling check. Optional.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lower_stiffener: Option<Stiffener>,
+    /// End fixity coefficient `c` of the stringer columns between ribs: the effective column length is
+    /// `rib_pitch_m / sqrt(c)`. 1 = pin ended (default), 4 = both ends fully fixed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_fixity: Option<f64>,
+    /// Fastened joints of this section, checked for fastener shear, bearing, shear-out and net section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joints: Vec<BoxJoint>,
+}
+
+/// Which part of the box a joint fastens.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JointElement {
+    UpperSkin,
+    LowerSkin,
+    FrontWeb,
+    RearWeb,
+    UpperCap,
+    LowerCap,
+}
+
+/// Direction of a joint line, which sets the load it carries.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JointKind {
+    /// Spanwise fastener line (skin or web to spar cap): carries the shear flow.
+    Attachment,
+    /// Splice across the load path at this station: a skin splice carries the direct stress and the
+    /// shear flow, a web splice the shear flow, a cap splice the axial cap load.
+    Splice,
+}
+
+/// One fastened joint (riveted or bolted, loaded in shear). Fasteners are taken to share the load
+/// equally, with no friction and no eccentricity (NASA TM X-73305, section B1.1.1).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BoxJoint {
+    pub name: String,
+    pub element: JointElement,
+    pub kind: JointKind,
+    /// Nominal fastener (shank) diameter, m.
+    pub fastener_diameter_m: f64,
+    /// Hole diameter, m, for the net section. Default: the fastener diameter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole_diameter_m: Option<f64>,
+    /// Fastener spacing along the joint line, m. Needed for skin and web joints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_m: Option<f64>,
+    /// Number of fastener rows carrying the load (skin and web joints), or the number of fasteners
+    /// side by side in one cross-section of a cap splice. Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u32>,
+    /// Cap splice only: number of fasteners on one side of the splice that share the cap load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fasteners: Option<u32>,
+    /// Distance from the fastener centre to the sheet edge, m.
+    pub edge_distance_m: f64,
+    /// Thickness of the thinnest joined sheet, m. Default: the skin or web thickness. Needed for caps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet_thickness_m: Option<f64>,
+    /// Allowable single-shear load of one fastener at ultimate, N.
+    pub fastener_shear_n: f64,
+    /// Shear planes per fastener (1 = single shear, 2 = double shear). Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shear_planes: Option<u32>,
+    /// Ultimate bearing allowable of the sheet for this edge distance, Pa.
+    pub bearing_ultimate_pa: f64,
+    /// Bearing yield allowable, Pa, checked at limit load. Optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bearing_yield_pa: Option<f64>,
+    /// Fitting factor (14 CFR 23.625(a), 25.625(a)). Default 1.15. 1.0 is allowed for joints covered
+    /// by comprehensive test data, such as continuous joints in metal plating (23.625(b), 25.625(b)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fitting_factor: Option<f64>,
+    /// Where the fastener and bearing allowables come from.
+    pub allowable_source: String,
 }
 
 /// Manufacturing form of a stiffener, which selects the empirical crippling coefficient.
@@ -1350,6 +1613,10 @@ pub struct Stiffener {
     pub area_m2: f64,
     /// Thickness of the stringer material, m (constant thickness assumed).
     pub thickness_m: f64,
+    /// Radius of gyration of the stringer (alone, or with the effective skin you choose to count)
+    /// about its centroidal axis parallel to the skin, m. Switches on the column buckling check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius_of_gyration_m: Option<f64>,
 }
 
 /// How the airplane meets the water. A hull and a single main float are treated alike

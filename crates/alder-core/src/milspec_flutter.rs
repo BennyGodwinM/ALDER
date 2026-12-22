@@ -168,3 +168,5 @@ pub fn balance_weight(
 pub fn vibroacoustic(pressure_pa: f64, exposure_hours: f64) -> (f64, f64) {
     (1.5 * pressure_pa, 2.0 * exposure_hours)
 }
+/// What no `mil-*` flutter or vibration command does, and why.
+pub const OUTSIDE: &str = "outside ALDER (it is a workflow tool, not a solver): the flutter solution itself (needs unsteady compressible aerodynamics and measured or computed modes), transonic aeroelasticity (3.2.1.5, needs transonic CFD or wind tunnel), panel flutter (3.2.1.4, needs local supersonic flow and panel in-plane stress; see AFFDL TR-67-140), whirl flutter (3.2.1.7, needs rotor and mount dynamics) and aeroservoelastic analysis (3.1.1.1, needs the flight control laws; alder mil-check compares margins you computed).";

@@ -113,6 +113,21 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         });
     }
     let section = first_section(clause)?;
+    // Pitch manoeuvres, flap tail loads: pages read again for them.
+    let pitch_pages = match section {
+        "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),
+        "25.331" => Some((CFR25, "PDF pp. 40-42 (printed 423-425)")),
+        "23.441" => Some((CFR23, "PDF pp. 51-53 (printed 227-229)")),
+        "23.443" | "23.445" => Some((CFR23, "PDF p. 53 (printed 229)")),
+        _ => None,
+    };
+    if let Some((document, pages)) = pitch_pages {
+        return Some(Verification {
+            document,
+            pages,
+            checked: "2026-12-22",
+        });
+    }
     let checked = match section {
         "23.333" | "23.415" | "23.425" | "23.443" | "23.471" | "23.473" | "23.477" | "23.479"
         | "23.481" | "23.483" | "23.485" | "23.493" | "23.497" | "23.499" | "23.505" | "23.507"
@@ -146,7 +161,6 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.393" | "25.395" | "25.397" | "25.399" | "25.405" => (CFR25, "PDF p. 52 (printed 435)"),
         "25.407" | "25.409" | "25.415" => (CFR25, "PDF pp. 53-54 (printed 436-437)"),
         "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
-        "23.441" | "23.443" => (CFR23, "PDF pp. 51-53 (printed 227-229)"),
         "23.471" | "23.473" | "23.477" => (CFR23, "PDF pp. 54-55 (printed 230-231)"),
         "23.479" | "23.481" | "23.483" | "23.485" => (
             CFR23,
@@ -177,7 +191,7 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.345" => (CFR25, "PDF pp. 47-48 (printed 430-431)"),
         "25.427" | "25.445" => (CFR25, "PDF p. 54 (printed 437)"),
         "25.341" => (CFR25, "PDF pp. 45-46 (printed 428-429)"),
-        "25.331" | "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
+        "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
     };
     let controls = [
@@ -219,6 +233,8 @@ mod tests {
             v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-22"
         );
         assert!(describe("25.337(b)").unwrap().contains("Part 25"));
+        let p = lookup("25.331(c)(2)").unwrap();
+        assert!(p.pages.contains("423-425") && p.checked == "2026-12-22");
         assert!(lookup("23.509").unwrap().pages.contains("233-234"));
         assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));
         assert!(lookup("25.519(b)(1)").unwrap().pages.contains("444"));

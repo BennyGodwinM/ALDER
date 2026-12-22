@@ -64,11 +64,11 @@ loads are reported **per component**, not only as a total.
 
 | Area | State |
 |---|---|
-| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.28) |
+| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.30) |
 | AVIDES and ORION importers | Implemented |
 | V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25 (CS-23 and CS-25 not implemented) (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (0.1.0) (`alder vn`) |
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (0.1.0) (`alder loads`) |
-| Tail loads (Part 23: 23.421-23.427, 23.443; Part 25: 25.331(a), 25.427(b)), landing and ground loads (23.473-23.499, 25.473-25.499), engine mounts (23.361, 23.363), rolling conditions (23.349(a), aileron torsion 23.349(b)), flaps (23.345), asymmetric wing masses | Implemented (0.1.0) (`alder tail`, `ground`, `engine`, `roll`, `flaps`; Part 25 discrete gust 25.341(a) and continuous turbulence 25.341(b) on a rigid airplane or with wing elastic modes, with indicial unsteady lift: `gust`, `turbulence`; lateral gust on the vertical tail: `gust --lateral`) |
+| Tail loads (Part 23: 23.421-23.445; Part 25: 25.331(a), (c), 25.351, 25.353, 25.427(b)), landing and ground loads (23.473-23.499, 25.473-25.499), engine mounts (23.361, 23.363), rolling conditions (23.349(a), aileron torsion 23.349(b)), flaps (23.345), asymmetric wing masses | Implemented (0.1.0) (`alder tail`, `ground`, `engine`, `roll`, `flaps`; Part 25 discrete gust 25.341(a) and continuous turbulence 25.341(b) on a rigid airplane or with wing elastic modes, with indicial unsteady lift: `gust`, `turbulence`; lateral gust on the vertical tail: `gust --lateral`) |
 | Fuselage shear, bending and torsion by station with per-component breakdown, cabin pressure (23.365(d), 25.365(d)), emergency landing (23.561(b), 25.561) | Implemented (0.1.0) (`alder fuselage`) |
 | FEA export (`alder fea`): neutral nodal-load model for wing, horizontal tail and fuselage; Nastran BDF, CalculiX, Abaqus, ANSYS APDL | Implemented (0.1.0). Checked in open-source solvers (MYSTRAN, CalculiX within 1 %, Code_Aster). Not run in Abaqus or ANSYS: the Abaqus file is solved by CalculiX and the ANSYS file is read by Ansys's PyMAPDL library |
 | Wing box section stresses and margins of safety from the critical-case loads, for a user-defined two-spar box and your allowables, clearly preliminary sizing | Implemented (0.1.0) (`alder box`, contract 0.16) |
@@ -78,7 +78,7 @@ loads are reported **per component**, not only as a total.
 | Seaplane and amphibian water loads (`alder water`): 23.521-23.537 with Appendix I, 25.521-25.537 with Appendix B, from your hull and float geometry | On main, not yet released |
 | Local app (`alder ui`): project editor, import, V-n, load cases, margins, spanwise, gust, report and FEA export, traceability, plugins, in-app update | Implemented (0.1.0; margins and gust screens on `main`) |
 | The same app in the browser (WebAssembly, no server): <https://bennygodwinm.github.io/ALDER/app/> | Implemented on `main`. Not verified on real iPad or Safari hardware |
-| Detailed weight and balance (AVIDES keeps the basic version) | Planned |
+| Detailed weight and balance (`alder wb`): loadings, weight and CG envelope with limit load cases, inertias, mass distributions | Implemented on `main`; it has a Weight screen in the app; lateral CG limits and tank geometry are not covered |
 | Technical report export (`alder report`): PDF, HTML, Markdown, XLSX, CSV, JSON, LaTeX | Implemented (0.1.0) |
 | Company and program design-spec plugins (`alder plugin`) | Implemented: signing, trust store, load cases, factors, checks, WebAssembly compute with an approval step, and the plugin manager in `alder ui` |
 
