@@ -14,10 +14,16 @@ pub fn run(a: &[String]) -> i32 {
     {
         Ok(o) => o,
         Err(e) => {
+            crate::collect::message(&e);
             eprintln!("Error: {e}");
             return 1;
         }
     };
+    if crate::collect::active() {
+        // a failed check is still a result
+        crate::collect::push(alder_report::analyses::mil_general(&out));
+        return 0;
+    }
     println!("MIL-A-8860B(AS) general requirements");
     println!(
         "\nUltimate load = {} x limit load (3.1.3), except where a specific ultimate load is given.",

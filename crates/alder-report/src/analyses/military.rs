@@ -1634,3 +1634,111 @@ pub fn mil_stores(
     a.limitations.push(OUTSIDE_8870.into());
     a
 }
+
+/// `alder mil-misc`.
+pub fn mil_misc(o: &alder_core::milspec_misc::Output) -> Analysis {
+    use alder_core::milspec_misc::{Level, Unit, LBF};
+    let mut a = military(
+        "Miscellaneous loads",
+        "MIL-A-8865B(AS) (Navy version)",
+        "values and factors read from the page images; not compared with another tool or a test",
+    );
+    a.estimated = o.rows.iter().any(|r| r.case.starts_with("ESTIMATE"))
+        || o.rows.iter().any(|r| r.clause.starts_with("3.10"));
+    a.assumptions = o.assumptions.clone();
+    let rows = o
+        .rows
+        .iter()
+        .map(|r| {
+            let (si, us) = match r.unit {
+                Unit::Newton => (
+                    format!("{} N", num(r.value, 0)),
+                    format!("{} lb", num(r.value / LBF, 0)),
+                ),
+                Unit::NewtonMetre => (
+                    format!("{} N m", num(r.value, 1)),
+                    format!("{} ft-lb", num(r.value / (LBF * 0.3048), 1)),
+                ),
+                Unit::Pascal => (
+                    format!("{} Pa", num(r.value, 0)),
+                    format!("{} psf", num(r.value / (LBF / (0.3048 * 0.3048)), 1)),
+                ),
+                Unit::Joule => (
+                    format!("{} J", num(r.value, 0)),
+                    format!("{} ft-lb", num(r.value / (LBF * 0.3048), 0)),
+                ),
+            };
+            vec![
+                r.clause.into(),
+                match r.level {
+                    Level::Limit => "limit".into(),
+                    Level::Ultimate => "ultimate".into(),
+                },
+                r.item.clone(),
+                r.case.clone(),
+                si,
+                us,
+            ]
+        })
+        .collect();
+    a.table(
+        "loads by clause",
+        &["Clause", "Level", "Item", "Case", "Load", "Load (US)"],
+        rows,
+    );
+    a
+}
+
+/// `alder mil-general`.
+pub fn mil_general(o: &alder_core::milspec_general::Output) -> Analysis {
+    let mut a = military(
+        "Design gross weights and general strength rules",
+        "MIL-A-8860B(AS) (Navy version)",
+        "definitions read from the page images; the weight items and margins are yours",
+    );
+    a.assumptions = o.assumptions.clone();
+    a.notes.push(format!(
+        "Ultimate load = {} x limit load (3.1.3), except where a specific ultimate load is given.",
+        o.ultimate_factor
+    ));
+    if let Some((v, why)) = o.limit_speed_eas_ms {
+        a.notes.push(format!(
+            "6.3.3.8 landing and takeoff limit speed: {} m/s EAS, {why}.",
+            num(v, 1)
+        ));
+    }
+    a.table(
+        "design gross weights (6.3.2)",
+        &["Clause", "Weight", "kg", "lb", "Used for"],
+        o.weights
+            .iter()
+            .map(|w| {
+                vec![
+                    w.clause.into(),
+                    w.name.into(),
+                    num(w.kg, 0),
+                    num(w.kg / 0.453_592_37, 0),
+                    w.used_for.into(),
+                ]
+            })
+            .collect(),
+    );
+    if !o.checks.is_empty() {
+        a.table(
+            "strength checks",
+            &["Clause", "Item", "Check", "Result"],
+            o.checks
+                .iter()
+                .map(|c| {
+                    vec![
+                        c.clause.into(),
+                        c.item.clone(),
+                        c.detail.clone(),
+                        if c.pass { "PASS" } else { "FAIL" }.into(),
+                    ]
+                })
+                .collect(),
+        );
+    }
+    a
+}
