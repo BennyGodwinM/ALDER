@@ -168,3 +168,28 @@ fn edit_validate_undo_round_trip_on_the_real_file() {
     assert_eq!(code, 400);
     assert!(body.contains("Nothing to undo"));
 }
+
+#[test]
+fn undo_never_writes_one_projects_text_into_another() {
+    let a = project("undo-a");
+    let b = project("undo-b");
+    let (app, server) = App::bind(Ctx::from_env(Some(a)), 0).unwrap();
+    let (port, tok) = (app.port, app.token.clone());
+    std::thread::spawn(move || app.serve(server));
+    let (code, body) = call(
+        port,
+        "POST",
+        "/api/project/set",
+        Some(&tok),
+        r#"{"path":["aircraft","mtow_kg"],"value":2100}"#,
+    );
+    assert_eq!(code, 200, "{body}");
+    let open = serde_json::json!({"path": b}).to_string();
+    let (code, body) = call(port, "POST", "/api/project/open", Some(&tok), &open);
+    assert_eq!(code, 200, "{body}");
+    let before = std::fs::read_to_string(&b).unwrap();
+    let (code, body) = call(port, "POST", "/api/project/undo", Some(&tok), "{}");
+    assert_eq!(code, 400);
+    assert!(body.contains("Nothing to undo"), "{body}");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), before);
+}
