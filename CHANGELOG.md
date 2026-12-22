@@ -39,6 +39,8 @@ under **Unreleased**.
 ### Fixed
 - `alder import modes`: the guidance on `--mass-scale` was wrong. ALDER needs the generalised mass of the whole airplane, so a full-airplane model keeps 1 (not 0.5) and a half model takes 2. If you imported with `--mass-scale 0.5`, import again.
 - `alder import modes` skips a mode whose displacement on the mapped grids is only solver noise, instead of importing it.
+- Dynamic gust (unsteady): the gust now arrives at each surface when it reaches the leading edge, where the Kuessner lift growth starts, not at the quarter chord. Tapered wings may now be split into spanwise groups. Swept, tapered and tail results change slightly.
+- `alder gust --round-clock`: the vertical and lateral models now share one clock. Before, each counted time from its own foremost surface, which shifted one gust component against the other.
 
 ## [0.1.0] - 2026-12-20
 - `alder mil-spectrum`: MIL-A-8866C(AS) fatigue usage spectrum per service life (read from the page images, printed pp. 2-8): Table I sinking-speed distribution (non-flared and flared, drift-landing rows marked), Table II runway-roughness load factors, 3.7 per-event counts (taxi braking/turning/pivot, catapult, arrestment, sudden extension, gear cycles), 3.8 pressurization, each with the 4-life analysis and 2-life test multiples; a user-supplied maneuver exceedance table (3.5) converted to occurrences per band (loaded at the upper edge) and a seeded random flight-by-flight sequence CSV; 3.6 check of 4 percent of life at VH sea level. A usage spectrum only, no fatigue life.
