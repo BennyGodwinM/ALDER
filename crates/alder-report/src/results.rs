@@ -23,6 +23,13 @@ pub struct LoadsResults {
     /// Preliminary wing box margins of safety (`alder box`), if the contract defines a box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wing_box: Option<BoxMargins>,
+    /// Margins of the tail boxes (`[[tail_boxes]]`), one per surface.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tail_boxes: Vec<BoxMargins>,
+    /// Margins of the fuselage stations (`[fuselage_box]`); `eta` is the fraction of the length and
+    /// `y_m` the station x.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuselage_box: Option<BoxMargins>,
     /// Dynamic gust response of the modal strip model (`alder gust`), if the contract has `[[flexible]]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gust_dynamic: Option<GustDynamic>,
@@ -202,6 +209,8 @@ impl LoadsResults {
             && self.fea_exports.is_empty()
             && self.methods.is_empty()
             && self.wing_box.is_none()
+            && self.tail_boxes.is_empty()
+            && self.fuselage_box.is_none()
             && self.gust_dynamic.is_none()
             && self.analyses.is_empty()
     }

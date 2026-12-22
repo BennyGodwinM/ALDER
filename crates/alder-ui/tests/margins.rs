@@ -16,12 +16,13 @@ fn api(contract: Option<&str>) -> serde_json::Value {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     write!(
         s,
-        "GET /api/margins HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        "GET /api/margins HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
     )
     .unwrap();
+    // HTTP/1.0 keeps the server from chunking a large body.
     let mut out = String::new();
     s.read_to_string(&mut out).unwrap();
-    assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+    assert!(out.contains(" 200 "), "{out}");
     serde_json::from_str(out.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
 

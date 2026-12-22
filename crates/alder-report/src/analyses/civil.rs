@@ -11,6 +11,7 @@ use alder_core::fuselage::FuselageLoads;
 use alder_core::ground::GroundLoads;
 use alder_core::gust25::GustResult;
 use alder_core::gustlat::LatResult;
+use alder_core::pitch::PitchLoads;
 use alder_core::residual::ResidualLoads;
 use alder_core::rolling::{AileronCase, RollManoeuvre, RollingLoads};
 use alder_core::tail::TailLoads;
@@ -1114,6 +1115,69 @@ pub fn truss(t: &TrussLoads) -> Analysis {
             .collect(),
     );
     a.assumptions = t.assumptions.clone();
+    a
+}
+
+/// `alder pitch` without `--mil-class`: the pitch manoeuvres of 23.423(a) or 25.331(c).
+pub fn pitch_manoeuvres(p: &PitchLoads) -> Analysis {
+    let part25 = p.manoeuvres.iter().any(|m| m.clause.starts_with("25."));
+    let mut a = load(
+        "Pitch manoeuvres, horizontal tail loads",
+        if part25 {
+            "14 CFR 25.331(c)"
+        } else {
+            "14 CFR 23.423(a)"
+        },
+    );
+    a.estimated = true;
+    a.verification = "Control inputs read from the printed pages of the 1 Jan 2017 edition (Part 23 p. 226; Part 25 pp. 423-425); the response is ALDER's linear short-period model with your [pitch_control] derivatives".into();
+    a.notes = notes(&p.issues);
+    a.notes.push("Limit horizontal tail loads, positive up: balancing load at the instantaneous load factor plus the pitching inertia term. The time histories are not tabulated here; alder pitch --json writes them.".into());
+    a.table(
+        "manoeuvres and largest tail loads (ESTIMATE)",
+        &[
+            "Loading condition",
+            "Clause",
+            "Direction",
+            "Speed",
+            "V m/s EAS",
+            "Altitude m",
+            "w rad/s",
+            "Hold s",
+            "Scale",
+            "Control deg",
+            "n extreme",
+            "q rad/s",
+            "q' rad/s2",
+            "Tail up N",
+            "Tail down N",
+            "Reached",
+        ],
+        p.manoeuvres
+            .iter()
+            .map(|m| {
+                vec![
+                    m.condition.clone(),
+                    m.clause.clone(),
+                    if m.nose_up { "nose up" } else { "nose down" }.into(),
+                    m.speed.into(),
+                    num(m.v_eas_ms, 1),
+                    num(m.altitude_m, 0),
+                    opt(m.omega_rad_s, 2),
+                    num(m.hold_s, 2),
+                    num(m.scale, 2),
+                    num(m.control_deg, 1),
+                    num(m.n_extreme, 2),
+                    num(m.pitch_rate_max_rad_s, 2),
+                    num(m.pitch_accel_max_rad_s2, 2),
+                    num(m.max_up.tail_load_n, 0),
+                    num(m.max_down.tail_load_n, 0),
+                    if m.reached { "yes" } else { "no" }.into(),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = p.assumptions.clone();
     a
 }
 

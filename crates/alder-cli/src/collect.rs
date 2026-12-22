@@ -409,6 +409,14 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             ),
         ),
         (
+            "pitch",
+            vec![],
+            need(
+                part && c.pitch_control.is_some(),
+                "needs [pitch_control] and cert_basis far23 or far25",
+            ),
+        ),
+        (
             "flaps",
             vec![],
             need(part, "needs cert_basis far23 or far25"),
@@ -646,9 +654,17 @@ pub fn collect(
         eprintln!("Running requested analysis: alder {shown}");
         let list = run(cmd, &args).unwrap_or_else(|why| {
             eprintln!("Note: alder {shown} has no result: {why}");
-            vec![analyses::not_computed(
-                cmd.group, cmd.title, cmd.basis, &why,
-            )]
+            let civil_pitch = cmd.name == "pitch" && !args.iter().any(|a| a == "--mil-class");
+            let (group, title, basis) = if civil_pitch {
+                (
+                    AnalysisGroup::Load,
+                    "Pitch manoeuvres, horizontal tail loads",
+                    "14 CFR 23.423(a) or 25.331(c)",
+                )
+            } else {
+                (cmd.group, cmd.title, cmd.basis)
+            };
+            vec![analyses::not_computed(group, title, basis, &why)]
         });
         let ok = list.iter().all(|a| a.not_computed.is_none());
         for mut a in list {
