@@ -13,7 +13,7 @@ fs.mkdirSync(out, { recursive: true });
 const failures = [];
 const fail = (m) => { console.error("FAIL: " + m); failures.push(m); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".svg": "image/svg+xml" };
 const srv = createServer((q, r) => {
   let p = new URL(q.url, "http://x").pathname;
   if (p.endsWith("/")) p += "index.html";
@@ -24,7 +24,7 @@ const srv = createServer((q, r) => {
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://localhost:${srv.address().port}/app/`;
-const ROUTES = ["overview", "project", "import", "vn", "cases", "margins", "spanwise", "gust", "report", "trace", "plugins"];
+const ROUTES = ["overview", "project", "import", "vn", "cases", "margins", "spanwise", "gust", "mil", "report", "trace", "plugins"];
 const matrix = [
   ["chromium-desktop", chromium, { viewport: { width: 1440, height: 900 } }, false],
   ["webkit-desktop", webkit, { viewport: { width: 1440, height: 900 } }, false],
@@ -63,8 +63,21 @@ for (const [name, type, opts, ipad] of matrix) {
     };
     await page.goto(base + "#/overview");
     await page.waitForSelector("#proj button");
-    const contract = await download("Save contract", () => page.click("#proj >> text=Save contract"));
-    if (contract && !contract.bytes.toString().includes("[aircraft]")) fail(`${name}: saved contract is not the contract file`);
+    if (type === webkit) {
+      // No File System Access API: Save contract downloads a copy.
+      const contract = await download("Save contract", () => page.click("#proj >> text=Save contract"));
+      if (contract && !contract.bytes.toString().includes("[aircraft]")) fail(`${name}: saved contract is not the contract file`);
+    } else {
+      // Chromium writes to the chosen file. The picker itself cannot be driven, so it hands back a
+      // file in the browser's private file system.
+      await page.evaluate(() => {
+        window.showSaveFilePicker = async (o) => (await navigator.storage.getDirectory()).getFileHandle(o.suggestedName, { create: true });
+      });
+      await page.click("#proj >> text=Save contract");
+      await page.waitForSelector("#st-core >> text=Saved", { timeout: 10000 }).catch(async () => fail(`${name}: Save contract reported: ${await page.locator("#st-core").innerText()}`));
+      const written = await page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle("light_twin_far23.toml", { create: true })).getFile()).text());
+      if (!written.includes("[aircraft]")) fail(`${name}: the saved file does not hold the contract (${written.length} characters)`);
+    }
     await page.goto(base + "#/report");
     await page.click("text=Generate report");
     await page.waitForSelector(".rf-files button", { timeout: 60000 });
@@ -119,6 +132,25 @@ for (const [name, type, opts, ipad] of matrix) {
       return [x.status, (j.turbulence || []).length, j.error || ""];
     });
     if (lat[0] !== 200 || lat[1] < 1) fail(`${name}: lateral turbulence answered ${lat[0]} with ${lat[1]} rows ${lat[2]}`);
+    // MIL tools run in the browser: the flutter boundary on the example file, then the ground
+    // handling loads of an uploaded project with landing gear.
+    await page.goto(base + "#/mil/flutter");
+    await page.click("#mil-envelope-example");
+    await page.waitForFunction(() => document.getElementById("mil-envelope").value.includes("SYNTHETIC"), null, { timeout: 30000 });
+    await page.click("#mil-run");
+    await page.waitForSelector(".mil-out tbody tr, .mil-out .banner.e", { timeout: 60000 });
+    const points = await page.locator(".mil-out tbody tr").count();
+    if (points !== 3) fail(`${name}: MIL flutter listed ${points} points, expected 3`);
+    await shot("mil-flutter");
+    const gear = fs.readFileSync(new URL("../../examples/light_twin_gear_far23.toml", import.meta.url));
+    const mil = await page.evaluate(async (t) => {
+      const H = { "X-Alder-Token": "web" };
+      await fetch("api/web/upload", { method: "POST", headers: { ...H, "X-File-Name": "gear.toml" }, body: t });
+      const x = await fetch("api/mil/ground", { method: "POST", headers: { ...H, "Content-Type": "application/json" }, body: "{}" });
+      const j = await x.json();
+      return [x.status, j.state, ((j.tables || [])[0] || { rows: [] }).rows.length];
+    }, gear.toString());
+    if (mil[0] !== 200 || mil[1] !== "ok" || mil[2] < 10) fail(`${name}: MIL ground handling answered ${JSON.stringify(mil)}`);
     // Upload a contract file.
     const toml = fs.readFileSync(new URL("../../examples/transport_far25.toml", import.meta.url));
     const res = await page.evaluate(async (t) => {
@@ -184,8 +216,54 @@ for (const [name, type, opts, ipad] of matrix) {
     fail(`${name}: ${e.message.split("\n")[0]}`);
     await shot("FAILED").catch(() => {});
   }
+  // First visits, several times over: the start page hands over to the service worker while requests
+  // are in flight, and a race there only shows now and then.
+  for (let i = 0; i < 6; i++) {
+    const context = await browser.newContext(opts);
+    const first = await context.newPage();
+    first.on("pageerror", (e) => errs.push(`first visit ${i + 1}: pageerror: ${e.message}`));
+    await first.goto(base);
+    await first.waitForSelector("#welcome-file", { state: "attached", timeout: 90000 }).catch(() => fail(`${name}: first visit ${i + 1} did not reach the app`));
+    await context.close();
+  }
   const real = errs.filter((e) => !/favicon|status of 400/i.test(e));
   if (real.length) fail(`${name}: ${real.join(" | ")}`);
+  await browser.close();
+}
+// A browser without service workers runs the engine in the page.
+{
+  const name = "chromium-no-service-worker";
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  await context.addInitScript(() => { delete Navigator.prototype.serviceWorker; });
+  const page = await context.newPage();
+  const errs = [];
+  page.on("pageerror", (e) => errs.push("pageerror: " + e.message));
+  page.on("console", (m) => { if (m.type() === "error") errs.push("console: " + m.text()); });
+  try {
+    await page.goto(base);
+    await page.waitForSelector("#welcome-file", { state: "attached", timeout: 90000 });
+    if (!page.url().includes("nosw.html")) fail(`${name}: expected the no-service-worker page, got ${page.url()}`);
+    await page.click("text=Light twin (14 CFR Part 23)");
+    await page.waitForSelector("text=Project overview", { timeout: 30000 });
+    for (const r of ROUTES) {
+      await page.goto(base + "nosw.html#/" + r);
+      await page.waitForSelector("#main h1", { timeout: 30000 });
+    }
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById("proj").textContent.includes("light_twin_far23.toml"), null, { timeout: 30000 })
+      .catch(() => fail(`${name}: the open project was not kept after a reload`));
+    await page.goto(base + "nosw.html#/report");
+    await page.click("text=Generate report");
+    await page.waitForSelector(".rf-files a", { timeout: 60000 });
+    const [d] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.click(".rf-files a >> nth=0")]);
+    if (!fs.readFileSync(await d.path()).subarray(0, 5).toString().startsWith("%PDF-")) fail(`${name}: the report link did not give a PDF`);
+    await page.screenshot({ path: path.join(out, `${name}-report.png`) });
+  } catch (e) {
+    fail(`${name}: ${e.message.split("\n")[0]}`);
+    await page.screenshot({ path: path.join(out, `${name}-FAILED.png`) }).catch(() => {});
+  }
+  if (errs.length) fail(`${name}: ${errs.join(" | ")}`);
   await browser.close();
 }
 srv.close();

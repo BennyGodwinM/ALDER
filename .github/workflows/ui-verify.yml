@@ -126,6 +126,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install wasm-opt (size pass for the browser build)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/binaryen" --no-fund --no-audit binaryen@132.0.0
+          echo "WASM_OPT=$RUNNER_TEMP/binaryen/node_modules/.bin/wasm-opt" >> "$GITHUB_ENV"
       - name: Build the browser version
         run: scripts/build-web.sh "$RUNNER_TEMP/site"
       - name: Install Playwright and browsers

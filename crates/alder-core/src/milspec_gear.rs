@@ -51,6 +51,24 @@ pub struct GearInput {
     pub thrust_cold_n: Option<f64>,
 }
 
+impl GearInput {
+    /// The hook height and tail bumper point from the command-line values.
+    pub fn set_points(
+        &mut self,
+        hook_z: Option<f64>,
+        bumper_x: Option<f64>,
+        bumper_z: Option<f64>,
+    ) -> Result<(), String> {
+        self.hook_pos_m = hook_z.map(|z| [0.0, z]);
+        self.bumper_pos_m = match (bumper_x, bumper_z) {
+            (Some(x), Some(z)) => Some([x, z]),
+            (None, None) => None,
+            _ => return Err("--bumper-x-m and --bumper-z-m go together".into()),
+        };
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct WheelLoad {
     pub case: String,
@@ -299,6 +317,9 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
         (None, Some(_), Some(_)) => assumptions.push(
             "3.11.3.4 taxi-in engagement needs --hook-z-m (hook height) as well as --hook-n; not computed.".into(),
         ),
+        (_, None, Some(_)) => assumptions.push(
+            "3.11.3.4 taxi-in engagement needs --hook-z-m (hook height) and --hook-n; not computed.".into(),
+        ),
         _ => {}
     }
     // 3.14.5.3 tail bumper tipback and 3.14.5 combined load.
@@ -341,6 +362,9 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
             });
         }
         assumptions.push("3.14.5.3: quasi-static equilibrium with the bumper and the (braked) main wheels on the deck, friction 0.95 at the mains, the airplane inclined 5 degrees either way, nose gear unloaded, thrust and pitch inertia neglected. The 5 kn speed only sets the sign of the friction; the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered. Bumper drag is 0.4 for a skid or pad (`--bumper-skid`), none for a wheel. 3.14.5.1 (landing) is `alder mil-supplement`, 3.14.5.2 over-rotation is `alder mil-bumper`.".into());
+    }
+    if inp.bumper_pos_m.is_none() {
+        assumptions.push("3.14.5.3 tail bumper tipback needs --bumper-x-m and --bumper-z-m (contact point); not computed.".into());
     }
     // 3.12.5 frozen ski.
     if let Some(t) = inp.thrust_cold_n {
@@ -422,6 +446,12 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
             "g".into(),
         ));
         assumptions.push("3.10.1.4: (tow force + horizontal thrust) / W at the weight of the contract's full load; use the primary mission weight and your tow force at that weight. Airframe and mass-item design takes the factor from a flexible dynamic analysis.".into());
+    }
+    if inp.tow_force_n.is_none() {
+        assumptions.push(
+            "3.10.1.4 catapult horizontal load factor needs --tow-n (tow force); not computed."
+                .into(),
+        );
     }
     assumptions.push("Not in this command: 3.8, 3.11.3.3, 3.14.5.1, 3.14.6 (mil-supplement), 3.11.3.2 (mil-drop), deck reactions (mil-deck), 3.11.3.10 (mil-barricade), 3.14.1.2 and 3.14.1.3 (mil-retract), 3.14.2 hook (mil-hook), 3.14.4 (mil-ski), 3.14.5.2 (mil-bumper), field roughness (mil-field). Hook impact and bounce cannot be computed.".into());
     Ok(MilGear {

@@ -1,0 +1,14 @@
+# Validation against published data
+
+Unit and consistency tests show that ALDER does what its equations say. The pages in this section go further and
+compare ALDER with published calculations and measurements. Each page gives the reference, the inputs used, the
+reference value beside ALDER's value, and what has **not** been validated.
+
+Values read from a graph are labelled digitised. None of these comparisons is a means of compliance, and agreement on
+one airplane or one chart says nothing about an airplane outside it.
+
+- [Vertical gust and turbulence](gust.md)
+- [Downwash lag](downwash.md)
+- [Lateral and antisymmetric gust](lateral.md)
+- [Pitch manoeuvre](pitch.md)
+- [Engine-failure fin loads](engine-out.md)

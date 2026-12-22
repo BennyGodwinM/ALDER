@@ -32,6 +32,16 @@ pub enum LandingType {
     Stol,
 }
 
+/// What the Table I result does not cover.
+pub const NOTE: &str = "the joint multivariate envelope and arresting cases are not computed (drop-test conditions: alder mil-drop); use this speed in your own drop-test value for `alder ground --n-inertia`.";
+/// Added to the design sinking speed when the skewness is not zero.
+pub const SKEW_NOTE: &str = "Pearson III by the Wilson-Hilferty approximation, an estimate";
+
+/// Table I mean touchdown speed, `1.05 V_PA`, in knots.
+pub fn touchdown_kn(vpa_kn: f64) -> f64 {
+    1.05 * vpa_kn
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SinkSpeed {
     pub mean_fps: f64,
