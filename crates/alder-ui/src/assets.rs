@@ -26,6 +26,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../assets/screens/cases.js"),
     ),
     (
+        "screens/margins.js",
+        include_str!("../assets/screens/margins.js"),
+    ),
+    (
         "screens/spanwise.js",
         include_str!("../assets/screens/spanwise.js"),
     ),

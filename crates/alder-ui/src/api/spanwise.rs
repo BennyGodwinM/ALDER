@@ -176,7 +176,7 @@ pub fn spanwise(contract_path: Option<&Path>, query: &str) -> Result<Value, Stri
 
 /// User limits from the query string (`n_pos`, `n_neg`, `n_vd_neg`, `ude_vc`, `ude_vd`), as the
 /// Load cases screen stores them. `Ok(None)` when none are given.
-fn parse_limits(query: &str) -> Result<Option<UserLimits>, String> {
+pub(crate) fn parse_limits(query: &str) -> Result<Option<UserLimits>, String> {
     let m: std::collections::BTreeMap<&str, &str> = query
         .split('&')
         .filter_map(|kv| kv.split_once('='))
