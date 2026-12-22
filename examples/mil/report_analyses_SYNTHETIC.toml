@@ -121,3 +121,12 @@ args = ["divergence_wing_SYNTHETIC.toml"]
 [[analysis]]
 command = "mil-stores"
 args = ["stores_SYNTHETIC.toml", "--results", "stores_results_SYNTHETIC.csv"]
+
+# MIL-A-8860B(AS) design weights and MIL-A-8865B(AS) miscellaneous loads (SYNTHETIC files)
+[[analysis]]
+command = "mil-general"
+args = ["general_SYNTHETIC.toml"]
+
+[[analysis]]
+command = "mil-misc"
+args = ["misc_loads_SYNTHETIC.toml"]

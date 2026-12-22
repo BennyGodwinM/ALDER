@@ -11,7 +11,8 @@ Kind of result:
 - **input**: your data, checked or passed through.
 
 Specifications read: MIL-A-8861B(AS) 1986, MIL-A-8863C(AS) 1993, MIL-A-8866C(AS) 1987, MIL-A-8870C(AS) 1993.
-Not held, so anything they define is your input: MIL-A-8860B (weights, speeds), 8865B, 8867C, 8861 Amendment 1, 8868,
+MIL-A-8860B (`alder mil-general`) and MIL-A-8865B (`alder mil-misc`) have their own commands and are not in these tables.
+Not held, so anything they define is your input: MIL-A-8867C, 8861 Amendment 1, 8868,
 MIL-STD-2066 (catapult and arresting forces), MIL-A-18717, MIL-T-81259, MIL-D-8708, SEG TDR 67-28, SEG-TR-65-04,
 AFFDL TR-67-140. JSSG-2006 is a blank template; see `alder jssg` in [Load cases](load-cases.md).
 
@@ -61,7 +62,7 @@ The MIL V-n preset (`vn` and `loads` with `--mil-class`, `mil-flight` 3.1.13) ne
 
 | Clause | ALDER | Kind |
 | --- | --- | --- |
-| 3.1 weights | MIL-A-8860 (not held): your masses | input |
+| 3.1 weights | your masses (MIL-A-8860B: `alder mil-general`) | input |
 | 3.2 weight distribution and CG | `mil-cg`; 3.2c prints 15 % MAC against 1.5 % in 8861B, both reported | printed |
 | 3.3 limit and ultimate, 3.5 thrust, 3.6 types | Followed by the commands (barricade ultimate, the rest limit) | |
 | 3.4 balance of forces | Partial: static balance only; flexible dynamic analyses are yours | |

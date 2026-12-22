@@ -825,7 +825,7 @@ result is not a compliance result, and ALDER says so.
 design gross weight) and the gust velocities of 3.5.1 (50 ft/s at VH, 25 ft/s at VL), and labels every point with the
 clause. The table values were checked against the page image. Read these limits:
 
-- This is the **Navy (AS) version**. The USAF text and MIL-A-8860, 8862, 8864, 8865 and 8867 are not applied yet.
+- This is the **Navy (AS) version**; the USAF text is not applied. MIL-A-8860B and 8865B are covered by `alder mil-general` and `alder mil-misc` (below). MIL-A-8862 and 8864 are cancelled.
 - VH is mapped to the contract's VC and VL to VD. Set `speeds.vg_eas_ms` (contract 0.20) to draw the 66 ft/s gust at
   VG (3.5.1a, points `VG+`/`VG-`); without it the result says that gust is missing. The landing-approach gust (3.5.1d)
   is not drawn (`alder mil-gust` lists it). The V-n gust points use the subsonic Kw of Figure 4.
@@ -1267,6 +1267,48 @@ net-section yielding, `beta` from `a/c` (give `beta` including the shape and fre
 and used only for the surface length), crack shape change, and the statistical basis of the toughness (yours, ASTM E399).
 **Composites (3.4.2.2)** are shown by test (damage up to clearly visible: ultimate load and no growth for one service
 lifetime); ALDER computes nothing for them.
+
+### MIL-A-8865B(AS) miscellaneous loads: `alder mil-misc`
+
+```
+alder mil-misc <input.toml> [--json <path>]
+```
+
+Start from `examples/mil/misc_loads_SYNTHETIC.toml`; give only the sections that apply. All inputs are SI. Every value
+was read from the page images of the Navy specification (20 May 1987). As 3.1 says, the loads of 3.2 to 3.4 are
+**ultimate** and the rest are **limit**, except the receptacle and slipway loads, which 3.8.2 states as ultimate.
+
+| Clause | Input | What you get |
+| --- | --- | --- |
+| 3.2.1 crash | `seat_row`, `[[crash_items]]` | Table I longitudinal factor (40/40, 20/20 or 20/10 by airplane and seat), forward and at 20 degrees azimuth, and half of it downward. A fuel tank adds half of the internal fuel. A seat specification factor can replace Table I. |
+| 3.2.2 litters | `litters` | 8 g forward, 1.5 g right and left, 4.5 g down, 2 g up on 250 lb |
+| 3.3 assisted takeoff | `[[assisted_takeoff]]` | 2.5 x rated thrust forward; 3 W down, 1.5 W up and sideways |
+| 3.4 ditching | `[ditching]` | Table II water pressures by fuselage station, the load on each cover, and adjacent areas loaded together |
+| 3.5 floors | `n_z`, `[[floors]]` | 75, 100 or 300 n_z psf, with the weight and balance limit if you give it |
+| 3.6 control system | `[pilot_controls]` | Table III pilot loads, 75 % per station for dual controls, the crank and lever formula `(1 + R) / 3 x 50` lb (50 to 150 lb) |
+| 3.7 tail to wind | `[[tail_to_wind]]` | hinge moment `H = 16.5 c S` for a 70 knot tail wind, the surface load of the triangular pressure and the Table IV conditions |
+| 3.8 refuelling | `[refuelling]` | probe loads, tanker hose load, slipway and receptacle ultimate loads |
+| 3.9 stores | `external_stores` | 1.5 g on a 180 lb man |
+| 3.10 drag parachute | `[parachute]` | steady, 15 degree, shock (1.1 x) and gust cases at V_LF and 1.3 V_SF |
+
+**Estimates.** The probe impact force (from your mast stiffness), the probe gust load (from your normal-force slope) and
+the parachute drag (from your Cd S) are ALDER's simple models, labelled as estimates. The 3.10.3 gust is printed as
+**2 ft/s EAS**; that is unusually small, so check what your program uses. The 160 degree tanker cone is read as the full
+angle. MIL-A-8865B gives no lateral crash factor of its own.
+
+### MIL-A-8860B(AS) general requirements: `alder mil-general`
+
+```
+alder mil-general <input.toml> [--json <path>]
+```
+
+Start from `examples/mil/general_SYNTHETIC.toml`. From your weight items it gives the design gross weights of 6.3.2
+(minimum flying, basic flight, maximum, carrier landing, landplane landing, maximum landing, hoisting), which the other
+MIL commands take as inputs. With `[limit_speed]` it gives the landing and takeoff limit speed of 6.3.3.8 (the highest of
+1.2 times the fastest speed below 200 ft, 1.2 times the best climb speed and 1.75 V_S). It states the 1.5 ultimate factor
+(3.1.3) and checks casting margins (at least 0.33 with "A" values, 3.2.1.1), composite allowables (85 % of the lesser
+of average and B value, 3.2.1) and single-failure strength (3.1.10, ALDER's reading: at least 1.0 times limit load).
+It exits with status 1 if a check fails.
 
 ### MIL-A-8861B(AS) rolling cases (3.3.1)
 

@@ -2,7 +2,7 @@
 //!
 //! Source: MIL-A-8861B(AS), 7 February 1986 (Navy version, Distribution A), clause 3.1.1 Table I
 //! and clause 3.5.1. Table I values were read from the page image, not from OCR text. This is the
-//! **Navy (AS) version**: the USAF MIL-A-8861 text and MIL-A-8860/8862/8864/8865/8867 are not
+//! **Navy (AS) version**: the USAF MIL-A-8861 text is not
 //! held yet. Add them as further `MilSource` variants when supplied.
 //!
 //! Speed mapping (assumption, stated in every result): Table I `VH` (maximum level-flight speed)
@@ -234,7 +234,7 @@ pub fn label(
         },
         "Gust factor Kw = 0.88 mu/(5.3 + mu) (Figure 4, subsonic). The supersonic Kw is higher and is not applied here: above the critical Mach number use alder mil-gust.".into(),
         "Positive stall line n = K rho0 Ve^2 CNmax / (2 W/S) with the Figure 2 buffet factor K (1.25 to M 0.6, 1.0 from M 1.0, sea-level Mach), CNmax = aero.cl_max_clean; no K on the negative side. If your buffet data give K above 1.25 (3.2.2.1), raise CNmax in proportion.".into(),
-        "Source is the Navy (AS) version; the USAF MIL-A-8861 text and MIL-A-8860/8862/8864/8865/8867 are not yet applied.".into(),
+        "Source is the Navy (AS) version; the USAF MIL-A-8861 text is not applied (MIL-A-8860B and 8865B have their own commands, mil-general and mil-misc).".into(),
     ]);
 }
 
