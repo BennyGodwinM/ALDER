@@ -91,6 +91,65 @@ centroidal axis parallel to the skin) switches on the column check too; `rib_pit
 `[wing_box]` is part of contract 0.15 (additive); the optional stiffeners came in 0.16, and `radius_of_gyration_m`,
 `end_fixity` and `joints` in 0.23. The materials block gained three optional strengths in 0.14.
 
+## Tail boxes
+
+`[[tail_boxes]]` checks the horizontal and vertical tail the same way, with the loads of `alder tail`
+(contract 0.24):
+
+```toml
+[[tail_boxes]]
+surface = "htail"                    # an htail or vtail of [[surfaces]]
+cap_material = "7075-T6 extrusion"
+skin_material = "2024-T3 sheet"
+web_material = "2024-T3 sheet"
+# cp_chord_fracs = [0.25, 0.5]       # where the tail force acts along the chord
+
+[[tail_boxes.sections]]              # same fields as the wing box sections, eta 0 root to 1 tip
+eta = 0.0
+depth_m = 0.09
+# ...
+```
+
+The tail cases give each surface's total force. ALDER spreads it along the span with Schrenk's
+approximation (NACA TM 948), puts it on the more heavily loaded side of the horizontal tail (23.427, 25.427;
+half of a symmetric load) or on the whole fin, and runs every case with the force at each
+`cp_chord_fracs` position. The default positions, 0.25 and 0.50 of the chord, are **estimated** (the
+aerodynamic centre, and an aft position for control-surface loads), as is an elastic axis at 0.4 where the
+surface gives none. The tail's own inertia relief is ignored. On the fin, "upper" means the right-hand side
+and "lower" the left. T-tail loads into the fin are not included. A contract may have tail boxes without a
+wing box. `--json` adds them under `tail_boxes`.
+
+## Fuselage
+
+`[fuselage_box]` (contract 0.25) checks a stiffened fuselage shell at the stations you list, with the loads of
+the fuselage module (flight cases, vertical tail cases, cabin pressure, emergency landing). It needs
+`[fuselage]`.
+
+```toml
+[fuselage_box]
+skin_material = "2024-T3 sheet"
+stringer_material = "7075-T6 extrusion"
+
+[[fuselage_box.stations]]            # nose to tail
+x_m = 3.0
+skin_thickness_m = 1.2e-3
+stringers = 24                       # evenly spaced around the section
+stringer = { corners = 2, form = "extruded", area_m2 = 1.0e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 7.0e-3 }
+frame_pitch_m = 0.40
+# width_m, height_m                  # default: interpolated from fuselage.stations
+# end_fixity = 1.0
+```
+
+The section is a thin ellipse with the stringers smeared into the skin, `t_e = t + n A_s / P`. Bending gives
+`M c / I` with `I = ∮ z² t_e ds`; the shear flow is `V Q / I` at the neutral axis plus `T / (2 A)`, added in
+magnitude. With cabin pressure every flight case runs without it and with the relief valve setting
+(23.365(a), 25.365(a)): end stress `p A / (P t_e)`, hoop stress `p R / t` (R the larger half-dimension); the
+pressure alone is also checked at 1.33 or 1.67 times the setting (23.365(d), 25.365(d)). Skin panels are
+flat plates of one stringer pitch by one frame pitch, so curvature is **not** credited; stringers get the
+compression, crippling and column checks. Not modelled: cut-outs, frames, bulkheads, floors, local loads,
+fatigue. The thin-shell section formulas are textbook beam theory and are not verified against a printed
+page. `--json` adds the result under `fuselage_box`, with `x_m` in place of `eta` and `y_m`.
+
 ## What is computed
 
 All formulas are standard thin-walled beam and plate theory (Megson, *Aircraft Structures for

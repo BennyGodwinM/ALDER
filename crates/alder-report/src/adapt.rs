@@ -563,7 +563,24 @@ fn box_equations() -> Vec<Equation> {
 
 /// Add the wing box margins to the report results.
 pub fn add_wing_box(out: &mut LoadsResults, b: &BoxResult) {
-    out.wing_box = Some(BoxMargins {
+    out.wing_box = Some(box_margins(b));
+    add_box_method(out, b);
+}
+
+/// Add the margins of one tail box to the report results.
+pub fn add_tail_box(out: &mut LoadsResults, b: &BoxResult) {
+    out.tail_boxes.push(box_margins(b));
+    add_box_method(out, b);
+}
+
+/// Add the fuselage station margins to the report results.
+pub fn add_fuselage_box(out: &mut LoadsResults, b: &BoxResult) {
+    out.fuselage_box = Some(box_margins(b));
+    add_box_method(out, b);
+}
+
+fn box_margins(b: &BoxResult) -> BoxMargins {
+    BoxMargins {
         surface: b.surface.clone(),
         ultimate_factor: b.ultimate_factor,
         sections: b
@@ -594,10 +611,17 @@ pub fn add_wing_box(out: &mut LoadsResults, b: &BoxResult) {
             .iter()
             .map(|i| format!("{}: {}. {}", i.path, i.message, i.action))
             .collect(),
-    });
+    }
+}
+
+/// The box method, listed once however many boxes there are.
+fn add_box_method(out: &mut LoadsResults, b: &BoxResult) {
+    if out.methods.iter().any(|m| m.id == "wing_box") {
+        return;
+    }
     out.methods.push(Method {
         id: "wing_box".into(),
-        name: format!("Wing box margins of safety, preliminary sizing ({})", b.surface),
+        name: format!("Box margins of safety, preliminary sizing ({})", b.surface),
         equations: box_equations(),
         assumptions: b.assumptions.clone(),
         limitations: vec![

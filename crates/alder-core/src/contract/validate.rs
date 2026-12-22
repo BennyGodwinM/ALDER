@@ -788,95 +788,157 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                 "Add at least one [[wing_box.sections]] entry.",
             );
         }
-        let mut last = -1.0_f64;
-        for (i, s) in b.sections.iter().enumerate() {
-            let p = format!("wing_box.sections[{i}]");
-            if !(s.eta.is_finite() && (0.0..=1.0).contains(&s.eta) && s.eta > last) {
+        check_box_sections(&mut v, "wing_box", &b.sections);
+    }
+
+    // Tail boxes.
+    let mut tails = HashSet::new();
+    for (k, b) in c.tail_boxes.iter().enumerate() {
+        let p = format!("tail_boxes[{k}]");
+        if !c.surfaces.iter().any(|s| {
+            s.name == b.surface && matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Vtail)
+        }) {
+            v.err(
+                format!("{p}.surface"),
+                format!(
+                    "'{}' is not a horizontal or vertical tail surface",
+                    b.surface
+                ),
+                "Name an htail or vtail from [[surfaces]].",
+            );
+        }
+        if !tails.insert(b.surface.as_str()) {
+            v.err(
+                format!("{p}.surface"),
+                format!("'{}' already has a box", b.surface),
+                "Give one box per tail surface.",
+            );
+        }
+        for (f, name) in [
+            ("cap_material", &b.cap_material),
+            ("skin_material", &b.skin_material),
+            ("web_material", &b.web_material),
+        ] {
+            let known = c
+                .structure
+                .as_ref()
+                .is_some_and(|s| s.materials.iter().any(|m| &m.name == name));
+            if !known {
                 v.err(
-                    format!("{p}.eta"),
-                    format!(
-                        "must lie between 0 and 1 and increase along the list, got {}",
-                        s.eta
-                    ),
-                    "List the sections from the root to the tip with a larger eta each time.",
+                    format!("{p}.{f}"),
+                    format!("no material named '{name}' in [structure].materials"),
+                    "Add the material with its sourced allowables to [[structure.materials]], or fix the name.",
                 );
             }
-            last = s.eta;
-            for (n, x, u) in [
-                ("depth_m", s.depth_m, "m"),
-                ("width_m", s.width_m, "m"),
-                ("upper_cap_area_m2", s.upper_cap_area_m2, "m2"),
-                ("lower_cap_area_m2", s.lower_cap_area_m2, "m2"),
-                ("upper_skin_thickness_m", s.upper_skin_thickness_m, "m"),
-                ("lower_skin_thickness_m", s.lower_skin_thickness_m, "m"),
-                ("front_web_thickness_m", s.front_web_thickness_m, "m"),
-                ("rear_web_thickness_m", s.rear_web_thickness_m, "m"),
-            ] {
-                v.pos(&format!("{p}.{n}"), x, u);
+        }
+        if let Some(fr) = &b.cp_chord_fracs {
+            if fr.is_empty()
+                || fr
+                    .iter()
+                    .any(|x| !(x.is_finite() && (0.0..=1.0).contains(x)))
+            {
+                v.err(
+                    format!("{p}.cp_chord_fracs"),
+                    "must list chord fractions between 0 and 1",
+                    "For example [0.25, 0.5], or leave it out.",
+                );
             }
+        }
+        if b.sections.is_empty() {
+            v.err(
+                format!("{p}.sections"),
+                "no sections",
+                "Add at least one section.",
+            );
+        }
+        check_box_sections(&mut v, &p, &b.sections);
+    }
+
+    // Fuselage box.
+    if let Some(b) = &c.fuselage_box {
+        if c.fuselage.is_none() {
+            v.err(
+                "fuselage_box",
+                "needs [fuselage] for the loads",
+                "Add [fuselage] with length_m, max_width_m, max_height_m and pressurised.",
+            );
+        }
+        for (f, name) in [
+            ("skin_material", &b.skin_material),
+            ("stringer_material", &b.stringer_material),
+        ] {
+            let known = c
+                .structure
+                .as_ref()
+                .is_some_and(|s| s.materials.iter().any(|m| &m.name == name));
+            if !known {
+                v.err(
+                    format!("fuselage_box.{f}"),
+                    format!("no material named '{name}' in [structure].materials"),
+                    "Add the material with its sourced allowables to [[structure.materials]], or fix the name.",
+                );
+            }
+        }
+        if b.stations.is_empty() {
+            v.err(
+                "fuselage_box.stations",
+                "no stations",
+                "Add at least one [[fuselage_box.stations]] entry.",
+            );
+        }
+        let mut last = f64::NEG_INFINITY;
+        for (i, s) in b.stations.iter().enumerate() {
+            let p = format!("fuselage_box.stations[{i}]");
+            if !(s.x_m.is_finite() && s.x_m > last) {
+                v.err(
+                    format!("{p}.x_m"),
+                    "must increase along the list",
+                    "List the stations from nose to tail.",
+                );
+            }
+            last = s.x_m;
+            v.pos(&format!("{p}.skin_thickness_m"), s.skin_thickness_m, "m");
+            v.pos(&format!("{p}.frame_pitch_m"), s.frame_pitch_m, "m");
+            v.pos(&format!("{p}.stringer.area_m2"), s.stringer.area_m2, "m2");
+            v.pos(
+                &format!("{p}.stringer.thickness_m"),
+                s.stringer.thickness_m,
+                "m",
+            );
             for (n, x) in [
-                ("panel_width_m", s.panel_width_m),
-                ("rib_pitch_m", s.rib_pitch_m),
+                ("width_m", s.width_m),
+                ("height_m", s.height_m),
+                (
+                    "stringer.radius_of_gyration_m",
+                    s.stringer.radius_of_gyration_m,
+                ),
             ] {
                 if let Some(x) = x {
                     v.pos(&format!("{p}.{n}"), x, "m");
                 }
             }
-            for (n, st) in [
-                ("upper_stiffener", &s.upper_stiffener),
-                ("lower_stiffener", &s.lower_stiffener),
-            ] {
-                if let Some(st) = st {
-                    let q = format!("{p}.{n}");
-                    if st.corners == 0 {
-                        v.err(
-                            format!("{q}.corners"),
-                            "must be 1 or more",
-                            "Count the corners of the stringer cross-section (1 = angle, 2 = Z or channel, 3 or more = hat and lipped shapes).",
-                        );
-                    }
-                    v.pos(&format!("{q}.area_m2"), st.area_m2, "m2");
-                    v.pos(&format!("{q}.thickness_m"), st.thickness_m, "m");
-                    if let Some(r) = st.radius_of_gyration_m {
-                        v.pos(&format!("{q}.radius_of_gyration_m"), r, "m");
-                        if s.rib_pitch_m.is_none() {
-                            v.err(
-                                format!("{p}.rib_pitch_m"),
-                                "is needed for the column check of the stringer",
-                                "Give the rib pitch, which is the column length.",
-                            );
-                        }
-                    }
-                }
+            if s.stringers < 4 {
+                v.err(
+                    format!("{p}.stringers"),
+                    "must be 4 or more",
+                    "Count the stringers around the section.",
+                );
             }
-            if let Some(c) = s.end_fixity {
-                if !(c.is_finite() && (0.25..=4.0).contains(&c)) {
-                    v.err(
-                        format!("{p}.end_fixity"),
-                        format!(
-                            "must be between 0.25 (cantilever) and 4 (both ends fixed), got {c}"
-                        ),
-                        "Use 1 for pin ends unless tests justify more.",
-                    );
-                }
+            if s.stringer.corners == 0 {
+                v.err(
+                    format!("{p}.stringer.corners"),
+                    "must be 1 or more",
+                    "Count the corners of the stringer cross-section.",
+                );
             }
-            check_joints(&mut v, &p, &s.joints);
-            for (k, j) in s.joints.iter().enumerate() {
-                let area = match j.element {
-                    JointElement::UpperCap => s.upper_cap_area_m2,
-                    JointElement::LowerCap => s.lower_cap_area_m2,
-                    _ => continue,
-                };
-                let hole = j.hole_diameter_m.unwrap_or(j.fastener_diameter_m);
-                if f64::from(j.rows.unwrap_or(1)) * hole * j.sheet_thickness_m.unwrap_or(0.0)
-                    >= area
-                {
-                    v.err(
-                        format!("{p}.joints[{k}].rows"),
-                        "the holes take away the whole cap area",
-                        "Check the holes in one cross-section, the thickness and the cap area.",
-                    );
-                }
+            if s.end_fixity
+                .is_some_and(|e| !(e.is_finite() && (0.25..=4.0).contains(&e)))
+            {
+                v.err(
+                    format!("{p}.end_fixity"),
+                    "must be between 0.25 and 4",
+                    "Use 1 for pin ends unless tests justify more.",
+                );
             }
         }
     }
@@ -1090,6 +1152,97 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     let mut out = v.0;
     out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.path.cmp(&b.path)));
     out
+}
+
+/// Sections of a wing or tail box.
+fn check_box_sections(v: &mut V, path: &str, sections: &[WingBoxSection]) {
+    let mut last = -1.0_f64;
+    for (i, s) in sections.iter().enumerate() {
+        let p = format!("{path}.sections[{i}]");
+        if !(s.eta.is_finite() && (0.0..=1.0).contains(&s.eta) && s.eta > last) {
+            v.err(
+                format!("{p}.eta"),
+                format!(
+                    "must lie between 0 and 1 and increase along the list, got {}",
+                    s.eta
+                ),
+                "List the sections from the root to the tip with a larger eta each time.",
+            );
+        }
+        last = s.eta;
+        for (n, x, u) in [
+            ("depth_m", s.depth_m, "m"),
+            ("width_m", s.width_m, "m"),
+            ("upper_cap_area_m2", s.upper_cap_area_m2, "m2"),
+            ("lower_cap_area_m2", s.lower_cap_area_m2, "m2"),
+            ("upper_skin_thickness_m", s.upper_skin_thickness_m, "m"),
+            ("lower_skin_thickness_m", s.lower_skin_thickness_m, "m"),
+            ("front_web_thickness_m", s.front_web_thickness_m, "m"),
+            ("rear_web_thickness_m", s.rear_web_thickness_m, "m"),
+        ] {
+            v.pos(&format!("{p}.{n}"), x, u);
+        }
+        for (n, x) in [
+            ("panel_width_m", s.panel_width_m),
+            ("rib_pitch_m", s.rib_pitch_m),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("{p}.{n}"), x, "m");
+            }
+        }
+        for (n, st) in [
+            ("upper_stiffener", &s.upper_stiffener),
+            ("lower_stiffener", &s.lower_stiffener),
+        ] {
+            if let Some(st) = st {
+                let q = format!("{p}.{n}");
+                if st.corners == 0 {
+                    v.err(
+                            format!("{q}.corners"),
+                            "must be 1 or more",
+                            "Count the corners of the stringer cross-section (1 = angle, 2 = Z or channel, 3 or more = hat and lipped shapes).",
+                        );
+                }
+                v.pos(&format!("{q}.area_m2"), st.area_m2, "m2");
+                v.pos(&format!("{q}.thickness_m"), st.thickness_m, "m");
+                if let Some(r) = st.radius_of_gyration_m {
+                    v.pos(&format!("{q}.radius_of_gyration_m"), r, "m");
+                    if s.rib_pitch_m.is_none() {
+                        v.err(
+                            format!("{p}.rib_pitch_m"),
+                            "is needed for the column check of the stringer",
+                            "Give the rib pitch, which is the column length.",
+                        );
+                    }
+                }
+            }
+        }
+        if let Some(c) = s.end_fixity {
+            if !(c.is_finite() && (0.25..=4.0).contains(&c)) {
+                v.err(
+                    format!("{p}.end_fixity"),
+                    format!("must be between 0.25 (cantilever) and 4 (both ends fixed), got {c}"),
+                    "Use 1 for pin ends unless tests justify more.",
+                );
+            }
+        }
+        check_joints(v, &p, &s.joints);
+        for (k, j) in s.joints.iter().enumerate() {
+            let area = match j.element {
+                JointElement::UpperCap => s.upper_cap_area_m2,
+                JointElement::LowerCap => s.lower_cap_area_m2,
+                _ => continue,
+            };
+            let hole = j.hole_diameter_m.unwrap_or(j.fastener_diameter_m);
+            if f64::from(j.rows.unwrap_or(1)) * hole * j.sheet_thickness_m.unwrap_or(0.0) >= area {
+                v.err(
+                    format!("{p}.joints[{k}].rows"),
+                    "the holes take away the whole cap area",
+                    "Check the holes in one cross-section, the thickness and the cap area.",
+                );
+            }
+        }
+    }
 }
 
 /// Fastened joints of a box section.

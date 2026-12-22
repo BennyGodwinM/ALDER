@@ -134,9 +134,38 @@ fn run(ctx: &Ctx) -> Result<Run, String> {
                 }
             }
             tail_o = tail::compute(&contract, &vn_r, &w).ok();
+            if !contract.tail_boxes.is_empty() {
+                match tail::compute(&contract, &vn_r, &w).and_then(|t| {
+                    alder_core::tailbox::compute_all(&contract, &t, w.ultimate_factor)
+                }) {
+                    Ok(boxes) => {
+                        for bx in &boxes {
+                            alder_report::add_tail_box(&mut loads, bx);
+                        }
+                        if contract.wing_box.is_none() {
+                            manifest
+                                .results
+                                .extend(alder_report::wing_box_manifest_records(est));
+                        }
+                    }
+                    Err(i) => notes.push(format!(
+                        "Tail box margins are not in the report: {}.",
+                        issues_text(&i)
+                    )),
+                }
+            }
             if contract.fuselage.is_some() {
                 match fuselage::compute(&contract, &w, tail_o.as_ref()) {
                     Ok(f) => {
+                        if let Some(b) = &contract.fuselage_box {
+                            match alder_core::fusebox::compute(&contract, b, &f) {
+                                Ok(bx) => alder_report::add_fuselage_box(&mut loads, &bx),
+                                Err(i) => notes.push(format!(
+                                    "Fuselage margins are not in the report: {}.",
+                                    issues_text(&i)
+                                )),
+                            }
+                        }
                         manifest
                             .results
                             .extend(alder_report::fuselage_manifest_records(&f, est));

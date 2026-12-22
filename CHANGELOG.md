@@ -8,6 +8,8 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Fuselage margins: `[fuselage_box]` checks a stiffened elliptical shell at chosen stations against the fuselage loads, with and without cabin pressure and for the emergency-landing compression (skin tension, hoop, shear and buckling; stringer compression, crippling and column), in `alder box` and the report. Contract 0.25.
+- Tail box margins: `[[tail_boxes]]` runs the box checks on the horizontal and vertical tail with the `alder tail` cases (force spread by Schrenk's approximation; chordwise position and elastic axis defaults are estimated), in `alder box` and the report. Contract 0.24.
 - `alder box`: stringer column buckling between ribs (give `radius_of_gyration_m` on a stiffener, optional `end_fixity`) and margins for fastened joints (`[[wing_box.sections.joints]]`: fastener shear, bearing, shear-out, net section, with the 1.15 fitting factor of 23.625 and 25.625). Sources NASA TM X-73305 B1.1.1 and X-73306 C1.3, read from the page images; the Johnson-Euler cutoff is now marked verified in the report. Contract 0.23.
 - FEA export checks without Abaqus or ANSYS licences: the ANSYS deck is read by Ansys's own PyMAPDL library and compared with the loads, the Abaqus wing, tail and fuselage decks are solved in CalculiX, and `--check-model` decks now write their root reactions (`.dat` for Abaqus, `alder_reactions.csv` for ANSYS) so a licensed user can compare them with `scripts/check_reactions.py`. Abaqus and ANSYS themselves have still not run the files.
 - FEA export: every ANSYS load step now states every loaded node and component (zeros included), so no load can carry over from the step before, and Abaqus step names are cut to 80 characters when a case label is long.
