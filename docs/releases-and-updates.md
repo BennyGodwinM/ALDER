@@ -11,7 +11,7 @@ Every release is on the [Releases page](https://github.com/BennyGodwinM/ALDER/re
 | macOS (Intel) | `alder-vX.Y.Z-x86_64-apple-darwin.tar.gz` |
 | Linux (x64) | `alder-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
 
-`SHA256SUMS` lists the checksum of every asset. iPad and web use the WebAssembly build, which ships once the web front end exists (not yet available).
+`SHA256SUMS` lists the checksum of every asset. The browser version is not a release asset: the Pages workflow publishes it from `main` at <https://bennygodwinm.github.io/ALDER/app/>.
 
 ## Update check
 
