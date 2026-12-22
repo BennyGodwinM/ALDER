@@ -189,7 +189,388 @@ fn special_checks(c: &Contract, v: &mut V) {
     }
 }
 
+/// Checks of the hinge, tab, control system, secondary control and special device data.
+fn validate_controls(c: &Contract, v: &mut V) {
+    let finite = |v: &mut V, path: String, x: f64| {
+        if !x.is_finite() {
+            v.err(path, "must be a finite number", "Give a number.");
+        }
+    };
+    for (i, cs) in c.control_surfaces.iter().enumerate() {
+        let p = format!("control_surfaces[{i}]");
+        if let Some(h) = &cs.hinge {
+            for (n, x) in [
+                ("ch0", Some(h.ch0)),
+                ("ch_alpha_per_rad", Some(h.ch_alpha_per_rad)),
+                ("ch_delta_per_rad", Some(h.ch_delta_per_rad)),
+                ("cn0", Some(h.cn0)),
+                ("cn_alpha_per_rad", h.cn_alpha_per_rad),
+                ("cn_delta_per_rad", h.cn_delta_per_rad),
+            ] {
+                if let Some(x) = x {
+                    finite(v, format!("{p}.hinge.{n}"), x);
+                }
+            }
+            if h.cn_alpha_per_rad.is_some() != h.cn_delta_per_rad.is_some() {
+                v.err(
+                    format!("{p}.hinge"),
+                    "cn_alpha_per_rad and cn_delta_per_rad go together",
+                    "Give both for the surface normal force, or neither.",
+                );
+            }
+            if let Some(t) = &h.trim_tab {
+                finite(
+                    v,
+                    format!("{p}.hinge.trim_tab.ch_delta_per_rad"),
+                    t.ch_delta_per_rad,
+                );
+                if let Some(x) = t.cn_delta_per_rad {
+                    finite(v, format!("{p}.hinge.trim_tab.cn_delta_per_rad"), x);
+                }
+                v.pos(
+                    &format!("{p}.hinge.trim_tab.max_deflection_deg"),
+                    t.max_deflection_deg,
+                    "degrees",
+                );
+            }
+        }
+        for (k, cd) in cs.conditions.iter().enumerate() {
+            let q = format!("{p}.conditions[{k}]");
+            v.pos(&format!("{q}.v_eas_ms"), cd.v_eas_ms, "m/s");
+            finite(v, format!("{q}.alpha_deg"), cd.alpha_deg);
+            finite(v, format!("{q}.delta_deg"), cd.delta_deg);
+        }
+        if !cs.conditions.is_empty() && cs.hinge.is_none() {
+            v.warn(
+                format!("{p}.conditions"),
+                "conditions are given without [control_surfaces.hinge] data, so no load is computed",
+                "Add the hinge-moment derivatives of this surface.",
+            );
+        }
+        let Some(t) = &cs.tab else { continue };
+        let q = format!("{p}.tab");
+        if cs.kind != ControlKind::Tab {
+            v.err(
+                q.clone(),
+                "tab data belong to a control surface of kind \"tab\"",
+                "Set kind = \"tab\" or remove the table.",
+            );
+        }
+        finite(v, format!("{q}.cn_delta_per_rad"), t.cn_delta_per_rad);
+        finite(v, format!("{q}.cn0"), t.cn0);
+        if let Some(x) = t.ch_delta_per_rad {
+            finite(v, format!("{q}.ch_delta_per_rad"), x);
+        }
+        if let Some(x) = t.v_eas_ms {
+            v.pos(&format!("{q}.v_eas_ms"), x, "m/s");
+        }
+        if let Some(x) = t.trim_offset_deg {
+            v.pos(&format!("{q}.trim_offset_deg"), x, "degrees");
+        }
+        match t.function {
+            TabFunction::Trim => match t.max_deflection_deg {
+                Some(x) => v.pos(&format!("{q}.max_deflection_deg"), x, "degrees"),
+                None => v.err(
+                    format!("{q}.max_deflection_deg"),
+                    "a trim tab needs its largest deflection",
+                    "Give max_deflection_deg.",
+                ),
+            },
+            TabFunction::Balance | TabFunction::Servo => {
+                let found = t.primary.as_ref().is_some_and(|n| {
+                    c.control_surfaces
+                        .iter()
+                        .any(|o| &o.name == n && o.kind != ControlKind::Tab)
+                });
+                if !found {
+                    v.err(
+                        format!("{q}.primary"),
+                        "a balance or servo tab needs the name of its primary control surface",
+                        "Give primary = the name of an entry in [[control_surfaces]].",
+                    );
+                }
+                match t.deflection_ratio {
+                    Some(x) => finite(v, format!("{q}.deflection_ratio"), x),
+                    None => v.err(
+                        format!("{q}.deflection_ratio"),
+                        "a balance or servo tab needs its gear ratio",
+                        "Give tab degrees per degree of primary deflection.",
+                    ),
+                }
+            }
+        }
+    }
+    for (i, s) in c.control_systems.iter().enumerate() {
+        let p = format!("control_systems[{i}]");
+        let fits = matches!(
+            (s.kind, s.pilot_control),
+            (
+                ControlKind::Aileron | ControlKind::Elevator,
+                PilotControl::Stick | PilotControl::Wheel
+            ) | (ControlKind::Rudder, PilotControl::Pedals)
+        );
+        if !fits {
+            v.err(
+                format!("{p}.pilot_control"),
+                "use stick or wheel for aileron and elevator, pedals for rudder",
+                "Set kind and pilot_control to one of those pairs.",
+            );
+        }
+        if c.control_systems[..i].iter().any(|o| o.kind == s.kind) {
+            v.err(
+                format!("{p}.kind"),
+                "only one control system per kind",
+                "Merge the two entries.",
+            );
+        }
+        if !c.control_surfaces.iter().any(|o| o.kind == s.kind) {
+            v.warn(
+                format!("{p}.kind"),
+                "no control surface of this kind",
+                "Add [[control_surfaces]] of the same kind.",
+            );
+        }
+        for (n, x, unit) in [
+            ("gearing_m", s.gearing_m, "N m per N"),
+            (
+                "autopilot_hinge_moment_nm",
+                s.autopilot_hinge_moment_nm,
+                "N m",
+            ),
+            ("power_hinge_moment_nm", s.power_hinge_moment_nm, "N m"),
+            ("horn_arm_m", s.horn_arm_m, "m"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("{p}.{n}"), x, unit);
+            }
+        }
+        for (n, x, lo, hi) in [
+            ("boost_ratio", s.boost_ratio, 1.0, f64::MAX),
+            ("hinge_moment_factor", s.hinge_moment_factor, 1.0, 1.25),
+            ("gust_dynamic_factor", s.gust_dynamic_factor, 1.2, 1.6),
+            ("stop_impact_factor", s.stop_impact_factor, 1.0, f64::MAX),
+        ] {
+            if let Some(x) = x {
+                if !(x.is_finite() && x >= lo && x <= hi) {
+                    v.err(
+                        format!("{p}.{n}"),
+                        format!("{x} is outside the permitted range"),
+                        if hi < f64::MAX {
+                            format!("Give a value from {lo} to {hi}.")
+                        } else {
+                            format!("Give a value of at least {lo}.")
+                        },
+                    );
+                }
+            }
+        }
+        let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+        if part25 && s.hinge_moment_factor.is_some_and(|x| x < 1.25) {
+            v.err(
+                format!("{p}.hinge_moment_factor"),
+                "25.395(a) requires 1.25",
+                "Remove the field.",
+            );
+        }
+        if !part25
+            && (s.reliable_hinge_data
+                || s.gust_dynamic_factor.is_some()
+                || s.stop_impact_factor.is_some())
+        {
+            v.warn(
+                p.clone(),
+                "reliable_hinge_data, gust_dynamic_factor and stop_impact_factor are Part 25 data and are not used",
+                "Remove them for a Part 23 airplane.",
+            );
+        }
+    }
+    for (i, s) in c.secondary_controls.iter().enumerate() {
+        let p = format!("secondary_controls[{i}]");
+        for (n, x, unit) in [
+            ("radius_m", s.radius_m, "m"),
+            ("force_n", s.force_n, "N"),
+            ("torque_nm", s.torque_nm, "N m"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("{p}.{n}"), x, unit);
+            }
+        }
+    }
+    for (i, d) in c.special_devices.iter().enumerate() {
+        let p = format!("special_devices[{i}]");
+        finite(v, format!("{p}.force_n"), d.force_n);
+        if let Some(x) = d.hinge_moment_nm {
+            finite(v, format!("{p}.hinge_moment_nm"), x);
+        }
+        if d.source.trim().is_empty() {
+            v.err(
+                format!("{p}.source"),
+                "test data need a source",
+                "Name the test report the loads come from (23.459, 25.459).",
+            );
+        }
+    }
+}
+
 /// Validate a contract. No issue with severity `Error` means the contract can be used.
+fn check_water(v: &mut V, c: &Contract, w: &Water) {
+    let h = &w.hull;
+    if !(h.bow_x_m.is_finite() && h.bow_x_m < h.step_x_m && h.step_x_m < h.stern_x_m)
+        || !h.stern_x_m.is_finite()
+    {
+        v.err(
+            "water.hull",
+            "needs finite bow_x_m < step_x_m < stern_x_m (x is positive aft)",
+            "Give the bow, main step and stern post positions of the hull or main float.",
+        );
+    }
+    if h.stations.is_empty() {
+        v.err(
+            "water.hull.stations",
+            "no bottom stations",
+            "Add [[water.hull.stations]] with x_m and deadrise_deg.",
+        );
+    }
+    let mut last = f64::NEG_INFINITY;
+    for (i, s) in h.stations.iter().enumerate() {
+        let p = format!("water.hull.stations[{i}]");
+        if !(s.x_m.is_finite() && s.x_m > last) {
+            v.err(
+                format!("{p}.x_m"),
+                "stations must be finite and strictly increasing in x",
+                "Order the stations from bow to stern.",
+            );
+        }
+        last = s.x_m;
+        for (name, a) in [
+            ("deadrise_deg", Some(s.deadrise_deg)),
+            ("keel_deadrise_deg", s.keel_deadrise_deg),
+        ] {
+            if let Some(a) = a {
+                if !(a.is_finite() && a > 0.0 && a < 90.0) {
+                    v.err(
+                        format!("{p}.{name}"),
+                        format!("must be greater than 0 and below 90 deg, got {a}"),
+                        "Give the dead rise angle of figure 1 in degrees (the loads are unbounded at 0).",
+                    );
+                }
+            }
+        }
+        for (name, a) in [("keel_z_m", s.keel_z_m), ("chine_z_m", s.chine_z_m)] {
+            if a.is_some_and(|a| !a.is_finite()) {
+                v.err(
+                    format!("{p}.{name}"),
+                    "must be a finite number",
+                    "Give z in metres.",
+                );
+            }
+        }
+        if let Some(b) = s.chine_half_beam_m {
+            v.pos(&format!("{p}.chine_half_beam_m"), b, "m");
+        }
+    }
+    for (name, m) in [
+        ("design_landing_mass_kg", w.design_landing_mass_kg),
+        ("takeoff_mass_kg", w.takeoff_mass_kg),
+    ] {
+        if let Some(m) = m {
+            v.pos(&format!("water.{name}"), m, "kg");
+        }
+    }
+    let landing = w
+        .design_landing_mass_kg
+        .or(c.aircraft.max_landing_mass_kg)
+        .unwrap_or(c.aircraft.mtow_kg);
+    if w.takeoff_mass_kg.is_some_and(|t| t < landing) {
+        v.err(
+            "water.takeoff_mass_kg",
+            "is below the design landing mass on water",
+            "The design water take-off mass is the maximum for water taxi and take-off run.",
+        );
+    }
+    for (name, x, unit) in [
+        ("vs1_takeoff_eas_ms", w.vs1_takeoff_eas_ms, "m/s"),
+        (
+            "pitch_radius_of_gyration_m",
+            w.pitch_radius_of_gyration_m,
+            "m",
+        ),
+        (
+            "roll_radius_of_gyration_m",
+            w.roll_radius_of_gyration_m,
+            "m",
+        ),
+        ("water_density_kgm3", w.water_density_kgm3, "kg/m3"),
+    ] {
+        if let Some(x) = x {
+            v.pos(&format!("water.{name}"), x, unit);
+        }
+    }
+    if let Some(f) = &w.aux_float {
+        v.pos("water.aux_float.volume_m3", f.volume_m3, "m3");
+        if !(f.y_m.is_finite() && f.y_m != 0.0) {
+            v.err(
+                "water.aux_float.y_m",
+                "must be finite and not zero",
+                "Give the y position of the float plane of symmetry.",
+            );
+        }
+        if !(f.bow_x_m.is_finite() && f.step_x_m.is_finite() && f.bow_x_m < f.step_x_m) {
+            v.err(
+                "water.aux_float",
+                "needs finite bow_x_m < step_x_m",
+                "Give the float bow and step positions (x positive aft).",
+            );
+        }
+        if !(f.deadrise_deg.is_finite() && f.deadrise_deg > 0.0 && f.deadrise_deg < 90.0) {
+            v.err(
+                "water.aux_float.deadrise_deg",
+                "must be greater than 0 and below 90 deg",
+                "Give the dead rise at 3/4 of the distance from bow to step.",
+            );
+        }
+        for (name, a) in [
+            ("step_keel_angle_deg", f.step_keel_angle_deg),
+            ("bow_keel_angle_deg", f.bow_keel_angle_deg),
+        ] {
+            if a.is_some_and(|a| !(a.is_finite() && a.abs() < 90.0)) {
+                v.err(
+                    format!("water.aux_float.{name}"),
+                    "must be between -90 and 90 deg",
+                    "Give the keel angle in degrees.",
+                );
+            }
+        }
+        if f.submergence_factor
+            .is_some_and(|k| !(k.is_finite() && k > 0.0 && k <= 0.8))
+        {
+            v.err(
+                "water.aux_float.submergence_factor",
+                "must be greater than 0 and at most 0.8",
+                "Leave it out for K = 0.8 (23.535(f)).",
+            );
+        }
+    }
+    for (i, l) in w.seawing_loads.iter().enumerate() {
+        let p = format!("water.seawing_loads[{i}]");
+        if l.source.trim().is_empty() {
+            v.err(
+                format!("{p}.source"),
+                "is empty",
+                "Name the test report (23.537 requires test data).",
+            );
+        }
+        if l.force_n.iter().any(|x| !x.is_finite()) {
+            v.err(
+                format!("{p}.force_n"),
+                "has a non-finite component",
+                "Give the force in newtons.",
+            );
+        }
+        v.finite3(&format!("{p}.point_m"), l.point_m);
+    }
+}
+
 pub fn validate(c: &Contract) -> Vec<Issue> {
     let mut v = V(Vec::new());
 
@@ -222,6 +603,9 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         );
     }
     v.pos("aircraft.mtow_kg", c.aircraft.mtow_kg, "kg");
+    if let Some(w) = &c.water {
+        check_water(&mut v, c, w);
+    }
     for (path, x) in [
         (
             "aircraft.max_landing_mass_kg",
@@ -559,6 +943,10 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+    if let Some(vh) = s.vh_eas_ms {
+        v.pos("speeds.vh_eas_ms", vh, "m/s");
+    }
+    validate_controls(c, &mut v);
     if s.vs1_eas_ms > 150.0 || s.vd_eas_ms > 500.0 {
         v.warn(
             "speeds",
@@ -704,6 +1092,41 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                     format!("{x} rad/s is not a plausible airframe angular velocity"),
                     "Give the rate in rad/s (not deg/s); the largest value accepted is 20 rad/s.",
                 );
+            }
+        }
+    }
+    for (i, l) in c.gear.iter().flat_map(|g| &g.legs).enumerate() {
+        for (field, x, unit) in [
+            ("axle_height_m", l.axle_height_m, "m"),
+            ("max_brake_torque_nm", l.max_brake_torque_nm, "N m"),
+            ("swivel_trail_m", l.swivel_trail_m, "m"),
+            ("steering_torque_nm", l.steering_torque_nm, "N m"),
+            (
+                "steering_torque_limit_nm",
+                l.steering_torque_limit_nm,
+                "N m",
+            ),
+            ("pedal_steering_ratio_m", l.pedal_steering_ratio_m, "m"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("gear.legs[{i}].{field}"), x, unit);
+            }
+        }
+    }
+    if let Some(g) = &c.gear {
+        if let Some(p) = g.ski_side_force_point_m {
+            v.finite3("gear.ski_side_force_point_m", p);
+        }
+        if let Some(b) = &g.tail_bumper {
+            v.finite3("gear.tail_bumper.position_m", b.position_m);
+            v.finite3("gear.tail_bumper", [b.vertical_n, b.drag_n, b.side_n]);
+        }
+        for (list, points) in [
+            ("jack_points", &g.jack_points),
+            ("tow_points", &g.tow_points),
+        ] {
+            for (i, p) in points.iter().enumerate() {
+                v.finite3(&format!("gear.{list}[{i}].position_m"), p.position_m);
             }
         }
     }

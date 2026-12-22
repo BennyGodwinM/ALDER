@@ -229,6 +229,74 @@
       ],
       "type": "object"
     },
+    "AuxFloat": {
+      "additionalProperties": false,
+      "description": "One auxiliary float of a symmetric pair (23.535).",
+      "properties": {
+        "bow_keel_angle_deg": {
+          "description": "Angle of the tangent to the keel line (deg, positive rising aft) at the bow loading point,\n1/4 of the way from bow to step.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bow_x_m": {
+          "description": "x of the float bow (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "deadrise_deg": {
+          "description": "Dead rise (deg) at 3/4 of the distance from the float bow to its step (beta_s).",
+          "format": "double",
+          "type": "number"
+        },
+        "flared": {
+          "default": false,
+          "description": "The float bottom is flared (chine pressure by 23.533(b)(2)).",
+          "type": "boolean"
+        },
+        "step_keel_angle_deg": {
+          "description": "Angle of the keel line (deg, positive rising aft) at the step loading point, 3/4 of the\nway from bow to step. Without it the load direction is only stated in words.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "step_x_m": {
+          "description": "x of the float step (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "submergence_factor": {
+          "description": "K of 23.535(f). Default 0.8; a lower value only if the floats are shown unable to submerge\nat 0.8 VS0 in normal operations.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "volume_m3": {
+          "description": "Volume of the float (m3).",
+          "format": "double",
+          "type": "number"
+        },
+        "y_m": {
+          "description": "y of the plane of symmetry of the float (m), figure 1. Either sign.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "y_m",
+        "volume_m3",
+        "bow_x_m",
+        "step_x_m",
+        "deadrise_deg"
+      ],
+      "type": "object"
+    },
     "Basis": {
       "oneOf": [
         {
@@ -245,6 +313,58 @@
           "type": "string"
         }
       ]
+    },
+    "BottomStation": {
+      "additionalProperties": false,
+      "description": "One bottom station of a hull or main float.",
+      "properties": {
+        "chine_half_beam_m": {
+          "description": "Half breadth at the chine (m), measured from the plane of symmetry of the hull or float.\nWith `chine_z_m` and `keel_z_m` it places the side loads of 23.529(b) and (c).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "chine_z_m": {
+          "description": "z of the chine (m).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deadrise_deg": {
+          "description": "Angle of dead rise beta (deg), figure 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "keel_deadrise_deg": {
+          "description": "Angle of dead rise at the keel beta_k (deg), only for a flared bottom (figure 1). Giving it\nmarks the station as flared (23.533(b)(2)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "keel_z_m": {
+          "description": "z of the keel (m). Gives the keel line, so loads can be resolved and moments about the CG\ninclude the fore-and-aft component.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_m",
+        "deadrise_deg"
+      ],
+      "type": "object"
     },
     "CabinPressure": {
       "additionalProperties": false,
@@ -349,11 +469,29 @@
             "null"
           ]
         },
+        "conditions": {
+          "description": "Flight conditions for which you give the surface's local angle of attack and deflection.",
+          "items": {
+            "$ref": "#/$defs/SurfaceCondition"
+          },
+          "type": "array"
+        },
         "count": {
           "description": "Identical pieces sharing these values, for example 2 for a left and a right aileron. Default 1.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "hinge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HingeData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hinge-moment and normal-force derivatives for the flight-condition loads of 23.391 and 25.391."
         },
         "kind": {
           "$ref": "#/$defs/ControlKind"
@@ -377,6 +515,17 @@
         "parent": {
           "description": "Name of the fixed surface in `[[surfaces]]` the control is hinged to.",
           "type": "string"
+        },
+        "tab": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TabData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tab data (kind = \"tab\") for the tab loads of 23.409 and 25.409."
         }
       },
       "required": [
@@ -385,6 +534,107 @@
         "parent",
         "area_m2",
         "mean_chord_m"
+      ],
+      "type": "object"
+    },
+    "ControlSystem": {
+      "additionalProperties": false,
+      "description": "One primary control system.",
+      "properties": {
+        "autopilot_hinge_moment_nm": {
+          "description": "Largest total hinge moment the automatic pilot alone can produce.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "boost_ratio": {
+          "description": "Surface hinge moment with boost divided by that without (at least 1).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dual": {
+          "default": false,
+          "description": "Two sets of pilot controls (23.399, 25.399).",
+          "type": "boolean"
+        },
+        "gearing_m": {
+          "description": "Total surface hinge moment (N m) held by one newton of pilot force at the grip or pedal (for a\nwheel, per newton of the couple force, so it includes the wheel diameter). Absent for a system\nwhose surfaces the pilot does not hold by force (fully powered, irreversible).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gust_dynamic_factor": {
+          "description": "Part 25 only: dynamic factor of 25.415(e) from a rational analysis (1.2 to 1.6). Absent: 1.6.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gust_lock": {
+          "default": false,
+          "description": "A gust lock is fitted (25.415(f), (g)).",
+          "type": "boolean"
+        },
+        "hinge_moment_factor": {
+          "description": "Part 23 only: factor on computed hinge moments, 1.0 to 1.25 (23.395(b), lower than 1.25 only\nwith accurate flight-test data). Absent: 1.25.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "horn_arm_m": {
+          "description": "Moment arm of the surface horn (m), for the horn force.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ControlKind",
+          "description": "`aileron`, `elevator` or `rudder`: the system drives every surface of that kind."
+        },
+        "name": {
+          "type": "string"
+        },
+        "pilot_control": {
+          "$ref": "#/$defs/PilotControl"
+        },
+        "power_hinge_moment_nm": {
+          "description": "Largest total hinge moment the power actuators can produce.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reliable_hinge_data": {
+          "default": false,
+          "description": "Part 25 only: hinge-moment data are reliable, so the pilot-effort limit on the surface load may\nuse two-thirds of the maximum aileron and elevator forces (25.397(b)).",
+          "type": "boolean"
+        },
+        "stop_impact_factor": {
+          "description": "Part 25 only: factor (at least 1) on the ground-gust load for impact with the stops (25.415(f)),\nfrom your analysis of the system flexibility.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "pilot_control"
       ],
       "type": "object"
     },
@@ -802,6 +1052,13 @@
     "Gear": {
       "additionalProperties": false,
       "properties": {
+        "jack_points": {
+          "description": "Jacking points on primary flight structure, for the level-attitude case of 23.507.",
+          "items": {
+            "$ref": "#/$defs/GearPoint"
+          },
+          "type": "array"
+        },
         "kind": {
           "$ref": "#/$defs/GearType"
         },
@@ -809,6 +1066,44 @@
           "default": [],
           "items": {
             "$ref": "#/$defs/GearLeg"
+          },
+          "type": "array"
+        },
+        "ski_side_force_point_m": {
+          "description": "Where the 23.505 side force acts, near the tail assembly (m). Absent: the horizontal tail.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "skiplane": {
+          "description": "The airplane operates on skis: the 23.505 condition is added.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "tail_bumper": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TailBumper"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tail bumper or energy absorber and the design load established for it (23.497(c))."
+        },
+        "tow_points": {
+          "description": "Towing fittings that are not on the landing gear, 23.509(b).",
+          "items": {
+            "$ref": "#/$defs/GearPoint"
           },
           "type": "array"
         }
@@ -821,8 +1116,32 @@
     "GearLeg": {
       "additionalProperties": false,
       "properties": {
+        "axle_height_m": {
+          "description": "Height of the wheel axle above the ground contact point `position_m` in the static attitude (m).\n14 CFR 25.479(d)(3) and 25.481(a)(3) take the vertical and drag loads of the landing cases as\nacting at the axle; without it they act at the ground contact point and the result says so.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_brake_torque_nm": {
+          "description": "Limit brake torque of the braked wheels of this leg together (N m). With `axle_height_m` (the\nrolling radius) it caps the braking drag of 23.493(c).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
+        },
+        "pedal_steering_ratio_m": {
+          "description": "Nose wheel linked mechanically to the rudder pedals: steering torque per unit pedal force\n(N m per N, that is a length in m), 23.499(e).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "position_m": {
           "items": {
@@ -833,9 +1152,40 @@
           "minItems": 3,
           "type": "array"
         },
+        "steering_torque_limit_nm": {
+          "description": "Largest torque a torque limiter in the steering allows (N m), 23.499(d).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "steering_torque_nm": {
+          "description": "Full steering torque of a power-steered nose wheel (N m), 23.499(d).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "stroke_m": {
           "format": "double",
           "type": "number"
+        },
+        "swivel_trail_m": {
+          "description": "Tail wheel on a swivel: distance the wheel trails behind the swivel axis (m), for the 90 degree\nposition of 23.497(b)(1).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tail_wheel_lock": {
+          "description": "Tail wheel with a lock, steering device or shimmy damper: the trailing position of 23.497(b)(2).",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "unsprung_mass_kg": {
           "description": "Unsprung mass of this leg (wheels, brakes, axle, lower leg), kg; 25.487 rebound loads need it.",
@@ -862,6 +1212,28 @@
       ],
       "type": "object"
     },
+    "GearPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "position_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "position_m"
+      ],
+      "type": "object"
+    },
     "GearType": {
       "enum": [
         "tricycle",
@@ -872,6 +1244,96 @@
         "none"
       ],
       "type": "string"
+    },
+    "HingeData": {
+      "additionalProperties": false,
+      "description": "Hinge-moment and normal-force data of one piece. Coefficients are referred to the area and mean\nchord of the piece AFT of the hinge line: `H = (Ch0 + Ch_a a + Ch_d d) q S c`,\n`N = (Cn0 + Cn_a a + Cn_d d) q S`. Angles in radians. `d` and `H` are positive trailing edge down\n(to one side for a rudder); `a` is positive when it loads the surface in the same direction as `d`.",
+      "properties": {
+        "ch0": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "ch_alpha_per_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "ch_delta_per_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "cn0": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "cn_alpha_per_rad": {
+          "description": "With `cn_delta_per_rad`, gives the surface normal force; without both only the hinge moment.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cn_delta_per_rad": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "trim_tab": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrimTabEffect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Effect of the trim tab on this surface (23.407, 25.407)."
+        }
+      },
+      "required": [
+        "ch_alpha_per_rad",
+        "ch_delta_per_rad"
+      ],
+      "type": "object"
+    },
+    "HullBottom": {
+      "additionalProperties": false,
+      "description": "Bottom of a hull or main float: the longitudinal positions of figure 1 of Appendix I to\nPart 23 (Appendix B to Part 25) and the dead rise along it.",
+      "properties": {
+        "bow_x_m": {
+          "description": "x of the bow (m); the forebody runs from here to the step.",
+          "format": "double",
+          "type": "number"
+        },
+        "stations": {
+          "description": "Bottom stations, strictly increasing in x. Values are interpolated linearly in x. They\nmust cover the step and the load points at 1/5 of the forebody and 85 % of the afterbody.",
+          "items": {
+            "$ref": "#/$defs/BottomStation"
+          },
+          "type": "array"
+        },
+        "step_x_m": {
+          "description": "x of the main step (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "stern_x_m": {
+          "description": "x of the stern post (m); the afterbody runs from the step to here.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bow_x_m",
+        "step_x_m",
+        "stern_x_m",
+        "stations"
+      ],
+      "type": "object"
     },
     "LoadingCondition": {
       "additionalProperties": false,
@@ -1201,6 +1663,15 @@
         "area_m2"
       ],
       "type": "object"
+    },
+    "PilotControl": {
+      "description": "Which pilot control works a primary control system; it selects the force of 23.397(b) / 25.397(c).",
+      "enum": [
+        "stick",
+        "wheel",
+        "pedals"
+      ],
+      "type": "string"
     },
     "PitchControl": {
       "additionalProperties": false,
@@ -1610,6 +2081,103 @@
       ],
       "type": "object"
     },
+    "SeawingLoad": {
+      "additionalProperties": false,
+      "description": "One seawing design load taken from tests (23.537).",
+      "properties": {
+        "force_n": {
+          "description": "Limit force (N) in the contract axes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "point_m": {
+          "description": "Point of application (m).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "source": {
+          "description": "Test report the load comes from.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "force_n",
+        "point_m"
+      ],
+      "type": "object"
+    },
+    "SecondaryControl": {
+      "additionalProperties": false,
+      "description": "A secondary control (23.405, 25.405).",
+      "properties": {
+        "device": {
+          "$ref": "#/$defs/SecondaryDevice"
+        },
+        "force_n": {
+          "description": "The force a pilot is likely to apply (N). Needed for Part 23 and for a Part 25 push-pull.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "radius_m": {
+          "description": "Crank, wheel or lever radius (m), for the 25.405 formula.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "torque_nm": {
+          "description": "The torque a pilot is likely to apply to a twist control (N m).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "device"
+      ],
+      "type": "object"
+    },
+    "SecondaryDevice": {
+      "oneOf": [
+        {
+          "enum": [
+            "twist",
+            "push_pull"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "lever",
+          "description": "Crank, wheel or lever.",
+          "type": "string"
+        }
+      ]
+    },
     "SectionalDistribution": {
       "additionalProperties": false,
       "properties": {
@@ -1683,6 +2251,40 @@
       ],
       "type": "object"
     },
+    "SpecialDeviceLoad": {
+      "additionalProperties": false,
+      "description": "A load of a special aerodynamic device taken from test data (23.459, 25.459).",
+      "properties": {
+        "condition": {
+          "type": "string"
+        },
+        "force_n": {
+          "format": "double",
+          "type": "number"
+        },
+        "hinge_moment_nm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "description": "Test report or other source of the numbers.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "condition",
+        "force_n",
+        "source"
+      ],
+      "type": "object"
+    },
     "Speeds": {
       "additionalProperties": false,
       "description": "Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.",
@@ -1731,6 +2333,14 @@
         },
         "vg_eas_ms": {
           "description": "Gust limit speed, the maximum authorized speed for continued operation in turbulent air\n(JSSG-2006 3.2.7.9; MIL-A-8861B(AS) 3.5.1a \"VG\", 66 ft/s). Only the military preset uses\nit; when absent that gust is not drawn and the result says so.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vh_eas_ms": {
+          "description": "Maximum speed in level flight with maximum continuous power (VH). Only used for the relief\n\"VC min need not exceed 0.9 VH\" of Figure A3 of Appendix A to Part 23.",
           "format": "double",
           "type": [
             "number",
@@ -1920,6 +2530,37 @@
       ],
       "type": "object"
     },
+    "SurfaceCondition": {
+      "additionalProperties": false,
+      "description": "One flight condition of a control surface (from your trim and manoeuvre analysis).",
+      "properties": {
+        "alpha_deg": {
+          "description": "Local angle of attack of the fixed surface (degrees).",
+          "format": "double",
+          "type": "number"
+        },
+        "delta_deg": {
+          "description": "Control deflection (degrees).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Surfaces of the same control that act together use the same name; their hinge moments add.",
+          "type": "string"
+        },
+        "v_eas_ms": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "v_eas_ms",
+        "alpha_deg",
+        "delta_deg"
+      ],
+      "type": "object"
+    },
     "SurfaceKind": {
       "enum": [
         "wing",
@@ -1930,6 +2571,118 @@
         "boom"
       ],
       "type": "string"
+    },
+    "TabData": {
+      "additionalProperties": false,
+      "description": "Data of a tab (a `[[control_surfaces]]` entry of kind \"tab\"); area and chord are the tab's own.",
+      "properties": {
+        "ch_delta_per_rad": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cn0": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "cn_delta_per_rad": {
+          "description": "Tab normal-force coefficient per radian of tab deflection (on the tab area).",
+          "format": "double",
+          "type": "number"
+        },
+        "deflection_ratio": {
+          "description": "Balance or servo tab: tab degrees per degree of primary deflection (signed).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "function": {
+          "$ref": "#/$defs/TabFunction"
+        },
+        "max_deflection_deg": {
+          "description": "Trim tab: largest deflection (degrees, magnitude).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "primary": {
+          "description": "Balance or servo tab: name of the primary surface that drives it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trim_offset_deg": {
+          "description": "Balance or servo tab: trim setting added to the geared deflection, for example the trim tab\nopposing a servo tab (25.409(c)) (degrees, magnitude).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "v_eas_ms": {
+          "description": "Trim tab: speed at which that deflection is reached; absent means VD.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "function",
+        "cn_delta_per_rad"
+      ],
+      "type": "object"
+    },
+    "TabFunction": {
+      "enum": [
+        "trim",
+        "balance",
+        "servo"
+      ],
+      "type": "string"
+    },
+    "TailBumper": {
+      "additionalProperties": false,
+      "properties": {
+        "drag_n": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "position_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "side_n": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "vertical_n": {
+          "description": "Designer's limit load on the bumper (N): vertical positive up, drag positive aft, side +y.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "position_m",
+        "vertical_n"
+      ],
+      "type": "object"
     },
     "TransientLoad": {
       "additionalProperties": false,
@@ -1965,6 +2718,126 @@
         "moment_nm"
       ],
       "type": "object"
+    },
+    "TrimTabEffect": {
+      "additionalProperties": false,
+      "description": "Effect of a trim tab on the surface that carries it, per radian of tab deflection, on the same\nreference area and chord as the surface.",
+      "properties": {
+        "ch_delta_per_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "cn_delta_per_rad": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_deflection_deg": {
+          "description": "Largest \"out of trim\" tab deflection for the condition (degrees, positive magnitude).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ch_delta_per_rad",
+        "max_deflection_deg"
+      ],
+      "type": "object"
+    },
+    "Water": {
+      "additionalProperties": false,
+      "description": "Designer data for the water loads (contract 0.24). All values are the designer's: ALDER does\nnot estimate hull or float geometry. Positions are in the contract frame.",
+      "properties": {
+        "arrangement": {
+          "$ref": "#/$defs/WaterArrangement",
+          "default": "hull"
+        },
+        "aux_float": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AuxFloat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Auxiliary (wing tip) float, one of a symmetric pair (23.535)."
+        },
+        "design_landing_mass_kg": {
+          "description": "Design landing mass on water (kg). Default: `aircraft.max_landing_mass_kg`, else `mtow_kg`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hull": {
+          "$ref": "#/$defs/HullBottom",
+          "description": "The hull, or ONE main float for a twin float airplane."
+        },
+        "pitch_radius_of_gyration_m": {
+          "description": "Radius of gyration of the airplane in pitch (m), for rx of 23.527(b)(7). Default: from\n`longitudinal.iyy_kgm2`, else from `mass.items` (flagged).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "roll_radius_of_gyration_m": {
+          "description": "Radius of gyration of the airplane in roll (m), for ry of 23.535(b). Default: from\n`directional.ixx_kgm2`; without either the auxiliary float loads are not computed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "seawing_loads": {
+          "description": "Seawing design loads from test data (23.537). ALDER only records them.",
+          "items": {
+            "$ref": "#/$defs/SeawingLoad"
+          },
+          "type": "array"
+        },
+        "takeoff_mass_kg": {
+          "description": "Design water take-off mass (kg), the maximum for water taxi and take-off run\n(23.523(a)). Default: `mtow_kg` (flagged as assumed).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vs1_takeoff_eas_ms": {
+          "description": "VS1 (EAS, m/s) at the design water take-off weight with take-off flaps (23.531, 23.533).\nDefault: `speeds.vs1_eas_ms` (flagged).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "water_density_kgm3": {
+          "description": "Mass density of the water (kg/m3) for 23.535(b) and (f). Default 1025 (sea water, assumed).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "hull"
+      ],
+      "type": "object"
+    },
+    "WaterArrangement": {
+      "description": "How the airplane meets the water. A hull and a single main float are treated alike\n(14 CFR 23.529(b)); a twin float airplane follows 23.525(c) and 23.529(c).",
+      "enum": [
+        "hull",
+        "single_float",
+        "twin_float"
+      ],
+      "type": "string"
     },
     "WingBox": {
       "additionalProperties": false,
@@ -2155,6 +3028,13 @@
       },
       "type": "array"
     },
+    "control_systems": {
+      "description": "Primary control systems (one per aileron, elevator or rudder circuit) for the pilot-effort limit,\nsystem loads, dual controls and ground-gust locks of 14 CFR 23.395-23.399 and 25.395-25.415.",
+      "items": {
+        "$ref": "#/$defs/ControlSystem"
+      },
+      "type": "array"
+    },
     "damage_tolerance": {
       "anyOf": [
         {
@@ -2302,6 +3182,20 @@
       "description": "Must equal [`super::SCHEMA_VERSION`] in major version.",
       "type": "string"
     },
+    "secondary_controls": {
+      "description": "Secondary controls (flap, tab, spoiler, brake levers) for 14 CFR 23.405 and 25.405.",
+      "items": {
+        "$ref": "#/$defs/SecondaryControl"
+      },
+      "type": "array"
+    },
+    "special_devices": {
+      "description": "Loads of special devices (slots, spoilers) from test data (14 CFR 23.459, 25.459).",
+      "items": {
+        "$ref": "#/$defs/SpecialDeviceLoad"
+      },
+      "type": "array"
+    },
     "speeds": {
       "$ref": "#/$defs/Speeds"
     },
@@ -2321,6 +3215,17 @@
         "$ref": "#/$defs/Surface"
       },
       "type": "array"
+    },
+    "water": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Water"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Hull or float geometry for the seaplane water loads of 14 CFR 23.521-23.537 and\n25.521-25.537 (`alder water`). Absent: a landplane, no water loads."
     },
     "wing_box": {
       "anyOf": [
@@ -2342,5 +3247,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.24"
+  "x-schema-version": "0.28"
 }
