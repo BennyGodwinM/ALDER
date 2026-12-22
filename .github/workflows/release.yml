@@ -46,6 +46,10 @@ jobs:
           - { os: macos-latest,   target: aarch64-apple-darwin,      ext: tar.gz }
           - { os: macos-15-intel,      target: x86_64-apple-darwin,       ext: tar.gz }
     runs-on: ${{ matrix.os }}
+    env:
+      # Signing stays off until one of these is configured (see RELEASING.md).
+      HAS_PFX: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 != '' }}
+      HAS_AZURE_SIGNING: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -53,6 +57,31 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked --workspace --target ${{ matrix.target }}
+      - name: Sign with a certificate file
+        if: runner.os == 'Windows' && env.HAS_PFX == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: ./scripts/sign-windows.ps1 target/${{ matrix.target }}/release/alder.exe
+      - name: Sign with Azure Artifact Signing
+        if: runner.os == 'Windows' && env.HAS_PFX != 'true' && env.HAS_AZURE_SIGNING == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+          files: ${{ github.workspace }}\target\${{ matrix.target }}\release\alder.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Check the signature
+        if: runner.os == 'Windows' && (env.HAS_PFX == 'true' || env.HAS_AZURE_SIGNING == 'true')
+        shell: pwsh
+        run: ./scripts/sign-windows.ps1 -VerifyOnly target/${{ matrix.target }}/release/alder.exe
       - name: Package
         shell: bash
         env:
