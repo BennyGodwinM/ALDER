@@ -233,10 +233,7 @@ pub fn compute(c: &Contract, inp: &Input) -> Result<DropTest, Vec<Issue>> {
         "Pitch attitude is the angle of attack in level flight; a linear lift curve is your approximation of the trimmed curve near 0.9 CL max.".into(),
     ];
     if s.skew != 0.0 {
-        assumptions.push(
-            "Flared sinking speed: Pearson III by the Wilson-Hilferty approximation, an estimate."
-                .into(),
-        );
+        assumptions.push("Flared sinking speed: Pearson III quantile of skewness 0.5.".into());
     }
     Ok(DropTest {
         mass_kg: mass,

@@ -7,13 +7,13 @@
 //! `P0` and the extreme (design) sinking speed for each landing type.
 //!
 //! The extreme is `mean + K sigma`. For a skewness of zero `K` is the normal deviate for `P0`
-//! (the standard values 3.0902 for 1e-3 and 3.7190 for 1e-4). For a non-zero skewness `K` uses the
-//! Wilson-Hilferty approximation of the Pearson Type III quantile, **an estimate, not a table
-//! lookup**. `P0` is read as the probability of exceeding the maximum on one side.
+//! (the standard values 3.0902 for 1e-3 and 3.7190 for 1e-4). For a non-zero skewness `K` is the
+//! Pearson Type III quantile, computed from the incomplete gamma function. `P0` is read as the
+//! probability of exceeding the maximum on one side.
 //!
-//! Not done: the joint multivariate envelope with constant joint probability PT. The 3.11.3.2
-//! drop-test condition matrix is [`crate::milspec_drop`]; feed the result to `alder ground
-//! --n-inertia` through your own drop-test value.
+//! The joint multivariate conditions with constant joint probability PT are
+//! [`crate::milspec_multivariate`]; the 3.11.3.2 drop-test condition matrix is
+//! [`crate::milspec_drop`].
 
 /// Landing type, as the columns of Table I.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,12 +94,101 @@ fn erfc(x: f64) -> f64 {
     }
 }
 
-/// Wilson-Hilferty approximation of the Pearson Type III standardised deviate.
-fn pearson_iii_k(z: f64, g: f64) -> f64 {
-    if g.abs() < 1e-12 {
-        return z;
+/// Natural log of the gamma function (Lanczos, x > 0.5).
+fn ln_gamma(x: f64) -> f64 {
+    const C: [f64; 9] = [
+        0.999_999_999_999_809_9,
+        676.520_368_121_885_1,
+        -1_259.139_216_722_402_8,
+        771.323_428_777_653_1,
+        -176.615_029_162_140_6,
+        12.507_343_278_686_905,
+        -0.138_571_095_265_720_12,
+        9.984_369_578_019_572e-6,
+        1.505_632_735_149_311_6e-7,
+    ];
+    let x = x - 1.0;
+    let t = x + 7.5;
+    let sum = C
+        .iter()
+        .enumerate()
+        .skip(1)
+        .fold(C[0], |a, (i, c)| a + c / (x + i as f64));
+    0.5 * (2.0 * std::f64::consts::PI).ln() + (x + 0.5) * t.ln() - t + sum.ln()
+}
+
+/// Regularised incomplete gamma: `(P(a, x), Q(a, x))`, lower and upper tail.
+fn gamma_tails(a: f64, x: f64) -> (f64, f64) {
+    if x <= 0.0 {
+        return (0.0, 1.0);
     }
-    2.0 / g * ((1.0 + g * z / 6.0 - g * g / 36.0).powi(3) - 1.0)
+    let scale = (a * x.ln() - x - ln_gamma(a)).exp();
+    if x < a + 1.0 {
+        let (mut term, mut sum, mut n) = (1.0 / a, 1.0 / a, a);
+        while term > 1e-17 * sum {
+            n += 1.0;
+            term *= x / n;
+            sum += term;
+        }
+        let p = sum * scale;
+        (p, 1.0 - p)
+    } else {
+        // Continued fraction for Q (modified Lentz).
+        let tiny = 1e-300;
+        let mut b = x + 1.0 - a;
+        let (mut c, mut d) = (1.0 / tiny, 1.0 / b);
+        let mut h = d;
+        for i in 1..500 {
+            let an = -f64::from(i) * (f64::from(i) - a);
+            b += 2.0;
+            d = 1.0 / (an * d + b).max(tiny);
+            c = (b + an / c).max(tiny);
+            h *= d * c;
+            if (d * c - 1.0).abs() < 1e-16 {
+                break;
+            }
+        }
+        let q = h * scale;
+        (1.0 - q, q)
+    }
+}
+
+/// Probability that a standardised Pearson Type III variable of skewness `g` exceeds `k`
+/// (`upper`), or falls below it.
+pub(crate) fn pearson_iii_tail(k: f64, g: f64, upper: bool) -> f64 {
+    if g.abs() < 1e-12 {
+        let k = if upper { k } else { -k };
+        return 0.5 * erfc(k / std::f64::consts::SQRT_2);
+    }
+    // Pearson III is a shifted gamma with shape 4 / g^2; a negative skew mirrors it.
+    let (k, g, upper) = if g < 0.0 {
+        (-k, -g, !upper)
+    } else {
+        (k, g, upper)
+    };
+    let a = 4.0 / (g * g);
+    let (p, q) = gamma_tails(a, a + k * a.sqrt());
+    if upper {
+        q
+    } else {
+        p
+    }
+}
+
+/// Standardised Pearson Type III deviate exceeded with probability `p` on the given side
+/// (positive above the mean, negative below for `upper = false`).
+pub(crate) fn pearson_iii_k(p: f64, g: f64, upper: bool) -> f64 {
+    let (mut lo, mut hi) = (-12.0_f64, 24.0_f64);
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        // The upper tail falls with k, the lower tail rises.
+        if (pearson_iii_tail(mid, g, upper) > p) == upper {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
 }
 
 /// Sinking speed for a landing type. `v_td_kn` is the mean touchdown (approach) speed,
@@ -122,8 +211,7 @@ pub fn sink_speed(t: LandingType, v_td_kn: f64) -> SinkSpeed {
         LandingType::Lbt => (8.5, 2.8, 0.0, 1e-3),
         LandingType::Stol => (0.044 * v_td_kn + 7.5, 0.006 * v_td_kn + 2.5, 0.0, 1e-3),
     };
-    let z = normal_deviate(p0);
-    let k = pearson_iii_k(z, skew);
+    let k = pearson_iii_k(p0, skew, true);
     SinkSpeed {
         mean_fps: mean,
         sigma_fps: sigma,
@@ -163,6 +251,16 @@ mod tests {
     #[test]
     fn flared_uses_skew() {
         let s = sink_speed(LandingType::Flared, 100.0);
-        assert!(s.k > 3.719 && (s.k - 4.848).abs() < 0.01, "k = {}", s.k);
+        assert!((s.k - 4.8214).abs() < 1e-3, "k = {}", s.k);
+    }
+
+    #[test]
+    fn pearson_iii_tails() {
+        // Gamma quantiles of shape 16 (skew 0.5), checked against an independent integration.
+        assert!((pearson_iii_k(1e-3, 0.5, true) - 3.8109).abs() < 1e-3);
+        assert!((pearson_iii_k(1e-4, 0.5, false) + 2.708).abs() < 1e-2);
+        // Zero skew is the normal distribution on both sides.
+        assert!((pearson_iii_k(1e-3, 0.0, false) + 3.0902).abs() < 1e-3);
+        assert!((pearson_iii_tail(0.0, 0.5, true) - 0.4667).abs() < 1e-3);
     }
 }
