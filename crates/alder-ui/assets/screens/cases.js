@@ -31,7 +31,7 @@ const SCOPES = [["wing", "Wing"], ["tail", "Tail surfaces"], ["fuselage", "Fusel
   ["engine", "Engine mounts"], ["components", "Components"]];
 const MANOEUVRES = [["flaps", "Flaps"], ["roll", "Rolling"], ["yaw", "Yaw (sideslip)"], ["pitch", "Pitch"], ["oei", "Engine out"], ["spin", "Spin"]];
 // Inputs of each manoeuvre scope (query names of GET /api/cases); kept for the browser session.
-const MAN_INPUTS = {flaps: [], roll: ["rules", "class", "eta0", "eta1", "delta"], yaw: ["class"], pitch: ["class", "basic_kg"],
+const MAN_INPUTS = {flaps: [], roll: ["rules", "class", "eta0", "eta1", "delta"], yaw: ["class"], pitch: ["class", "basic_kg", "cm_alpha_dot"],
   oei: ["class", "basic_kg"], spin: ["class", "engines"]};
 const CLASSES = [["VF", "VF / VA (fighter, attack)"], ["VT", "VT (trainer)"], ["VO", "VO (observation)"], ["VU", "VU (utility)"],
   ["VS", "VS (antisubmarine)"], ["VP", "VP / VW / VR (patrol)"]];
@@ -233,6 +233,7 @@ function manForm(scope, d, again) {
   if (mil) fields.push(select("class", "Aircraft class", [["", "Choose a class"], ...CLASSES]));
   else fields.push(text("eta0", "Aileron inner, η", "optional"), text("eta1", "Aileron outer, η", "optional"), text("delta", "Deflection, deg", "optional"));
   if (scope === "pitch" || scope === "oei") fields.push(text("basic_kg", "Basic mass, kg", "no n·W reduction"));
+  if (scope === "pitch") fields.push(text("cm_alpha_dot", "Cm alpha-dot, per rad", "optional"));
   if (scope === "spin") fields.push(select("engines", "Engine position", [["", "From project"], ["wing", "Wing"], ["fuselage", "Fuselage"]]));
   const note = scope !== "roll" ? null : mil ? "MIL cases need cert_basis = \"none\" and [aileron]."
     : "Fill all three aileron boxes to add the 23.349(b) torsion increment.";

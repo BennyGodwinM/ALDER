@@ -443,7 +443,17 @@ fn yaw_view(c: &Contract, query: &str) -> Result<View, Stop> {
 fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
     let class = class_of(query, "pitch")?;
     let lim = milspec::load_factors(class, basic_of(query)?);
-    let r = alder_core::milspec_pitch::compute(c, class.table_i().t1_s, &lim, true)?;
+    let cm_alpha_dot = match input(query, "cm_alpha_dot") {
+        None => None,
+        Some(v) => Some(
+            v.parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| field("cm_alpha_dot", "Enter a number, per radian."))?,
+        ),
+    };
+    let r =
+        alder_core::milspec_pitch::compute_with(c, class.table_i().t1_s, &lim, true, cm_alpha_dot)?;
     let cases: Vec<Value> = r
         .cases
         .iter()
@@ -452,6 +462,7 @@ fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
                 "n_target": k.n_target, "shape": k.shape, "delta": k.delta_deg,
                 "hold": k.hold_s, "n_peak": k.n_peak, "qdot": k.pitch_accel_rad_s2,
                 "tail": k.tail_inertia_n,
+                "tail_up": k.tail_total_n.map(|x| x.0), "tail_down": k.tail_total_n.map(|x| x.1),
                 "reached": if k.attainable { "yes" } else { "NO (stops)" }})
         })
         .collect();
@@ -461,7 +472,8 @@ fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
         .map(|k| {
             json!({"condition": k.condition, "clause": k.clause, "v": k.v_eas_ms,
                 "n_target": k.n_target, "reversal": k.reversal_s, "n_far": k.n_recovery,
-                "qdot": k.pitch_accel_rad_s2, "tail": k.tail_inertia_n})
+                "qdot": k.pitch_accel_rad_s2, "tail": k.tail_inertia_n,
+                "tail_up": k.tail_total_n.map(|x| x.0), "tail_down": k.tail_total_n.map(|x| x.1)})
         })
         .collect();
     let mut tables = vec![
@@ -479,6 +491,8 @@ fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
                 ("n_peak", "n peak (g)", "g"),
                 ("qdot", "q' (rad/s2)", "g"),
                 ("tail", "Tail inertia", "kN"),
+                ("tail_up", "Tail total up", "kN"),
+                ("tail_down", "Tail total down", "kN"),
                 ("reached", "Reached", "text"),
             ],
             Value::Array(cases),
@@ -495,6 +509,8 @@ fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
                 ("n_far", "n at far end (g)", "g"),
                 ("qdot", "q' (rad/s2)", "g"),
                 ("tail", "Tail inertia", "kN"),
+                ("tail_up", "Tail total up", "kN"),
+                ("tail_down", "Tail total down", "kN"),
             ],
             Value::Array(recoveries),
         ),

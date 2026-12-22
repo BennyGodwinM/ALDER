@@ -376,6 +376,13 @@ fn yaw_pitch_oei_and_spin_match_core() {
     close(col(&d, 0, 0, "n_peak"), r.cases[0].n_peak);
     close(col(&d, 0, 0, "n_target"), r.cases[0].n_target);
 
+    let d = get("?scope=pitch&class=VT&basic_kg=15000&cm_alpha_dot=-4");
+    let r = alder_core::milspec_pitch::compute_with(&c, t1, &lim, true, Some(-4.0)).unwrap();
+    close(col(&d, 0, 0, "qdot"), r.cases[0].pitch_accel_rad_s2);
+    if let Some((up, _)) = r.cases[0].tail_total_n {
+        close(col(&d, 0, 0, "tail_up"), up);
+    }
+
     let d = get("?scope=oei&class=VP");
     let lim = load_factors(MilClass::Vp, None);
     let r = alder_core::milspec_oei::compute(&c, &lim).unwrap();

@@ -242,3 +242,45 @@ fn round_the_clock_is_between_the_vertical_peak_and_the_vector_sum_and_never_abo
     let j: serde_json::Value = serde_json::from_str(&gustlat::to_json(&r)).unwrap();
     assert_eq!(j["round_clock"].as_array().unwrap().len(), 9);
 }
+
+#[test]
+fn antisymmetric_lift_factor_is_the_lifting_line_ratio() {
+    use alder_core::gustdyn::Planform;
+    // unswept: (A + 2) / (A + 4) of NACA TN 1581 eq. 6 and 27
+    let p = Planform {
+        area_m2: 10.0,
+        span_m: 8.0,
+        taper: 1.0,
+    };
+    let f = gustlat::antisymmetric_lift_factor(&p, 0.0);
+    assert!((f - 8.4 / 10.4).abs() < 1e-12, "{f}");
+    // sweep lowers cos L and brings the two slopes closer
+    assert!(gustlat::antisymmetric_lift_factor(&p, 0.6) > f);
+}
+
+#[test]
+fn a_stabilising_body_yaw_moment_is_applied_and_a_moment_without_side_force_warns() {
+    // body_cn_beta below zero puts the body side force aft of the CG; it used to be clamped to the CG
+    let yaw = |cn: f64| {
+        let mut c = light();
+        c.directional.as_mut().unwrap().body_cn_beta_per_rad = Some(cn);
+        let r = gustlat::compute_quasi_steady(&c).unwrap();
+        let row = r.rows.iter().find(|w| w.label == "C").unwrap();
+        row.channels
+            .iter()
+            .find(|ch| ch.result.name == "yaw_accel")
+            .unwrap()
+            .result
+            .peak()
+    };
+    let (aft, at_cg) = (yaw(-0.05), yaw(0.0));
+    assert!(aft > 1.02 * at_cg, "{aft} {at_cg}");
+
+    let mut c = light();
+    c.directional.as_mut().unwrap().body_side_force_per_rad = None;
+    let r = gustlat::compute_quasi_steady(&c).unwrap();
+    assert!(r
+        .issues
+        .iter()
+        .any(|i| i.path == "directional.body_cn_beta_per_rad" && !i.action.is_empty()));
+}
