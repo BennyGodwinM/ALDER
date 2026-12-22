@@ -31,6 +31,12 @@ under **Unreleased**.
 - Gust & turbulence screen (`alder ui` and the browser version): runs `alder gust` and `alder turbulence` (vertical and lateral, discrete and continuous, unsteady or quasi-steady, correlated loads, multi-axis and round-the-clock) on demand with elapsed time and a Stop button, via the new `GET /api/gust`. The browser version has the example "Transport with flexible modes"; browser timings are in the screen docs. Also fixes screens opened from the Welcome screen being clipped at the top when their content is taller than the window.
 - Browser version: gust and turbulence runs happen in their own Web Worker (`web/gust-worker.js`), so Stop really cancels the computation and the rest of the app keeps answering while a long analysis runs.
 - Docs: `docs/contracts/REQUIREMENTS.md` refreshed (2026-12-21): priorities re-ordered by the current milestone (P1 = M2), browser build added as AL-20, gust, MIL and mode-import statuses brought up to PR 178, contract 0.20 to 0.22 flagged for publishing.
+- `alder import modes` reads Nastran punch files (`.pch`), checked on a real MYSTRAN 18.0 SOL 103 run.
+- `alder import modes` can split a full-airplane model into symmetric and antisymmetric modes: give the left-side grid as a third column of the node map.
+
+### Fixed
+- `alder import modes`: the guidance on `--mass-scale` was wrong. ALDER needs the generalised mass of the whole airplane, so a full-airplane model keeps 1 (not 0.5) and a half model takes 2. If you imported with `--mass-scale 0.5`, import again.
+- `alder import modes` skips a mode whose displacement on the mapped grids is only solver noise, instead of importing it.
 
 ## [0.1.0] - 2026-12-20
 - `alder mil-spectrum`: MIL-A-8866C(AS) fatigue usage spectrum per service life (read from the page images, printed pp. 2-8): Table I sinking-speed distribution (non-flared and flared, drift-landing rows marked), Table II runway-roughness load factors, 3.7 per-event counts (taxi braking/turning/pivot, catapult, arrestment, sudden extension, gear cycles), 3.8 pressurization, each with the 4-life analysis and 2-life test multiples; a user-supplied maneuver exceedance table (3.5) converted to occurrences per band (loaded at the upper edge) and a seeded random flight-by-flight sequence CSV; 3.6 check of 4 percent of life at VH sea level. A usage spectrum only, no fatigue life.
