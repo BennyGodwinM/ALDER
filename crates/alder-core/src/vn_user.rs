@@ -46,6 +46,17 @@ pub fn compute_with(
     lim: &UserLimits,
     at_mass: &dyn Fn(f64) -> UserLimits,
 ) -> Result<VnResult, Vec<Issue>> {
+    compute_with_k(c, lim, at_mass, &|_| 1.0)
+}
+
+/// Like [`compute_with`], with a factor `k(v_eas_ms)` on CNmax along the positive stall line
+/// (the buffet factor of MIL-A-8861B(AS) Figure 2).
+pub fn compute_with_k(
+    c: &Contract,
+    lim: &UserLimits,
+    at_mass: &dyn Fn(f64) -> UserLimits,
+    k: &dyn Fn(f64) -> f64,
+) -> Result<VnResult, Vec<Issue>> {
     let mut errs = Vec::new();
     if lim.n_pos <= 1.0 {
         errs.push(err(
@@ -127,7 +138,7 @@ pub fn compute_with(
         up.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         let dn: Vec<(f64, f64)> = up.iter().map(|p| (p.0, 2.0 - p.1)).collect();
         let has_gust = up.len() > 1;
-        let stall_pos = |v: f64| RHO0 * v * v * aero.cl_max_clean / (2.0 * ws_pa);
+        let stall_pos = |v: f64| k(v) * RHO0 * v * v * aero.cl_max_clean / (2.0 * ws_pa);
         let stall_neg = |v: f64| -(RHO0 * v * v * cl_neg) / (2.0 * ws_pa);
         let lower_flat = |v: f64| {
             if v <= sp.vc_eas_ms {
@@ -147,7 +158,8 @@ pub fn compute_with(
             })
         };
         let mut vs: Vec<f64> = (0..=240).map(|i| sp.vd_eas_ms * i as f64 / 240.0).collect();
-        vs.extend([vs1 * n1.sqrt(), vs_neg * n_neg.abs().sqrt(), sp.vc_eas_ms]);
+        let v_a = crate::milspec::corner_speed(vs1, n1, k);
+        vs.extend([v_a, vs_neg * n_neg.abs().sqrt(), sp.vc_eas_ms]);
         vs.retain(|v| *v <= sp.vd_eas_ms);
         vs.sort_by(|a, b| a.partial_cmp(b).unwrap());
         vs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
@@ -173,7 +185,7 @@ pub fn compute_with(
         add(
             "A",
             m,
-            vs1 * n1.sqrt(),
+            v_a,
             n1,
             "Positive stall line meets the user positive limit load factor",
         );

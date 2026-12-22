@@ -8,6 +8,7 @@
   - [Load cases and clause citations](concepts/load-cases.md)
   - [EASA CS-23 and CS-25](concepts/easa.md)
   - [Water loads](concepts/water-loads.md)
+  - [MIL specification coverage](concepts/mil-coverage.md)
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [The ALDER app](ui.md)
   - [Spanwise loads](ui/spanwise.md)

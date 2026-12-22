@@ -10,7 +10,12 @@ mod mil8860;
 mod mil8863;
 mod mil8865;
 mod mil8870;
+mod mil_cg;
 mod mil_crack;
+mod mil_flight;
+mod mil_gust;
+mod mil_hoist;
+mod mil_multivariate;
 mod mil_translate;
 mod wb;
 
@@ -47,7 +52,7 @@ const USAGE: &str = "Usage:
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-field <contract.toml|.json> [--type cb|lb|lbt|stol|ski] [--max-speed-ms <v> --tire-k-npm <k> --strut-k-npm <k> [--strut-c-nspm <c>] [--stroke-time-s <s>] [--skew-deg <a>]...]   (MIL-A-8863C(AS) field roughness Figure 1, take-off and roll-out, obstructions; user-driven estimate)
   alder mil-supplement [--strut-pa <p> --oil <v> --tire-pa <p>] [--vpa-kn <kn>] [--barricade-drag-n <N>] [--bumper-landing-n <N> [--bumper-skid]] [--seat-g <n>]   (MIL-A-8863C(AS) 3.8 servicing, 3.11.3.3 free-flight engagement, 3.11.3.10 barricade, 3.14.5.1 bumper landing, 3.14.6 occupant factor)
-  alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>] [--hook-z-m <z>] [--bumper-x-m <x> --bumper-z-m <z> [--bumper-skid]] [--thrust-cold-n <N>]   (MIL-A-8863C(AS) taxi-in, tail bumper tipback, frozen ski, drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
+  alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>] [--primary-mission-kg <kg>] [--hook-radius-m <r>] [--hook-z-m <z>] [--bumper-x-m <x> --bumper-z-m <z> [--bumper-skid]] [--thrust-cold-n <N>]   (MIL-A-8863C(AS) taxi-in, tail bumper tipback, frozen ski, drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
   alder mil-deck --area catapult|carrier|amphibious --rated-load-n <N> --tire-pa <p> --rated-tire-pa <p> [--dual-spacing-m <b>] [--load-n [name=]<N>]...   (MIL-A-8863C(AS) allowable deck reactions, Figures 2, 3, 5, 6, 7, digitised; exit 1 if a load exceeds it)
   alder mil-ski --length-m <X> --width-m <b> [--vertical-n <N>] [--drag-n <N>] [--side-n <N>] [--pivot-m <x>] [--treadwise-ratio 2|3]   (MIL-A-8863C(AS) 3.14.4 ski load distributions, Figures 11 and 12)
   alder mil-barricade --drag-n <N> --sweep-deg <deg> --span-m <b> --inboard-m <y> [--straps-per-side <n>]   (MIL-A-8863C(AS) 3.11.3.10 wing leading-edge strap loads, Figure 9)
@@ -67,8 +72,13 @@ const USAGE: &str = "Usage:
   alder mil-divergence <wing.toml>   (strip-theory torsional divergence ESTIMATE, unswept or aft-swept, against 1.15 VL; exit 1 if it fails)
   alder mil-stores <stores.toml> [--results <results.csv>] [--max <n>]   (MIL-A-8870C(AS) 3.2.1.2 store carriage configurations; checks your flutter speed and damping per configuration; exit 1 if any fails)
   alder jssg <program.toml> [--json <out.json>]   (JSSG-2006 record of the program blanks you filled, load factors and 3.2.10.3 landing attitude combinations; ALDER holds no JSSG values)
-  alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
+  alder mil-ground <contract.toml|.json> [--landing-kg <kg>] [--jack-point <name>=<static N>]...   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
+  alder mil-cg <contract.toml|.json> [--cg-fwd-m <x>] [--cg-aft-m <x>] [--mac-m <c>] [--stores <stores.toml>]   (design CG limits, MIL-A-8861B(AS) 3.1.2 and MIL-A-8863C(AS) 3.2, and the 3.2b asymmetric store moment)
+  alder mil-flight <contract.toml|.json> [--mil-class <class>] [--relief-pa <p> --valve-tol-pa <p>] [--tab-area-m2 <S> --tab-cn-delta <per rad> --tab-deflection-deg <d>] [--sideslip-deg <b> --speed-ms <v> --fig1-a-m <A> --fig1-b-m <B> --fig1-c-m <C> [--htail-dihedral-deg <g>]] [--dsf-n <N> --dsf-x-m <x>]   (MIL-A-8861B(AS) 3.1.7, 3.1.12, 3.1.13 and 3.3.3.8)
+  alder mil-gust <contract.toml|.json> --mil-class <class> [--altitude-m <h>]... [--mcrit <M>] [--htail-slope <a>] [--vtail-slope <a>] [--downwash <de/da>] [--low-altitude] [--n-labs <n>] [--vad-ms <v>] [--extended-slope <a>] [--csv <out>]   (MIL-A-8861B(AS) 3.5.1 wing and tail gust formulas, 3.5.2.2 gust velocities)
+  alder mil-hoist <contract.toml|.json> [--hoist-m <x,y,z>] [--azimuth-step-deg 15] [--csv <out>]   (MIL-A-8863C(AS) 3.13.3.2 emergency hoisting: gear on a 45 degree plane at all azimuths)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
+  alder mil-multivariate --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn> --pitch-deg <deg> [--pitch-deg <deg>] [--lift-ratio 1.1] [--reduced-sigma] [--orders 1,2,8] [--csv <out>]   (MIL-A-8863C(AS) 3.11.3.1 landing impact conditions of constant joint probability PT)
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder water <contract.toml|.json> [--json <out.json>]   (seaplane and amphibian water loads, 23.521-23.537 / 25.521-25.537, needs [water])
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
@@ -864,6 +874,10 @@ fn mil_gear_cmd(args: &[String]) -> i32 {
             "--thrust-n" => inp.thrust_n = Some(num("--thrust-n")),
             "--holdback-deg" => inp.holdback_deg = Some(num("--holdback-deg")),
             "--tow-n" => inp.tow_force_n = Some(num("--tow-n")),
+            "--primary-mission-kg" => {
+                inp.primary_mission_kg = Some(num("--primary-mission-kg"));
+            }
+            "--hook-radius-m" => inp.hook_radius_m = Some(num("--hook-radius-m")),
             "--thrust-cold-n" => inp.thrust_cold_n = Some(num("--thrust-cold-n")),
             "--hook-z-m" => hook_z = Some(num("--hook-z-m")),
             "--bumper-x-m" => bump_x = Some(num("--bumper-x-m")),
@@ -1297,9 +1311,19 @@ fn mil_ground_cmd(args: &[String]) -> i32 {
         usage_error("mil-ground needs a contract file")
     };
     let mut landing = None;
+    let mut jacks = Vec::new();
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
+            "--jack-point" => jacks.push(
+                args.get(i + 1)
+                    .and_then(|v| v.rsplit_once('='))
+                    .and_then(|(name, f)| Some((name, f.parse::<f64>().ok()?)))
+                    .filter(|(_, f)| *f > 0.0 && f.is_finite())
+                    .unwrap_or_else(|| {
+                        usage_error("--jack-point needs <name>=<static vertical reaction in N>")
+                    }),
+            ),
             "--landing-kg" => {
                 landing = Some(
                     args.get(i + 1)
@@ -1323,7 +1347,14 @@ fn mil_ground_cmd(args: &[String]) -> i32 {
         return 1;
     }
     let r = match alder_core::milspec_ground::compute(&contract, landing) {
-        Ok(r) => r,
+        Ok(mut r) => {
+            r.handling.extend(
+                jacks
+                    .iter()
+                    .map(|(n, f)| alder_core::milspec_ground::jack_point(n, *f)),
+            );
+            r
+        }
         Err(issues) => {
             print_issues(&issues);
             return 1;
@@ -4890,7 +4921,12 @@ fn main() {
         Some("mil-stores") => std::process::exit(mil8870::stores_cmd(&args[1..])),
         Some("jssg") => std::process::exit(jssg_cmd(&args[1..])),
         Some("mil-ground") => std::process::exit(mil_ground_cmd(&args[1..])),
+        Some("mil-hoist") => std::process::exit(mil_hoist::run(&args[1..])),
+        Some("mil-gust") => std::process::exit(mil_gust::run(&args[1..])),
+        Some("mil-cg") => std::process::exit(mil_cg::run(&args[1..])),
+        Some("mil-flight") => std::process::exit(mil_flight::run(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
+        Some("mil-multivariate") => std::process::exit(mil_multivariate::run(&args[1..])),
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("controls") => std::process::exit(controls_cmd(&args[1..])),
         Some("fuselage") => std::process::exit(fuselage_cmd(&args[1..])),

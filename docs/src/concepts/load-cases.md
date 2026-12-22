@@ -876,7 +876,9 @@ clause. The table values were checked against the page image. Read these limits:
 - This is the **Navy (AS) version**; the USAF text is not applied. MIL-A-8860B and 8865B are covered by `alder mil-general` and `alder mil-misc` (below). MIL-A-8862 and 8864 are cancelled.
 - VH is mapped to the contract's VC and VL to VD. Set `speeds.vg_eas_ms` (contract 0.20) to draw the 66 ft/s gust at
   VG (3.5.1a, points `VG+`/`VG-`); without it the result says that gust is missing. The landing-approach gust (3.5.1d)
-  is not drawn. Kw is taken as 1.0.
+  is not drawn (`alder mil-gust` lists it). The V-n gust points use the subsonic Kw of Figure 4.
+- The positive stall line carries the Figure 2 buffet factor K on CNmax (1.25 to M 0.6, falling to 1.0 at M 1.0, sea
+  level), so point A is at a lower speed than the 1 g stall speed times the square root of n.
 - Above the basic flight design gross weight (`--mil-basic-kg`, default MTOW so the rule is off) the limit load factors
   fall with constant n.W per loading condition, not below the maximum-design-gross-weight values of Table I (3.1.1).
 - Explicit limits (`--n-pos` and so on) override the preset's numbers.
@@ -900,7 +902,25 @@ full-load mass; the landing design gross weight is `--landing-kg`, else `aircraf
 
 Where the clause gives no vertical factor (3.12.1.3, 3.12.1.4, 3.12.3) ALDER uses 1.0 at the maximum design gross weight. Not
 in this command: 3.12.5 frozen ski and 3.12.6 steering (`alder mil-gear`) and 3.9 to 3.11 and 3.14 (the other `alder mil-*`
-commands). Not computed: 3.13.3.2 emergency hoisting, jacking at other points and 3.13.4 securing.
+commands). Jack points off the gear take your static reaction: `--jack-point <name>=<N>`. Not computed: 3.13.4 securing.
+
+    alder mil-hoist aircraft.toml --hoist-m 7.2,0,1.1
+
+3.13.3.2 emergency hoisting: the gear contact points rest on a 45 degree plane at every azimuth, wheels locked, vertical
+load factor 2.0, cable vertical. Wheel reactions are taken vertical too (the friction split between locked wheels is
+indeterminate). The cable tension is not given by the clause, so both ends of the range that keeps all wheels on the plane
+are computed; azimuths where no tension does are listed. Without `--hoist-m` the cable carries nothing.
+
+### Other MIL clauses
+
+    alder mil-cg aircraft.toml --stores stores.toml
+    alder mil-flight aircraft.toml --mil-class VO --relief-pa 50000 --valve-tol-pa 2000
+    alder mil-gust aircraft.toml --mil-class VO --altitude-m 0 --altitude-m 9000
+
+`mil-cg`: design CG limits (8861B 3.1.2, 8863C 3.2) and the asymmetric store moment. `mil-flight`: pressurization, tab
+loads, unsymmetrical horizontal tail and direct side force (3.1.7, 3.1.12, 3.1.13, 3.3.3.8). `mil-gust`: the 3.5.1
+wing and tail gust formulas and the 3.5.2.2 gust velocities. Run a command without arguments for its flags. The clause by
+clause status is in [MIL specification coverage](mil-coverage.md).
 
 ### MIL-A-8863C(AS) drift, arrested, catapult and flat-tire cases
 
@@ -1046,10 +1066,19 @@ would touch (3.14.5); landing is not covered by this command.
 Prints the extreme (design) sinking speed of MIL-A-8863C(AS) 3.11.3.1 Table I (Navy version, table read from the page
 image) for the landing types `cb-a`, `cb-bc`, `cb-d`, `flared`, `lbt` and `stol`: mean, standard deviation, skewness
 and `P0`, and `mean + K sigma`. For skewness zero `K` is the normal deviate (3.090 for P0 = 1e-3). The flared field
-landing uses a Pearson Type III with skewness 0.5, which ALDER approximates by Wilson-Hilferty: an estimate. `P0` is
-read as a one-sided exceedance probability, which is an interpretation. Not done: the joint envelope of eight variables
-at constant joint probability PT and the carrier arresting cases (drop-test conditions are `alder mil-drop`). Use the speed
-in your own drop-test value for `alder ground --n-inertia`.
+landing uses a Pearson Type III with skewness 0.5, evaluated from the incomplete gamma function. `P0` is
+read as the probability beyond the extreme on each side. The carrier arresting cases are not computed (drop-test
+conditions are `alder mil-drop`). Use the speed in your own drop-test value for `alder ground --n-inertia`.
+
+    alder mil-multivariate --type cb-a --vpa-kn 130 --pitch-deg 6 --csv cases.csv
+
+Generates 3.11.3.1 landing impact conditions: approach, engaging and sinking speed, pitch, roll, roll rate, yaw and,
+for the carrier types 3.11.2(a) to (c), off-centre distance, with the Table I means, sigmas and skews. The product of
+the probabilities of all variables is the constant `PT` of Table I. The clause asks for every combination on that
+surface; ALDER returns a sample: each set of `k` variables off their means with equal probability and every sign, for
+`k` = 1, 2 and all (change with `--orders`). `--pitch-deg` is your trimmed power-approach pitch angle at lift 1.1 W
+(Table I note (a); give it twice for the two speeds). The pitching velocity of note (c) is printed with each case.
+`--reduced-sigma` is note (b). The dynamic analysis of each case is yours.
 
 ### JSSG-2006 and how its blanks map to ALDER inputs
 
@@ -1375,7 +1404,7 @@ system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust 
 Two more tables follow. **3.2.2d recovery**: from the moment of the largest load factor of each 3.2.2a case the opposite stop is
 applied in 0.2 s (the clause says abrupt and gives no time); the table gives the load factor at the far end (capped at
 `K CN_max` when `[aero]` is given, because the linear model has no stall) and the peak pitch acceleration. **3.2.2.1 speed
-of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K = 1.25 (M below 0.6) and CN_max taken as
+of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K of Figure 2 (1.25 to M 0.6) and CN_max taken as
 `cl_max_clean`, and by (b) the least speed at which the stop applied in 0.5 s reaches the limit load factor in the model, with the same
 stall cap. The clause says V_e is either speed; the table puts both next to your `va_eas_ms`.
 
