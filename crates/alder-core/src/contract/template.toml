@@ -61,6 +61,9 @@ vc_eas_ms = 90.0
 vd_eas_ms = 125.0
 design_altitude_m = 3000.0
 # vh_eas_ms = 85.0   # VH; only for the "0.9 VH" relief of VC min in Appendix A of Part 23
+# mc = 0.6                     # MC and MD where compressibility limits VC/VD (23.335(a)(4), 25.335(a)(3), (b)(2))
+# md = 0.68
+# upset_speed_increase_ms = 20.0  # speed gained in the upset of 25.335(b)(1) / 23.335(b)(4)(i)
 
 # cl_alpha_per_rad is per RADIAN. Optional sectional distributions: [[aero.sectional]].
 [aero]
@@ -301,6 +304,14 @@ basis = "estimated"
 # cm_ac = -0.05
 # eta_start = 0.3
 # eta_end = 0.6
+#
+# Intermediate fuel states: add under [mass] (before [[mass.items]]) `fuel_steps = 3` for 25, 50, 75 %.
+# Load factors below 23.337 / 25.337, only with design features that prevent exceeding them
+# (23.337(c), 25.337(d)).
+# [lower_load_factors]
+# n_pos = 2.0
+# n_neg = -0.8                         # optional
+# justification = "flight control load-factor limiter"
 #
 # Structural reserve fuel (23.343(c) commuter, 25.343; `alder fuel`): fixed fuel item(s), at most 45 min.
 # [structural_reserve_fuel]

@@ -48,6 +48,7 @@ pub mod pitch;
 pub mod plot;
 pub mod residual;
 pub mod rolling;
+pub mod speeds;
 pub mod tail;
 pub mod tail25;
 pub mod tailbox;

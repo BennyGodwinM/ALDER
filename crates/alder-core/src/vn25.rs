@@ -112,7 +112,6 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     let s_m2: f64 = wings.iter().map(|w| w.area_m2).sum();
     let cbar_m = s_m2 / wings[0].span_m;
     let n1 = n_limit_positive(c.aircraft.mtow_kg);
-    let n_neg = -1.0;
     let n_e = 0.0;
     let mut issues = vec![
         warn(
@@ -120,12 +119,11 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
             "the gust points are a preliminary rigid quasi-static estimate, not a 25.341 means of compliance",
             "Run the discrete-gust and continuous-turbulence analysis of 25.341 on the flexible model before certification. `alder gust` gives the 1-cosine gust with Fg on a rigid airplane (still not a compliance method).",
         ),
-        warn(
-            "speeds.vd_eas_ms",
-            "VD margin cannot be checked here; 25.335(b) requires an upset analysis (or the 25.335(b)(1) minimum margin at Mach limits)",
-            "Show the 25.335(b) margin separately.",
-        ),
     ];
+    let (n1, n_neg) = crate::speeds::lower_factors(c, n1, -1.0, &mut issues);
+    crate::speeds::part25_dive_margin(c, &mut issues);
+    let vs1_design = crate::speeds::stall_speed_clean(c.aircraft.mtow_kg, s_m2, aero.cl_max_clean);
+    crate::speeds::check_va(c, vs1_design, n1, "25", &mut issues);
     let alt = sp.design_altitude_m;
     let alts = crate::vn::gust_altitudes(sp);
     let mut diagrams = Vec::new();
@@ -160,7 +158,11 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
         if !vc_checked {
             vc_checked = true;
             // 25.335(a)(2): VC not less than VB + 1.32 Uref (knots and ft/s as printed).
-            let need = ms_to_kt(vb) + 1.32 * uref_fps(m_to_ft(alt));
+            let mut need = ms_to_kt(vb) + 1.32 * uref_fps(m_to_ft(alt));
+            // 25.335(a)(2): VC need not exceed VH.
+            if let Some(vh) = sp.vh_eas_ms {
+                need = need.min(ms_to_kt(vh));
+            }
             if ms_to_kt(sp.vc_eas_ms) + 1e-9 < need {
                 issues.push(err(
                     "speeds.vc_eas_ms",

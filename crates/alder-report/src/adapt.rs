@@ -125,12 +125,22 @@ fn case_id(condition: &str, point: &str) -> String {
     format!("vn.{}.{}", condition.replace(' ', "-"), point)
 }
 
-/// Add the wing spanwise loads (`alder loads`) to `out`. The load cases are the governing V-n
-/// points already present (same ids), so only the distributions, the root breakdown and the method
-/// are added.
+/// Add the wing spanwise loads (`alder loads`) to `out`. The governing V-n points are already load
+/// cases (same ids); a case is added for every other point the wing loads are computed for.
 pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
     for c in &w.cases {
         let id = case_id(&c.condition, &c.point);
+        if !out.cases.iter().any(|k| k.id == id) {
+            out.cases.push(LoadCase {
+                id: id.clone(),
+                name: c.label.clone(),
+                clause: c.clause.clone(),
+                eas_ms: c.v_eas_ms,
+                load_factor_n: c.n,
+                mass_kg: c.mass_kg,
+                condition: c.condition.clone(),
+            });
+        }
         out.components.push(ComponentLoads {
             component: w.surface.clone(),
             case_id: id.clone(),

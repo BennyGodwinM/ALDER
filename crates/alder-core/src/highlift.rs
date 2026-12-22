@@ -521,7 +521,13 @@ fn flap_points(cx: &Ctx, f: &FlapSetting, k: usize, heaviest: usize) -> Vec<Poin
     let en_route = f.phase == FlapPhase::EnRoute;
     let (n_man, man_clause, gust_clause) = match (cx.part25, en_route) {
         (true, true) => (
-            crate::vn25::n_limit_positive(c.aircraft.mtow_kg),
+            crate::speeds::lower_factors(
+                c,
+                crate::vn25::n_limit_positive(c.aircraft.mtow_kg),
+                -1.0,
+                &mut Vec::new(),
+            )
+            .0,
             "25.345(c)(1), 25.337(b)",
             "25.345(c)(2), 25.341(a) (preliminary rigid estimate)",
         ),

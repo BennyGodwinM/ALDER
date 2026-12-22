@@ -1988,6 +1988,34 @@
       },
       "type": "object"
     },
+    "LowerLoadFactors": {
+      "additionalProperties": false,
+      "description": "Load factors lower than the regulation minima, 23.337(c) / 25.337(d).",
+      "properties": {
+        "justification": {
+          "description": "The design feature that makes it impossible to exceed these values in flight.",
+          "type": "string"
+        },
+        "n_neg": {
+          "description": "Negative limit manoeuvring load factor (a negative number); absent: the regulation value.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n_pos": {
+          "description": "Positive limit manoeuvring load factor.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_pos",
+        "justification"
+      ],
+      "type": "object"
+    },
     "Mass": {
       "additionalProperties": false,
       "properties": {
@@ -2011,6 +2039,12 @@
               "type": "null"
             }
           ]
+        },
+        "fuel_steps": {
+          "description": "Intermediate fuel states added to the derived conditions, evenly spaced between empty and full\nvariable fuel: 1 adds half fuel, 3 adds 25, 50 and 75 % (23.343(a), 25.343(a): each fuel load\nfrom zero to maximum). Default 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "items": {
           "items": {
@@ -3042,6 +3076,30 @@
             "null"
           ]
         },
+        "mc": {
+          "description": "Mach number of the design cruising speed, MC, at altitudes where compressibility limits it\n(23.335(a)(4), 25.335(a)(3)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "md": {
+          "description": "Mach number of the design dive speed, MD (23.335(b)(4), 25.335(b)(2)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upset_speed_increase_ms": {
+          "description": "Speed increase (EAS, m/s) of the upset manoeuvre of 25.335(b)(1) / 23.335(b)(4)(i) from VC, from your\nanalysis or flight test.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "va_eas_ms": {
           "format": "double",
           "type": [
@@ -3960,6 +4018,17 @@
       ],
       "description": "Pitch and horizontal tail data for the vertical gust analysis. Its presence (an empty table is enough)\nadds the rigid pitch degree of freedom and the horizontal tail to the dynamic model of `alder gust` and\n`alder turbulence`; without it the model is heave and the wing only."
     },
+    "lower_load_factors": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LowerLoadFactors"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Manoeuvring load factors below those of 23.337 / 25.337, justified by design features that make it\nimpossible to exceed them in flight (23.337(c), 25.337(d))."
+    },
     "mass": {
       "$ref": "#/$defs/Mass"
     },
@@ -4105,5 +4174,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.31"
+  "x-schema-version": "0.32"
 }

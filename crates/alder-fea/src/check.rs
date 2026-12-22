@@ -116,6 +116,9 @@ fn round_trip(m: &NodalLoadModel, format: Format, p: &mut Parsed) {
         if !p.nodes.is_empty() {
             let r = p.nodes[&m.nodes[0].id];
             let (mut f, mut mx, mut my) = (0.0, 0.0, 0.0);
+            // Sum of the term magnitudes: the round-off of a self-balanced set scales with it, not
+            // with its near-zero resultant.
+            let mut gross = 0.0;
             for ((id, dof), v) in got {
                 let n = p.nodes.get(id).copied().unwrap_or(r);
                 match dof {
@@ -123,6 +126,7 @@ fn round_trip(m: &NodalLoadModel, format: Format, p: &mut Parsed) {
                         f += v;
                         mx += v * (n[1] - r[1]);
                         my -= v * (n[0] - r[0]);
+                        gross += v.abs() * (n[1] - r[1]).abs().max((n[0] - r[0]).abs()).max(1.0);
                     }
                     4 => mx += v,
                     _ => my += v,
@@ -131,7 +135,7 @@ fn round_trip(m: &NodalLoadModel, format: Format, p: &mut Parsed) {
             let (ef, emx, emy) = s.sum_about_root(&m.nodes);
             let scale = ef.abs().max(emx.abs()).max(emy.abs()).max(1.0);
             for (name, a, b) in [("shear", f, ef), ("Mx", mx, emx), ("My", my, emy)] {
-                if (a - b).abs() > 1e-6 * scale {
+                if (a - b).abs() > 1e-6 * scale + 1e-8 * gross {
                     msgs.push(format!(
                         "round trip: set {} root {name} from the file is {a:e}, from the model {b:e}",
                         s.id
