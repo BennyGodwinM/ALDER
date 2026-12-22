@@ -1,0 +1,91 @@
+# SYNTHETIC: a made-up carrier fighter. Every number is invented to show the format. Use your own data.
+[program]
+name = "SYNTHETIC carrier fighter"
+type_class = "VF"                  # VS, VC and VE need 1,500 repeated drops instead of 1,000
+carrier_based = true
+trainer = false
+ultimate_factor = 1.5              # 6.5.4: usually 1.5
+features = [
+  "catapult", "arresting-hook", "barricade", "stores", "inflight-refueling", "wing-fold", "flaps", "ailerons",
+  "wing-devices", "horizontal-tail", "vertical-tail", "rudder-tabs", "integral-fuel-tanks", "retractable-gear",
+  "auxiliary-systems", "inlets", "pressurized-cabin", "composite-structure",
+]
+
+# Design limit loads (the max design load for a landing condition), margins of safety and, after testing, results.
+[[static]]
+test = "II.a"
+label = "symmetric pull-up, wing root bending"
+limit_load = 850000.0
+unit = "N m"
+margin_of_safety = 0.04
+achieved_pct_limit = 156.0
+
+[[static]]
+test = "II.f"
+margin_of_safety = 0.21
+
+[[static]]
+test = "IV.a"
+margin_of_safety = 0.08
+[[static]]
+test = "IV.b"
+margin_of_safety = 0.15
+[[static]]
+test = "IV.c"
+margin_of_safety = 0.30
+[[static]]
+test = "IV.d"
+margin_of_safety = 0.19
+
+[[static]]
+test = "V.a"
+label = "side drift landing, main gear vertical load"
+limit_load = 210000.0              # max design: no 1.5 factor
+unit = "N"
+
+[[composite]]
+name = "wing upper skin"
+rt_failure_strain = 6000.0         # microstrain
+env_allowable_strain = 4600.0
+strain_at_150_pct = 4200.0
+predicted_failure_pct_limit = 210.0
+
+[[proof]]
+name = "longitudinal control"
+pilot_effort_n = 890.0
+hinge_moment_nm = 4200.0
+surface_limit_load_n = 52000.0
+
+[pressurization]
+max_operating_kpa = 34.5
+max_relief_valve_kpa = 37.9
+max_repeated_kpa = 38.6
+
+[drop]
+design_sink_fps = 24.0             # or landing_type = "cb-bc" with vpa_kn
+design_weight_kg = 15500.0         # carrier-landing design gross weight
+touchdown_speeds_kn = [120.0, 135.0, 150.0]
+main_rolling_radius_m = 0.34
+nose_rolling_radius_m = 0.23
+tail_down_pitch_deg = 11.5
+
+[repeated_landing]
+landing_type = "cb-bc"             # MIL-A-8863C Table I mean and sigma of the sinking speed, or vv_fps and sigma_fps
+vpa_kn = 135.0
+landings_per_life = 2000.0         # MIL-A-8866C Table I distribution is applied to these
+
+[fatigue]
+life_hours = 6000.0
+catapults_per_life = 1500.0
+max_wing_deflection_limit_load_n = 400000.0
+
+[fatigue.airframe]
+lives_completed = 2.3
+
+[tank_leakage]
+hours_completed = 2000.0
+disqualifying_leakage = false
+
+[[release]]
+name = "service use"
+date = "2028-06-01"

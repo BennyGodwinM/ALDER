@@ -758,7 +758,7 @@ result is not a compliance result, and ALDER says so.
 design gross weight) and the gust velocities of 3.5.1 (50 ft/s at VH, 25 ft/s at VL), and labels every point with the
 clause. The table values were checked against the page image. Read these limits:
 
-- This is the **Navy (AS) version**; the USAF text is not applied. MIL-A-8860B and 8865B are covered by `alder mil-general` and `alder mil-misc` (below). MIL-A-8862 and 8864 are cancelled.
+- This is the **Navy (AS) version**; the USAF text is not applied. MIL-A-8860B, 8865B and 8867C are covered by `alder mil-general`, `alder mil-misc` and `alder mil-test` (below). MIL-A-8862 and 8864 are cancelled.
 - VH is mapped to the contract's VC and VL to VD. Set `speeds.vg_eas_ms` (contract 0.20) to draw the 66 ft/s gust at
   VG (3.5.1a, points `VG+`/`VG-`); without it the result says that gust is missing. The landing-approach gust (3.5.1d)
   is not drawn. Kw is taken as 1.0.
@@ -1036,8 +1036,8 @@ and test to use, per service life, with the 4-life (analysis) and 2-life (test) 
   choices, not from the specification. Exceedances must fall as load factor rises.
 - **3.6** `--vh-fraction` checks the 4 percent of life at VH at sea level (exit 1 if short).
 
-The result is a usage spectrum, not a life: feed it to your fatigue analysis (MIL-A-8868 and the tests of MIL-A-8867 are not
-in ALDER; crack growth of an assumed flaw is `alder mil-crack`, below). Gust spectra from turbulence PSD (3.6), catapult and arrestment load magnitudes (MIL-A-8863, MIL-STD-2066), the
+The result is a usage spectrum, not a life: feed it to your fatigue analysis (MIL-A-8868 is not in ALDER; the
+fatigue test programme of MIL-A-8867 is `alder mil-test`, below; crack growth of an assumed flaw is `alder mil-crack`, below). Gust spectra from turbulence PSD (3.6), catapult and arrestment load magnitudes (MIL-A-8863, MIL-STD-2066), the
 load-sequence effects and truncation (3.3.1) are not computed. Example numbers are SYNTHETIC.
 
 ### MIL-A-8866C(AS) damage tolerance: crack growth (`alder mil-crack`)
@@ -1129,6 +1129,44 @@ MIL commands take as inputs. With `[limit_speed]` it gives the landing and takeo
 (3.1.3) and checks casting margins (at least 0.33 with "A" values, 3.2.1.1), composite allowables (85 % of the lesser
 of average and B value, 3.2.1) and single-failure strength (3.1.10, ALDER's reading: at least 1.0 times limit load).
 It exits with status 1 if a check fails.
+
+### MIL-A-8867C(AS) ground tests (`alder mil-test`)
+
+MIL-A-8867C(AS) (10 June 1987) with Amendment 1 (25 March 1993) sets the laboratory tests that prove the structure.
+`alder mil-test <program.toml> [--json <out.json>] [--csv <matrix.csv>]` turns your program inputs into the test
+programme and checks the results you enter. See `examples/mil/ground_tests_SYNTHETIC.toml`. Exit 1 means a check
+failed or the input is wrong.
+
+| Clause | What you get |
+| --- | --- |
+| 3.4.1 Tables I to IX | static test matrix for the features you declare, with the magnitude of each load (failing, design ultimate, ultimate, max design, limit); features you did not declare are listed |
+| 3.3.4.4 | load steps: not above 20 % of limit load up to limit, not above 10 % to ultimate, with check points at 115 % and 150 % |
+| 3.3.6.6, 3.3.6.3, 3.3.4.5.1 Figure 2 | pass or fail of the load sustained and the first permanent set; composite strain at 150 % and required failure load `150 % x RT failure strain / environmental allowable` |
+| 3.4.3, 3.6.2, 3.7.1.12 | control system proof (design limit), cabin proof (1.33 x maximum operating pressure), cabin static (2.0 x maximum relief pressure) and repeated pressure |
+| 3.5 Table X, 3.3.4.7, 3.5.2, 3.5.3 | drop test matrix, sinking speeds from 80 % to 100 % in steps not above 0.5 ft/s, wheel pre-rotation speed, strut recovery and servicing limits, deck obstructions |
+| 3.7.1, 3.7.1.6.1, 3.7.1.7 | test hours at scatter factors 2 and 4, inspections every 250 h and 1000 h, nose gear catapult block, empennage dynamic fatigue, two-lifetime and termination checks, teardown |
+| 3.7.1.11.1 | 2000 h integral tank leakage qualification, no scatter factor |
+| 3.7.1.14, Table XI | repeated landings: at least 1000 drops (1500 for VS, VC, VE) over the most severe 500 landings of a life, fixture landings for the rest of the spectrum, attitude split, gear cycles |
+| 3.3.1 | test order and the latest completion date, 30 days before a release |
+
+Loads are **limit** loads except for landing conditions, which have no limit-and-ultimate pair (6.5.3): their "max
+design" loads are used as given. Ultimate is your factor times limit (6.5.4, usually 1.5). The specification prints no
+loads, pressures, speeds or lives of its own; they are all inputs.
+
+ALDER's readings, printed with the result:
+
+- Only the most critical of Tables IVa to IVd, and of IXa and IXb, goes to failure, and II.f goes only to design
+  ultimate when the wing is more critical for II.a. "More critical" is the smaller margin of safety that you give.
+  Tables IVc and IVd print their own letter in the list, taken as printing errors.
+- Which test is a flight condition (3.3.1b) is ALDER's split; `flight = true` or `false` overrides it.
+- Table I.e names a 2.0 W drag load with magnitude design ultimate and does not say whether 2.0 W already holds the
+  factor, so ALDER does not apply one to it.
+- The scatter factor 2 of 3.7.1 is applied to all repeated landings; 3.7.1.14.2 does not repeat it.
+
+Not computed: design development and pre-production tests (3.2), environment profiles (3.3.4.5), deformation load
+(3.3.6.1, MIL-A-8860), overpressure and gust response, fuel tank sealing and wind tunnel tests (3.4.2, 3.6.1, 3.6.3),
+the multivariate drop envelope, and the loads of the repeated-load tests (MIL-A-8866, see `alder mil-spectrum`).
+Amendment 1 deletes the structural dynamic (3.8) and dynamic fatigue (3.9) tests in favour of MIL-A-8870C 4.3.
 
 ### MIL-A-8861B(AS) rolling cases (3.3.1)
 

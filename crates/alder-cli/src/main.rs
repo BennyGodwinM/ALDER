@@ -8,6 +8,7 @@ mod mil8860;
 mod mil8865;
 mod mil8870;
 mod mil_crack;
+mod mil_test;
 mod mil_translate;
 
 const USAGE: &str = "Usage:
@@ -44,6 +45,7 @@ const USAGE: &str = "Usage:
   alder mil-translate <contract.toml|.json> --mil-class <class> [--dlc-dcl <dCL>] [--dlc-dcl-down <dCL>] [--dlc-x-m <x>] [--tvc-n <N>] [--tvc-down-n <N>] [--tvc-x-m <x>] [--ramp-s <s>]   (MIL-A-8861B(AS) 3.2.2.2 vertical translation with direct lift control or thrust vectoring, ESTIMATE)
   alder mil-misc <input.toml> [--json <path>]   (MIL-A-8865B(AS): crash, assisted takeoff, ditching, floor, pilot, tail-to-wind, refuelling, store and drag parachute loads)
   alder mil-general <input.toml> [--json <path>]   (MIL-A-8860B(AS): design gross weights, takeoff and landing limit speed, casting, composite and fail-safe checks)
+  alder mil-test <program.toml> [--json <out.json>] [--csv <matrix.csv>]   (MIL-A-8867C(AS) with Amendment 1 ground tests: static test matrix and load steps, pressure, proof, drop and fatigue programme, checks of your results; exit 1 if any fails)
   alder mil-flutter <envelope.csv> [--aeroacoustic-pa <Pa> --vibro-hours <h>]   (MIL-A-8870C(AS) required flutter boundary from your VL/ML envelope: 15 % at constant Mach and at constant altitude, damping g >= 0.03; checks flutter results you add; exit 1 if any fails)
   alder mil-balance --mass-kg <kg> [--mode-hz <Hz>]   (MIL-A-8870C(AS) 3.2.1.1.1.2/3 balance-weight design loads and minimum attachment frequency)
   alder mil-exposure --flight-hours <h> --catapults <n> [--jbd <n>] [--condition <name>=<h>]...   (MIL-A-8870C(AS) 3.1.2.1 vibroacoustic exposure times, scatter factor 2)
@@ -4146,6 +4148,7 @@ fn main() {
         Some("mil-translate") => std::process::exit(mil_translate::run(&args[1..])),
         Some("mil-misc") => std::process::exit(mil8865::run(&args[1..])),
         Some("mil-general") => std::process::exit(mil8860::run(&args[1..])),
+        Some("mil-test") => std::process::exit(mil_test::run(&args[1..])),
         Some("mil-field") => std::process::exit(mil_field_cmd(&args[1..])),
         Some("mil-supplement") => std::process::exit(mil_supplement_cmd(&args[1..])),
         Some("mil-gear") => std::process::exit(mil_gear_cmd(&args[1..])),
