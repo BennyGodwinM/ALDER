@@ -7,7 +7,7 @@ changes nothing and exits 1 if the section is stale. Planned windows come from d
 same file the Gantt roadmap uses; a milestone's due date on GitHub wins. Needs the `gh` CLI or GH_TOKEN.
 The section carries only the date (no time), so it changes at most once a day when nothing else moved.
 """
-import datetime as dt, json, pathlib, subprocess, sys, tomllib
+import datetime as dt, json, pathlib, re, subprocess, sys, tomllib
 
 root = pathlib.Path(__file__).resolve().parent.parent
 readme = root / "README.md"
@@ -33,6 +33,11 @@ def day(s):
     return dt.date.fromisoformat(s[:10]) if s else None
 
 
+def order(m):
+    n = re.match(r"M(\d+)", m["title"])
+    return (int(n[1]) if n else m["number"], m["number"])
+
+
 def bar(frac, n=20):
     k = round(frac * n)
     return "█" * k + "░" * (n - k)
@@ -40,7 +45,7 @@ def bar(frac, n=20):
 
 today = dt.datetime.now(dt.timezone.utc).date()
 plan = {m["number"]: m for m in tomllib.loads((root / "docs/roadmap.toml").read_text())["milestone"]}
-miles = sorted(gh("milestones?state=all&per_page=100"), key=lambda m: m["number"])
+miles = sorted(gh("milestones?state=all&per_page=100"), key=order)
 issues = [i for i in gh("issues?state=all&per_page=100") if "pull_request" not in i]
 rel = gh("releases/latest", tolerate=True)
 site = f"https://{repo.split('/')[0].lower()}.github.io/{repo.split('/')[1]}"
@@ -67,7 +72,7 @@ for m in miles:
 total = tot_open + tot_closed
 overall = f"`{bar(tot_closed / total)}` **{round(100 * tot_closed / total) if total else 0}%** ({tot_closed} of {total} planned issues closed)"
 nxt = [i for i in issues if i["state"] == "open" and i.get("milestone")]
-nxt.sort(key=lambda i: (i["milestone"]["number"], i["number"]))
+nxt.sort(key=lambda i: (order(i["milestone"]), i["number"]))
 latest = f"[{rel[0]['tag_name']}]({rel[0]['html_url']})" if rel else "none yet (first release is 0.1.0, M1)"
 
 out = [
