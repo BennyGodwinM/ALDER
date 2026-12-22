@@ -833,7 +833,7 @@ pub fn gust(r: &GustResult, quasi_steady: bool, correlated: bool) -> Analysis {
         }
     } else if !quasi_steady {
         a.notes.push(
-            "The dynamic response of the flexible model, with its time-correlated loads and assumptions, is in Section 11 and is not repeated here."
+            "The dynamic response of the flexible model, with its time-correlated loads and assumptions, is not repeated here: it is in Section 11 (which stays Pending if the report was built from a --results file without it)."
                 .into(),
         );
         a.assumptions.retain(|x| {

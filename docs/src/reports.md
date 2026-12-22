@@ -22,7 +22,7 @@ $ alder report my_aircraft.toml --results results.json --out report --format pdf
 | `alder_report_tables.csv` | Every table in long form: `table_id, caption, row, column, value` |
 | `alder_report.json` | The whole report as data |
 | `alder_report.tex` | LaTeX `article` source. Figures are the `figures/*.svg` files (written alongside), included with the `svg` package, which needs Inkscape: compile with `pdflatex --shell-escape`. The source is generated and tested for balance and escaping, but was not compiled in CI |
-| `alder_report_results.json` | The load results the report used (V-n, cases, every station of every case, root breakdown, methods). Feed it back with `--results` to rebuild the same report |
+| `alder_report_results.json` | The load results the report used (V-n, cases, every station of every case, root breakdown, further analyses, methods). Feed it back with `--results` to rebuild the same report |
 | `alder_report_manifest.json` | The run manifest (inputs SHA-256, versions, one record per result with its source) |
 
 The report has no timestamp. Identical inputs give byte-identical output in every format. The date
@@ -49,9 +49,39 @@ and author are blank placeholders unless you pass `--date` and `--author`.
 8. **Component loads**: shear, bending moment and torque along each component, per case. The wing and, when the contract has a `[fuselage]` section, the fuselage (station axis: x from the nose; `eta` is the fraction of the length) are included automatically.
 9. **Critical-case tables**: the largest magnitude per component and quantity, limit and ultimate.
 10. **Wing box margins of safety (preliminary sizing)**: when the contract has a `[wing_box]` section ([Wing box margins](box.md)), the lowest margin at each box section, every margin check with its stress, allowable and governing case, negative margins, warnings and the method's assumptions. Without a box the section says "Pending. Not computed". It is labelled preliminary sizing, not a stress substantiation, and its equations E-B1 to E-B9 carry their verification status: plate buckling, shear buckling, the compression-shear interaction and Gerard's stringer crippling are compared with printed pages of NACA TN 3781 and TN 3784; the beam-theory equations and the Johnson-Euler cutoff are listed as not verified.
-11. **FEA export references**: file, format and SHA-256 of each finite-element load file written.
-12. **Traceability and verification**: inputs hash, versions, tools, one record per result.
-13. **Open items**, then Appendix A (complete input listing), B (sources), C (nomenclature).
+12. **Other load analyses**: the Part 23 and 25 commands (`tail`, `flaps`, `controls`, `ground`, `engine`, `roll`, `gust`, `turbulence`), run automatically when the contract has what each needs. A table at the start lists every command and whether it is in the report, with the reason when it is not.
+13. **Military specification and JSSG-2006 analyses**: the commands you list in an analyses file ([below](#adding-mil-and-other-analyses)).
+14. **FEA export references**: file, format and SHA-256 of each finite-element load file written.
+15. **Traceability and verification**: inputs hash, versions, tools, one record per result.
+16. **Open items**, then Appendix A (complete input listing), B (sources), C (nomenclature).
+
+## Adding MIL and other analyses
+
+The MIL and JSSG-2006 commands need flags or files that are not in the contract, so list them in an
+analyses file and pass it to the report:
+
+```toml
+[[analysis]]
+command = "mil-ground"
+args = ["--landing-kg", "17000"]
+
+[[analysis]]
+command = "yaw"
+args = ["--mil-class", "VS"]
+```
+
+```console
+$ alder report my_aircraft.toml --analyses analyses.toml --out report
+```
+
+`command` is any of `yaw`, `pitch`, `oei`, `spin`, `mil-ground`, `mil-gear`, `mil-field`,
+`mil-supplement`, `mil-landing`, `mil-spectrum`, `mil-flutter`, `mil-balance`, `mil-check`, `jssg`,
+or one of the Part 23 and 25 commands with other flags. `args` are the command's own flags; leave out
+the contract path. A file named in `args` (the `jssg` program, the `mil-flutter` envelope, the
+`--exceedance` table) is found relative to the analyses file. Flags that write files (`--json`,
+`--svg`, `--sequence-csv`) are refused. A command that cannot compute appears as "Not computed" with
+its reason and is listed under Open items. `examples/mil/report_analyses_SYNTHETIC.toml` exercises
+most of them.
 
 ## What the report will not do
 
@@ -70,7 +100,7 @@ and author are blank placeholders unless you pass `--date` and `--author`.
 
 ## Results file
 
-`--results` reads a JSON file with `cases`, `vn`, `components`, `root_breakdown`, `fea_exports` and `methods`, all in
+`--results` reads a JSON file with `cases`, `vn`, `components`, `root_breakdown`, `fea_exports`, `analyses`, `coverage` and `methods`, all in
 SI and limit loads. `examples/light_twin_far23_results_SYNTHETIC.json` shows the shape. **Its numbers
 are an illustration made for layout, not an ALDER result**, and every clause in it says so.
 

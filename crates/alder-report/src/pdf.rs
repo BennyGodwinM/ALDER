@@ -137,16 +137,12 @@ impl Pb {
         let lh = 9.0;
         self.ensure(56.0);
         let cap = format!("Table {id}. {caption}");
-        let y = self.y;
-        self.page().text(
-            MX,
-            y + 8.0,
-            &fit(&cap, Font::Bold, 8.0, CW),
-            Font::Bold,
-            8.0,
-            INK,
-        );
-        self.y += 13.0;
+        for line in wrap(&cap, Font::Bold, 8.0, CW) {
+            let y = self.y;
+            self.page().text(MX, y + 8.0, &line, Font::Bold, 8.0, INK);
+            self.y += 10.0;
+        }
+        self.y += 3.0;
         let n = head.len().max(1);
         let mut wts: Vec<f64> = (0..n)
             .map(|i| {
@@ -164,24 +160,34 @@ impl Pb {
         for w in &mut wts {
             *w = *w / tot * CW;
         }
+        // headings wrap rather than being cut off
+        let heads: Vec<Vec<String>> = (0..n)
+            .map(|i| {
+                head.get(i)
+                    .map_or_else(Vec::new, |h| wrap(h, Font::Bold, size, wts[i] - 6.0))
+            })
+            .collect();
+        let head_h = heads.iter().map(Vec::len).max().unwrap_or(1).max(1) as f64 * lh + 4.0;
         let draw_head = |b: &mut Pb| {
-            b.ensure(30.0);
+            b.ensure(head_h + 17.0);
             let y = b.y;
             let pg = b.page();
-            pg.rect(MX, y, CW, 13.0, Some(STRIPE), Some((RULE, 0.4)));
+            pg.rect(MX, y, CW, head_h, Some(STRIPE), Some((RULE, 0.4)));
             let mut x = MX;
-            for (i, h) in head.iter().enumerate() {
-                pg.text(
-                    x + 3.0,
-                    y + 9.5,
-                    &fit(h, Font::Bold, size, wts[i] - 6.0),
-                    Font::Bold,
-                    size,
-                    accent(),
-                );
+            for (i, h) in heads.iter().enumerate() {
+                for (k, line) in h.iter().enumerate() {
+                    pg.text(
+                        x + 3.0,
+                        y + 9.5 + k as f64 * lh,
+                        line,
+                        Font::Bold,
+                        size,
+                        accent(),
+                    );
+                }
                 x += wts[i];
             }
-            b.y += 13.0;
+            b.y += head_h;
         };
         draw_head(self);
         for row in rows {
