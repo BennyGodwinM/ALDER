@@ -21,7 +21,7 @@
 //!   fuselage (`alder fuselage`).
 
 use crate::atmosphere::isa;
-use crate::contract::{CertBasis, Contract, Issue, Severity, Surface, SurfaceKind};
+use crate::contract::{Contract, Issue, Severity, Surface, SurfaceKind};
 use crate::tail::{TailCase, TailLoads};
 use crate::units::*;
 use crate::vn::{gust_altitudes, gust_load_factor_us, gust_velocity_fps};
@@ -41,6 +41,10 @@ pub struct EmpennageCase {
     pub fin_n: f64,
     /// Rolling moment of the horizontal tail carried into its support, N m.
     pub rolling_moment_nm: f64,
+}
+
+crate::cite_fields! {
+    EmpennageCase { label, clause }
 }
 
 /// Dihedral above which 25.427(c) applies, degrees.
@@ -75,7 +79,7 @@ pub fn rotated_gust_halves(dh_n: f64, k_dw: f64, dihedral_rad: f64, theta_rad: f
 
 /// Add the empennage conditions to the tail loads.
 pub(crate) fn add(c: &Contract, wing: &WingLoads, t: &mut TailLoads) {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+    let part25 = c.aircraft.cert_basis.is_part25();
     let Some(ht) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail) else {
         return;
     };
@@ -84,6 +88,11 @@ pub(crate) fn add(c: &Contract, wing: &WingLoads, t: &mut TailLoads) {
     let mut rows = Vec::new();
     let mut issues = Vec::new();
     let mut notes = Vec::new();
+    issues.extend(crate::basis::cs_not_compared(
+        c,
+        "tail",
+        "The combined, fin-interference, pitch-rate and pitching-inertia conditions",
+    ));
 
     combined(c, wing, ht, vt, &conds, &mut rows, &mut issues, &mut notes);
     fin_influence(
@@ -209,7 +218,7 @@ fn combined(
     issues: &mut Vec<Issue>,
     notes: &mut Vec<String>,
 ) {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+    let part25 = c.aircraft.cert_basis.is_part25();
     let clause = if part25 { "25.427(c)" } else { "23.427(c)" };
     let supported = ht.supported_by_vertical_tail == Some(true);
     if !(supported || ht.dihedral_deg.abs() > DIHEDRAL_LIMIT_DEG) {
@@ -330,7 +339,7 @@ fn fin_influence(
     issues: &mut Vec<Issue>,
     notes: &mut Vec<String>,
 ) {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+    let part25 = c.aircraft.cert_basis.is_part25();
     let clause = if part25 {
         "25.445(a)"
     } else {

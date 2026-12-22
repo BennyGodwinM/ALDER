@@ -130,10 +130,23 @@ pub fn run(c: &Contract, path: &Path, scope: &str, query: &str) -> Value {
         Err(Stop::Fields(f)) => json!({"state": "needs_input", "field_errors": f}),
         Err(Stop::Failed(i)) => json!({"state": "invalid", "issues": issues_json(&i)}),
     };
+    // The fixed clause text of the views names 14 CFR paragraphs; a CS project cites CS ones.
+    if c.aircraft.cert_basis.is_easa() {
+        cite_cs(&mut out);
+    }
     out["scope"] = json!(scope);
     out["category"] = json!(format!("{:?}", c.aircraft.category));
     out["cert_basis"] = json!(format!("{:?}", c.aircraft.cert_basis));
     out
+}
+
+fn cite_cs(v: &mut Value) {
+    match v {
+        Value::String(s) => *s = alder_core::basis::cs_text(s),
+        Value::Array(a) => a.iter_mut().for_each(cite_cs),
+        Value::Object(o) => o.values_mut().for_each(cite_cs),
+        _ => {}
+    }
 }
 
 fn view(c: &Contract, path: &Path, scope: &str, query: &str) -> Result<View, Stop> {
@@ -156,7 +169,7 @@ fn view(c: &Contract, path: &Path, scope: &str, query: &str) -> Result<View, Sto
 
 fn flap_view(c: &Contract) -> Result<View, Stop> {
     let r = flaps::compute(c)?;
-    let far25 = c.aircraft.cert_basis == CertBasis::Far25;
+    let far25 = c.aircraft.cert_basis.is_part25();
     let (clause, note) = if far25 {
         (
             "25.345",
@@ -286,7 +299,7 @@ fn roll_view(c: &Contract, path: &Path, query: &str) -> Result<View, Stop> {
     };
     let w = alder_core::wing::compute(c, &vn)?;
     let r = rolling::compute(c, &w)?;
-    let far25 = c.aircraft.cert_basis == CertBasis::Far25;
+    let far25 = c.aircraft.cert_basis.is_part25();
     let rows: Vec<Value> = r
         .cases
         .iter()

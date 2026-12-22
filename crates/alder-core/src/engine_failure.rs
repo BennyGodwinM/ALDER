@@ -19,7 +19,7 @@
 //! feathering other than through the drag given, sidewash, the rolling moment of the slipstream and
 //! the airplane's flight-path response.
 
-use crate::contract::{CertBasis, Contract, Issue, PropulsorKind, Severity, SurfaceKind};
+use crate::contract::{Contract, Issue, PropulsorKind, Severity, SurfaceKind};
 
 /// Time step of the history, s.
 const DT: f64 = 0.002;
@@ -203,6 +203,10 @@ fn history(
 
 /// The engine-failure conditions of 23.367 (turbopropeller airplanes) and 25.367.
 pub fn compute(c: &Contract) -> Result<FailureResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<FailureResult, Vec<Issue>> {
     let err = |p: &str, m: &str, a: &str| {
         vec![Issue {
             severity: Severity::Error,
@@ -211,17 +215,14 @@ pub fn compute(c: &Contract) -> Result<FailureResult, Vec<Issue>> {
             action: a.into(),
         }]
     };
-    let part25 = match c.aircraft.cert_basis {
-        CertBasis::Far25 => true,
-        CertBasis::Far23 => false,
-        _ => {
-            return Err(err(
-                "aircraft.cert_basis",
-                "23.367 and 25.367 need far23 or far25",
-                "Use cert_basis = \"far23\" or \"far25\".",
-            ))
-        }
-    };
+    let part25 = c.aircraft.cert_basis.is_part25();
+    if !part25 && !c.aircraft.cert_basis.is_part23() {
+        return Err(err(
+            "aircraft.cert_basis",
+            "23.367 and 25.367 need a Part 23 or Part 25 basis",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
+        ));
+    }
     let sec = if part25 { "25.367" } else { "23.367" };
     let engines: Vec<_> = c
         .propulsion
@@ -272,6 +273,11 @@ pub fn compute(c: &Contract) -> Result<FailureResult, Vec<Issue>> {
         ));
     }
     let mut issues = Vec::new();
+    issues.extend(crate::basis::cs_not_compared(
+        c,
+        "propulsion",
+        "The engine-failure conditions",
+    ));
     if c.speeds.vmc_eas_ms.is_none() {
         issues.push(issue(
             "speeds.vmc_eas_ms",
@@ -431,6 +437,12 @@ pub fn compute(c: &Contract) -> Result<FailureResult, Vec<Issue>> {
         issues,
     })
 }
+
+crate::cite_fields! {
+    FailureCase { clause }
+    FailureResult { cases, assumptions, issues }
+}
+crate::cs_result!(FailureResult);
 
 pub fn to_json(r: &FailureResult) -> serde_json::Value {
     use serde_json::json;

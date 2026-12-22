@@ -77,7 +77,7 @@ fn lighter_weight_raises_gust_load_factor() {
 #[test]
 fn unsupported_basis_and_category_are_refused_with_an_action() {
     let mut c = example();
-    c.aircraft.cert_basis = alder_core::contract::CertBasis::Cs23;
+    c.aircraft.cert_basis = alder_core::contract::CertBasis::AstmF3116;
     let e = compute(&c).unwrap_err();
     assert!(e[0].path == "aircraft.cert_basis" && !e[0].action.is_empty());
     let mut c = example();
