@@ -100,7 +100,8 @@ phi = [0.0, 0.06, 0.25, 0.56, 1.0]  # vertical shape, same on both wings
 
 `examples/transport_far25_flexible.toml` is a synthetic example (the mode data are placeholders).
 Remove the rigid-body content from each mode (`integral phi dm = 0`) and use the same scaling for
-`phi` and `generalised_mass_kg`.
+`phi` and `generalised_mass_kg`. The generalised mass (and the integrals) are taken over the whole
+airplane, both wings, because the strips carry the lift of both wings.
 
 The wing is cut into 40 strips. By default each strip has **unsteady lift** by indicial functions, which
 AC 25.341-1 (12/12/14) para 7.4.2 accepts for a two-dimensional analysis: the plunge velocity builds lift
