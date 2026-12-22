@@ -4,6 +4,7 @@
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use alder_core::manifest::RunManifest;
 
+mod mil8870;
 mod mil_crack;
 mod mil_translate;
 mod wb;
@@ -41,6 +42,10 @@ const USAGE: &str = "Usage:
   alder mil-translate <contract.toml|.json> --mil-class <class> [--dlc-dcl <dCL>] [--dlc-dcl-down <dCL>] [--dlc-x-m <x>] [--tvc-n <N>] [--tvc-down-n <N>] [--tvc-x-m <x>] [--ramp-s <s>]   (MIL-A-8861B(AS) 3.2.2.2 vertical translation with direct lift control or thrust vectoring, ESTIMATE)
   alder mil-flutter <envelope.csv> [--aeroacoustic-pa <Pa> --vibro-hours <h>]   (MIL-A-8870C(AS) required flutter boundary from your VL/ML envelope: 15 % at constant Mach and at constant altitude, damping g >= 0.03; checks flutter results you add; exit 1 if any fails)
   alder mil-balance --mass-kg <kg> [--mode-hz <Hz>]   (MIL-A-8870C(AS) 3.2.1.1.1.2/3 balance-weight design loads and minimum attachment frequency)
+  alder mil-exposure --flight-hours <h> --catapults <n> [--jbd <n>] [--condition <name>=<h>]...   (MIL-A-8870C(AS) 3.1.2.1 vibroacoustic exposure times, scatter factor 2)
+  alder mil-sonic <panel.toml>   (sonic fatigue ESTIMATE of one panel mode with the 3.1.2.1 exposure and 3.1.2.2 factors; exit 1 if it fails or is incomplete)
+  alder mil-divergence <wing.toml>   (strip-theory torsional divergence ESTIMATE, unswept or aft-swept, against 1.15 VL; exit 1 if it fails)
+  alder mil-stores <stores.toml> [--results <results.csv>] [--max <n>]   (MIL-A-8870C(AS) 3.2.1.2 store carriage configurations; checks your flutter speed and damping per configuration; exit 1 if any fails)
   alder jssg <program.toml> [--json <out.json>]   (JSSG-2006 record of the program blanks you filled, load factors and 3.2.10.3 landing attitude combinations; ALDER holds no JSSG values)
   alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
@@ -3045,7 +3050,7 @@ fn controls_cmd(args: &[String]) -> i32 {
             "\nGround gust hinge moments of one piece, {}.415 (system = 1.25 x hinge moment{})",
             r.part,
             if r.part == "25" {
-                ", dynamic = a further 1.6 (25.415(e))"
+                ", dynamic = a further 1.6 or your gust_dynamic_factor (25.415(e))"
             } else {
                 ""
             }
@@ -3118,7 +3123,8 @@ fn controls_cmd(args: &[String]) -> i32 {
             );
         }
     }
-    println!("\nNot modelled:");
+    print_flight_controls(&r);
+    println!("\nNot computed or not modelled:");
     for n in &r.not_modelled {
         println!("  - {n}");
     }
@@ -3133,6 +3139,148 @@ fn controls_cmd(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+/// Flight-condition loads, control systems, tabs and secondary controls of `alder controls`.
+fn print_flight_controls(r: &alder_core::controls::ControlLoads) {
+    let f = &r.flight;
+    let p = r.part;
+    let opt = |x: Option<f64>, d: usize| x.map_or("-".to_string(), |v| format!("{v:.d$}"));
+    for w in r.pilot_forces.iter().filter(|w| w.wheel_couple) {
+        println!(
+            "Aileron critical parts: also a single tangential force of 1.25 x the couple force, maximum {} N, minimum {} N ({p}.397)",
+            opt(w.single_tangential_max_n, 0),
+            opt(w.single_tangential_min_n, 0)
+        );
+    }
+    if !f.aileron_deflections.is_empty() {
+        println!("\nAileron deflections in unsymmetrical flight (each aileron)");
+        println!("  speed  V m/s  delta deg  roll rate deg/s  clause");
+        for d in &f.aileron_deflections {
+            println!(
+                "  {:<5} {:>6.1} {:>10.2} {:>16.1}  {}",
+                d.speed,
+                d.v_eas_ms,
+                d.delta_deg,
+                d.roll_rate_rad_s.to_degrees(),
+                d.clause
+            );
+        }
+    }
+    if !f.cases.is_empty() {
+        println!("\nFlight-condition hinge moments and normal forces of one piece, {p}.391");
+        println!("  surface      V m/s  alpha  delta   hinge N m  force N  condition");
+        for k in &f.cases {
+            println!(
+                "  {:<11} {:>6.1} {:>6.1} {:>6.1} {:>11.1} {:>8}  {} (x{}) [{}]",
+                k.surface,
+                k.v_eas_ms,
+                k.alpha_deg,
+                k.delta_deg,
+                k.hinge_moment_nm,
+                opt(k.normal_force_n, 0),
+                k.condition,
+                k.pieces,
+                k.clause
+            );
+            if let Some(l) = &k.limited {
+                println!(
+                    "               pilot-limited: delta {:.1} deg, tab {:.1} deg, hinge {:.1} N m, force {} N",
+                    l.delta_deg,
+                    l.tab_deg,
+                    l.hinge_moment_nm,
+                    opt(l.normal_force_n, 0)
+                );
+            }
+            if let Some(n) = &k.limit_note {
+                println!("               note: {n}");
+            }
+        }
+    }
+    for s in &f.systems {
+        println!("\nControl system '{}' ({:?}), {}", s.name, s.kind, s.clause);
+        println!(
+            "  computed hinge moment {} N m{}",
+            opt(s.computed_nm, 1),
+            s.condition
+                .as_ref()
+                .map_or(String::new(), |c| format!(" ({c})"))
+        );
+        println!(
+            "  factor {:.2}; minimum-force floor {} N m; cap {} N m",
+            s.factor,
+            opt(s.floor_nm, 1),
+            opt(s.cap_nm, 1)
+        );
+        println!(
+            "  limit load {} N m ({}); pilot force {} N; horn force {} N",
+            opt(s.design_nm, 1),
+            s.governed_by,
+            opt(s.pilot_force_n, 0),
+            opt(s.horn_force_n, 0)
+        );
+        if let Some(d) = &s.dual {
+            println!(
+                "  dual controls: opposed {:.0} N each; same direction {:.0} N each, {:.1} N m at the surfaces",
+                d.opposed_each_n, d.same_direction_each_n, d.same_direction_moment_nm
+            );
+        }
+        if let Some(g) = &s.ground {
+            println!(
+                "  ground gust (25.415(e)-(g), {}): 1.25 H {:.1} N m x dynamic {:.2}{}; surfaces to {} {:.1} N m; stops to flight deck {} N m",
+                if g.gust_lock { "gust lock" } else { "no gust lock" },
+                g.static_nm,
+                g.dynamic_factor,
+                g.stop_impact_factor
+                    .map_or(String::new(), |x| format!(" x stop impact {x:.2}")),
+                if g.gust_lock { "locks" } else { "stops" },
+                g.surface_side_nm,
+                opt(g.cockpit_side_nm, 1)
+            );
+        }
+    }
+    if !f.tabs.is_empty() {
+        println!("\nTab loads of one piece, {p}.409");
+        println!("  tab          V m/s  deg   force N  hinge N m  condition");
+        for t in &f.tabs {
+            println!(
+                "  {:<11} {:>6.1} {:>4.1} {:>9.0} {:>10}  {} (x{}, {:?})",
+                t.tab,
+                t.v_eas_ms,
+                t.tab_deg,
+                t.normal_force_n,
+                opt(t.hinge_moment_nm, 1),
+                t.condition,
+                t.pieces,
+                t.function
+            );
+        }
+    }
+    if !f.secondary.is_empty() {
+        println!("\nSecondary controls, {p}.405");
+        for x in &f.secondary {
+            println!(
+                "  {:<16} force {} N  torque {} N m  ({})",
+                x.name,
+                opt(x.force_n, 0),
+                opt(x.torque_nm, 2),
+                x.basis
+            );
+        }
+    }
+    if !f.special.is_empty() {
+        println!("\nSpecial devices from test data, {p}.459");
+        for d in &f.special {
+            println!(
+                "  {:<16} force {:.0} N  hinge {} N m  {} (source: {})",
+                d.name,
+                d.force_n,
+                opt(d.hinge_moment_nm, 1),
+                d.condition,
+                d.source
+            );
+        }
     }
 }
 
@@ -3590,6 +3738,10 @@ fn main() {
         Some("mil-spectrum") => std::process::exit(mil_spectrum_cmd(&args[1..])),
         Some("mil-flutter") => std::process::exit(mil_flutter_cmd(&args[1..])),
         Some("mil-balance") => std::process::exit(mil_balance_cmd(&args[1..])),
+        Some("mil-exposure") => std::process::exit(mil8870::exposure_cmd(&args[1..])),
+        Some("mil-sonic") => std::process::exit(mil8870::sonic_cmd(&args[1..])),
+        Some("mil-divergence") => std::process::exit(mil8870::divergence_cmd(&args[1..])),
+        Some("mil-stores") => std::process::exit(mil8870::stores_cmd(&args[1..])),
         Some("jssg") => std::process::exit(jssg_cmd(&args[1..])),
         Some("mil-ground") => std::process::exit(mil_ground_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),

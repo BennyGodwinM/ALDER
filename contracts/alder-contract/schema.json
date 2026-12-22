@@ -340,11 +340,29 @@
             "null"
           ]
         },
+        "conditions": {
+          "description": "Flight conditions for which you give the surface's local angle of attack and deflection.",
+          "items": {
+            "$ref": "#/$defs/SurfaceCondition"
+          },
+          "type": "array"
+        },
         "count": {
           "description": "Identical pieces sharing these values, for example 2 for a left and a right aileron. Default 1.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "hinge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HingeData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hinge-moment and normal-force derivatives for the flight-condition loads of 23.391 and 25.391."
         },
         "kind": {
           "$ref": "#/$defs/ControlKind"
@@ -368,6 +386,17 @@
         "parent": {
           "description": "Name of the fixed surface in `[[surfaces]]` the control is hinged to.",
           "type": "string"
+        },
+        "tab": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TabData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tab data (kind = \"tab\") for the tab loads of 23.409 and 25.409."
         }
       },
       "required": [
@@ -376,6 +405,107 @@
         "parent",
         "area_m2",
         "mean_chord_m"
+      ],
+      "type": "object"
+    },
+    "ControlSystem": {
+      "additionalProperties": false,
+      "description": "One primary control system.",
+      "properties": {
+        "autopilot_hinge_moment_nm": {
+          "description": "Largest total hinge moment the automatic pilot alone can produce.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "boost_ratio": {
+          "description": "Surface hinge moment with boost divided by that without (at least 1).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dual": {
+          "default": false,
+          "description": "Two sets of pilot controls (23.399, 25.399).",
+          "type": "boolean"
+        },
+        "gearing_m": {
+          "description": "Total surface hinge moment (N m) held by one newton of pilot force at the grip or pedal (for a\nwheel, per newton of the couple force, so it includes the wheel diameter). Absent for a system\nwhose surfaces the pilot does not hold by force (fully powered, irreversible).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gust_dynamic_factor": {
+          "description": "Part 25 only: dynamic factor of 25.415(e) from a rational analysis (1.2 to 1.6). Absent: 1.6.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gust_lock": {
+          "default": false,
+          "description": "A gust lock is fitted (25.415(f), (g)).",
+          "type": "boolean"
+        },
+        "hinge_moment_factor": {
+          "description": "Part 23 only: factor on computed hinge moments, 1.0 to 1.25 (23.395(b), lower than 1.25 only\nwith accurate flight-test data). Absent: 1.25.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "horn_arm_m": {
+          "description": "Moment arm of the surface horn (m), for the horn force.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ControlKind",
+          "description": "`aileron`, `elevator` or `rudder`: the system drives every surface of that kind."
+        },
+        "name": {
+          "type": "string"
+        },
+        "pilot_control": {
+          "$ref": "#/$defs/PilotControl"
+        },
+        "power_hinge_moment_nm": {
+          "description": "Largest total hinge moment the power actuators can produce.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reliable_hinge_data": {
+          "default": false,
+          "description": "Part 25 only: hinge-moment data are reliable, so the pilot-effort limit on the surface load may\nuse two-thirds of the maximum aileron and elevator forces (25.397(b)).",
+          "type": "boolean"
+        },
+        "stop_impact_factor": {
+          "description": "Part 25 only: factor (at least 1) on the ground-gust load for impact with the stops (25.415(f)),\nfrom your analysis of the system flexibility.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "pilot_control"
       ],
       "type": "object"
     },
@@ -757,6 +887,61 @@
       ],
       "type": "string"
     },
+    "HingeData": {
+      "additionalProperties": false,
+      "description": "Hinge-moment and normal-force data of one piece. Coefficients are referred to the area and mean\nchord of the piece AFT of the hinge line: `H = (Ch0 + Ch_a a + Ch_d d) q S c`,\n`N = (Cn0 + Cn_a a + Cn_d d) q S`. Angles in radians. `d` and `H` are positive trailing edge down\n(to one side for a rudder); `a` is positive when it loads the surface in the same direction as `d`.",
+      "properties": {
+        "ch0": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "ch_alpha_per_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "ch_delta_per_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "cn0": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "cn_alpha_per_rad": {
+          "description": "With `cn_delta_per_rad`, gives the surface normal force; without both only the hinge moment.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cn_delta_per_rad": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "trim_tab": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrimTabEffect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Effect of the trim tab on this surface (23.407, 25.407)."
+        }
+      },
+      "required": [
+        "ch_alpha_per_rad",
+        "ch_delta_per_rad"
+      ],
+      "type": "object"
+    },
     "Lengthwise": {
       "additionalProperties": false,
       "description": "A mass spread along the fuselage between two stations, with a density that varies linearly so that\nits centre of gravity is the item's `position_m` x. The x must lie in the middle third of the range.",
@@ -1118,6 +1303,15 @@
         }
       ]
     },
+    "PilotControl": {
+      "description": "Which pilot control works a primary control system; it selects the force of 23.397(b) / 25.397(c).",
+      "enum": [
+        "stick",
+        "wheel",
+        "pedals"
+      ],
+      "type": "string"
+    },
     "PitchControl": {
       "additionalProperties": false,
       "description": "Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of\nthe accelerated pitch manoeuvres (MIL-A-8861B(AS) 3.2.2). All values are the designer's (wind tunnel, CFD,\nflight data or handbook estimate): ALDER does not estimate them, and the result is labelled an estimate.\nSign convention: `cm_delta_per_rad` is positive for the deflection that pitches the nose up (positive load factor).",
@@ -1466,6 +1660,63 @@
       ],
       "type": "object"
     },
+    "SecondaryControl": {
+      "additionalProperties": false,
+      "description": "A secondary control (23.405, 25.405).",
+      "properties": {
+        "device": {
+          "$ref": "#/$defs/SecondaryDevice"
+        },
+        "force_n": {
+          "description": "The force a pilot is likely to apply (N). Needed for Part 23 and for a Part 25 push-pull.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "radius_m": {
+          "description": "Crank, wheel or lever radius (m), for the 25.405 formula.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "torque_nm": {
+          "description": "The torque a pilot is likely to apply to a twist control (N m).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "device"
+      ],
+      "type": "object"
+    },
+    "SecondaryDevice": {
+      "oneOf": [
+        {
+          "enum": [
+            "twist",
+            "push_pull"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "lever",
+          "description": "Crank, wheel or lever.",
+          "type": "string"
+        }
+      ]
+    },
     "SectionalDistribution": {
       "additionalProperties": false,
       "properties": {
@@ -1539,6 +1790,40 @@
       ],
       "type": "object"
     },
+    "SpecialDeviceLoad": {
+      "additionalProperties": false,
+      "description": "A load of a special aerodynamic device taken from test data (23.459, 25.459).",
+      "properties": {
+        "condition": {
+          "type": "string"
+        },
+        "force_n": {
+          "format": "double",
+          "type": "number"
+        },
+        "hinge_moment_nm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "description": "Test report or other source of the numbers.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "condition",
+        "force_n",
+        "source"
+      ],
+      "type": "object"
+    },
     "Speeds": {
       "additionalProperties": false,
       "description": "Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.",
@@ -1587,6 +1872,14 @@
         },
         "vg_eas_ms": {
           "description": "Gust limit speed, the maximum authorized speed for continued operation in turbulent air\n(JSSG-2006 3.2.7.9; MIL-A-8861B(AS) 3.5.1a \"VG\", 66 ft/s). Only the military preset uses\nit; when absent that gust is not drawn and the result says so.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vh_eas_ms": {
+          "description": "Maximum speed in level flight with maximum continuous power (VH). Only used for the relief\n\"VC min need not exceed 0.9 VH\" of Figure A3 of Appendix A to Part 23.",
           "format": "double",
           "type": [
             "number",
@@ -1776,6 +2069,37 @@
       ],
       "type": "object"
     },
+    "SurfaceCondition": {
+      "additionalProperties": false,
+      "description": "One flight condition of a control surface (from your trim and manoeuvre analysis).",
+      "properties": {
+        "alpha_deg": {
+          "description": "Local angle of attack of the fixed surface (degrees).",
+          "format": "double",
+          "type": "number"
+        },
+        "delta_deg": {
+          "description": "Control deflection (degrees).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Surfaces of the same control that act together use the same name; their hinge moments add.",
+          "type": "string"
+        },
+        "v_eas_ms": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "v_eas_ms",
+        "alpha_deg",
+        "delta_deg"
+      ],
+      "type": "object"
+    },
     "SurfaceKind": {
       "enum": [
         "wing",
@@ -1786,6 +2110,111 @@
         "boom"
       ],
       "type": "string"
+    },
+    "TabData": {
+      "additionalProperties": false,
+      "description": "Data of a tab (a `[[control_surfaces]]` entry of kind \"tab\"); area and chord are the tab's own.",
+      "properties": {
+        "ch_delta_per_rad": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cn0": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "cn_delta_per_rad": {
+          "description": "Tab normal-force coefficient per radian of tab deflection (on the tab area).",
+          "format": "double",
+          "type": "number"
+        },
+        "deflection_ratio": {
+          "description": "Balance or servo tab: tab degrees per degree of primary deflection (signed).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "function": {
+          "$ref": "#/$defs/TabFunction"
+        },
+        "max_deflection_deg": {
+          "description": "Trim tab: largest deflection (degrees, magnitude).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "primary": {
+          "description": "Balance or servo tab: name of the primary surface that drives it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trim_offset_deg": {
+          "description": "Balance or servo tab: trim setting added to the geared deflection, for example the trim tab\nopposing a servo tab (25.409(c)) (degrees, magnitude).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "v_eas_ms": {
+          "description": "Trim tab: speed at which that deflection is reached; absent means VD.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "function",
+        "cn_delta_per_rad"
+      ],
+      "type": "object"
+    },
+    "TabFunction": {
+      "enum": [
+        "trim",
+        "balance",
+        "servo"
+      ],
+      "type": "string"
+    },
+    "TrimTabEffect": {
+      "additionalProperties": false,
+      "description": "Effect of a trim tab on the surface that carries it, per radian of tab deflection, on the same\nreference area and chord as the surface.",
+      "properties": {
+        "ch_delta_per_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "cn_delta_per_rad": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_deflection_deg": {
+          "description": "Largest \"out of trim\" tab deflection for the condition (degrees, positive magnitude).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ch_delta_per_rad",
+        "max_deflection_deg"
+      ],
+      "type": "object"
     },
     "WingBox": {
       "additionalProperties": false,
@@ -1965,6 +2394,13 @@
       },
       "type": "array"
     },
+    "control_systems": {
+      "description": "Primary control systems (one per aileron, elevator or rudder circuit) for the pilot-effort limit,\nsystem loads, dual controls and ground-gust locks of 14 CFR 23.395-23.399 and 25.395-25.415.",
+      "items": {
+        "$ref": "#/$defs/ControlSystem"
+      },
+      "type": "array"
+    },
     "directional": {
       "anyOf": [
         {
@@ -2072,6 +2508,20 @@
       "description": "Must equal [`super::SCHEMA_VERSION`] in major version.",
       "type": "string"
     },
+    "secondary_controls": {
+      "description": "Secondary controls (flap, tab, spoiler, brake levers) for 14 CFR 23.405 and 25.405.",
+      "items": {
+        "$ref": "#/$defs/SecondaryControl"
+      },
+      "type": "array"
+    },
+    "special_devices": {
+      "description": "Loads of special devices (slots, spoilers) from test data (14 CFR 23.459, 25.459).",
+      "items": {
+        "$ref": "#/$defs/SpecialDeviceLoad"
+      },
+      "type": "array"
+    },
     "speeds": {
       "$ref": "#/$defs/Speeds"
     },
@@ -2112,5 +2562,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.23"
+  "x-schema-version": "0.24"
 }

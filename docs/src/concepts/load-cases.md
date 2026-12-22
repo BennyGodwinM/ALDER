@@ -445,17 +445,64 @@ printed pages of the 1 Jan 2017 edition (Part 23 printed pp. 223-225, Part 25 pp
   elevator signs follow the (+) and (-) marks of the Part 23 table, which Part 25 prints as +-0.75 for both rows. Flaps and tabs have no K and
   are skipped with a warning.
 - **System limit load:** 1.25 x the computed hinge moment (23.395(a), 25.395(a), 25.415(d)). For Part 25 the load with the further 1.6 factor of
-  25.415(e) (flexible control system, no rational analysis) is listed beside it; ALDER does not decide for you whether it applies.
+  25.415(e) (flexible control system) is listed beside it, or your `gust_dynamic_factor`; ALDER does not decide for you whether it applies.
 - **Inertia loads parallel to the hinge line (23.393, 25.393):** `K W` with K = 24 for vertical and 12 for horizontal surfaces and W the weight of
   one movable piece ("in the absence of more rational data").
 - **Limit pilot forces (23.397(b), 25.397(c)):** the maximum and minimum force table. Part 23 maxima are scaled with design weight (footnote 1: linearly from 1.0 at 5,000 lb to
   1.18 at 12,500 lb, and to 1.35 at 19,000 lb for commuter category airplanes). Wheel rows are couple forces: the torque is the force times the wheel
   diameter D. The dual-control opposition force is at most 0.75 of the maximum (23.399(a), 25.399(a)).
 
-Not modelled, and listed by the command: the hinge moments of the flight conditions of 23.391 and 25.391 (no printed formula; they need the
-designer's hinge-moment derivatives and the surface angle and deflection in each condition), the pilot-effort limit on the surface load, trim
-tab effects (23.407, 25.407), tab loads (23.409, 25.409), secondary controls (23.405, 25.405), the tie-down condition of 23.415(c) and the
-flexibility, stop and impact loads of 25.415(e)-(g).
+- **Aileron single tangential force (23.397(b) footnote 3, 25.397(c) footnote 1):** 1.25 x the couple force, listed with the wheel row.
+
+### Flight-condition loads, control systems and tabs
+
+The regulations print no hinge-moment coefficients, so these loads come from your data (contract 0.23). Anything without data is listed
+under "Not computed".
+
+**Surface loads (23.391, 25.391).** With `[control_surfaces.hinge]`, for one piece, `H = (ch0 + ch_alpha a + ch_delta d) q S c` and, with
+`cn_alpha_per_rad` and `cn_delta_per_rad`, `N = (cn0 + cn_alpha a + cn_delta d) q S`. `S` and `c` are the area and mean chord aft of the
+hinge; deflection and hinge moment are positive trailing edge down; `a` is positive when it loads the surface the same way as `d`. Each
+`[[control_surfaces.conditions]]` entry gives a speed, angle of attack and deflection from your own manoeuvre, gust and yaw analysis;
+entries of one control with the same name act together. ALDER does not generate elevator or rudder conditions itself.
+
+**Ailerons (23.455, 25.349(a)).** With `[aileron]` the deflections are listed: the stop (or `max_deflection_va_deg`) at VA, the same roll rate
+at VC and one third of it at VD (`d_C = d_A VA / VC`, `d_D = d_A VA / (3 VD)`). With hinge data ALDER also computes each aileron at those
+deflections at `n = 0` and `2/3 n1`, and the neutral aileron at every V-n point (largest and smallest kept). The angle of attack there is
+`n W / (q S CL_alpha)`: no wing twist, zero-lift angle or roll-damping angle.
+
+**Pilot-effort limit (23.397(a), 25.397(b)).** With `[[control_systems]]` (`gearing_m` = total surface hinge moment per newton of pilot force),
+surface loads need not exceed what the maximum pilot force, or a stronger autopilot or power actuator, produces. ALDER reduces the deflection
+until the hinge moments of the pieces together equal that, and prints both. For Part 25 with `reliable_hinge_data = true` the aileron and
+elevator limit uses two-thirds of the maximum force. If the angle of attack alone exceeds the limit, the unlimited load is kept and said so.
+
+**Trim tabs (23.407, 25.407).** Only for pilot-limited loads: with `[control_surfaces.hinge.trim_tab]` the tab is set to its largest
+deflection on the side that helps the pilot, so the surface can go further.
+
+**System loads (23.395, 25.395).** 1.25 x the largest computed hinge moment (Part 23 may give `hinge_moment_factor` down to 1.0 for accurate
+flight-test data), not more than the pilot or devices can produce and not less than the minimum pilot forces. The horn force is that moment
+over `horn_arm_m`. Appendix A hinge moments feed the same calculation (A23.13(a)). Magnitudes of all pieces are added, the two ailerons
+included.
+
+**Dual controls (23.399, 25.399).** Each pilot takes 0.75 of the pilot force of the system load: in opposition (not below the minimum force)
+and in the same direction (1.5 times that force in total at the surfaces).
+
+**Secondary controls (23.405, 25.405).** Part 25: `((1 + R)/3) x 50` lb, 50 to 150 lb, for a crank, wheel or lever (ALDER reads `R` in inches;
+the table does not state the unit), 133 in-lb for a twist control, your value for push-pull. Part 23 prints no values: give `force_n` or
+`torque_nm`.
+
+**Tabs (23.409, 25.409).** A control surface of kind `tab` with `[control_surfaces.tab]`: `N = (|cn0| + |cn_delta| d) q S`. A trim tab takes its
+largest deflection at VD (or your `v_eas_ms`); balance and servo tabs follow the primary surface's deflection times `deflection_ratio`
+(a servo tab follows the pilot-limited deflection), plus `trim_offset_deg`.
+
+**Special devices (23.459, 25.459).** `[[special_devices]]` records loads from your test data with their source; ALDER computes nothing for them.
+
+**Ground gust on the system (25.415(e)-(g)).** With a control system: 1.25 x the largest ground gust hinge moment of the pieces together, times
+the dynamic factor (1.6, or `gust_dynamic_factor` of 1.2 to 1.6 from a rational analysis) and your `stop_impact_factor`. That is the load from
+the surfaces to the locks (with `gust_lock`) or stops; from the stops to the flight deck it need not exceed one pilot at the maximum force, or
+0.75 of it each with dual controls.
+
+Not modelled: the tie-down condition of 23.415(c), the split between pilot and autopilot acting in opposition (23.395(a)(1)), the reduced
+minimum forces of footnote 2 to 23.397(b), and any computation of stop impact.
 
 ### Part 23 Appendix A surface loadings
 
@@ -469,16 +516,28 @@ normal, 4.4 utility, 6.0 acrobatic) and `n1 W/S` in lb/ft2 it takes the average 
 | Horizontal tail (up and down) | `4.8 + 0.534 n1 W/S` (Figure A5) |
 | Vertical tail | `3.66 sqrt(n1 W/S)` below 47, `0.534 n1 W/S` above (Figure A5) |
 | Aileron | `0.466 n1 W/S` (Figure A6) |
-| Flap | `0.64 n1 W/S (Cn / 1.6)` (Figure A6) |
+| Flap (up; down is 0.25 x up) | `0.64 n1 W/S (Cn / 1.6)` (Figure A6) |
 | Tab | `0.78 n1 W/S (Cn / 0.80)` (Figure A6) |
 
 The 12 lb/ft2 floor is read from the graphs (digitised). `Cn` is the `cn` of the control surface (a flap falls back to `aero.cn_flap`); without it the
 value the figure is drawn for is used. For an elevator or rudder the chord ratio `E` is the mean chord aft of the hinge over the mean chord (area over span) of the
 parent surface, and ALDER lists the parabolic loading of A23.11(c)(1)(v) (three times `w` at the control leading edge, load `w S`, centre of pressure
 a quarter of the control chord aft of the hinge) and the Figure A7 distribution with the centre of pressure at 0 and at 0.5 of the chord
-(A23.11(c)(1)(iii)): `P2 = 2 w (3 d' + E - 1)` at the control leading edge, giving a load `P2 S / 2` and a hinge moment `P2 S c / 6` per piece. In the
-acrobatic category the 50 percent other-side elevator load of A23.11(c)(2) is added. Aileron, flap and tab loads are given as `w S`; their hinge moments need
-Table 2 of the appendix, which A23.11 cites but the 2017 edition does not print, so ALDER does not compute them. When the airplane does not meet A23.1 the
+(A23.11(c)(1)(iii)): `P2 = 2 w (3 d' + E - 1)` at the control leading edge, giving a load `P2 S / 2` and a hinge moment `P2 S c / 6` per piece. For the
+horizontal tail the unsymmetrical loading is added: 65 percent on the other side (Table 2), 50 percent in the acrobatic category (A23.11(c)(2)).
+
+Table 2 is printed on p. 344 as a graphic. It gives the chordwise shapes used for the other surfaces:
+
+- **Aileron:** `w` up to the hinge line, then tapering to zero at the trailing edge. ALDER gives the load `w S` and the hinge moment `w S c / 6`
+  (no credit for balance area ahead of the hinge).
+- **Flap and tab:** `2w` at the leading edge and `w` at the trailing edge: load `1.5 w S`, hinge moment `2/3 w S c`. The table heading calls `w`
+  the average loading, but the printed ordinates average `1.5 w`; ALDER applies the ordinates (the larger load).
+
+**Table 2 note.** The loadings are for the minimum design speeds of Figure A3 (knots, lb/ft2): `VA = 15 sqrt(n1 W/S)` (need not exceed VC),
+`VC = 17 sqrt(n1 W/S)` (need not exceed 0.9 VH, taken only with `speeds.vh_eas_ms`), `VF = 11 sqrt(n1 W/S)`. Tail, aileron and tab loadings are
+multiplied by the higher of `(VA/VA_min)^2` and `(VC/VC_min)^2`, flap loadings by `(VF/VF_min)^2`, never by less than 1.
+
+When the airplane does not meet A23.1 the
 command says which criterion fails and skips this section. The criteria ALDER cannot check (tail volume coefficient, wing nearer the CG than the tail,
 symmetrical tail airfoils, unconventional arrangements) are named in the output.
 
@@ -750,6 +809,88 @@ vibroacoustic life exposure. `alder mil-balance` gives the 3.2.1.1.1.3 balance-w
 60 g for 500 kilocycles normal to the control surface plane; 50 g and 30 g in the other two directions) and the minimum
 installed natural frequency of 3.2.1.1.1.2 (twice the flutter mode). The freeplay and balance requirements that need
 hardware (mass-balance location, rigidity, flutter-model tests) stay in the record `mil-check`.
+
+### MIL-A-8870C(AS) vibroacoustic exposure and sonic fatigue estimate
+
+    alder mil-exposure --flight-hours 6000 --catapults 1000 --condition low-level=600
+    alder mil-sonic examples/mil/sonic_panel_SYNTHETIC.toml
+
+`mil-exposure` computes the service-life exposure of 3.1.2.1 (Navy version): 30 s at maximum power on the shipboard
+catapult per launch, 30 s behind a raised jet blast deflector (one wait per launch unless `--jbd` says otherwise), and 15 min
+per 50 flight hours each for ground runs and hush house operations (pro rata). Flight-condition hours per your MIL-A-8866
+usage and mission profiles are inputs (`--condition name=hours`). The demonstration time applies the scatter factor 2 of
+3.1.2.2b.
+
+`mil-sonic` is an **ESTIMATE** for one mode of one panel. Its input file requires `flight_hours` and `catapult_launches`
+(0 if never catapulted), a `[panel]`, an `[sn]` curve and one `[[condition]]` per exposure. The specification prescribes the factors and the times, and refers
+to AFFDL TR-74-112 as a guide for the analysis method (4.2.2.4). ALDER does not implement that guide; its method is its own
+choice:
+
+- Miles single-mode response: `stress_rms = Kt * sqrt((pi/2) fn Q W(fn)) * s0`, where `W` is the one-sided pressure PSD at
+  the natural frequency `fn` (times 1.5 squared for the 1.5 factor on pressure, 3.1.2.2a), `Q = 1/(2 zeta)` and `s0` the
+  static stress per unit pressure. Levels are **spectrum levels (1 Hz band)** in dB re 2e-5 Pa (6.5.33), or a PSD in Pa^2/Hz.
+  Convert a one-third octave band level first: subtract `10 log10(0.2316 f)`. An overall level is not a spectrum level.
+- Miner damage of `fn` cycles per second with Rayleigh peaks on `N = c / S^b` (`S` in MPa):
+  `D = fn T (sqrt(2) stress_rms)^b Gamma(1 + b/2) / c`. With `stress = "rms"` (random-amplitude S-N data, preferred by
+  4.2.2.4.1b) it is `D = fn T stress_rms^b / c`.
+- Damage is summed over the conditions, then doubled for the scatter factor 2 on life exposure. The limit is 1.
+- A level backed by fewer than three data samples (`data_samples`) gets the 3.5 dB margin of 4.2.2.6d. Without
+  `data_samples` your level is taken as the maximum predicted environment.
+
+The result is `INCOMPLETE` (exit 1) when a prescribed condition with exposure, or any flight condition, has no level. One
+mode and linear response only; mean stress, temperature, combined environments (4.2.2.4.1d) and nonlinear stiffening are not
+included. Demonstration is by test (4.3.7).
+
+### MIL-A-8870C(AS) torsional divergence estimate
+
+    alder mil-divergence examples/mil/divergence_wing_SYNTHETIC.toml
+
+An **ESTIMATE** by strip theory for a cantilever surface, unswept or aft-swept: `(GJ theta')' + q c e a theta = 0`, clamped at
+the root and free at the tip, solved for the lowest positive dynamic pressure (finite elements and bisection). Inputs per
+station: `y_m`, `chord_m`, `e_m` (aerodynamic centre **ahead** of the elastic axis) and `gj_nm2`, measured along and normal to
+the elastic axis, plus `lift_slope_per_rad` (include finite-span effects). `limit_mach` applies Prandtl-Glauert at 1.15 ML
+(the compressibility correction of 4.2.1.2e; refused at Mach 0.8 and above). The divergence equivalent airspeed
+`sqrt(2 q_D / rho0)` is compared with 1.15 VL (3.1.1a); exit 1 if it is lower. A uniform wing reproduces
+`q_D = (pi / (2 L))^2 GJ / (e c a0)`.
+
+Forward sweep is refused: bending then adds nose-up incidence and lowers the divergence speed, so torsion alone would be
+unconservative. Aft sweep gets no credit. Not included: root flexibility, tip loss, stores (with and without tip stores,
+4.2.1.2a), pylon-mounted bodies (4.2.1.2b), doors (4.2.1.2c) and heating.
+
+### MIL-A-8870C(AS) store carriage configurations (3.2.1.2)
+
+    alder mil-stores examples/mil/stores_SYNTHETIC.toml
+    alder mil-stores examples/mil/stores_SYNTHETIC.toml --results examples/mil/stores_results_SYNTHETIC.csv
+
+The input lists `[[store]]` (mass, and `empty_mass_kg` and `fuel_tank` for expendable ones), `[[loadout]]` (store, number on
+the rack, rack mass, downloadings) and `[[station]]` (`y_m` above 0 is a left and right pair; `wingtip`; `internal`). ALDER
+lists every configuration with its total store mass, lateral mass moment (kg m, right positive) and tags for the items of
+3.2.1.2: with and without wingtip stores, single and multiple carriage, downloadings, mixed loading, hung stores, internal
+stowed and deployed, symmetric and asymmetric, partial expenditure (fuel tanks: full, half-full forward, half-full aft and
+empty, 4.2.1.1.1.1a). It says which items your input cannot produce. A left and right mirror image is listed once, so the
+airplane is assumed laterally symmetric. Multiple carriage is counted by number on the rack, not by which position is empty;
+if the position matters, analyse each.
+
+Each id is derived from the loading and masses, so a change of input gives new ids, and results for ids that no longer exist
+are an error. Your results file is `config_id, flutter_eas_mps, damping_g`; each configuration needs a flutter speed at least
+15 percent above the with-stores limit speed and damping g of at least 0.03 (exit 1 on a failure). The others are reported
+`UNTESTED` or `INCOMPLETE`; they do not change the exit code, so read the summary. This is the equivalent-airspeed ratio only;
+use `mil-flutter` for constant Mach and constant altitude over an envelope.
+
+The number of configurations grows as the product of the station choices. The limit is 5000 (`--max`, at most 100000). Above
+it, ALDER refuses. `scope = "symmetric-plus-one"` lists only the symmetric loadings and those that differ on one side of one
+station pair; the output says it does **not** cover all combinations.
+
+### What stays outside ALDER (MIL-A-8870C(AS))
+
+ALDER is a workflow tool, not a solver. You bring these results from your own analyses and tests:
+
+- **Flutter solution** (3.1.1, 4.2.1.1): needs unsteady compressible aerodynamics and calculated or measured modes.
+- **Transonic aeroelasticity** (3.2.1.5): shock-induced phenomena need transonic CFD or wind-tunnel models.
+- **Panel flutter** (3.2.1.4, 4.2.1.1.9): needs local supersonic flow and panel in-plane stress; see AFFDL TR-67-140.
+- **Whirl flutter** (3.2.1.7, 4.2.1.1.10): needs propeller or rotor, mount and drive dynamics.
+- **Aeroservoelastic analysis** (3.1.1.1): needs the flight control laws; `mil-check` compares margins you computed.
+- **Vibroacoustic environment** (4.2.2.1): pressure levels and vibration spectra are your predictions or measurements.
 
 ### MIL-A-8870C(AS) and MIL-A-8866C(AS): record and check only
 
