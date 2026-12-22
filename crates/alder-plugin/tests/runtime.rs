@@ -216,13 +216,20 @@ fn manifest_records_factors_and_check_results() {
     let ult = rec.factors.iter().find(|f| f.id == "ultimate").unwrap();
     assert!(ult.status.starts_with("applied:"));
     let fit = rec.factors.iter().find(|f| f.id == "fitting").unwrap();
-    assert!(fit
-        .status
-        .starts_with("recorded: used by a plugin check as factor_fitting"));
+    assert!(fit.status.starts_with("raises the box margin checks"));
+    assert!(fit.status.ends_with("as factor_fitting"), "{}", fit.status);
     assert!(rec.checks.iter().all(|c| c.result == "pass"));
 
-    // A factor no check uses is recorded as unused.
+    // A class ALDER cannot place is recorded only, used by a check or not.
     let mut used = used;
+    for f in &mut used.factors {
+        if f.id == "fitting" {
+            f.applies_to = "castings".into();
+        }
+    }
+    assert!(used.record().factors.iter().any(|f| f
+        .status
+        .starts_with("recorded: used by a plugin check as factor_fitting")));
     used.check_exprs.clear();
     let rec = used.record();
     assert!(rec
