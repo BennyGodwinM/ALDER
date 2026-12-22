@@ -35,6 +35,7 @@ under **Unreleased**.
 - Docs: `docs/contracts/REQUIREMENTS.md` refreshed (2026-12-21): priorities re-ordered by the current milestone (P1 = M2), browser build added as AL-20, gust, MIL and mode-import statuses brought up to PR 178, contract 0.20 to 0.22 flagged for publishing.
 - `alder import modes` reads Nastran punch files (`.pch`), checked on a real MYSTRAN 18.0 SOL 103 run.
 - `alder import modes` can split a full-airplane model into symmetric and antisymmetric modes: give the left-side grid as a third column of the node map.
+- Browser build: in Chrome and Edge **Save contract** writes back to the file you opened (or asks where); browsers without service workers can now run ALDER (online only); the published engine is size-optimised with `wasm-opt`.
 
 ### Fixed
 - Browser build: **Save contract** and report or FEA file downloads work (a plain download link skipped the service worker, and the list of exported files was lost between requests); each exported file has a **Download** button.

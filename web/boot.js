@@ -2,9 +2,11 @@
 (async () => {
   const m = document.getElementById("m");
   const fail = (t) => { m.className = "e"; m.textContent = t; };
-  if (!("serviceWorker" in navigator) || !window.isSecureContext) {
-    return fail("This browser cannot run ALDER offline here (it needs service workers and HTTPS or localhost). Use a current Chrome, Edge, Firefox or Safari, or run 'alder ui' on your computer.");
-  }
+  if (!window.WebAssembly) return fail("This browser cannot run ALDER (it needs WebAssembly). Use a current Chrome, Edge, Firefox or Safari, or run 'alder ui' on your computer.");
+  // No service worker (some private windows and in-app browsers, lockdown modes, plain http):
+  // the page runs the engine itself.
+  const direct = () => location.replace("nosw.html" + location.hash);
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) return direct();
   try {
     const reg = await navigator.serviceWorker.register("sw.js", { type: "module", scope: "./" });
     await navigator.serviceWorker.ready;
@@ -12,6 +14,7 @@
     reg.update().catch(() => {});
     location.replace("./");
   } catch (e) {
-    fail("Could not start ALDER in this browser: " + e.message + " Reload the page to try again, or run 'alder ui' on your computer.");
+    console.warn("[alder] no service worker:", e);
+    direct();
   }
 })();

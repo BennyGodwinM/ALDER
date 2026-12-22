@@ -115,22 +115,32 @@ function draw(body, d, ctx) {
   const web = !!(ALDER.state && ALDER.state.web);
   // Browser build: no disk paths. Contract files come from a file chooser or drag and drop and are
   // kept in this browser; examples are built in (api/web/*, served by alder-web).
-  async function uploadFile(f) {
+  async function uploadFile(f, handle) {
     cmd.replaceChildren(el("div", {class: "msg", role: "status"}, "Opening " + f.name + "…"));
     try {
       const r = await ALDER.post("api/web/upload", null, await f.arrayBuffer(), f.name);
       if (r.errors) throw new Error(r.errors + " error(s) in " + f.name + ". Fix them with 'alder validate', then open it again.");
-      await ALDER.openProject(r.path || "/projects/" + f.name);
+      await ALDER.openProject(r.path || "/projects/" + f.name, handle && await handle);
     } catch (e) { cmd.replaceChildren(el("div", {class: "msg e", role: "alert"}, e.message)); }
   }
   function webStart() {
     const pick = el("input", {type: "file", accept: ".toml,text/plain", hidden: true, id: "welcome-file"});
     pick.addEventListener("change", () => { if (pick.files[0]) uploadFile(pick.files[0]); });
-    const choose = el("button", {class: "primary", type: "button", onclick: () => pick.click()}, "Choose a .toml file…");
+    // Where the browser can write files back (Chrome, Edge), keep the handle for Save contract.
+    const choose = el("button", {class: "primary", type: "button", onclick: async () => {
+      if (!ALDER.files || !ALDER.files.canWriteBack) return pick.click();
+      try { const p = await ALDER.files.pick(); if (p) uploadFile(p.file, p.handle); }
+      catch (e) { pick.click(); }
+    }}, "Choose a .toml file…");
     const drop = el("div", {class: "welcome-drop", role: "group", "aria-label": "Open a contract file"}, el("b", {}, "Drop a contract file here"), el("span", {class: "sub"}, "or"), choose, pick);
     for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); });
     for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); });
-    drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) uploadFile(f); });
+    drop.addEventListener("drop", e => {
+      const f = e.dataTransfer.files[0], item = e.dataTransfer.items[0];
+      // Must be asked for during the drop event itself.
+      const handle = item && item.getAsFileSystemHandle ? item.getAsFileSystemHandle().catch(() => null) : null;
+      if (f) uploadFile(f, handle);
+    });
     return el("div", {class: "card start"}, el("h3", {}, "Start"), drop,
       el("div", {class: "welcome-col"}, el("button", {onclick: () => show("new")}, "New project…"),
         el("button", {onclick: () => { location.hash = "#/import"; }, title: "Choose the exported files from your computer. Open or create a project first to apply the import."}, "Import from AVIDES / ORION…")),
@@ -174,6 +184,7 @@ function draw(body, d, ctx) {
     }}, x.title))), () => list.replaceChildren(el("div", {class: "msg e", role: "alert"}, "Could not load the examples. Reload the page.")));
     const clear = el("button", {class: "link", type: "button", onclick: async () => {
       if (!confirm("Delete every project, plugin and setting stored in this browser? Download anything you want to keep first.")) return;
+      if (window.ALDER_NO_SW) return window.ALDER_NO_SW.reset().then(() => location.reload());
       const c = navigator.serviceWorker && navigator.serviceWorker.controller;
       if (c) { navigator.serviceWorker.addEventListener("message", () => location.reload(), {once: true}); c.postMessage("alder-reset"); }
     }}, "Clear everything stored here");

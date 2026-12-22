@@ -20,13 +20,13 @@ On the welcome screen, drop a contract `.toml` file on the box or choose one, or
 |---|---|---|
 | Files | Paths on your disk | Stored in the browser; open by upload |
 | AVIDES and ORION import | Reads their output folders or files you choose | Choose the exported files from your computer (open or create a project first, then use the Import screen) |
-| Saving | The contract file is on your disk | **Save contract** in the header downloads the open contract; each exported report or FEA file has a **Download** button |
+| Saving | The contract file is on your disk | **Save contract** in the header writes the contract back to the file you opened (Chrome and Edge; a new project or an example asks where to save). Safari and Firefox download a copy. Each exported report or FEA file has a **Download** button |
 | Memory and file size | Your computer's memory | The browser's limit per tab; the examples peak under 10 MB. A run that does not fit stops with a message. Files over 20 MB are refused |
 | Updates | In-app update dialog | Always the version the page serves; reload to get a new one |
 | Speed | Native | WebAssembly: every screen's request takes about 5 to 35 ms on the transport example (report export about 1.5 times the native time). Flexible gust and turbulence (`alder gust`, `alder turbulence`) have no screen yet, so they are not in the web build |
 
-Needs a current Chrome, Edge, Firefox or Safari (service workers on HTTPS or localhost). Not verified on real iPad hardware; the automated check runs WebKit at iPad Pro size.
+Needs a current Chrome, Edge, Firefox or Safari. Where service workers are missing (some private windows and in-app browsers, lockdown modes, plain http) the page runs the engine itself: the header says **online only**, ALDER needs a connection to load, and two tabs open at once each keep their own copy of your projects, so use one. Not verified on real iPad hardware; the automated check runs WebKit at iPad Pro size.
 
 ## How it is built and checked
 
-`scripts/build-web.sh` builds the `alder-web` crate for `wasm32-wasip1` and copies it with `web/sw.js` and a vendored WASI shim into `site/app/`. The Pages workflow publishes it with the guide. The `UI verify` workflow loads the built site in Chromium and WebKit (desktop and iPad Pro size), opens an example, visits every screen, uploads a contract, exports a report and reloads to check the project is kept.
+`scripts/build-web.sh` builds the `alder-web` crate for `wasm32-wasip1` and copies it with `web/sw.js`, the page for browsers without service workers (`web/nosw.js`) and a vendored WASI shim into `site/app/`. With `WASM_OPT` set (CI installs binaryen) the engine is also run through `wasm-opt`, about 10 % smaller before compression. The Pages workflow publishes it with the guide. The `UI verify` workflow loads the built site in Chromium and WebKit (desktop and iPad Pro size), opens an example, visits every screen, uploads a contract, exports a report and reloads to check the project is kept.
