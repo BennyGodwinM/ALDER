@@ -24,7 +24,7 @@ const srv = createServer((q, r) => {
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://localhost:${srv.address().port}/app/`;
-const ROUTES = ["overview", "project", "import", "vn", "cases", "spanwise", "gust", "report", "trace", "plugins"];
+const ROUTES = ["overview", "project", "import", "vn", "cases", "margins", "spanwise", "gust", "report", "trace", "plugins"];
 const matrix = [
   ["chromium-desktop", chromium, { viewport: { width: 1440, height: 900 } }, false],
   ["webkit-desktop", webkit, { viewport: { width: 1440, height: 900 } }, false],
@@ -33,7 +33,7 @@ const matrix = [
 for (const [name, type, opts, ipad] of matrix) {
   if (process.env.SKIP_WEBKIT && type === webkit) continue;
   const browser = await type.launch();
-  const page = await (await browser.newContext(opts)).newPage();
+  const page = await (await browser.newContext({ ...opts, acceptDownloads: true })).newPage();
   const errs = [];
   page.on("pageerror", (e) => errs.push("pageerror: " + e.message));
   page.on("console", (m) => { if (m.type() === "error") errs.push("console: " + m.text()); });
@@ -53,6 +53,33 @@ for (const [name, type, opts, ipad] of matrix) {
       const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       if (ipad && over > 1) fail(`${name} ${r}: page is ${over}px wider than the viewport`);
     }
+    // Downloads and Undo, each of which needs state kept between engine runs.
+    const download = async (what, click) => {
+      try {
+        const [d] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), click()]);
+        const bytes = fs.readFileSync(await d.path());
+        return { name: d.suggestedFilename(), bytes };
+      } catch (e) { fail(`${name}: ${what} did not download: ${e.message.split("\n")[0]}`); return null; }
+    };
+    await page.goto(base + "#/overview");
+    await page.waitForSelector("#proj button");
+    const contract = await download("Save contract", () => page.click("#proj >> text=Save contract"));
+    if (contract && !contract.bytes.toString().includes("[aircraft]")) fail(`${name}: saved contract is not the contract file`);
+    await page.goto(base + "#/report");
+    await page.click("text=Generate report");
+    await page.waitForSelector(".rf-files button", { timeout: 60000 });
+    const pdf = await download("report PDF", () => page.click(".rf-files >> text=Download"));
+    if (pdf && !pdf.bytes.subarray(0, 5).toString().startsWith("%PDF-")) fail(`${name}: downloaded report is not a PDF (${pdf.name}, ${pdf.bytes.length} bytes)`);
+    const undo = await page.evaluate(async () => {
+      const H = { "X-Alder-Token": "web", "Content-Type": "application/json" };
+      const mtow = async () => (await (await fetch("api/project")).json()).contract.aircraft.mtow_kg;
+      const before = await mtow();
+      await fetch("api/project/set", { method: "POST", headers: H, body: JSON.stringify({ path: ["aircraft", "mtow_kg"], value: before + 100 }) });
+      const changed = await mtow();
+      const u = await fetch("api/project/undo", { method: "POST", headers: H, body: "{}" });
+      return [before, changed, u.status, await mtow()];
+    });
+    if (!(undo[1] === undo[0] + 100 && undo[2] === 200 && undo[3] === undo[0])) fail(`${name}: undo in the project editor gave ${JSON.stringify(undo)}`);
     // The project survives a reload (kept in the browser).
     await page.reload();
     await page.waitForSelector("#proj", { timeout: 30000 });
