@@ -39,7 +39,7 @@ pub fn uref_fps(alt_ft: f64) -> f64 {
     }
 }
 
-/// Rigid quasi-static gust load factor (up-gust) at one speed, larger of sea level and design altitude.
+/// Rigid quasi-static gust load factor (up-gust) at one speed, the largest over the altitudes.
 fn gust(
     w_kg: f64,
     s_m2: f64,
@@ -47,11 +47,11 @@ fn gust(
     a: f64,
     v_ms: f64,
     scale: f64,
-    design_alt_m: f64,
+    altitudes_m: &[f64],
 ) -> (f64, f64) {
     let ws_psf = w_kg * G0 / s_m2 / PA_PER_PSF;
     let mut best = (1.0, 0.0);
-    for h in [0.0, design_alt_m] {
+    for &h in altitudes_m {
         let rho = isa(h).density_kgm3 / KGM3_PER_SLUGFT3;
         let ude = uref_fps(m_to_ft(h)) * scale;
         let (n, _, _) = gust_load_factor_us(ws_psf, rho, m_to_ft(cbar_m), a, ms_to_kt(v_ms), ude);
@@ -127,6 +127,7 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
         ),
     ];
     let alt = sp.design_altitude_m;
+    let alts = crate::vn::gust_altitudes(sp);
     let mut diagrams = Vec::new();
     let mut vc_checked = false;
     for cond in conditions(c) {
@@ -142,7 +143,7 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
             aero.cl_alpha_per_rad,
             sp.vc_eas_ms,
             1.0,
-            alt,
+            &alts,
         );
         let vb_min = (vs1 * n_c.sqrt()).min(sp.vc_eas_ms);
         let vb = sp.vb_eas_ms.unwrap_or(vb_min);
@@ -173,9 +174,9 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
             }
         }
         let a = aero.cl_alpha_per_rad;
-        let (nb, hb) = gust(w, s_m2, cbar_m, a, vb, 1.0, alt);
-        let (nc, hc) = gust(w, s_m2, cbar_m, a, sp.vc_eas_ms, 1.0, alt);
-        let (nd, hd) = gust(w, s_m2, cbar_m, a, sp.vd_eas_ms, 0.5, alt);
+        let (nb, hb) = gust(w, s_m2, cbar_m, a, vb, 1.0, &alts);
+        let (nc, hc) = gust(w, s_m2, cbar_m, a, sp.vc_eas_ms, 1.0, &alts);
+        let (nd, hd) = gust(w, s_m2, cbar_m, a, sp.vd_eas_ms, 0.5, &alts);
         let up = vec![(0.0, 1.0), (vb, nb), (sp.vc_eas_ms, nc), (sp.vd_eas_ms, nd)];
         let dn: Vec<(f64, f64)> = up.iter().map(|p| (p.0, 2.0 - p.1)).collect();
         let stall_pos = |v: f64| RHO0 * v * v * aero.cl_max_clean / (2.0 * ws_pa);
@@ -335,7 +336,7 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
         assumptions: vec![
             "Manoeuvre envelope: 25.333(b), 25.335(c), 25.337; n from MTOW (not the condition mass).".into(),
             "Gust: rigid quasi-static n = 1 + Kg Uref V a/(498 W/S) with Kg from the Part 23 mass ratio and Fg = 1. Not 25.341 (dynamic discrete gust and continuous turbulence are not modelled).".into(),
-            "Uref 56 ft/s at sea level to 44 ft/s at 15,000 ft to 20.86 ft/s at 60,000 ft (25.341(a)(5)); half at VD.".into(),
+            "Uref 56 ft/s at sea level to 44 ft/s at 15,000 ft to 20.86 ft/s at 60,000 ft (25.341(a)(5)); half at VD. Gust load factors are evaluated from sea level to the highest contract altitude (every 1,000 ft); the largest increment governs.".into(),
             "CN max is taken equal to CL max.".into(),
         ],
         issues,

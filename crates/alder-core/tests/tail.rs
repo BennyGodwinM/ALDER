@@ -118,3 +118,40 @@ fn cert_basis_none_is_refused_with_an_action() {
     let e = tail::compute(&c, &v, &w).unwrap_err();
     assert!(e[0].path == "aircraft.cert_basis" && !e[0].action.is_empty());
 }
+
+#[test]
+fn tail_gusts_use_the_critical_altitude_23_425_d_23_443_c() {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/light_twin_far23.toml")).unwrap();
+    c.speeds.design_altitude_m = 9_000.0;
+    let v = vn::compute(&c).unwrap();
+    let w = wing::compute(&c, &v).unwrap();
+    let high = tail::compute(&c, &v, &w).unwrap();
+    let up = case(&high, "full load / up-gust VC");
+    assert!(
+        up.clause.contains("gust at 20000 ft"),
+        "{clause}",
+        clause = up.clause
+    );
+    let side = high
+        .cases
+        .iter()
+        .find(|k| k.label == "full load / right lateral gust VC")
+        .unwrap();
+    assert!(side.clause.contains("gust at 20000 ft"));
+    // Both exceed the sea-level values.
+    let (_, low) = {
+        let mut c = c.clone();
+        c.speeds.design_altitude_m = 0.0;
+        let v = vn::compute(&c).unwrap();
+        let w = wing::compute(&c, &v).unwrap();
+        (c.clone(), tail::compute(&c, &v, &w).unwrap())
+    };
+    assert!(up.increment_n > case(&low, "full load / up-gust VC").increment_n);
+    let low_side = low
+        .cases
+        .iter()
+        .find(|k| k.label == "full load / right lateral gust VC")
+        .unwrap();
+    assert!(side.total_n > low_side.total_n);
+}

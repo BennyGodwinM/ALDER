@@ -584,3 +584,27 @@ fn mil_supplement_runs_and_checks_occupant_factor() {
         .unwrap();
     assert_eq!(bad.status.code(), Some(1));
 }
+
+#[test]
+fn water_loads_print_and_write_json() {
+    let out = std::env::temp_dir().join("alder-test-water.json");
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/amphibian_far23.toml"
+    );
+    let o = alder()
+        .args(["water", example, "--json", out.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{text}");
+    assert!(text.contains("23.529(a)(1)") && text.contains("23.535(f)"));
+    assert!(text.contains("23.537: seawing loads"));
+    assert!(std::fs::read_to_string(&out)
+        .unwrap()
+        .contains("\"landing\""));
+    // A landplane contract names what is missing.
+    let o = alder().args(["water", EXAMPLE]).output().unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("Add [water]"));
+}

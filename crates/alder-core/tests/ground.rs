@@ -77,3 +77,39 @@ fn missing_gear_is_refused_with_an_action() {
     let e = compute(&c, None).unwrap_err();
     assert!(e[0].path == "gear" && !e[0].action.is_empty());
 }
+
+#[test]
+fn every_loading_condition_is_run_23_321_b_2_23_473_a() {
+    let mut c = gear();
+    for i in &mut c.mass.items {
+        if i.name == "payload" {
+            // Payload behind the CG: without it the CG moves forward onto the nose wheel.
+            i.variable = true;
+            i.position_m[0] = 1.3;
+        }
+    }
+    let g = compute(&c, Some(3.0)).unwrap();
+    // A forward-CG or lighter condition raises some leg load above the full-load set.
+    assert!(g.cases.iter().any(|k| k.label.contains(", condition ")));
+    let nose = |label: &str| case(&g, label).legs[0].vertical_n;
+    assert!(nose("nose wheel aft load, condition no payload") > nose("nose wheel aft load"));
+    for extra in g.cases.iter().filter(|k| k.label.contains(", condition ")) {
+        let name = extra.label.split(", condition ").next().unwrap();
+        assert!(g.cases.iter().any(|k| k.label == name), "{name}");
+    }
+}
+
+#[test]
+fn gear_kinds_23_477() {
+    use alder_core::contract::GearType;
+    let kind = |k: GearType| {
+        let mut c = gear();
+        c.gear.as_mut().unwrap().kind = k;
+        compute(&c, Some(3.0))
+    };
+    let r = kind(GearType::Retractable).unwrap();
+    assert!(r.cases.iter().any(|k| k.label == "nose wheel aft load"));
+    for k in [GearType::Bicycle, GearType::Skid, GearType::None] {
+        assert!(kind(k).unwrap_err()[0].message.contains("not computed"));
+    }
+}
