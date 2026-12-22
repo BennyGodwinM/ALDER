@@ -7,6 +7,7 @@ use alder_core::manifest::RunManifest;
 mod mil8870;
 mod mil_crack;
 mod mil_translate;
+mod wb;
 
 const USAGE: &str = "Usage:
   alder --version
@@ -17,6 +18,7 @@ const USAGE: &str = "Usage:
     cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
     or --mil-class <VF|VT|VO|VU|VS|VP> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) Table I limits, Navy version; constant n.W above the basic weight)
   alder loads <contract.toml|.json> [--svg <dir>] [--json <out.json>]
+  alder wb <contract.toml|.json> [--json <out.json>] [--csv <dir>] [--svg <dir>]   (detailed weight and balance: every loading condition with CG, percent MAC and inertias, the weight and CG envelope check, fuel burn travel, mass distributions)
   alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing, tail and fuselage stresses and margins of safety from the critical-case loads; needs [wing_box], [[tail_boxes]] or [fuselage_box])
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
@@ -59,6 +61,7 @@ const USAGE: &str = "Usage:
                  (Nastran normal modes -> [[flexible]] for alder gust/turbulence)
   alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
                  (alder import stokesfoam is a deprecated alias: ORION was called StokesFOAM)
+  alder import mass <items.csv> --into <contract.toml> -o <out.toml> [--append]   (mass item list -> [[mass.items]])
   alder import avides --project <project.toml> --solution <solution.json> -o <contract.toml> [options]
     options: --vn <vn.json>  --category <avides category>  --avides-version <v>
              --supplement <file.toml|.json>  --cert-basis <far23|cs23|astm_f3116|far25|cs25|none>
@@ -1554,6 +1557,7 @@ fn import_cmd(args: &[String]) -> i32 {
         Some("avides") => {}
         Some("orion") => return import_orion(&args[1..], "orion"),
         Some("modes") => return import_modes(&args[1..]),
+        Some("mass") => return wb::import_mass(&args[1..]),
         Some("stokesfoam") => {
             eprintln!("Note: `alder import stokesfoam` is a deprecated alias of `alder import orion` (StokesFOAM was renamed ORION).");
             return import_orion(&args[1..], "stokesfoam");
@@ -4408,6 +4412,7 @@ fn main() {
         Some("residual") => std::process::exit(residual_cmd(&args[1..])),
         Some("truss") => std::process::exit(truss_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
+        Some("wb") => std::process::exit(wb::run(&args[1..])),
         Some("box") => std::process::exit(box_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
         Some("validate") => std::process::exit(validate_cmd(&args[1..])),

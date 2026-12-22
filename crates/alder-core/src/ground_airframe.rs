@@ -220,9 +220,11 @@ impl Structure<'_> {
     fn lumps(&self, cond: &Condition) -> Vec<Lump> {
         let s = self.wing.pf.s;
         let mut out = Vec::new();
-        for &i in &cond.item_indices {
+        for &(i, carried) in &cond.items {
             let it = &self.c.mass.items[i];
-            let own = it.inertia_kgm2.unwrap_or([0.0; 4]);
+            // A partly carried item (a fuel or payload loading) keeps its place and shape.
+            let share = cond.fraction(self.c, i);
+            let own = it.inertia_kgm2.unwrap_or([0.0; 4]).map(|v| v * share);
             let x = it.position_m[0];
             match &it.spanwise {
                 Some(sw) if sw.surface == self.name => {
@@ -247,7 +249,7 @@ impl Structure<'_> {
                         for side in [1.0, -1.0] {
                             out.push(Lump {
                                 at: [xx + shift, side * y, it.position_m[2]],
-                                mass: 0.5 * it.mass_kg * w,
+                                mass: 0.5 * carried * w,
                                 own: own.map(|v| 0.5 * v * w),
                                 side: Some(side),
                             });
@@ -256,7 +258,7 @@ impl Structure<'_> {
                 }
                 _ => out.push(Lump {
                     at: it.position_m,
-                    mass: it.mass_kg,
+                    mass: carried,
                     own,
                     side: self.side_of(it.position_m[1]),
                 }),

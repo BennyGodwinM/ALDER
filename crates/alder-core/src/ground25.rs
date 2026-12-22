@@ -55,10 +55,10 @@
 use crate::contract::{CertBasis, Contract, Gear, GearLeg, Issue, Severity, SurfaceKind};
 use crate::ground::{
     dedup_issues, envelope, inertia, layout, Computed, GearPoints, GroundCase, GroundLoads, Layout,
-    LegLoad, ASSUMED_EFFICIENCY, FULL_LOAD,
+    LegLoad, ASSUMED_EFFICIENCY,
 };
 use crate::ground23::{jack_reactions, tow_reacted, Special};
-use crate::loading::{conditions, Condition};
+use crate::loading::{full_load_first, Condition};
 use crate::units::*;
 
 const LB_PER_KG_: f64 = 2.204_622_621_848_776;
@@ -111,7 +111,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "Add [gear] with kind and one [[gear.legs]] entry per leg (name, position_m, stroke_m).",
         )]);
     };
-    let conds = conditions(c);
+    let conds = full_load_first(c);
     let Some(full) = conds.first() else {
         return Err(vec![issue(
             Severity::Error,
@@ -175,7 +175,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
     let mut all: Vec<Computed> = Vec::new();
     let ramp = c.aircraft.max_ramp_mass_kg;
     let ramp_of = |cond: &Condition| match ramp {
-        Some(r) if cond.name == FULL_LOAD => cond.mass_kg.max(r),
+        Some(r) if cond.name == full.name => cond.mass_kg.max(r),
         _ => cond.mass_kg,
     };
     // 25.499(e): the maximum static reaction on the nose gear, over the conditions at the ramp weight.
@@ -270,7 +270,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             clause: "25.487(b)".into(),
             legs: rebound,
         };
-        let mut k = Computed::new(case, "full load", full.cg_m, full.mass_kg * G0, 0.0);
+        let mut k = Computed::new(case, &full.name, full.cg_m, full.mass_kg * G0, 0.0);
         k.inertia_kgm2 = inertia(c, full);
         all.push(k);
     }

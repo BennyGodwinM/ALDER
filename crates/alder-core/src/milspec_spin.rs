@@ -131,7 +131,7 @@ pub fn compute(
         if table.is_empty() {
             table = rs.clone();
         }
-        for &i in &cond.item_indices {
+        for &(i, mass) in &cond.items {
             let it = &c.mass.items[i];
             let d = [
                 it.position_m[0] - cond.cg_m[0],
@@ -142,17 +142,13 @@ pub fn compute(
             for r in &rs {
                 let w = [-r.roll, r.pitch, -r.yaw];
                 let a = cross(w, cross(w, d));
-                let f = [
-                    it.mass_kg * a[0],
-                    it.mass_kg * a[1],
-                    it.mass_kg * (r.n * G + a[2]),
-                ];
+                let f = [mass * a[0], mass * a[1], mass * (r.n * G + a[2])];
                 let res = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
                 if best.as_ref().is_none_or(|b| res > b.resultant_n) {
                     best = Some(SpinItemLoad {
                         condition: cond.name.clone(),
                         item: it.name.clone(),
-                        mass_kg: it.mass_kg,
+                        mass_kg: mass,
                         row: r.no,
                         pitch_rad_s: r.pitch,
                         force_n: f,
