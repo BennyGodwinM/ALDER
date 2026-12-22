@@ -97,7 +97,7 @@ pub fn run(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -161,7 +161,7 @@ pub fn run(args: &[String]) -> i32 {
             );
         }
         if let Err(e) = std::fs::write(&out, t) {
-            eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+            error_line!("Error: could not write '{out}': {e}. Check the folder exists.");
             return 1;
         }
         println!("all rows written to {out}");
@@ -170,7 +170,7 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("note: {a}");
     }
     if r.rows.is_empty() {
-        eprintln!("Error: {no_rest}");
+        error_line!("Error: {no_rest}");
         return 1;
     }
     0

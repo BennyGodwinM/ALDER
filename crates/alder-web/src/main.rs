@@ -46,6 +46,32 @@ fn reply(status: u16, v: Value) -> alder_ui::api::report::Reply {
     }
 }
 
+/// A command refused its arguments. The WebAssembly build cannot unwind, so answer with the
+/// message and end this request's process.
+fn refuse(message: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(
+        out,
+        "{}",
+        json!({"status": 400, "content_type": "application/json"})
+    );
+    let _ = write!(out, "{}", json!({ "error": message }));
+    let _ = out.flush();
+    std::process::exit(0);
+}
+
+/// Input folders left behind by a request that ended early.
+fn remove_old_runs() {
+    let Ok(entries) = std::fs::read_dir("/.alder-web") else {
+        return;
+    };
+    for e in entries.flatten() {
+        if e.file_name().to_string_lossy().starts_with("alder-run-") {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 /// Save an uploaded contract under /projects (a plain file name, no folders) and open it.
 fn store_and_open(
     app: &App,
@@ -84,6 +110,8 @@ fn main() {
     // Undo history and the list of exported files (the download links) live here too.
     std::env::set_var("ALDER_STATE_DIR", "/.alder-web");
     let _ = std::fs::create_dir_all("/tmp");
+    remove_old_runs();
+    alder_cli::set_bail(refuse);
     let mut input = Vec::new();
     if std::io::stdin().read_to_end(&mut input).is_err() {
         std::process::exit(1);
@@ -102,6 +130,7 @@ fn main() {
     let mut app = App::new(Ctx::from_env(contract.clone()), 0);
     // The service worker adds this token and refuses requests from other sites, so it is not secret.
     app.token = TOKEN.to_string();
+    app.engine = Some(alder_cli::engine);
     let method = s("method").unwrap_or("GET");
     let url = s("url").unwrap_or("/");
     let file_name = s("file_name");

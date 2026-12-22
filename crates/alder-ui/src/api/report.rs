@@ -3,6 +3,7 @@
 //! files the command line writes. Nothing is invented: a part the contract cannot support is
 //! listed as unavailable with the reason.
 
+use crate::analyses::{build, Engine, EngineInput, Scratch};
 use crate::service::Ctx;
 use crate::state;
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
@@ -344,7 +345,60 @@ fn remember(paths: &[PathBuf]) {
     state::save(LAST_FILE, &paths);
 }
 
-fn generate(ctx: &Ctx, v: &Value) -> Result<Value, String> {
+/// Section 12 and 13: the other load commands, as `alder report` runs them, plus the ones the
+/// page asked for (`analyses`, the request bodies of the Analyses screen).
+fn add_analyses(engine: Engine, r: &mut Run, v: &Value) -> Result<(), String> {
+    let built = v["analyses"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|q| {
+            build(q).map_err(|e| {
+                format!(
+                    "The analysis '{}' cannot be run: {} Open it on the Analyses screen and add it again.",
+                    q["command"].as_str().unwrap_or("?"),
+                    e.message
+                )
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let scratch = Scratch::new(&built)?;
+    let path = r.path.to_string_lossy().into_owned();
+    let got = engine(&EngineInput {
+        contract: Some(&r.contract),
+        contract_path: &path,
+        automatic: true,
+        requests: &scratch.requests(&built),
+        base: scratch.path(),
+    });
+    r.loads.analyses = got.analyses;
+    r.loads.coverage = got.coverage;
+    for (i, _) in built.iter().enumerate() {
+        for a in &mut r.loads.analyses {
+            a.command = a.command.replace(&format!(" {i}/"), " ");
+        }
+        for c in &mut r.loads.coverage {
+            c.command = c.command.replace(&format!(" {i}/"), " ");
+        }
+    }
+    r.manifest.extra_inputs.extend(got.extra_inputs);
+    let estimated = r.contract.provenance.iter().any(|p| {
+        matches!(
+            p.basis,
+            alder_core::contract::Basis::Estimated | alder_core::contract::Basis::Digitised
+        )
+    });
+    r.manifest
+        .results
+        .extend(alder_report::analysis_manifest_records(
+            &r.loads.analyses,
+            estimated,
+        ));
+    Ok(())
+}
+
+fn generate(ctx: &Ctx, engine: Option<Engine>, v: &Value) -> Result<Value, String> {
     let fmt_id = v.get("format").and_then(|x| x.as_str()).unwrap_or("pdf");
     if !REPORT_FORMATS.iter().any(|(i, _)| *i == fmt_id) {
         return Err(format!(
@@ -353,7 +407,10 @@ fn generate(ctx: &Ctx, v: &Value) -> Result<Value, String> {
     }
     let fmt = alder_report::Format::parse(fmt_id).ok_or("Unknown report format.")?;
     let dir = out_dir(v, ctx)?;
-    let r = run(ctx)?;
+    let mut r = run(ctx)?;
+    if let Some(engine) = engine {
+        add_analyses(engine, &mut r, v)?;
+    }
     let report = build_report(&r, None);
     let mut files = alder_report::write_all(&report, &dir, &[fmt])
         .map_err(|e| format!("{e}. Choose a writable output folder."))?;
@@ -483,14 +540,14 @@ pub fn get(ctx: &Ctx, url: &str) -> Reply {
     json_reply(404, json!({"error": "Not found."}))
 }
 
-pub fn post(ctx: &Ctx, url: &str, body: &[u8]) -> Result<Value, String> {
+pub fn post(ctx: &Ctx, engine: Option<Engine>, url: &str, body: &[u8]) -> Result<Value, String> {
     let v: Value = if body.is_empty() {
         json!({})
     } else {
         serde_json::from_slice(body).map_err(|e| format!("bad request: {e}"))?
     };
     match url {
-        "/api/report/generate" => generate(ctx, &v),
+        "/api/report/generate" => generate(ctx, engine, &v),
         "/api/report/fea" => fea(ctx, &v),
         _ => Err("Not found.".into()),
     }

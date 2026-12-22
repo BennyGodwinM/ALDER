@@ -27,7 +27,7 @@ fn status(ctx: &Ctx) -> Value {
 }
 
 fn post(ctx: &Ctx, url: &str, v: Value) -> Result<Value, String> {
-    report::post(ctx, url, v.to_string().as_bytes())
+    report::post(ctx, None, url, v.to_string().as_bytes())
 }
 
 #[test]

@@ -62,7 +62,7 @@ pub fn run(args: &[String]) -> i32 {
         Ok(e) => e,
         Err(e) => {
             crate::collect::message(&e);
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -109,7 +109,7 @@ pub fn run(args: &[String]) -> i32 {
     match csv {
         Some(path) => {
             if let Err(err) = std::fs::write(&path, table) {
-                eprintln!("Error: could not write '{path}': {err}. Check the folder exists.");
+                error_line!("Error: could not write '{path}': {err}. Check the folder exists.");
                 return 1;
             }
             println!("written to {path}");

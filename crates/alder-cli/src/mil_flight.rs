@@ -27,7 +27,7 @@ const FLAGS: [&str; 13] = [
 /// Report why there is no result, on stderr and to `alder report`.
 fn fail(e: &str) -> i32 {
     crate::collect::message(e);
-    eprintln!("Error: {e}");
+    error_line!("Error: {e}");
     1
 }
 
@@ -77,7 +77,7 @@ pub fn run(all_args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };

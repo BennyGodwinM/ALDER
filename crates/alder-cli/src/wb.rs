@@ -8,7 +8,7 @@ use std::path::Path;
 fn write(path: &Path, text: &str) -> bool {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         if let Err(e) = std::fs::create_dir_all(dir) {
-            eprintln!(
+            error_line!(
                 "Error: cannot create '{}': {e}. Choose a writable folder.",
                 dir.display()
             );
@@ -21,7 +21,7 @@ fn write(path: &Path, text: &str) -> bool {
             true
         }
         Err(e) => {
-            eprintln!(
+            error_line!(
                 "Error: cannot write '{}': {e}. Choose a writable path.",
                 path.display()
             );
@@ -51,7 +51,7 @@ pub fn run(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -179,7 +179,7 @@ pub fn import_mass(args: &[String]) -> i32 {
     match run() {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             1
         }
     }
