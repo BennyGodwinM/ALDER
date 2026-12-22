@@ -2,7 +2,7 @@
 //!
 //! Source: MIL-A-8861B(AS), 7 February 1986 (Navy version, Distribution A), clause 3.1.1 Table I
 //! and clause 3.5.1. Table I values were read from the page image, not from OCR text. This is the
-//! **Navy (AS) version**: the USAF MIL-A-8861 text and MIL-A-8860/8862/8864/8865/8867 are not
+//! **Navy (AS) version**: the USAF MIL-A-8861 text is not
 //! held yet. Add them as further `MilSource` variants when supplied.
 //!
 //! Speed mapping (assumption, stated in every result): Table I `VH` (maximum level-flight speed)
@@ -217,7 +217,7 @@ pub fn label(
             "Gust velocities 50 ft/s at VH and 25 ft/s at VL (3.5.1 b, c). The 66 ft/s gust at VG (3.5.1 a) is NOT drawn because speeds.vg_eas_ms is not set; set it. The 50 ft/s landing-approach gust (3.5.1 d) is not drawn either.".into()
         },
         "Gust factor Kw (Figure 4) is taken as 1.0, conservative; no alleviation.".into(),
-        "Source is the Navy (AS) version; the USAF MIL-A-8861 text and MIL-A-8860/8862/8864/8865/8867 are not yet applied.".into(),
+        "Source is the Navy (AS) version; the USAF MIL-A-8861 text is not applied (MIL-A-8860B and 8865B have their own commands, mil-general and mil-misc).".into(),
     ]);
 }
 
