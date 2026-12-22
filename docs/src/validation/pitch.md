@@ -71,11 +71,32 @@ The report's coefficients are reproduced: `K1'` 8.00 (published 8.0), `K2'` 20.0
 
 The load factor agrees within 0.3 g at every point read, through the pull-up and the reversal.
 
-**The tail load does not fully agree.** ALDER is within 350 lb of the report's own aerodynamic tail load
-equations (13 and 14) evaluated along the same motion. Figure 8 sits higher on the plateau, by about 0.5 klb
-(30 %) and 0.6 klb (25 %), although the report's moment equation also gives about 5100 and 3600 lb. The cause
-was not found. During the fastest part of the reversal (25 %, 2.8 s) the curves are 1.1 klb apart, which is a
-time shift of under 0.1 s on a very steep curve. Treat ALDER's tail loads as good to roughly 15 %.
+### The plotted tail load is about 10 % high
+
+ALDER is as much as 15 % below Figure 8, but Figure 8 does not agree with the report's own equations. ALDER is
+within 350 lb of equations 13 and 14 along the whole motion.
+
+On the plateau (2.0 s) the airplane is in a steady pull-up, so the tail load must balance the pitching moments of
+the wing-body and of the elevator camber (the report's equation 6 with no accelerations). At the load factor that
+Figure 8 plots:
+
+| CG | Tail load that balances the airplane | ALDER | Figure 8 |
+| --- | --- | --- | --- |
+| 30 % | 5090 lb | 5110 lb | 5600 lb (+10 %) |
+| 25 % | 3550 lb | 3450 lb | 4040 lb (+14 %) |
+
+A second motion in the report (Figures 9 to 11, a rapid reversal) shows the same thing: the load factor peak of
+8.75 given in the text is reproduced (ALDER 8.57; the 2 % is the report's rounded `K3' = 100`), but the tail load peak is plotted at about 8000 lb (digitised) where
+equations 13 and 14 give about 7200 lb.
+
+The curves of Figure 8 are reproduced within reading accuracy (rms 120 lb against 490 lb) when the report's
+empirical damping factor `K = 1.1` multiplies both angle-of-attack terms of equation 13. The report applies `K`
+only to the pitch-rate term of its moment equation, and leaves it out of equation 13 as printed. This explanation
+is an **inference**; the report does not say how the curves were computed. ALDER's calculation is unchanged.
+
+ALDER is 3 % under the balance load at 25 % because it leaves out the elevator's own camber moment in the
+balancing part of the tail load (see below). The contract has one elevator moment coefficient, which cannot be
+split into tail lift and camber.
 
 ## Errors found and fixed
 
