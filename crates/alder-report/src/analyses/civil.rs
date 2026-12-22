@@ -13,6 +13,7 @@ use alder_core::gustlat::LatResult;
 use alder_core::rolling::{AileronCase, RollManoeuvre, RollingLoads};
 use alder_core::tail::TailLoads;
 use alder_core::turbulence::TurbResult;
+use alder_core::water::WaterLoads;
 
 fn kind(k: ControlKind) -> &'static str {
     match k {
@@ -639,14 +640,14 @@ pub fn ground(g: &GroundLoads, part25: bool, n_inertia_given: Option<f64>) -> An
         if part25 {
             "14 CFR 25.471 to 25.519"
         } else {
-            "14 CFR 23.471 to 23.511 and Appendix C to Part 23"
+            "14 CFR 23.415(c), 23.471 to 23.511 and Appendix C to Part 23"
         },
     );
     a.estimated = g.n_inertia_basis == "estimated";
     a.verification = if part25 {
         "Read from printed pages 438-444 and Figure 8 (p. 569) of the 1 Jan 2017 edition; the 25.503 pivoting forces are ALDER's reading of the figure and Figure 3 was not read; not an independent validation of the results".into()
     } else {
-        "Read from printed pages (govinfo PDF pp. 230-232 and 350-351) of the 1 Jan 2017 edition; not an independent validation of the results".into()
+        "Read from printed pages (govinfo PDF pp. 48-49, 56-58, 230-232 and 350-351) of the 1 Jan 2017 edition; the readings of 23.509(c), 23.511(a) and the jack point shares are ALDER's; not an independent validation of the results".into()
     };
     a.notes = notes(&g.issues);
     a.notes.push(format!(
@@ -687,6 +688,69 @@ pub fn ground(g: &GroundLoads, part25: bool, n_inertia_given: Option<f64>) -> An
             })
             .collect(),
     );
+    let balanced = || g.cases.iter().zip(&g.balance);
+    a.table(
+        "balance about the CG: x aft, y right, z up; load factors are external loads over weight",
+        &[
+            "Case",
+            "Clause",
+            "Mx N.m",
+            "My N.m",
+            "Mz N.m",
+            "nx",
+            "ny",
+            "nz",
+            "ax rad/s2",
+            "ay rad/s2",
+            "az rad/s2",
+        ],
+        balanced()
+            .map(|(k, b)| {
+                let mut row = vec![k.label.clone(), k.clause.clone()];
+                row.extend(b.moment_nm.iter().map(|v| num(*v, 0)));
+                row.extend(b.load_factor.iter().map(|v| num(*v, 2)));
+                row.extend(b.angular_accel_rad_s2.iter().map(|v| num(*v, 2)));
+                row
+            })
+            .collect(),
+    );
+    a.table(
+        "torques on the legs about the vertical axis (positive nose left)",
+        &["Case", "Clause", "Leg", "Torque N.m"],
+        balanced()
+            .flat_map(|(k, b)| {
+                b.leg_torques_nm.iter().map(move |(leg, t)| {
+                    vec![k.label.clone(), k.clause.clone(), leg.clone(), num(*t, 0)]
+                })
+            })
+            .collect(),
+    );
+    a.table(
+        "tie-down in a 65 knot wind",
+        &[
+            "Surface",
+            "Clause",
+            "Position",
+            "K",
+            "Hinge N.m",
+            "System N.m",
+            "Pieces",
+        ],
+        g.tie_down
+            .iter()
+            .map(|t| {
+                vec![
+                    t.surface.clone(),
+                    "23.415(c)".into(),
+                    t.position.clone(),
+                    num(t.k, 2),
+                    num(t.hinge_moment_nm, 1),
+                    num(t.system_moment_nm, 1),
+                    t.pieces.to_string(),
+                ]
+            })
+            .collect(),
+    );
     a.assumptions = g.assumptions.clone();
     a.limitations = if part25 {
         lines(&[
@@ -697,11 +761,188 @@ pub fn ground(g: &GroundLoads, part25: bool, n_inertia_given: Option<f64>) -> An
         ])
     } else {
         lines(&[
-            "Tail wheel supplementary loads (23.497) and steering (23.499(d), (e)).",
+            "Loads at the tie-down points (they need wind force coefficients and the tie-down geometry).",
             "Spin-up and spring-back (Appendix D), except through the 23.479(b) minimum in K.",
-            "Tip tank dynamics (23.479(d)); unbalanced moments are not resolved.",
+            "Tip tank dynamics (23.479(d)) and the distribution of the loads along the wing and fuselage.",
+            "Steering, skiplane, tail bumper and airframe jack point cases are left out when their data is absent (see the warnings).",
         ])
     };
+    a
+}
+
+/// `alder water`: hull and float landing loads, take-off, bottom pressures, floats and seawings.
+pub fn water(w: &WaterLoads) -> Analysis {
+    let p = w.part;
+    let part25 = p == "25";
+    let mut a = load(
+        "Water loads",
+        if part25 {
+            "14 CFR 25.521 to 25.537 and Appendix B to Part 25"
+        } else {
+            "14 CFR 23.521 to 23.537 and Appendix I to Part 23"
+        },
+    );
+    let pages = if part25 {
+        "PDF pp. 444-448 and 570-572"
+    } else {
+        "PDF pp. 234-238 and 366-367"
+    };
+    a.verification = format!(
+        "Read from printed pages (govinfo {pages}) of the 1 Jan 2017 edition; K1 and K2 are the values lettered on the figure; not an independent validation of the results"
+    );
+    a.notes = notes(&w.issues);
+    a.notes.push(format!(
+        "Limit loads. Design landing mass {} kg, take-off mass {} kg, VS0 {} m/s, pitch radius of gyration {} m, wing lift {} W ({p}.525(d)). Up is perpendicular to the keel, pitching moment nose up about the CG, side loads inboard.",
+        num(w.design_landing_mass_kg, 0),
+        num(w.takeoff_mass_kg, 0),
+        num(w.vs0_eas_ms, 2),
+        num(w.pitch_radius_m, 3),
+        num(w.lift_fraction, 3),
+    ));
+    a.table(
+        "hull or main float landing",
+        &[
+            "Loading condition",
+            "Case",
+            "Clause",
+            "n_w",
+            "x m",
+            "Up N",
+            "Side N",
+            "M N.m",
+            "Keel deg",
+            "Aft N",
+            "Vertical N",
+            "Side point y m",
+            "Side point z m",
+            "K1 x 0.8 up N",
+        ],
+        w.landing
+            .iter()
+            .map(|l| {
+                vec![
+                    l.condition.clone(),
+                    l.label.clone(),
+                    l.clause.clone(),
+                    num(l.n_w, 3),
+                    num(l.x_m, 3),
+                    num(l.up_n, 0),
+                    num(l.side_n, 0),
+                    num(l.pitch_moment_nm, 0),
+                    opt(l.keel_angle_deg, 2),
+                    opt(l.fx_aft_n, 0),
+                    opt(l.fz_up_n, 0),
+                    opt(l.side_point_yz_m.map(|x| x[0]), 3),
+                    opt(l.side_point_yz_m.map(|x| x[1]), 3),
+                    opt(l.reduced_up_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    let t = &w.takeoff;
+    a.table(
+        "take-off, wing lift zero",
+        &[
+            "Clause",
+            "Mass kg",
+            "VS1 m/s",
+            "Dead rise deg",
+            "Downward n",
+        ],
+        vec![vec![
+            t.clause.clone(),
+            num(t.mass_kg, 0),
+            num(t.vs1_eas_ms, 2),
+            num(t.deadrise_deg, 1),
+            num(t.n, 3),
+        ]],
+    );
+    a.table(
+        "bottom pressures (keel to chine; unsymmetrical distributed: this on one side, half on the other)",
+        &[
+            "Body",
+            "Clause",
+            "x m",
+            "K2",
+            "Dead rise deg",
+            "Keel dead rise deg",
+            "Keel kPa",
+            "Flare start kPa",
+            "Chine kPa",
+            "Distributed kPa",
+        ],
+        w.pressures
+            .iter()
+            .map(|s| {
+                vec![
+                    s.body.clone(),
+                    format!("{p}.533"),
+                    num(s.x_m, 3),
+                    num(s.k2, 3),
+                    num(s.deadrise_deg, 1),
+                    num(s.keel_deadrise_deg, 1),
+                    num(s.keel_pa / 1000.0, 1),
+                    opt(s.flare_start_pa.map(|v| v / 1000.0), 1),
+                    num(s.chine_pa / 1000.0, 1),
+                    num(s.distributed_pa / 1000.0, 1),
+                ]
+            })
+            .collect(),
+    );
+    if let Some(f) = &w.aux_float {
+        a.notes.push(format!(
+            "Auxiliary float at y = {} m (each of the pair): ry {}, beta_s {} deg, L {} N (formula {} N, three displacements {} N). {p}.535(d) as printed would give a side load of {} N.",
+            num(f.y_m, 3),
+            num(f.ry, 3),
+            num(f.beta_s_deg, 1),
+            num(f.load_n, 0),
+            num(f.formula_load_n, 0),
+            num(f.limit_load_n, 0),
+            num(f.printed_d_side_n, 0),
+        ));
+        a.table(
+            "auxiliary float",
+            &["Case", "Clause", "x m", "Up N", "Side N", "Aft N"],
+            f.cases
+                .iter()
+                .map(|k| {
+                    vec![
+                        k.label.clone(),
+                        k.clause.clone(),
+                        num(k.x_m, 3),
+                        num(k.up_n, 0),
+                        num(k.side_n, 0),
+                        num(k.aft_n, 0),
+                    ]
+                })
+                .collect(),
+        );
+    }
+    let xyz = |v: [f64; 3]| format!("{}, {}, {}", num(v[0], 3), num(v[1], 3), num(v[2], 3));
+    a.table(
+        "seawing design loads from your test data",
+        &[
+            "Seawing",
+            "Clause",
+            "Force x, y, z N",
+            "At x, y, z m",
+            "Source",
+        ],
+        w.seawing
+            .iter()
+            .map(|s| {
+                vec![
+                    s.name.clone(),
+                    format!("{p}.537"),
+                    xyz(s.force_n),
+                    xyz(s.point_m),
+                    s.source.clone(),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = w.assumptions.clone();
+    a.limitations = w.not_computed.clone();
     a
 }
 

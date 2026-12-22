@@ -15,6 +15,7 @@ const CSS = `
 .rf-files{margin-top:12px;font-size:12px}
 .rf-files a,.rf-files .rf-f{display:block;padding:4px 0;border-bottom:1px solid var(--border)}
 .rf-files .mono{font-size:11px;color:var(--dim);word-break:break-all}
+.rf-files .rf-f a{display:inline;border:0;padding:0}
 .rf-bar{height:6px;border-radius:3px;background:var(--border);overflow:hidden;margin:10px 0 4px}
 .rf-bar i{display:block;height:100%;width:40%;background:var(--acc);animation:rf-slide 1.1s linear infinite}
 @media (prefers-reduced-motion:reduce){.rf-bar i{animation:none;width:100%}}

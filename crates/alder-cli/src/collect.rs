@@ -120,6 +120,14 @@ fn commands() -> Vec<Command> {
             "14 CFR 23.471 to 23.511 or 25.471 to 25.519",
         ),
         c(
+            "water",
+            crate::water_cmd,
+            C,
+            Load,
+            "Water loads",
+            "14 CFR 23.521 to 23.537 or 25.521 to 25.537",
+        ),
+        c(
             "engine",
             crate::engine_cmd,
             C,
@@ -395,6 +403,14 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             need(
                 part && c.gear.is_some(),
                 "needs [gear] and cert_basis far23 or far25",
+            ),
+        ),
+        (
+            "water",
+            vec![],
+            need(
+                part && c.water.is_some(),
+                "needs [water] and cert_basis far23 or far25",
             ),
         ),
         (

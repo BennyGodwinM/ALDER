@@ -18,6 +18,56 @@ fn accent() -> Rgb {
     Rgb::hex(0x1f5fd6)
 }
 
+/// Column widths that share the page by the length of the longest cell, but keep every column wide
+/// enough for its longest word, so that numbers are not split over two lines where the page allows.
+fn column_widths(head: &[String], rows: &[Vec<String>], n: usize, size: f64) -> Vec<f64> {
+    let mut share = vec![0.0; n];
+    let mut need = vec![0.0f64; n];
+    for i in 0..n {
+        let mut chars = head.get(i).map_or(4, |h| h.chars().count());
+        for word in head.get(i).map_or("", String::as_str).split_whitespace() {
+            need[i] = need[i].max(text_width(word, Font::Bold, size));
+        }
+        for cell in rows.iter().filter_map(|r| r.get(i)) {
+            chars = chars.max(cell.chars().count());
+            for word in cell.split_whitespace() {
+                need[i] = need[i].max(text_width(word, Font::Regular, size));
+            }
+        }
+        share[i] = (chars as f64).clamp(5.0, 70.0).sqrt();
+        // a very long word (a hash, a path) is broken rather than given the page
+        need[i] = (need[i] + 6.5).min(90.0);
+    }
+    let total: f64 = need.iter().sum();
+    if total >= CW {
+        return need.iter().map(|w| w / total * CW).collect();
+    }
+    // columns whose share is below their need get the need; the others share what is left
+    let mut fixed = vec![false; n];
+    loop {
+        let left: f64 = CW - (0..n).filter(|&i| fixed[i]).map(|i| need[i]).sum::<f64>();
+        let free: f64 = (0..n).filter(|&i| !fixed[i]).map(|i| share[i]).sum();
+        let mut changed = false;
+        for i in 0..n {
+            if !fixed[i] && share[i] / free * left < need[i] {
+                fixed[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            return (0..n)
+                .map(|i| {
+                    if fixed[i] {
+                        need[i]
+                    } else {
+                        share[i] / free * left
+                    }
+                })
+                .collect();
+        }
+    }
+}
+
 /// Word wrap that also breaks words longer than the line (hashes, paths).
 pub fn wrap(s: &str, font: Font, size: f64, maxw: f64) -> Vec<String> {
     let mut lines = Vec::new();
@@ -144,22 +194,7 @@ impl Pb {
         }
         self.y += 3.0;
         let n = head.len().max(1);
-        let mut wts: Vec<f64> = (0..n)
-            .map(|i| {
-                let m = rows
-                    .iter()
-                    .filter_map(|r| r.get(i))
-                    .map(|c| c.chars().count())
-                    .chain(std::iter::once(head[i].chars().count()))
-                    .max()
-                    .unwrap_or(4) as f64;
-                m.clamp(5.0, 70.0).sqrt()
-            })
-            .collect();
-        let tot: f64 = wts.iter().sum();
-        for w in &mut wts {
-            *w = *w / tot * CW;
-        }
+        let wts = column_widths(head, rows, n, size);
         // headings wrap rather than being cut off
         let heads: Vec<Vec<String>> = (0..n)
             .map(|i| {

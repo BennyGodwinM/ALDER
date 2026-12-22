@@ -296,6 +296,164 @@ fn validate_controls(c: &Contract, v: &mut V) {
 }
 
 /// Validate a contract. No issue with severity `Error` means the contract can be used.
+fn check_water(v: &mut V, c: &Contract, w: &Water) {
+    let h = &w.hull;
+    if !(h.bow_x_m.is_finite() && h.bow_x_m < h.step_x_m && h.step_x_m < h.stern_x_m)
+        || !h.stern_x_m.is_finite()
+    {
+        v.err(
+            "water.hull",
+            "needs finite bow_x_m < step_x_m < stern_x_m (x is positive aft)",
+            "Give the bow, main step and stern post positions of the hull or main float.",
+        );
+    }
+    if h.stations.is_empty() {
+        v.err(
+            "water.hull.stations",
+            "no bottom stations",
+            "Add [[water.hull.stations]] with x_m and deadrise_deg.",
+        );
+    }
+    let mut last = f64::NEG_INFINITY;
+    for (i, s) in h.stations.iter().enumerate() {
+        let p = format!("water.hull.stations[{i}]");
+        if !(s.x_m.is_finite() && s.x_m > last) {
+            v.err(
+                format!("{p}.x_m"),
+                "stations must be finite and strictly increasing in x",
+                "Order the stations from bow to stern.",
+            );
+        }
+        last = s.x_m;
+        for (name, a) in [
+            ("deadrise_deg", Some(s.deadrise_deg)),
+            ("keel_deadrise_deg", s.keel_deadrise_deg),
+        ] {
+            if let Some(a) = a {
+                if !(a.is_finite() && a > 0.0 && a < 90.0) {
+                    v.err(
+                        format!("{p}.{name}"),
+                        format!("must be greater than 0 and below 90 deg, got {a}"),
+                        "Give the dead rise angle of figure 1 in degrees (the loads are unbounded at 0).",
+                    );
+                }
+            }
+        }
+        for (name, a) in [("keel_z_m", s.keel_z_m), ("chine_z_m", s.chine_z_m)] {
+            if a.is_some_and(|a| !a.is_finite()) {
+                v.err(
+                    format!("{p}.{name}"),
+                    "must be a finite number",
+                    "Give z in metres.",
+                );
+            }
+        }
+        if let Some(b) = s.chine_half_beam_m {
+            v.pos(&format!("{p}.chine_half_beam_m"), b, "m");
+        }
+    }
+    for (name, m) in [
+        ("design_landing_mass_kg", w.design_landing_mass_kg),
+        ("takeoff_mass_kg", w.takeoff_mass_kg),
+    ] {
+        if let Some(m) = m {
+            v.pos(&format!("water.{name}"), m, "kg");
+        }
+    }
+    let landing = w
+        .design_landing_mass_kg
+        .or(c.aircraft.max_landing_mass_kg)
+        .unwrap_or(c.aircraft.mtow_kg);
+    if w.takeoff_mass_kg.is_some_and(|t| t < landing) {
+        v.err(
+            "water.takeoff_mass_kg",
+            "is below the design landing mass on water",
+            "The design water take-off mass is the maximum for water taxi and take-off run.",
+        );
+    }
+    for (name, x, unit) in [
+        ("vs1_takeoff_eas_ms", w.vs1_takeoff_eas_ms, "m/s"),
+        (
+            "pitch_radius_of_gyration_m",
+            w.pitch_radius_of_gyration_m,
+            "m",
+        ),
+        (
+            "roll_radius_of_gyration_m",
+            w.roll_radius_of_gyration_m,
+            "m",
+        ),
+        ("water_density_kgm3", w.water_density_kgm3, "kg/m3"),
+    ] {
+        if let Some(x) = x {
+            v.pos(&format!("water.{name}"), x, unit);
+        }
+    }
+    if let Some(f) = &w.aux_float {
+        v.pos("water.aux_float.volume_m3", f.volume_m3, "m3");
+        if !(f.y_m.is_finite() && f.y_m != 0.0) {
+            v.err(
+                "water.aux_float.y_m",
+                "must be finite and not zero",
+                "Give the y position of the float plane of symmetry.",
+            );
+        }
+        if !(f.bow_x_m.is_finite() && f.step_x_m.is_finite() && f.bow_x_m < f.step_x_m) {
+            v.err(
+                "water.aux_float",
+                "needs finite bow_x_m < step_x_m",
+                "Give the float bow and step positions (x positive aft).",
+            );
+        }
+        if !(f.deadrise_deg.is_finite() && f.deadrise_deg > 0.0 && f.deadrise_deg < 90.0) {
+            v.err(
+                "water.aux_float.deadrise_deg",
+                "must be greater than 0 and below 90 deg",
+                "Give the dead rise at 3/4 of the distance from bow to step.",
+            );
+        }
+        for (name, a) in [
+            ("step_keel_angle_deg", f.step_keel_angle_deg),
+            ("bow_keel_angle_deg", f.bow_keel_angle_deg),
+        ] {
+            if a.is_some_and(|a| !(a.is_finite() && a.abs() < 90.0)) {
+                v.err(
+                    format!("water.aux_float.{name}"),
+                    "must be between -90 and 90 deg",
+                    "Give the keel angle in degrees.",
+                );
+            }
+        }
+        if f.submergence_factor
+            .is_some_and(|k| !(k.is_finite() && k > 0.0 && k <= 0.8))
+        {
+            v.err(
+                "water.aux_float.submergence_factor",
+                "must be greater than 0 and at most 0.8",
+                "Leave it out for K = 0.8 (23.535(f)).",
+            );
+        }
+    }
+    for (i, l) in w.seawing_loads.iter().enumerate() {
+        let p = format!("water.seawing_loads[{i}]");
+        if l.source.trim().is_empty() {
+            v.err(
+                format!("{p}.source"),
+                "is empty",
+                "Name the test report (23.537 requires test data).",
+            );
+        }
+        if l.force_n.iter().any(|x| !x.is_finite()) {
+            v.err(
+                format!("{p}.force_n"),
+                "has a non-finite component",
+                "Give the force in newtons.",
+            );
+        }
+        v.finite3(&format!("{p}.point_m"), l.point_m);
+    }
+}
+
 pub fn validate(c: &Contract) -> Vec<Issue> {
     let mut v = V(Vec::new());
 
@@ -328,6 +486,9 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         );
     }
     v.pos("aircraft.mtow_kg", c.aircraft.mtow_kg, "kg");
+    if let Some(w) = &c.water {
+        check_water(&mut v, c, w);
+    }
     for (path, x) in [
         (
             "aircraft.max_landing_mass_kg",
@@ -814,6 +975,41 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                     format!("{x} rad/s is not a plausible airframe angular velocity"),
                     "Give the rate in rad/s (not deg/s); the largest value accepted is 20 rad/s.",
                 );
+            }
+        }
+    }
+    for (i, l) in c.gear.iter().flat_map(|g| &g.legs).enumerate() {
+        for (field, x, unit) in [
+            ("axle_height_m", l.axle_height_m, "m"),
+            ("max_brake_torque_nm", l.max_brake_torque_nm, "N m"),
+            ("swivel_trail_m", l.swivel_trail_m, "m"),
+            ("steering_torque_nm", l.steering_torque_nm, "N m"),
+            (
+                "steering_torque_limit_nm",
+                l.steering_torque_limit_nm,
+                "N m",
+            ),
+            ("pedal_steering_ratio_m", l.pedal_steering_ratio_m, "m"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("gear.legs[{i}].{field}"), x, unit);
+            }
+        }
+    }
+    if let Some(g) = &c.gear {
+        if let Some(p) = g.ski_side_force_point_m {
+            v.finite3("gear.ski_side_force_point_m", p);
+        }
+        if let Some(b) = &g.tail_bumper {
+            v.finite3("gear.tail_bumper.position_m", b.position_m);
+            v.finite3("gear.tail_bumper", [b.vertical_n, b.drag_n, b.side_n]);
+        }
+        for (list, points) in [
+            ("jack_points", &g.jack_points),
+            ("tow_points", &g.tow_points),
+        ] {
+            for (i, p) in points.iter().enumerate() {
+                v.finite3(&format!("gear.{list}[{i}].position_m"), p.position_m);
             }
         }
     }

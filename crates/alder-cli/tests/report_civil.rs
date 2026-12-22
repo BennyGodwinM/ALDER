@@ -236,3 +236,29 @@ fn multi_axis_and_round_clock_gusts_are_in_the_report() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// `alder water` runs automatically when the contract has `[water]`.
+#[test]
+fn water_loads_are_in_the_report_when_the_contract_has_water_data() {
+    let dir = std::env::temp_dir().join(format!("alder-report-water-{}", std::process::id()));
+    let contract = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/amphibian_far23.toml"
+    );
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_alder"))
+        .args(["report", contract, "--format", "md", "--out"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let md = std::fs::read_to_string(dir.join("alder_report.md")).unwrap();
+    for text in [
+        "Water loads",
+        "23.533",
+        "hull or main float landing",
+        "balance about the CG",
+    ] {
+        assert!(md.contains(text), "missing {text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
