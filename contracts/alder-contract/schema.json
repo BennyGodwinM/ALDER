@@ -178,6 +178,14 @@
             "null"
           ]
         },
+        "max_ramp_mass_kg": {
+          "description": "Design ramp weight (maximum weight for ground handling), 25.489. Default: each loading\ncondition's mass.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "max_zero_fuel_mass_kg": {
           "description": "Maximum zero fuel weight as a mass (kg), for R2 of 14 CFR 25.341(a)(6). When absent\n`alder gust` uses Fg = 1 and says so.",
           "format": "double",
@@ -1060,6 +1068,13 @@
     "Gear": {
       "additionalProperties": false,
       "properties": {
+        "brake_drag_substantiated": {
+          "description": "An effective drag of 0.8 of the vertical reaction cannot be attained under any likely loading,\nand you have substantiated it (25.493(c)): the braked-roll drag is then limited by\n`max_brake_torque_nm` over `axle_height_m`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "jack_points": {
           "description": "Jacking points on primary flight structure, for the level-attitude case of 23.507.",
           "items": {
@@ -1076,6 +1091,14 @@
             "$ref": "#/$defs/GearLeg"
           },
           "type": "array"
+        },
+        "max_jacking_mass_kg": {
+          "description": "Maximum approved jacking weight for jacking by the airframe jack points (kg), 25.519(b)(2).\nDefault: the design ramp weight.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "ski_side_force_point_m": {
           "description": "Where the 23.505 side force acts, near the tail assembly (m). Absent: the horizontal tail.",
@@ -1108,8 +1131,27 @@
           ],
           "description": "Tail bumper or energy absorber and the design load established for it (23.497(c))."
         },
+        "tail_down_attitude_deg": {
+          "description": "Attitude of the tail-down landing of a nose wheel airplane, degrees nose up: the lesser of the\nstalling angle and the largest angle that keeps everything but the main wheels clear of the\nground, 25.481(c). Absent: the loads are resolved as in the level attitude.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tie_down": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TieDown"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tie-down points, ropes and wind force coefficients for the 65 knot wind of 23.415(c) and 25.519(c)."
+        },
         "tow_points": {
-          "description": "Towing fittings that are not on the landing gear, 23.509(b).",
+          "description": "Towing fittings that are not on the landing gear, 23.509(b) and 25.509(b).",
           "items": {
             "$ref": "#/$defs/GearPoint"
           },
@@ -1121,9 +1163,28 @@
       ],
       "type": "object"
     },
+    "GearAttach": {
+      "description": "Structure a landing gear leg is mounted on.",
+      "enum": [
+        "wing",
+        "fuselage"
+      ],
+      "type": "string"
+    },
     "GearLeg": {
       "additionalProperties": false,
       "properties": {
+        "attach": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GearAttach"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Structure that carries this leg's loads in the airframe distribution of the ground cases.\nDefault: the wing when the leg is outboard of half the fuselage width, else the fuselage."
+        },
         "axle_height_m": {
           "description": "Height of the wheel axle above the ground contact point `position_m` in the static attitude (m).\n14 CFR 25.479(d)(3) and 25.481(a)(3) take the vertical and drag loads of the landing cases as\nacting at the axle; without it they act at the ground contact point and the result says so.",
           "format": "double",
@@ -1134,6 +1195,14 @@
         },
         "max_brake_torque_nm": {
           "description": "Limit brake torque of the braked wheels of this leg together (N m). With `axle_height_m` (the\nrolling radius) it caps the braking drag of 23.493(c).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_reaction_deflection_m": {
+          "description": "Shock absorber plus tyre deflection at the maximum ground reaction of 25.473(a)(2) (m), for\n25.479(d)(2)(ii): the lateral drift case is taken at 75 % of it.",
           "format": "double",
           "type": [
             "number",
@@ -1159,6 +1228,22 @@
           "maxItems": 3,
           "minItems": 3,
           "type": "array"
+        },
+        "static_brake_torque_nm": {
+          "description": "Nominal maximum static brake torque of the braked wheels of this leg together (N m). With\n`axle_height_m` it limits the 25.507(a) reversed-braking load to the load developed by 1.2 times it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "static_deflection_m": {
+          "description": "Shock absorber plus tyre deflection in the static attitude of `position_m` (m), for 25.479(d)(2)(ii).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "steering_torque_limit_nm": {
           "description": "Largest torque a torque limiter in the steering allows (N m), 23.499(d).",
@@ -2763,6 +2848,96 @@
       ],
       "type": "object"
     },
+    "TieDown": {
+      "additionalProperties": false,
+      "description": "Tie-down of the airplane in wind (14 CFR 23.415(c), 25.519(c)).",
+      "properties": {
+        "max_mass_kg": {
+          "description": "Greatest weight declared for tie-down (kg). Default: all loading conditions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "moment_reference_m": {
+          "description": "Point the wind moments are taken about (contract frame, m).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "points": {
+          "description": "Tie-down points and the ground anchors of their ropes.",
+          "items": {
+            "$ref": "#/$defs/TieDownPoint"
+          },
+          "type": "array"
+        },
+        "reference_area_m2": {
+          "description": "Reference area of the wind force coefficients (m2).",
+          "format": "double",
+          "type": "number"
+        },
+        "reference_length_m": {
+          "description": "Reference length of the wind moment coefficients (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "wind": {
+          "description": "Wind force and moment coefficients of the whole tied-down airplane, one row per wind azimuth.",
+          "items": {
+            "$ref": "#/$defs/WindCoefficients"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reference_area_m2",
+        "reference_length_m",
+        "moment_reference_m",
+        "wind",
+        "points"
+      ],
+      "type": "object"
+    },
+    "TieDownPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor_m": {
+          "description": "Where its rope is anchored, in the airplane frame with the airplane parked (m).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position_m": {
+          "description": "The tie-down fitting on the airplane (m).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "position_m",
+        "anchor_m"
+      ],
+      "type": "object"
+    },
     "TransientLoad": {
       "additionalProperties": false,
       "description": "One ultimate transient load set of 14 CFR 25.362(a) at the engine CG, without the 1 g flight load.\nBody axes x aft, y right, z up.",
@@ -2917,6 +3092,47 @@
         "twin_float"
       ],
       "type": "string"
+    },
+    "WindCoefficients": {
+      "additionalProperties": false,
+      "description": "Aerodynamic coefficients of the parked airplane at one wind azimuth, in the airplane axes\n(x aft, y right, z up; moments by the right-hand rule about those axes).",
+      "properties": {
+        "azimuth_deg": {
+          "description": "Direction the wind comes from, degrees: 0 from ahead, 90 from the right.",
+          "format": "double",
+          "type": "number"
+        },
+        "force": {
+          "description": "Force coefficients: aft, right, up.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "moment": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "description": "Moment coefficients about x (right wing up), y (nose up), z (nose left).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "azimuth_deg",
+        "force"
+      ],
+      "type": "object"
     },
     "WingBox": {
       "additionalProperties": false,
@@ -3326,5 +3542,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.30"
+  "x-schema-version": "0.31"
 }

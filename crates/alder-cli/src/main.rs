@@ -3091,6 +3091,30 @@ fn ground_cmd(args: &[String]) -> i32 {
             );
         }
     }
+    if let Some(t) = &g.tie_points {
+        println!(
+            "\n  tie-down point loads in a 65 knot wind, {} (rope tension, and its force on the fitting: aft, right, up)\n  {:<24} {:>11} {:>10} {:>10} {:>10} {:>9}  condition",
+            t.clause, "point", "tension N", "x N", "y N", "z N", "azimuth"
+        );
+        for p in &t.points {
+            println!(
+                "  {:<24} {:>11.0} {:>10.0} {:>10.0} {:>10.0} {:>9.0}  {}",
+                p.name,
+                p.tension_n,
+                p.force_n[0],
+                p.force_n[1],
+                p.force_n[2],
+                p.azimuth_deg,
+                p.condition
+            );
+        }
+        for a in &t.assumptions {
+            println!("  - {a}");
+        }
+    }
+    if let Some(a) = &g.airframe {
+        print_ground_airframe(a);
+    }
     println!("\n  assumptions:");
     for a in &g.assumptions {
         println!("  - {a}");
@@ -3106,6 +3130,45 @@ fn ground_cmd(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+/// Envelope of the ground cases carried into the wing and the fuselage (25.471(a)(2), 23.471).
+fn print_ground_airframe(a: &alder_core::ground_airframe::AirframeLoads) {
+    println!(
+        "\n  ground loads with the balancing inertia loads in the airframe, {} complete cases (limit; 23.471, 25.471(a)(2))",
+        a.cases.len()
+    );
+    println!("  wing (each side as a right wing; moments about the elastic axis; largest over all span stations)");
+    println!(
+        "  {:<14} {:>6} {:>13} {:<58} {:>13} case",
+        "quantity", "eta", "max", "case", "min"
+    );
+    for r in a.wing_extremes() {
+        println!(
+            "  {:<14} {:>6.2} {:>13.0} {:<58} {:>13.0} {}",
+            r.quantity, r.station, r.max, r.max_case, r.min, r.min_case
+        );
+    }
+    if a.fuselage_included {
+        println!("  fuselage (loads forward of the station; axial compression positive)");
+        println!(
+            "  {:<14} {:>6} {:>13} {:<58} {:>13} case",
+            "quantity", "x m", "max", "case", "min"
+        );
+        for r in a.fuselage_extremes() {
+            println!(
+                "  {:<14} {:>6.2} {:>13.0} {:<58} {:>13.0} {}",
+                r.quantity, r.station, r.max, r.max_case, r.min, r.min_case
+            );
+        }
+    }
+    println!(
+        "  local conditions not carried into the airframe: {}",
+        a.local_only.join("; ")
+    );
+    for t in &a.assumptions {
+        println!("  - {t}");
     }
 }
 

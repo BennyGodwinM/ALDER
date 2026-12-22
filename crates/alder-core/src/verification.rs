@@ -113,6 +113,27 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         });
     }
     let section = first_section(clause)?;
+    // Ground balance, handling and tie-down: Part 25 ground pages and Appendix A read again.
+    let ground_pages = match section {
+        "25.471" => Some("PDF p. 55 (printed 438)"),
+        "25.479" | "25.481" => Some(
+            "PDF pp. 55-56 (printed 438-439), Appendix A Figures 2-3 (PDF p. 183, printed 566)",
+        ),
+        "25.489" | "25.493" => {
+            Some("PDF pp. 57-58 (printed 440-441), Appendix A Figure 6 (PDF p. 185, printed 568)")
+        }
+        "25.497" | "25.499" => Some("PDF pp. 58-59 (printed 441-442)"),
+        "25.507" | "25.509" | "25.511" => Some("PDF pp. 59-61 (printed 442-444)"),
+        "25.519" => Some("PDF p. 61 (printed 444)"),
+        _ => None,
+    };
+    if let Some(pages) = ground_pages {
+        return Some(Verification {
+            document: CFR25,
+            pages,
+            checked: "2026-12-22",
+        });
+    }
     // Pitch manoeuvres, flap tail loads: pages read again for them.
     let pitch_pages = match section {
         "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),

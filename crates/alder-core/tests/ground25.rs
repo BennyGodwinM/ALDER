@@ -117,10 +117,20 @@ fn towing_uses_the_25_509_magnitudes() {
         &g,
         "towing at the main gear, 1 forward, parallel to drag axis",
     );
-    let d: f64 = m.legs.iter().map(|l| l.drag_n).sum();
-    // 0.75 F_TOW per main gear unit.
-    let n_main = m.legs.iter().filter(|l| l.drag_n != 0.0).count() as f64;
-    assert!((d + 0.75 * f_tow_n * n_main).abs() < 1e-6);
+    // 0.75 F_TOW per main gear unit, applied at the towing fittings.
+    let fittings: Vec<f64> = m
+        .legs
+        .iter()
+        .filter(|l| l.leg.starts_with("towing fitting"))
+        .map(|l| l.drag_n)
+        .collect();
+    assert_eq!(fittings.len(), 2);
+    assert!(fittings.iter().all(|d| (d + 0.75 * f_tow_n).abs() < 1e-6));
+    // 25.509(c)(2)(i): an aft reaction at each loaded axle, not above the vertical there (0.3917 W).
+    let v_main = 0.391_666_667 * g.weight_n;
+    for l in m.legs.iter().filter(|l| l.leg.ends_with("axle reaction")) {
+        assert!((l.drag_n - (0.75 * f_tow_n).min(v_main)).abs() < 1.0);
+    }
     let a = case(
         &g,
         "towing at the auxiliary gear, swiveled forward, aft (6)",
