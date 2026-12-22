@@ -1,7 +1,7 @@
 # Gear dynamic loads
 
 `alder ground` computes these from designer data in `gear.legs[].dynamics` and `gear.dynamics`
-(contract 0.34; `alder new` writes a commented example). A load whose data is missing is reported as
+(contract 0.34, extended in 0.38; `alder new` writes a commented example). A load whose data is missing is reported as
 not computed. All values are SI, loads are limit loads.
 
 Most of these clauses say what must be considered and give no method. The table says which is which.
@@ -12,7 +12,10 @@ Most of these clauses say what must be considered and give no method. The table 
 | Spin-up and spring-back, Part 25 | 25.473(c)(2) | ALDER's choice of Part 23 Appendix D | as above, and `friction_coefficient` (25.473(e), at most 0.8) |
 | Landing contact speeds | 25.479(a) | **The regulation's**; the tailwind addition is ALDER's | `landing_altitudes_m`, `tailwind_ms` |
 | Taxi, take-off and landing roll | 25.491 | ALDER's (the clause gives none) | `taxi_load_factor` from test, or `runway_profile_m`, `roll_speeds_ms` and each leg's `tire_stiffness_npm`, `strut_stiffness_npm`, `strut_damping_nspm` |
-| Wheel-to-wheel distribution | 25.511(b) | the factors are the regulation's, the tire model is ALDER's | `tire_stiffness_npm`, `tire_diameter_differential_m`, `wheel_spacing_m`, `truck_pair_fraction` |
+| Wheel-to-wheel distribution | 25.511(b) | the factors are the regulation's, the tire model is ALDER's | `tire_stiffness_npm`, `tire_diameter_differential_m`, `wheel_spacing_m`, `truck_pair_fraction`, `attitude_axle_tilt_deg`, `structural_axle_tilt_deg` |
+| Wheels with deflated tires | 25.511(c) | **The regulation's** default; your share for a multi-strut unit | `wheels`, `multi_strut_deflated_share` |
+| Dynamic landing | 25.473(c)(1), (3) | ALDER's (the clause gives none) | `strut_curve_m_n`, `tire_curve_m_n`, strut damping, `unsprung_mass_kg` on every leg |
+| Transient stresses | 25.305(c), 25.473(c)(4) | ALDER's (the clause gives none) | `gear.dynamics.structural_modes` (frequency, damping) |
 | Tip tanks and overhung masses | 23.479(d), 25.473(c)(4) | ALDER's (the clause gives none) | `overhung_masses` (mass, vertical frequency, damping), main-gear `time_to_peak_load_s` |
 
 ## Spin-up and spring-back
@@ -68,7 +71,41 @@ on a level rigid axle; the heavier tire is compressed more by half of 2/3 of the
 ((b)(2)) and by the 1.5 % crown rise across `wheel_spacing_m` ((b)(4)), and is at +5 % pressure against -5 %
 with stiffness proportional to pressure ((b)(3)). Four or more wheels need `truck_pair_fraction`, the
 seesaw result of (b)(1); without it the axle pairs share equally and the output says so. Airplane attitude
-and structural deflection ((b)(5), (b)(6)) are not included.
+((b)(5)) and structural deflection ((b)(6)) tilt the axle: give the angles from your analysis
+(`attitude_axle_tilt_deg`, `structural_axle_tilt_deg`), and `wheel_spacing_m` times their tangents is added to
+the height difference across the wheels, all in the same direction. Without them the output says so.
+
+## Deflated tires, 25.511(c)
+
+The unit loads of (d) to (f) are listed in [Part 25 ground loads](load-cases.md#part-25-ground-loads). (c)(2)
+puts the ground reactions on the inflated tires, so each takes the unit load over their number. For a unit with
+more than one shock strut (c)(2) also allows a rational distribution that accounts for the strut extensions:
+give its result as `multi_strut_deflated_share`, the fraction of the unit load on each deflated tire, and the
+inflated tires share the rest. ALDER does not derive that fraction.
+
+## Dynamic landing, 25.473(c)
+
+25.473(c) lists what the analysis must take into account: gear dynamic characteristics, spin-up and springback,
+rigid-body response and significant structural response. It prints no method. ALDER's: a rigid airplane in heave
+and pitch with lift equal to the weight (25.473(b)); each leg an unsprung mass between your tire curve and your
+strut curve with `strut_damping_nspm` and `strut_damping_quadratic_ns2pm2`; 10 ft/s at the design landing weight
+and 6 ft/s at the take-off weight (25.473(a)); all wheels touching at once, and main wheels only. Gravity and lift
+cancel on every mass, and there is no roll or fore-and-aft motion. The instant of each leg's peak load is a
+ground case (`dynamic landing, ...`) with 25 % aft drag (25.479(d)(1)), so it enters the gear envelope and the
+airframe loads. A load factor above the one the other landing cases use is flagged; so is a stroke past
+`stroke_m`.
+
+Check: a strut much stiffer than the tire, without damping, gives the one-spring result `V sqrt(k m)` at
+`(pi/2) sqrt(m/k)`. The regulation requires the gear characteristics to be validated by test (25.473(d),
+25.723(a)); that is not something ALDER computes.
+
+## Transient stresses, 25.305(c)
+
+Each mode in `structural_modes` is one damped oscillator driven by the history of the total ground reaction of the
+simulated landings (without gear curves: a half-sine peaking at the shortest main-gear `time_to_peak_load_s`). The
+amplification is the peak response over the response to the same peak load applied slowly: multiply that mode's
+static stress by it. Example: an undamped 5 Hz mode under a load rising in 0.1 s has
+`1 + 2/pi = 1.64`. There is no coupling back into the airframe and no fore-and-aft excitation.
 
 ## Tip tanks and overhung masses, 23.479(d)
 
@@ -79,6 +116,5 @@ gear's `time_to_peak_load_s` to one damped mode per mass. The load on the attach
 
 ## Not computed
 
-Transient stresses from the rate of load application (25.305(c)) need a stress and structural model.
-Airframe structural dynamic response beyond the single modes above (25.473(c)(4)) and validation of the gear
-characteristics by test (25.473(d)) are yours. The dual-wheel variants of 23.511 are not run with spin-up.
+A coupled flexible-airframe response (25.473(c)(4), 25.305(c)) beyond the single modes above, and validation of
+the gear characteristics by test (25.473(d)), are yours. The dual-wheel variants of 23.511 are not run with spin-up.

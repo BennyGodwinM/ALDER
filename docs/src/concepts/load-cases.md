@@ -871,6 +871,16 @@ mass is the take-off and ramp weight: the 6 ft/s landing cases of 25.473(a)(3) (
 load factor never above the 10 ft/s one) and the ground handling cases use it. Without the landing mass the condition mass serves
 as both and the 6 ft/s case is covered by the 10 ft/s case.
 
+**Critical centres of gravity (25.471(b), contract 0.38).** The mass items give the fore-and-aft loadings. With a
+`mass.envelope` ALDER also runs, for the gear loads, the forward and aft limit themselves at every corner mass, and with
+`vertical_m = [lowest, highest]` and `lateral_m = [left, right]` every combination of them
+(`, condition forward CG limit at 17000 kg, CG high, CG left`). A lateral offset shares the main gear loads of the
+symmetrical conditions by the lever rule (ALDER's choice; the rule prints no method): on a 5.2 m track, 0.13 m gives 105 %
+and 95 %. Set `lateral_random_loading = true` when the offset comes only from random passenger, cargo or fuel disposition
+and loading instructions keep it within `lateral_m` (25.471(b)(1)-(2)); it is then neglected where it raises no main gear
+load above 103 %. These CG positions have no mass distribution of their own, so they are not carried into the wing and
+fuselage. Without `mass.envelope`, `vertical_m` or `lateral_m` the output says what is not searched.
+
 **Where the loads act (25.479(d)(3), 25.481(a)(3)).** Give `gear.legs[].axle_height_m` (contract 0.25), the axle height above the
 ground contact point, and the landing loads act at the axle; without it they act at the contact point, with a warning. Braking, side
 load and ground handling loads act at the ground. The result gives the moment of each case about the CG.
@@ -886,9 +896,9 @@ outer main wheel, and both turn directions are listed.
 Rebound (25.487(b), printed p. 440) is 20 g on each leg's unsprung weight (`gear.legs[].unsprung_mass_kg`,
 schema 0.4); it is skipped with a warning when none is given.
 
-**Ramp weight (25.489).** `aircraft.max_ramp_mass_kg` (contract 0.35) is the design ramp weight: the full-load
+**Ramp weight (25.489).** `aircraft.max_ramp_mass_kg` (contract 0.35) is the design ramp weight: the maximum-mass
 ground handling cases (braked roll at 1.0, turning, yaw, one-side braking, pivoting, reversed braking, towing,
-jacking by the gear) use it at the full-load CG. Without it the condition mass serves. The 25.493(d) nose gear
+jacking by the gear) use it at the CG of those loadings. Without it the condition mass serves. The 25.493(d) nose gear
 braking stays at the take-off weight.
 
 **Cases that need your data** (each is warned as not computed, or not reduced, without it):
@@ -930,8 +940,9 @@ forward and lateral; intermediate directions are not evaluated.
 
 Spin-up and springback (25.473(c)(2)), the landing speeds of 25.479(a), the rough-ground roll of 25.491 and
 the wheel-to-wheel distribution of 25.511(b) are computed from designer data; see
-[Gear dynamic loads](gear-dynamics.md). On `cs25` the discrete load cases of AMC 25.491 are computed as well.
-The 25.511(c)(2) strut distribution is not modelled.
+[Gear dynamic loads](gear-dynamics.md), as are the dynamic landing with your gear curves (25.473(c)), transient
+stresses (25.305(c)) and the wheel loads with deflated tires (25.511(c)). On `cs25` the discrete load cases of
+AMC 25.491 are computed as well.
 
 ## Ground loads in the airframe (23.471, 25.471(a)(2))
 

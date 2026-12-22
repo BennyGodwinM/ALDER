@@ -79,17 +79,20 @@ pub fn hot_day_density_ratio(h_m: f64) -> f64 {
 
 /// Loads of the two wheels of one axle carrying `pair_n`, 25.511(b)(2)-(4): the larger tire (2/3 of the
 /// worst diameter differential) at +5 % pressure on the high side of a 1.5 % crown, the other at -5 %.
-/// `k` is the stiffness of one tire at nominal pressure, taken proportional to pressure. Returns
+/// `k` is the stiffness of one tire at nominal pressure, taken proportional to pressure, and `tilt_rad`
+/// the axle angle to the ground from attitude and structural deflection ((b)(5)-(6)). Returns
 /// `(heavier, lighter)`.
 pub fn wheel_pair_loads(
     pair_n: f64,
     k: f64,
     worst_diameter_differential_m: f64,
     spacing_m: f64,
+    tilt_rad: [f64; 2],
 ) -> (f64, f64) {
     // Height the heavier tire is compressed more than the other: half the diameter differential (radius)
-    // plus the crown rise across the wheels.
-    let e = (2.0 / 3.0) * worst_diameter_differential_m / 2.0 + CROWN_SLOPE * spacing_m;
+    // plus the crown rise and the axle tilts across the wheels, all taken the same way.
+    let tilt: f64 = tilt_rad.iter().map(|a| a.abs().tan()).sum();
+    let e = (2.0 / 3.0) * worst_diameter_differential_m / 2.0 + (CROWN_SLOPE + tilt) * spacing_m;
     let (k1, k2) = (
         k * (1.0 + INFLATION_VARIATION),
         k * (1.0 - INFLATION_VARIATION),
@@ -235,6 +238,17 @@ pub struct WheelLoad {
     pub heavy_side_n: f64,
 }
 
+/// Wheel loads of one multiple-wheel unit with deflated tires, 25.511(c).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeflatedWheelLoad {
+    pub case: String,
+    pub leg: String,
+    pub deflated: u32,
+    pub unit_vertical_n: f64,
+    pub inflated_wheel_n: f64,
+    pub deflated_wheel_n: f64,
+}
+
 /// Dynamic response of one overhung mass.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverhungResponse {
@@ -257,6 +271,9 @@ pub struct DynamicsResults {
     pub roll: Vec<RollPeak>,
     pub wheel_loads: Vec<WheelLoad>,
     pub overhung: Vec<OverhungResponse>,
+    pub deflated_wheel_loads: Vec<DeflatedWheelLoad>,
+    /// Dynamic landing with the gear curves and the structural mode responses.
+    pub drop: crate::gear_drop::DropResults,
 }
 
 fn warn(path: &str, msg: impl Into<String>, act: impl Into<String>) -> Issue {
@@ -721,6 +738,8 @@ pub(crate) fn wheel_loads(
             tire_diameter_differential_m: Some(diff),
             wheel_spacing_m: Some(spacing),
             truck_pair_fraction,
+            attitude_axle_tilt_deg,
+            structural_axle_tilt_deg,
             ..
         } = d
         else {
@@ -761,6 +780,28 @@ pub(crate) fn wheel_loads(
                 |f| f.max(equal),
             )
         };
+        let tilt = [attitude_axle_tilt_deg, structural_axle_tilt_deg]
+            .map(|a| a.unwrap_or(0.0).to_radians());
+        for (angle, clause, field) in [
+            (
+                attitude_axle_tilt_deg,
+                "25.511(b)(5) airplane attitude",
+                "attitude_axle_tilt_deg",
+            ),
+            (
+                structural_axle_tilt_deg,
+                "25.511(b)(6) structural deflection",
+                "structural_axle_tilt_deg",
+            ),
+        ] {
+            if angle.is_none() {
+                issues.push(warn(
+                    "gear.legs.dynamics",
+                    format!("{clause} is not in the wheel loads of leg '{}'", leg.name),
+                    format!("Give {field}, 0 if the axle stays parallel to the ground."),
+                ));
+            }
+        }
         let k = k_total / f64::from(wheels);
         for case in cases {
             if case.label.contains("deflated") {
@@ -770,7 +811,8 @@ pub(crate) fn wheel_loads(
                 if l.vertical_n <= 0.0 {
                     continue;
                 }
-                let (heavy, light) = wheel_pair_loads(fraction * l.vertical_n, k, diff, spacing);
+                let (heavy, light) =
+                    wheel_pair_loads(fraction * l.vertical_n, k, diff, spacing, tilt);
                 let share = heavy / l.vertical_n;
                 any = true;
                 out.wheel_loads.push(WheelLoad {
@@ -786,7 +828,56 @@ pub(crate) fn wheel_loads(
         }
     }
     if any {
-        assumptions.push("25.511(b) lists the factors and prints no model. ALDER's: linear tires on a level rigid axle; radius difference of half the 2/3 diameter differential and the 1.5 % crown rise across the wheel spacing add; one tire at +5 % and the other at -5 % pressure with stiffness proportional to pressure; drag and side load follow the vertical share. Airplane attitude and structural deflection ((b)(5), (b)(6)) are not included.".into());
+        assumptions.push("25.511(b) lists the factors and prints no model. ALDER's: linear tires on a level rigid axle; radius difference of half the 2/3 diameter differential and the 1.5 % crown rise across the wheel spacing add; one tire at +5 % and the other at -5 % pressure with stiffness proportional to pressure; drag and side load follow the vertical share. Airplane attitude and structural deflection ((b)(5), (b)(6)) enter as your axle tilt angles, added to the crown.".into());
+    }
+}
+
+/// 25.511(c)(1)-(2): the wheels of each multiple-wheel unit in the cases with deflated tires. The reactions
+/// go to the inflated tires, except that a unit with more than one shock strut may give each deflated tire
+/// your share of the unit load.
+pub(crate) fn deflated_wheel_loads(
+    gear: &Gear,
+    cases: &[GroundCase],
+    out: &mut DynamicsResults,
+    assumptions: &mut Vec<String>,
+) {
+    for leg in &gear.legs {
+        let wheels = leg.wheels.unwrap_or(1);
+        if wheels < 2 {
+            continue;
+        }
+        let share = leg.multi_strut_deflated_share;
+        for case in cases {
+            let deflated = if case.label.contains("2 tires deflated") {
+                2
+            } else if case.label.contains("1 tire deflated") {
+                1
+            } else {
+                continue;
+            };
+            if deflated == 2 && wheels < 4 {
+                continue;
+            }
+            for l in case.legs.iter().filter(|l| l.leg == leg.name) {
+                if l.vertical_n <= 0.0 {
+                    continue;
+                }
+                let flat = share.unwrap_or(0.0) * l.vertical_n;
+                let inflated =
+                    (l.vertical_n - f64::from(deflated) * flat) / f64::from(wheels - deflated);
+                out.deflated_wheel_loads.push(DeflatedWheelLoad {
+                    case: case.label.clone(),
+                    leg: leg.name.clone(),
+                    deflated,
+                    unit_vertical_n: l.vertical_n,
+                    inflated_wheel_n: inflated,
+                    deflated_wheel_n: flat,
+                });
+            }
+        }
+    }
+    if !out.deflated_wheel_loads.is_empty() {
+        assumptions.push("25.511(c)(2): the ground reactions of a unit with deflated tires are shared equally by its inflated tires, unless the leg gives multi_strut_deflated_share (your rational distribution for a unit with more than one shock strut), which each deflated tire then carries.".into());
     }
 }
 
