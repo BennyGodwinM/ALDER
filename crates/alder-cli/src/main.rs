@@ -31,6 +31,7 @@ const USAGE: &str = "Usage:
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
+  alder yaw <contract.toml|.json> [--json <out.json>]   (14 CFR 25.353 rudder reversal, ULTIMATE loads, needs [rudder] with powered = true and yaw_damping_ratio; 23.441 cases are in alder tail)
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
   alder pitch <contract.toml|.json> [--json <out.json>]   (14 CFR 23.423(a) or 25.331(c) pitch manoeuvre time histories and tail loads, needs [pitch_control])
   alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>] [--cm-alpha-dot <per rad>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
@@ -400,8 +401,60 @@ fn spin_cmd(args: &[String]) -> i32 {
     0
 }
 
+/// `alder yaw` without `--mil-class`: the rudder reversals of 25.353 (ultimate loads).
+fn civil_yaw_cmd(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        usage_error("yaw needs a contract file")
+    };
+    let json_out = match &args[1..] {
+        [] => None,
+        [flag, out] if flag == "--json" => Some(out.clone()),
+        rest => usage_error(&format!("unknown argument '{}'", rest[0])),
+    };
+    let contract = match load_contract(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if print_issues(&validate(&contract)) > 0 {
+        return 1;
+    }
+    let t = match alder_core::yaw::rudder_reversal(&contract) {
+        Ok(t) => t,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&t.issues);
+    println!("25.353 rudder control reversal, vertical tail side force, ULTIMATE loads");
+    println!("\n  condition              speed   V m/s  clause     rudder deg  sideslip deg  side force N (ultimate)");
+    for k in &t.cases {
+        println!(
+            "  {:<22} {:<5} {:>7.1}  {:<10} {:>10.1} {:>13.2} {:>13.0}",
+            k.condition, k.speed, k.v_eas_ms, k.clause, k.rudder_deg, k.sideslip_deg, k.ultimate_n
+        );
+    }
+    for a in &t.assumptions {
+        println!("\nAssumption: {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(e) = std::fs::write(&out, alder_core::yaw::to_json(&t)) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    0
+}
+
 fn yaw_cmd(args: &[String]) -> i32 {
     let (args, _) = extract_limits(args);
+    if MIL_CLASS.get().is_none() {
+        return civil_yaw_cmd(&args);
+    }
     let Some(path) = args.first() else {
         usage_error("yaw needs a contract file")
     };
