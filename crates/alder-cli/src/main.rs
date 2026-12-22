@@ -2,7 +2,9 @@
 //! 2 invalid invocation. stdout carries parseable output; diagnostics go to stderr.
 
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
-use alder_core::manifest::RunManifest;
+use alder_core::manifest::{ResultRecord, RunManifest};
+
+mod collect;
 
 const USAGE: &str = "Usage:
   alder --version
@@ -50,9 +52,10 @@ const USAGE: &str = "Usage:
              --cert-amendment <text>
   alder fea <contract.toml|.json> --out <dir> [--format nastran,optistruct,calculix,abaqus,ansys,csv|all] [--level limit|ultimate]
             [--part wing|fuselage|htail] [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
-  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
+  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--analyses <analyses.toml>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]
-               [--fea nastran,optistruct,calculix,abaqus,ansys,csv|all] [--fea-level limit|ultimate]";
+               [--fea nastran,optistruct,calculix,abaqus,ansys,csv|all] [--fea-level limit|ultimate]
+               (--analyses lists MIL, JSSG and other load commands with their flags to add to the report)";
 
 /// `alder mil-check`: compare flutter, freeplay and fatigue numbers with MIL-A-8870C(AS) and
 /// MIL-A-8866C(AS) limits. ALDER computes none of them.
@@ -64,7 +67,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
     if args.len() > 1 {
         usage_error(&format!("unknown argument '{}'", args[1]));
     }
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("pitch needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };
     let contract = match load_contract(path) {
@@ -77,7 +80,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
+    let basic = MIL_BASIC_KG.get().unwrap_or(f64::MAX);
     let t1 = class.table_i().t1_s;
     let lim = move |m: f64| {
         let l = alder_core::milspec::limits_at_mass(class, basic, m);
@@ -166,7 +169,7 @@ fn oei_cmd(args: &[String]) -> i32 {
     if args.len() > 1 {
         usage_error(&format!("unknown argument '{}'", args[1]));
     }
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("oei needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };
     let contract = match load_contract(path) {
@@ -179,7 +182,7 @@ fn oei_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
+    let basic = MIL_BASIC_KG.get().unwrap_or(f64::MAX);
     let lim = move |m: f64| {
         let l = alder_core::milspec::limits_at_mass(class, basic, m);
         (l.n_pos, l.n_neg)
@@ -237,7 +240,7 @@ fn spin_cmd(args: &[String]) -> i32 {
         }
         i += 2;
     }
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("spin needs --mil-class <VF|VT|VO|VU>")
     };
     let contract = match load_contract(path) {
@@ -262,7 +265,7 @@ fn spin_cmd(args: &[String]) -> i32 {
             .iter()
             .any(|p| p.position_m[1].abs() > 0.5 * w)
     });
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
+    let basic = MIL_BASIC_KG.get().unwrap_or(f64::MAX);
     let lim = move |m: f64| {
         let l = alder_core::milspec::limits_at_mass(class, basic, m);
         (l.n_pos, l.n_neg)
@@ -316,7 +319,7 @@ fn yaw_cmd(args: &[String]) -> i32 {
     if args.len() > 1 {
         usage_error(&format!("unknown argument '{}'", args[1]));
     }
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("yaw needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };
     let contract = match load_contract(path) {
@@ -999,6 +1002,10 @@ fn jssg_cmd(args: &[String]) -> i32 {
         }
     };
     let r = alder_core::jssg::compute(&spec);
+    if collect::active() {
+        collect::push(alder_report::analyses::jssg(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "JSSG-2006 program record{}",
@@ -1233,6 +1240,7 @@ fn load_contract(path: &str) -> Result<Contract, String> {
 }
 
 fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
+    collect::issues(issues);
     let mut errors = 0;
     for i in issues {
         let tag = if i.severity == Severity::Error {
@@ -1253,8 +1261,32 @@ fn extract_limits(args: &[String]) -> (Vec<String>, Option<alder_core::vn_user::
     (rest, lim)
 }
 
-static MIL_CLASS: std::sync::OnceLock<alder_core::milspec::MilClass> = std::sync::OnceLock::new();
-static MIL_BASIC_KG: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+/// `--mil-class` and `--mil-basic-kg` of the command being run. Reset between the commands that
+/// `alder report` runs, so one never inherits another's.
+static MIL_CLASS: Setting<alder_core::milspec::MilClass> = Setting::new();
+static MIL_BASIC_KG: Setting<f64> = Setting::new();
+
+struct Setting<T>(std::sync::Mutex<Option<T>>);
+
+impl<T: Copy> Setting<T> {
+    const fn new() -> Self {
+        Setting(std::sync::Mutex::new(None))
+    }
+    fn set(&self, v: T) {
+        *self.0.lock().expect("setting lock") = Some(v);
+    }
+    fn get(&self) -> Option<T> {
+        *self.0.lock().expect("setting lock")
+    }
+    fn clear(&self) {
+        *self.0.lock().expect("setting lock") = None;
+    }
+}
+
+fn reset_mil_class() {
+    MIL_CLASS.clear();
+    MIL_BASIC_KG.clear();
+}
 
 /// Like [`extract_limits`], plus `--mil-class <VF|VT|VO|VU|VS|VP>`: MIL-A-8861B(AS) Table I limits.
 fn extract_limits_mil(
@@ -1280,7 +1312,7 @@ fn extract_limits_mil(
                 .and_then(|v| v.parse::<f64>().ok())
                 .filter(|v| *v > 0.0)
                 .unwrap_or_else(|| usage_error("--mil-basic-kg needs a positive number (kg)"));
-            let _ = MIL_BASIC_KG.set(v);
+            MIL_BASIC_KG.set(v);
             k += 2;
         } else {
             filtered.push(args[k].clone());
@@ -1288,7 +1320,7 @@ fn extract_limits_mil(
         }
     }
     if let Some(c) = mil {
-        let _ = MIL_CLASS.set(c);
+        MIL_CLASS.set(c);
     }
     let args = &filtered[..];
     let mut rest = Vec::new();
@@ -1347,8 +1379,7 @@ fn compute_vn(
         }
         (alder_core::contract::CertBasis::None, Some(l)) => {
             if let Some(mc) = MIL_CLASS.get() {
-                let basic = MIL_BASIC_KG.get().copied().unwrap_or(c.aircraft.mtow_kg);
-                let mc = *mc;
+                let basic = MIL_BASIC_KG.get().unwrap_or(c.aircraft.mtow_kg);
                 let mut r = alder_core::vn_user::compute_with(c, l, &|m| {
                     alder_core::milspec::limits_at_mass(mc, basic, m)
                 })?;
@@ -1616,6 +1647,7 @@ fn report_cmd(args: &[String]) -> i32 {
     let mut opts = alder_report::Options::default();
     let mut fea: Option<String> = None;
     let mut fea_level = alder_fea::Level::Limit;
+    let mut analyses_file: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         let val = |i: usize| -> &String {
@@ -1625,6 +1657,7 @@ fn report_cmd(args: &[String]) -> i32 {
         match args[i].as_str() {
             "--out" => out = Some(val(i).clone()),
             "--results" => results = Some(val(i).clone()),
+            "--analyses" => analyses_file = Some(val(i).clone()),
             "--format" => formats = val(i).clone(),
             "--author" => opts.author = Some(val(i).clone()),
             "--date" => opts.date = Some(val(i).clone()),
@@ -1681,6 +1714,16 @@ fn report_cmd(args: &[String]) -> i32 {
                     .map_err(|e| format!("'{rp}' is not a valid results file: {e}"))
             }) {
             Ok(r) => Some(r),
+            Err(e) => {
+                eprintln!("Error: {e}.");
+                return 1;
+            }
+        },
+    };
+    let (requests, requests_input) = match &analyses_file {
+        None => (Vec::new(), None),
+        Some(f) => match collect::read_requests(f) {
+            Ok((r, input)) => (r, Some(input)),
             Err(e) => {
                 eprintln!("Error: {e}.");
                 return 1;
@@ -1796,6 +1839,45 @@ fn report_cmd(args: &[String]) -> i32 {
             }
         }
     }
+    // The other load commands. A results file that already holds them wins, unless asked for more.
+    if loads.analyses.is_empty() && loads.coverage.is_empty() || analyses_file.is_some() {
+        let base = analyses_file
+            .as_deref()
+            .and_then(|f| std::path::Path::new(f).parent())
+            .unwrap_or_else(|| std::path::Path::new(""));
+        let got = collect::collect(&contract, path, &requests, base);
+        loads.analyses = got.analyses;
+        loads.coverage = got.coverage;
+        manifest.extra_inputs.extend(requests_input);
+        manifest.extra_inputs.extend(got.extra_inputs);
+    }
+    let estimated_inputs = contract.provenance.iter().any(|p| {
+        matches!(
+            p.basis,
+            alder_core::contract::Basis::Estimated | alder_core::contract::Basis::Digitised
+        )
+    });
+    manifest.results.extend(
+        loads
+            .analyses
+            .iter()
+            .filter(|a| a.not_computed.is_none())
+            .map(|a| {
+                let clauses = a.clauses();
+                ResultRecord {
+                    id: format!("analysis.{}", a.id),
+                    source: if clauses.is_empty() {
+                        a.basis.clone()
+                    } else {
+                        format!("{} [{}]", a.basis, clauses.join(", "))
+                    },
+                    uses_estimated_inputs: estimated_inputs || a.estimated,
+                    verification: format!("computed by alder {}; {}", a.command, a.verification)
+                        .trim_end_matches("; ")
+                        .to_string(),
+                }
+            }),
+    );
     let report = alder_report::build(
         &alder_report::Input {
             contract: &contract,
@@ -3017,6 +3099,10 @@ fn controls_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::controls(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "Control surface and system loads, 14 CFR Part {} (limit; ultimate = limit x 1.5)",

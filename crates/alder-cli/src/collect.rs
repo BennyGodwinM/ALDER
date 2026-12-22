@@ -1,0 +1,545 @@
+//! `alder report` runs the other load commands to put their results in the report. A command runs
+//! with its own argument parser; where it would print, it hands its result to this collector.
+
+use alder_core::contract::{CertBasis, Contract, Issue, SurfaceKind};
+use alder_core::manifest::{sha256_hex, ExtraInput};
+use alder_report::{analyses, Analysis, AnalysisGroup, Coverage};
+use std::cell::RefCell;
+use std::path::Path;
+
+#[derive(Default)]
+struct Sink {
+    pushed: Vec<Analysis>,
+    messages: Vec<String>,
+}
+
+thread_local! {
+    static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
+}
+
+/// True while `alder report` is collecting: a command then pushes its result and prints nothing.
+pub fn active() -> bool {
+    SINK.with(|s| s.borrow().is_some())
+}
+
+/// Hand a result to the report.
+pub fn push(a: Analysis) {
+    SINK.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.pushed.push(a);
+        }
+    });
+}
+
+/// Keep the issues a command printed, to say in the report why it has no result.
+pub fn issues(issues: &[Issue]) {
+    SINK.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.messages
+                .extend(issues.iter().map(|i| format!("{}: {}", i.path, i.message)));
+        }
+    });
+}
+
+/// How a command takes its input.
+#[derive(Clone, Copy, PartialEq)]
+enum Takes {
+    /// The report's contract is the first argument.
+    Contract,
+    /// The first argument is a file of its own.
+    File,
+    /// Flags only.
+    Flags,
+}
+
+struct Command {
+    name: &'static str,
+    run: fn(&[String]) -> i32,
+    takes: Takes,
+    group: AnalysisGroup,
+    title: &'static str,
+    basis: &'static str,
+}
+
+fn commands() -> Vec<Command> {
+    use AnalysisGroup::{Load, Military};
+    let c = |name, run, takes, group, title, basis| Command {
+        name,
+        run,
+        takes,
+        group,
+        title,
+        basis,
+    };
+    use Takes::{Contract as C, File, Flags};
+    vec![
+        c(
+            "tail",
+            crate::tail_cmd as fn(&[String]) -> i32,
+            C,
+            Load,
+            "Horizontal and vertical tail loads",
+            "14 CFR Part 23 or 25 tail conditions",
+        ),
+        c(
+            "flaps",
+            crate::flaps_cmd,
+            C,
+            Load,
+            "Flaps-extended envelope",
+            "14 CFR 23.345 or 25.345",
+        ),
+        c(
+            "controls",
+            crate::controls_cmd,
+            C,
+            Load,
+            "Control surface and system loads",
+            "14 CFR 23.391 to 23.415 or 25.391 to 25.415",
+        ),
+        c(
+            "ground",
+            crate::ground_cmd,
+            C,
+            Load,
+            "Ground loads",
+            "14 CFR 23.471 to 23.511 or 25.471 to 25.519",
+        ),
+        c(
+            "engine",
+            crate::engine_cmd,
+            C,
+            Load,
+            "Engine mount loads",
+            "14 CFR 23.361 to 23.371 or 25.361 to 25.371",
+        ),
+        c(
+            "roll",
+            crate::roll_cmd,
+            C,
+            Load,
+            "Rolling and unsymmetrical loads",
+            "14 CFR 23.349 or 25.349",
+        ),
+        c(
+            "gust",
+            crate::gust_cmd,
+            C,
+            Load,
+            "Discrete gust",
+            "14 CFR 25.341(a)",
+        ),
+        c(
+            "turbulence",
+            crate::turbulence_cmd,
+            C,
+            Load,
+            "Continuous turbulence",
+            "14 CFR 25.341(b)",
+        ),
+        c(
+            "yaw",
+            crate::yaw_cmd,
+            C,
+            Military,
+            "Sideslip and rudder kick",
+            "MIL-A-8861B(AS) 3.3.3",
+        ),
+        c(
+            "pitch",
+            crate::pitch_cmd,
+            C,
+            Military,
+            "Accelerated pitch",
+            "MIL-A-8861B(AS) 3.2.2",
+        ),
+        c(
+            "oei",
+            crate::oei_cmd,
+            C,
+            Military,
+            "Engine-out fin loads",
+            "MIL-A-8861B(AS) 3.3.3.5 and 3.3.3.6",
+        ),
+        c(
+            "spin",
+            crate::spin_cmd,
+            C,
+            Military,
+            "Spin inertia loads",
+            "MIL-A-8861B(AS) 3.4",
+        ),
+        c(
+            "mil-ground",
+            crate::mil_ground_cmd,
+            C,
+            Military,
+            "Ground maneuvering and handling",
+            "MIL-A-8863C(AS) 3.12 and 3.13",
+        ),
+        c(
+            "mil-gear",
+            crate::mil_gear_cmd,
+            C,
+            Military,
+            "Supplemental gear, arresting and catapult loads",
+            "MIL-A-8863C(AS)",
+        ),
+        c(
+            "mil-field",
+            crate::mil_field_cmd,
+            C,
+            Military,
+            "Field roughness",
+            "MIL-A-8863C(AS) 3.9, 3.10.2, 3.11.3.7 and 3.11.3.8",
+        ),
+        c(
+            "mil-supplement",
+            crate::mil_supplement_cmd,
+            Flags,
+            Military,
+            "Supplemental conditions",
+            "MIL-A-8863C(AS) 3.8, 3.11.3.3, 3.11.3.10, 3.14.5.1 and 3.14.6",
+        ),
+        c(
+            "mil-landing",
+            crate::mil_landing_cmd,
+            Flags,
+            Military,
+            "Design sinking speed",
+            "MIL-A-8863C(AS) Table I",
+        ),
+        c(
+            "mil-spectrum",
+            crate::mil_spectrum_cmd,
+            Flags,
+            Military,
+            "Fatigue usage spectrum",
+            "MIL-A-8866C(AS)",
+        ),
+        c(
+            "mil-flutter",
+            crate::mil_flutter_cmd,
+            File,
+            Military,
+            "Flutter margin envelope",
+            "MIL-A-8870C(AS) 3.1",
+        ),
+        c(
+            "mil-balance",
+            crate::mil_balance_cmd,
+            Flags,
+            Military,
+            "Balance-weight design loads",
+            "MIL-A-8870C(AS) 3.2.1.1.1",
+        ),
+        c(
+            "mil-check",
+            crate::mil_check_cmd,
+            Flags,
+            Military,
+            "Flutter, freeplay and fatigue checks",
+            "MIL-A-8870C(AS) and MIL-A-8866C(AS)",
+        ),
+        c(
+            "jssg",
+            crate::jssg_cmd,
+            File,
+            Military,
+            "JSSG-2006 program record",
+            "JSSG-2006, 3.2",
+        ),
+    ]
+}
+
+/// One command of an analyses file.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    command: String,
+    #[serde(default)]
+    args: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File_ {
+    #[serde(default)]
+    analysis: Vec<Request>,
+}
+
+/// What the collection adds to the report.
+#[derive(Default)]
+pub struct Collected {
+    pub analyses: Vec<Analysis>,
+    pub coverage: Vec<Coverage>,
+    pub extra_inputs: Vec<ExtraInput>,
+}
+
+/// Run one command in collecting mode. Returns its results, or why there are none.
+fn run(cmd: &Command, args: &[String]) -> Result<Vec<Analysis>, String> {
+    crate::reset_mil_class();
+    SINK.with(|s| *s.borrow_mut() = Some(Sink::default()));
+    let code = (cmd.run)(args);
+    let sink = SINK.with(|s| s.borrow_mut().take()).unwrap_or_default();
+    crate::reset_mil_class();
+    if sink.pushed.is_empty() {
+        Err(if sink.messages.is_empty() {
+            format!("alder {} returned exit code {code}", cmd.name)
+        } else {
+            sink.messages.join("; ")
+        })
+    } else {
+        Ok(sink.pushed)
+    }
+}
+
+/// The commands that need nothing but the contract, with why each is or is not run.
+fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &'static str>)> {
+    let need = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
+    let part = matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25);
+    let far25 = c.aircraft.cert_basis == CertBasis::Far25;
+    let tail = c
+        .surfaces
+        .iter()
+        .any(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Vtail));
+    let directional = c.directional.is_some();
+    let flexible = !c.flexible.is_empty();
+    vec![
+        (
+            "tail",
+            vec![],
+            need(
+                part && tail,
+                "needs a tail surface and cert_basis far23 or far25",
+            ),
+        ),
+        (
+            "flaps",
+            vec![],
+            need(part, "needs cert_basis far23 or far25"),
+        ),
+        (
+            "controls",
+            vec![],
+            need(
+                part && !c.control_surfaces.is_empty(),
+                "needs [[control_surfaces]] and cert_basis far23 or far25",
+            ),
+        ),
+        (
+            "ground",
+            vec![],
+            need(
+                part && c.gear.is_some(),
+                "needs [gear] and cert_basis far23 or far25",
+            ),
+        ),
+        (
+            "engine",
+            vec![],
+            need(
+                part && !c.propulsion.is_empty(),
+                "needs [[propulsion]] and cert_basis far23 or far25",
+            ),
+        ),
+        (
+            "roll",
+            vec![],
+            need(
+                part && c.aileron.is_some(),
+                "needs [aileron] and cert_basis far23 or far25",
+            ),
+        ),
+        (
+            "gust",
+            vec![],
+            need(far25, "25.341 applies to cert_basis far25"),
+        ),
+        (
+            "gust",
+            vec!["--lateral"],
+            need(
+                far25 && directional,
+                "needs [directional] and cert_basis far25",
+            ),
+        ),
+        (
+            "turbulence",
+            vec![],
+            need(far25 && flexible, "needs [[flexible]] and cert_basis far25"),
+        ),
+        (
+            "turbulence",
+            vec!["--lateral"],
+            need(
+                far25 && directional,
+                "needs [directional] and cert_basis far25",
+            ),
+        ),
+    ]
+}
+
+/// Read an analyses file.
+pub fn read_requests(path: &str) -> Result<(Vec<Request>, ExtraInput), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read '{path}': {e}"))?;
+    let f: File_ = toml::from_str(&String::from_utf8_lossy(&bytes))
+        .map_err(|e| format!("'{path}' is not a valid analyses file: {e}"))?;
+    let known = commands();
+    for r in &f.analysis {
+        let Some(cmd) = known.iter().find(|c| c.name == r.command) else {
+            return Err(format!(
+                "'{path}': unknown command '{}'. Use one of: {}",
+                r.command,
+                known.iter().map(|c| c.name).collect::<Vec<_>>().join(", ")
+            ));
+        };
+        if let Some(a) = r
+            .args
+            .iter()
+            .find(|a| matches!(a.as_str(), "--json" | "--svg" | "--sequence-csv"))
+        {
+            return Err(format!(
+                "'{path}': {a} writes a file, so leave it out of {}; the report writes its own results",
+                cmd.name
+            ));
+        }
+    }
+    let name = Path::new(path)
+        .file_name()
+        .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+    Ok((
+        f.analysis,
+        ExtraInput {
+            name,
+            sha256: sha256_hex(&bytes),
+        },
+    ))
+}
+
+/// The input files an entry names, resolved against the analyses file's folder. Returns the
+/// arguments to run with and (name as written, SHA-256) of each file.
+fn resolve_files(
+    cmd: &Command,
+    args: &[String],
+    base: &Path,
+) -> (Vec<String>, Vec<(String, String)>) {
+    let mut out = args.to_vec();
+    let mut files = Vec::new();
+    for i in 0..out.len() {
+        let is_file =
+            (i == 0 && cmd.takes == Takes::File) || (i > 0 && out[i - 1] == "--exceedance");
+        if !is_file {
+            continue;
+        }
+        let written = out[i].clone();
+        let full = base.join(&written);
+        if let Ok(b) = std::fs::read(&full) {
+            files.push((written, sha256_hex(&b)));
+        }
+        out[i] = full.to_string_lossy().into_owned();
+    }
+    (out, files)
+}
+
+/// Run the automatic commands and the requested ones.
+pub fn collect(
+    contract: &Contract,
+    contract_path: &str,
+    requests: &[Request],
+    base: &Path,
+) -> Collected {
+    let known = commands();
+    let find = |n: &str| known.iter().find(|c| c.name == n).expect("known command");
+    let mut out = Collected::default();
+    let mut cover = |command: String, status: String| {
+        out.coverage.push(Coverage { command, status });
+    };
+    let mut found: Vec<Analysis> = Vec::new();
+    for (name, flags, applies) in automatic(contract) {
+        let cmd = find(name);
+        let shown = std::iter::once(name)
+            .chain(flags.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let Err(why) = applies {
+            cover(shown, format!("not run: {why}"));
+            continue;
+        }
+        let mut args = vec![contract_path.to_string()];
+        args.extend(flags.iter().map(|f| (*f).to_string()));
+        match run(cmd, &args) {
+            Ok(list) => {
+                for mut a in list {
+                    a.command = shown.clone();
+                    if !flags.is_empty() {
+                        a.title = format!("{} ({})", a.title, flags.join(" ").replace("--", ""));
+                    }
+                    a.id = name.to_string();
+                    found.push(a);
+                }
+                cover(shown, "included".into());
+            }
+            Err(why) => cover(shown, format!("not run: {why}")),
+        }
+    }
+    for r in requests {
+        let cmd = find(&r.command);
+        let (mut args, files) = resolve_files(cmd, &r.args, base);
+        if cmd.takes == Takes::Contract {
+            args.insert(0, contract_path.to_string());
+        }
+        let shown = std::iter::once(r.command.clone())
+            .chain(r.args.iter().cloned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        eprintln!("Running requested analysis: alder {shown}");
+        let list = run(cmd, &args).unwrap_or_else(|why| {
+            eprintln!("Note: alder {shown} has no result: {why}");
+            vec![analyses::not_computed(
+                cmd.group, cmd.title, cmd.basis, &why,
+            )]
+        });
+        let ok = list.iter().all(|a| a.not_computed.is_none());
+        for mut a in list {
+            a.id = cmd.name.to_string();
+            a.command = shown.clone();
+            for (n, h) in &files {
+                a.inputs.push((format!("file {n}"), format!("SHA-256 {h}")));
+                out.extra_inputs.push(ExtraInput {
+                    name: n.clone(),
+                    sha256: h.clone(),
+                });
+            }
+            found.push(a);
+        }
+        out.coverage.push(Coverage {
+            command: shown,
+            status: if ok { "included" } else { "not computed" }.into(),
+        });
+    }
+    for cmd in &known {
+        if !out
+            .coverage
+            .iter()
+            .any(|x| x.command.split(' ').next() == Some(cmd.name))
+        {
+            out.coverage.push(Coverage {
+                command: cmd.name.into(),
+                status: "not run: list it in an analyses file (--analyses)".into(),
+            });
+        }
+    }
+    // number repeated commands, so ids stay unique
+    for i in 0..found.len() {
+        let n = found[..i]
+            .iter()
+            .filter(|a| a.id.split('#').next() == Some(found[i].id.as_str()))
+            .count();
+        if n > 0 {
+            found[i].id = format!("{}#{}", found[i].id, n + 1);
+        }
+    }
+    out.analyses = found;
+    out
+}
