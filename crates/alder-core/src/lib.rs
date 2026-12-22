@@ -57,6 +57,7 @@ pub mod milspec_ski;
 pub mod milspec_spin;
 pub mod milspec_stores;
 pub mod milspec_supp;
+pub mod milspec_test;
 pub mod milspec_translate;
 pub mod milspec_vibro;
 pub mod pitch;
