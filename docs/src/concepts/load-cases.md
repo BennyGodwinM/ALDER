@@ -325,14 +325,45 @@ and carry a warning; they are not a 25.341 result.
 | --- | --- |
 | Balancing load at each governing V-n point (moment balance about the CG) | 23.421 |
 | Checked manoeuvre at VA, VC, VD: nose-up n = 1.0, angular acceleration `+39 nm/V (nm - 1.5)`; nose-down n = nm, `-39 nm/V (nm - 1.5)` (V in knots); total = balancing load plus `Iyy x acceleration / arm` | 23.423(b) |
+| Sudden pitch control at VA, nose-up and nose-down, as a time history (see below); needs `[pitch_control]` | 23.423(a) |
+| Flaps fully extended at VF: balancing at n = 1 and 2.0, and gusts of 25 ft/s on the 1 g balancing load, at the critical altitude; needs `vf_eas_ms` and `aero.cm_ac_flaps` | 23.421(b), 23.425(a)(2), (c), 23.345(a) |
 | Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d) |
 | Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
 | Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude | 23.443(a), (c) |
 
 Tail lift-curve slopes (Helmbold), the wing downwash factor and the pitch and yaw inertias (from the
-mass items, point masses unless an item gives its own inertia) are estimates and are flagged. The abrupt
-pitch-control manoeuvre (23.423(a)), the rudder and yaw manoeuvres (23.441) and fins (23.445) need
-control-surface data the contract does not carry yet and are reported as not modelled. Part 25 is refused.
+mass items, point masses unless an item gives its own inertia) are estimates and are flagged. The rudder and yaw
+manoeuvres (23.441) and fins (23.445) are reported as not modelled. A case whose data is missing is reported
+as not computed.
+
+## Pitch manoeuvres: 23.423(a) and 25.331(c)
+
+    alder pitch aircraft.toml [--json histories.json]
+
+(with `--mil-class` the same command gives the military cases below). ALDER integrates the linear short-period model
+(angle of attack and pitch rate, constant speed) from 1 g trim with your `[pitch_control]` derivatives, at sea level
+and the design altitude, for every loading condition. The horizontal tail load at each instant is the moment balance of
+the rigid airplane, `L_t = L_bal(n, V) - Iyy q' / (x_t - x_ac,wing)`: the balancing load at the instantaneous load
+factor plus the pitching-inertia part. Give `[longitudinal] iyy_kgm2`; without it the inertia is summed from the mass
+items and flagged. The `--json` file holds each history every 0.02 s.
+
+| Clause | Control input | End of the history used |
+| --- | --- | --- |
+| 23.423(a) | at VA, moved suddenly to the nose-up and the nose-down limit and held | when n reaches the stall value of `[aero]` (the linear model has no stall), or 10 s |
+| 25.331(c)(1) | at VA, moved suddenly to the nose-up limit and held | when n first exceeds the positive limit load factor, or 10 s |
+| 25.331(c)(2)(i), (ii) | `d1 sin(w t)` to `3 pi/(2 w)` at VA, VC, VD, nose-up and nose-down, scaled down so that n stops at the limit load factor (nose-up) or 0 g (nose-down) | the input duration; (v): cut at 0 g (nose-up) or above the positive limit (nose-down) |
+| 25.331(c)(2)(iii) | when the sine does not reach the limit load factor: the peak is held for the least time that does, at most 5 s | as above |
+
+`w` is the undamped short-period frequency of the model, but not less than `pi V / (2 VA)`. The deflection limit is the
+stop (`max_deflection_deg`, and `max_deflection_nose_down_deg` if it differs) or your pilot-effort value
+(`deflection_va_deg`, `_vc_deg`, `_vd_deg`; 23.397(b), 25.397(b)); the reverse half of the sine is truncated at the
+opposite limit. A "sudden" movement is instantaneous unless you give `max_rate_deg_s` (25.331(a)(1)). `alder tail` adds
+the largest up and down tail load of each clause and loading condition, so 23.427(b) and 25.427(b) include them.
+
+The result is only as good as the derivatives: the same values are used for every loading condition, the model has no
+Mach, thrust, flexibility or nonlinear effects, and the surface deflection is taken proportional to the flight deck
+control. Not computed: stick pushers and other system inputs (25.331(c)(2)(iv)), the out-of-trim conditions of
+25.255 (25.331(a)(2)), canard airplanes. Sources: printed Part 23 p. 226 and Part 25 pp. 423-425.
 
 ## Ground and landing loads (14 CFR Part 23)
 
@@ -623,7 +654,8 @@ inertia. Spanwise `spanwise` items are shared equally by both wings.
 unsymmetrical loading (100 % of the half-tail load on one side, 80 % on the other, for the largest up and down load of each
 condition) and a vertical-tail lateral gust. The lateral gust is a preliminary rigid quasi-static estimate: the Part 23
 formula of 23.443(c) with Ude = Uref (VC) and Uref/2 (VD) from 25.341(a)(5). It is not the dynamic analysis of 25.341 (see `alder gust --lateral`
-for that). The yaw manoeuvre of 25.351 needs `[rudder]`, described below.
+for that). The yaw manoeuvre of 25.351 needs `[rudder]`, described below. With `[pitch_control]` the 25.331(c) pitch
+manoeuvres above are included.
 
 ## Part 25 ground loads
 

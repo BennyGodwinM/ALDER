@@ -67,6 +67,19 @@ design_altitude_m = 3000.0
 cl_max_clean = 1.5
 cl_max_neg = 1.0
 cl_alpha_per_rad = 5.0
+# cm_ac_flaps = -0.25          # flaps fully extended; with vf_eas_ms, for the flap tail loads (23.421(b), 23.425(a)(2))
+
+# Pitch manoeuvres 23.423(a) / 25.331(c) (`alder pitch`, `alder tail`): your derivatives, nose-up positive.
+# [pitch_control]
+# max_deflection_deg = 25.0             # nose-up stop
+# max_deflection_nose_down_deg = 15.0   # optional
+# deflection_va_deg = 20.0              # optional pilot-effort limit; also _vc_deg, _vd_deg
+# max_rate_deg_s = 40.0                 # optional; absent: instantaneous
+# cm_delta_per_rad = 1.2
+# cm_alpha_per_rad = -0.8
+# cm_q_per_rad = -12.0
+# cl_delta_per_rad = -0.3               # optional
+# Give [longitudinal] iyy_kgm2 as well; otherwise the pitch inertia is summed from the mass items.
 
 # One [[mass.items]] per item: group, mass_kg, position_m; variable = true for fuel/payload.
 [[mass.items]]
@@ -113,7 +126,7 @@ mass_kg = 560.0
 position_m = [1.8, 0.0, 0.3]
 variable = true
 
-# Detailed weight and balance (`alder wb`), all optional (contract 0.29):
+# Detailed weight and balance (`alder wb`), all optional (contract 0.30):
 # [[mass.loadings]] names what is carried; variable items not listed are empty.
 # [[mass.loadings]]
 # name = "ferry"

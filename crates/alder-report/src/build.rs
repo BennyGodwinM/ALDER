@@ -121,6 +121,131 @@ impl B {
     }
 }
 
+/// Tables, negative margins, warnings and assumptions of box number `n` (0 is the wing).
+fn box_margin_tables(b: &mut B, bx: &BoxMargins, n: usize) {
+    b.p(format!(
+                "Margin of safety MS = allowable / applied - 1 (equation E-B9); negative fails. Strength and buckling use ultimate loads (limit x {}), yield uses limit loads. Each margin is the smallest over all load cases and names the case. Equations E-B1 to E-B11 are listed with their verification status in Section {S_EQ}.",
+                num(bx.ultimate_factor, 2)
+            ));
+    let mpa = |x: f64| num(x / 1e6, 1);
+    let ms = |m: Option<f64>| match m {
+        Some(v) => format!("{v:+.2}"),
+        None => s("not loaded"),
+    };
+    let lowest = |sec: &BoxSectionRecord| {
+        sec.checks
+            .iter()
+            .filter(|k| k.margin.is_some())
+            .min_by(|x, y| {
+                x.margin
+                    .partial_cmp(&y.margin)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .cloned()
+    };
+    b.table(
+        &format!("T10-{}", 2 * n + 1),
+        &format!(
+            "Lowest margin of safety at each section of the {} box (preliminary sizing)",
+            bx.surface
+        ),
+        &[
+            "Station eta",
+            "y (m)",
+            "Lowest MS",
+            "Element",
+            "Check",
+            "Governing case",
+        ],
+        bx.sections
+            .iter()
+            .map(|sec| match lowest(sec) {
+                Some(k) => vec![
+                    num(sec.eta, 3),
+                    num(sec.y_m, 2),
+                    ms(k.margin),
+                    k.element,
+                    k.check,
+                    k.case,
+                ],
+                None => vec![
+                    num(sec.eta, 3),
+                    num(sec.y_m, 2),
+                    s("not loaded"),
+                    s("-"),
+                    s("-"),
+                    s("-"),
+                ],
+            })
+            .collect(),
+    );
+    b.table(
+                &format!("T10-{}", 2 * n + 2),
+                &format!(
+                    "All margin checks of the {} box (stresses in MPa; applied is ultimate for strength and buckling, limit for yield)",
+                    bx.surface
+                ),
+                &[
+                    "Station eta",
+                    "Element",
+                    "Check",
+                    "Mode",
+                    "Applied",
+                    "Allowable",
+                    "MS",
+                    "Governing case",
+                ],
+                bx.sections
+                    .iter()
+                    .flat_map(|sec| {
+                        sec.checks.iter().map(move |k| {
+                            vec![
+                                num(sec.eta, 3),
+                                k.element.clone(),
+                                k.check.clone(),
+                                k.mode.clone(),
+                                mpa(k.applied_pa),
+                                mpa(k.allowable_pa),
+                                ms(k.margin),
+                                k.case.clone(),
+                            ]
+                        })
+                    })
+                    .collect(),
+            );
+    let neg: Vec<String> = bx
+        .sections
+        .iter()
+        .flat_map(|sec| {
+            sec.checks
+                .iter()
+                .filter(|k| k.margin.is_some_and(|m| m < 0.0))
+                .map(move |k| {
+                    format!(
+                        "eta {}: {} {} MS {:+.2} ({})",
+                        num(sec.eta, 3),
+                        k.element,
+                        k.check,
+                        k.margin.unwrap_or(0.0),
+                        k.case
+                    )
+                })
+        })
+        .collect();
+    if neg.is_empty() {
+        b.p("No check has a negative margin at the stations given.");
+    } else {
+        b.p("Negative margins (warnings: the box as defined does not pass these preliminary checks):");
+        b.bullets(neg);
+    }
+    if !bx.warnings.is_empty() {
+        b.p("Warnings of the run (estimated allowables and similar):");
+        b.bullets(bx.warnings.clone());
+    }
+    b.p("Assumptions and limitations of the box method:");
+    b.bullets(bx.assumptions.clone());
+}
+
 fn basis_of(c: &Contract, name: &str) -> String {
     c.provenance
         .iter()
@@ -1108,7 +1233,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         );
     }
 
-    // ---------------------------------------------------------------- 10 Wing box margins
+    // ---------------------------------------------------------------- 10 Box margins
     b.h2(S_BOX, "Wing box margins of safety (preliminary sizing)");
     match &res.wing_box {
         None => b.pending(
@@ -1119,122 +1244,19 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                 "PRELIMINARY SIZING, not a stress substantiation. This section turns the critical-case shear, bending moment and torque of Section {S_COMP} into stresses and margins of safety for the idealised two-spar box the contract defines on the {}, with the allowables the contract gives. It is an aid for early sizing and for finding which case and element govern. It is not the stress report, the finite element model or test evidence.",
                 bx.surface
             ));
-            b.p(format!(
-                "Margin of safety MS = allowable / applied - 1 (equation E-B9); negative fails. Strength and buckling use ultimate loads (limit x {}), yield uses limit loads. Each margin is the smallest over all load cases and names the case. Equations E-B1 to E-B9 are listed with their verification status in Section {S_EQ}.",
-                num(bx.ultimate_factor, 2)
-            ));
-            let mpa = |x: f64| num(x / 1e6, 1);
-            let ms = |m: Option<f64>| match m {
-                Some(v) => format!("{v:+.2}"),
-                None => s("not loaded"),
-            };
-            let lowest = |sec: &BoxSectionRecord| {
-                sec.checks
-                    .iter()
-                    .filter(|k| k.margin.is_some())
-                    .min_by(|x, y| {
-                        x.margin
-                            .partial_cmp(&y.margin)
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    })
-                    .cloned()
-            };
-            b.table(
-                "T10-1",
-                "Lowest margin of safety at each box section (preliminary sizing)",
-                &[
-                    "Station eta",
-                    "y (m)",
-                    "Lowest MS",
-                    "Element",
-                    "Check",
-                    "Governing case",
-                ],
-                bx.sections
-                    .iter()
-                    .map(|sec| match lowest(sec) {
-                        Some(k) => vec![
-                            num(sec.eta, 3),
-                            num(sec.y_m, 2),
-                            ms(k.margin),
-                            k.element,
-                            k.check,
-                            k.case,
-                        ],
-                        None => vec![
-                            num(sec.eta, 3),
-                            num(sec.y_m, 2),
-                            s("not loaded"),
-                            s("-"),
-                            s("-"),
-                            s("-"),
-                        ],
-                    })
-                    .collect(),
-            );
-            b.table(
-                "T10-2",
-                "All margin checks (stresses in MPa; applied is ultimate for strength and buckling, limit for yield)",
-                &[
-                    "Station eta",
-                    "Element",
-                    "Check",
-                    "Mode",
-                    "Applied",
-                    "Allowable",
-                    "MS",
-                    "Governing case",
-                ],
-                bx.sections
-                    .iter()
-                    .flat_map(|sec| {
-                        sec.checks.iter().map(move |k| {
-                            vec![
-                                num(sec.eta, 3),
-                                k.element.clone(),
-                                k.check.clone(),
-                                k.mode.clone(),
-                                mpa(k.applied_pa),
-                                mpa(k.allowable_pa),
-                                ms(k.margin),
-                                k.case.clone(),
-                            ]
-                        })
-                    })
-                    .collect(),
-            );
-            let neg: Vec<String> = bx
-                .sections
-                .iter()
-                .flat_map(|sec| {
-                    sec.checks
-                        .iter()
-                        .filter(|k| k.margin.is_some_and(|m| m < 0.0))
-                        .map(move |k| {
-                            format!(
-                                "eta {}: {} {} MS {:+.2} ({})",
-                                num(sec.eta, 3),
-                                k.element,
-                                k.check,
-                                k.margin.unwrap_or(0.0),
-                                k.case
-                            )
-                        })
-                })
-                .collect();
-            if neg.is_empty() {
-                b.p("No check has a negative margin at the stations given.");
-            } else {
-                b.p("Negative margins (warnings: the box as defined does not pass these preliminary checks):");
-                b.bullets(neg);
-            }
-            if !bx.warnings.is_empty() {
-                b.p("Warnings of the run (estimated allowables and similar):");
-                b.bullets(bx.warnings.clone());
-            }
-            b.p("Assumptions and limitations of the box method:");
-            b.bullets(bx.assumptions.clone());
+            box_margin_tables(&mut b, bx, 0);
         }
+    }
+    for (n, bx) in res.tail_boxes.iter().enumerate() {
+        b.p(format!(
+            "PRELIMINARY SIZING of the {} box, from the tail load cases, with the tail force spread by Schrenk's approximation. It is not a stress substantiation.",
+            bx.surface
+        ));
+        box_margin_tables(&mut b, bx, n + 1);
+    }
+    if let Some(bx) = &res.fuselage_box {
+        b.p("PRELIMINARY SIZING of the fuselage stations (thin elliptical shell with smeared stringers, loads of the fuselage module; in the tables eta is the fraction of the fuselage length and y the station x). It is not a stress substantiation.");
+        box_margin_tables(&mut b, bx, res.tail_boxes.len() + 1);
     }
 
     // ---------------------------------------------------------------- 11 Dynamic gust

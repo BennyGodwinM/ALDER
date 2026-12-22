@@ -1,0 +1,582 @@
+//! Civil pitch manoeuvres as time histories: 14 CFR 23.423(a) (sudden pitch control at VA), 25.331(c)(1)
+//! (unchecked nose-up manoeuvre at VA) and 25.331(c)(2) (checked manoeuvres VA to VD). Read from the rendered
+//! printed pages of the 1 Jan 2017 edition: Part 23 p. 226; Part 25 pp. 423-425.
+//!
+//! The airplane response is the linear short-period model of [`crate::milspec_pitch`], started from 1 g trim at
+//! constant speed, driven by the designer's `[pitch_control]` derivatives. The horizontal tail load at each
+//! instant is the rigid-airplane moment balance:
+//!
+//! ```text
+//! L_t(t) = L_bal(n(t), V) - Iyy q'(t) / (x_t - x_ac,wing)
+//! ```
+//!
+//! where `L_bal` is the balancing load of the wing-load method (23.421, no pitching acceleration) at the
+//! instantaneous load factor, up positive, `q'` nose-up positive.
+//!
+//! Control inputs:
+//! * 23.423(a) and 25.331(c)(1): step (or ramp at `max_rate_deg_s`) to the stop or pilot limit, then held.
+//! * 25.331(c)(2)(i): `d1 sin(w t)` up to `3 pi / (2 w)`, the reverse direction truncated at its own limit.
+//! * 25.331(c)(2)(iii): `d1 sin(w t)` to `t1 = pi/(2w)`, held `dt`, then `d1 sin(w (t - dt))` to
+//!   `t2 + pi/w`; `dt` is the least hold that reaches the limit load factor, not more than 5 s.
+//!
+//! `w` is the undamped short-period frequency of the model, but not less than `pi V / (2 VA)`.
+//!
+//! Not modelled: stick pushers and other system inputs (25.331(c)(2)(iv)), control-system dynamics, the
+//! out-of-trim conditions of 25.255 (25.331(a)(2)), Mach, thrust and flexibility effects, nonlinear lift.
+
+use crate::contract::{CertBasis, Contract, Issue, PitchControl, Severity, SurfaceKind};
+use crate::milspec_pitch::{Airframe, Sample, ShortPeriod, STEP_S};
+use crate::vn::VnResult;
+use crate::wing::{balancing_tail_load, WingLoads};
+use std::f64::consts::PI;
+
+const G: f64 = 9.80665;
+/// History output interval in steps (0.02 s).
+const EVERY: usize = 20;
+/// Longest simulated time of a held input, s.
+const T_HELD: f64 = 10.0;
+/// 25.331(c)(2)(iii): the hold need not exceed five seconds.
+const HOLD_MAX_S: f64 = 5.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PitchSample {
+    pub t_s: f64,
+    /// Control (surface) deflection, degrees, positive nose-up.
+    pub control_deg: f64,
+    pub n: f64,
+    pub pitch_rate_rad_s: f64,
+    pub pitch_accel_rad_s2: f64,
+    /// Balancing load at `n` and the entry speed, N, up.
+    pub balancing_n: f64,
+    /// `-Iyy q' / arm`, N, up.
+    pub inertial_n: f64,
+    pub tail_load_n: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Manoeuvre {
+    pub condition: String,
+    /// "23.423(a)", "25.331(c)(1)" or "25.331(c)(2)".
+    pub clause: String,
+    pub nose_up: bool,
+    pub speed: &'static str,
+    pub v_eas_ms: f64,
+    pub altitude_m: f64,
+    /// Input frequency of the checked manoeuvre, rad/s.
+    pub omega_rad_s: Option<f64>,
+    /// Hold `dt` of 25.331(c)(2)(iii), s; zero for the plain sine.
+    pub hold_s: f64,
+    /// Largest control deflection of the input after scaling, degrees, signed.
+    pub control_deg: f64,
+    /// Amplitude scale of 25.331(c)(2)(ii), 1 or less.
+    pub scale: f64,
+    /// The target load factor was reached (25.331(c)(2) only; otherwise true when the history was cut at it).
+    pub reached: bool,
+    /// Largest (nose-up) or smallest (nose-down) load factor within the history.
+    pub n_extreme: f64,
+    pub pitch_accel_max_rad_s2: f64,
+    pub pitch_rate_max_rad_s: f64,
+    /// End of the history used for the loads, s.
+    pub end_s: f64,
+    /// Largest up and largest down tail load in the history.
+    pub max_up: PitchSample,
+    pub max_down: PitchSample,
+    /// Every 0.02 s, plus the end.
+    pub history: Vec<PitchSample>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PitchLoads {
+    pub manoeuvres: Vec<Manoeuvre>,
+    pub assumptions: Vec<String>,
+    pub issues: Vec<Issue>,
+}
+
+fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<String>) -> Issue {
+    Issue {
+        severity: sev,
+        path: path.into(),
+        message: msg.into(),
+        action: act.into(),
+    }
+}
+
+/// The 25.331(c)(2)(i)/(iii) control shape for unit initial-direction amplitude; `rev` is the reverse-direction
+/// limit as a fraction of the initial one. `dt = 0` gives the plain sine of (i).
+fn checked_shape(t: f64, w: f64, dt: f64, rev: f64) -> f64 {
+    let t1 = PI / (2.0 * w);
+    let v = if t < t1 {
+        (w * t).sin()
+    } else if t < t1 + dt {
+        1.0
+    } else {
+        (w * (t - dt)).sin()
+    };
+    v.max(-rev)
+}
+
+struct Case<'a> {
+    model: ShortPeriod,
+    cond: &'a str,
+    mass_kg: f64,
+    cg_x: f64,
+    iyy: f64,
+    cm_ac: f64,
+    arm: f64,
+    v: f64,
+}
+
+impl Case<'_> {
+    fn sample(&self, c: &Contract, k: usize, r: &Sample, d_rad: f64) -> PitchSample {
+        let n = 1.0 + r.dn;
+        let bal = balancing_tail_load(c, self.cm_ac, self.cg_x, self.mass_kg, n, self.v)
+            .expect("wing and tail checked");
+        let inertial = -self.iyy * r.qdot_rad_s2 / self.arm;
+        PitchSample {
+            t_s: k as f64 * STEP_S,
+            control_deg: d_rad.to_degrees(),
+            n,
+            pitch_rate_rad_s: r.q_rad_s,
+            pitch_accel_rad_s2: r.qdot_rad_s2,
+            balancing_n: bal,
+            inertial_n: inertial,
+            tail_load_n: bal + inertial,
+        }
+    }
+
+    /// Run the input `d` to `t_end`, cut at the first sample for which `stop(n)` holds, and reduce.
+    #[allow(clippy::too_many_arguments)]
+    fn reduce(
+        &self,
+        c: &Contract,
+        meta: (&str, bool, &'static str, f64),
+        d: &dyn Fn(f64) -> f64,
+        t_end: f64,
+        stop: &dyn Fn(f64) -> bool,
+    ) -> (Manoeuvre, bool) {
+        let (clause, nose_up, speed, altitude_m) = meta;
+        let r = self.model.response(d, t_end);
+        let last = r.iter().position(|x| stop(1.0 + x.dn));
+        let cut = last.is_some();
+        let last = last.unwrap_or(r.len() - 1);
+        let samples: Vec<PitchSample> = r[..=last]
+            .iter()
+            .enumerate()
+            .map(|(k, x)| self.sample(c, k, x, d(k as f64 * STEP_S)))
+            .collect();
+        let by = |a: &&PitchSample, b: &&PitchSample| a.tail_load_n.total_cmp(&b.tail_load_n);
+        let max_up = *samples.iter().max_by(by).expect("non-empty");
+        let max_down = *samples.iter().min_by(by).expect("non-empty");
+        let sign = if nose_up { 1.0 } else { -1.0 };
+        let n_extreme = samples
+            .iter()
+            .map(|x| x.n)
+            .max_by(|a, b| (sign * a).total_cmp(&(sign * b)))
+            .expect("non-empty");
+        let largest = |f: &dyn Fn(&PitchSample) -> f64| {
+            samples.iter().map(|x| f(x).abs()).fold(0.0, f64::max)
+        };
+        let m = Manoeuvre {
+            condition: self.cond.into(),
+            clause: clause.into(),
+            nose_up,
+            speed,
+            v_eas_ms: self.v,
+            altitude_m,
+            omega_rad_s: None,
+            hold_s: 0.0,
+            control_deg: samples
+                .iter()
+                .map(|x| x.control_deg)
+                .max_by(|a, b| (sign * a).total_cmp(&(sign * b)))
+                .expect("non-empty"),
+            scale: 1.0,
+            reached: cut,
+            n_extreme,
+            pitch_accel_max_rad_s2: largest(&|x| x.pitch_accel_rad_s2),
+            pitch_rate_max_rad_s: largest(&|x| x.pitch_rate_rad_s),
+            end_s: last as f64 * STEP_S,
+            max_up,
+            max_down,
+            history: samples
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| k % EVERY == 0 || *k == last)
+                .map(|(_, s)| *s)
+                .collect(),
+        };
+        (m, cut)
+    }
+}
+
+/// Speed VA from the contract, else the V-n point A (flagged).
+fn va_eas(c: &Contract, vn: &VnResult, issues: &mut Vec<Issue>) -> Option<f64> {
+    c.speeds.va_eas_ms.or_else(|| {
+        let v = vn
+            .diagrams
+            .first()
+            .and_then(|d| d.points.iter().find(|p| p.label == "A"))
+            .map(|p| p.v_eas_ms)?;
+        issues.push(issue(
+            Severity::Warning,
+            "speeds.va_eas_ms",
+            "not given: the pitch manoeuvres use the V-n point A speed",
+            "Give VA in [speeds].",
+        ));
+        Some(v)
+    })
+}
+
+/// The civil pitch manoeuvres for every loading condition: 23.423(a) for `far23`, 25.331(c)(1) and (c)(2)
+/// for `far25`, at sea level and the design altitude.
+pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchLoads, Vec<Issue>> {
+    let err = |p: &str, m: &str, a: &str| vec![issue(Severity::Error, p, m, a)];
+    let far25 = match c.aircraft.cert_basis {
+        CertBasis::Far23 => false,
+        CertBasis::Far25 => true,
+        _ => {
+            return Err(err(
+                "aircraft.cert_basis",
+                "23.423(a) and 25.331(c) are implemented for far23 and far25 only",
+                "Use cert_basis = \"far23\" or \"far25\" (or `alder pitch --mil-class`).",
+            ))
+        }
+    };
+    let what = if far25 { "25.331(c)" } else { "23.423(a)" };
+    let Some(pc): Option<&PitchControl> = c.pitch_control.as_ref() else {
+        return Err(err(
+            "pitch_control",
+            &format!("{what} not computed: no [pitch_control] data"),
+            "Add [pitch_control] (stop deflection, Cm_delta, Cm_alpha, Cm_q) from your stability and control data.",
+        ));
+    };
+    let wing_s = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing);
+    let has_tail = c.surfaces.iter().any(|s| s.kind == SurfaceKind::Htail);
+    let (Some(wing_s), true) = (wing_s, has_tail) else {
+        return Err(err(
+            "surfaces",
+            &format!("{what} not computed: a wing and a horizontal tail are needed (canard airplanes are not handled)"),
+            "Add the wing and the horizontal tail to [[surfaces]].",
+        ));
+    };
+    let Some(arm) = crate::wing::balancing_arm_m(c).filter(|a| *a > 0.1) else {
+        return Err(err(
+            "surfaces.htail",
+            &format!("{what} not computed: the tail is not aft of the wing"),
+            "Check the tail position.",
+        ));
+    };
+    let mut issues = Vec::new();
+    let Some(va) = va_eas(c, vn, &mut issues) else {
+        return Err(err(
+            "speeds.va_eas_ms",
+            &format!("{what} not computed: no VA"),
+            "Give VA in [speeds].",
+        ));
+    };
+    let s = wing_s.area_m2;
+    let cbar = s / wing_s.span_m;
+    let cla = pc.cl_alpha_per_rad.unwrap_or_else(|| {
+        issues.push(issue(
+            Severity::Warning,
+            "pitch_control.cl_alpha_per_rad",
+            "not given: the Helmbold estimate of the wing is used",
+            "Give the airplane lift-curve slope.",
+        ));
+        crate::tail::helmbold_slope(wing_s.span_m * wing_s.span_m / s)
+    });
+    let cld = pc.cl_delta_per_rad.unwrap_or(0.0);
+    let stop_up = pc.max_deflection_deg;
+    let stop_dn = pc
+        .max_deflection_nose_down_deg
+        .unwrap_or(pc.max_deflection_deg);
+    let rate = pc.max_rate_deg_s.map(f64::to_radians);
+    let mut alts = vec![0.0];
+    if c.speeds.design_altitude_m > 0.0 {
+        alts.push(c.speeds.design_altitude_m);
+    }
+    let speeds: Vec<(&'static str, f64, Option<f64>)> = if far25 {
+        vec![
+            ("VA", va, pc.deflection_va_deg),
+            ("VC", c.speeds.vc_eas_ms, pc.deflection_vc_deg),
+            ("VD", c.speeds.vd_eas_ms, pc.deflection_vd_deg),
+        ]
+    } else {
+        vec![("VA", va, pc.deflection_va_deg)]
+    };
+    let n_pos = vn.n_pos;
+    let rho0 = crate::atmosphere::RHO0;
+    let mut out = Vec::new();
+    let mut warned_iyy = false;
+    for cond in crate::loading::conditions(c) {
+        let iyy = c
+            .longitudinal
+            .as_ref()
+            .and_then(|l| l.iyy_kgm2)
+            .unwrap_or_else(|| {
+                if !warned_iyy {
+                    warned_iyy = true;
+                    issues.push(issue(
+                        Severity::Warning,
+                        "longitudinal.iyy_kgm2",
+                        "not given: the pitch inertia is summed from the mass items, which under-estimates it unless the items carry their own inertia",
+                        "Give longitudinal.iyy_kgm2 from the mass properties model.",
+                    ));
+                }
+                crate::tail::inertias(c, &cond).0
+            });
+        for &(vname, v, pilot) in &speeds {
+            for &alt in &alts {
+                let qbar = 0.5 * rho0 * v * v;
+                let v_tas = v * (rho0 / crate::atmosphere::isa(alt).density_kgm3).sqrt();
+                let case = Case {
+                    model: ShortPeriod::new(
+                        &Airframe {
+                            area_m2: s,
+                            chord_m: cbar,
+                            mass_kg: cond.mass_kg,
+                            iyy_kgm2: iyy,
+                            cl_alpha: cla,
+                            cl_delta: cld,
+                            cm_alpha: pc.cm_alpha_per_rad,
+                            cm_q: pc.cm_q_per_rad,
+                            cm_alpha_dot: 0.0,
+                            cm_delta: pc.cm_delta_per_rad,
+                        },
+                        qbar,
+                        v_tas,
+                    ),
+                    cond: &cond.name,
+                    mass_kg: cond.mass_kg,
+                    cg_x: cond.cg_m[0],
+                    iyy,
+                    cm_ac: wing.cm_ac,
+                    arm,
+                    v,
+                };
+                let lim_up = pilot.unwrap_or(stop_up).min(stop_up).to_radians();
+                let lim_dn = pilot.unwrap_or(stop_dn).min(stop_dn).to_radians();
+                let held = |d1: f64| {
+                    move |t: f64| match rate {
+                        Some(r) => d1.signum() * (r * t).min(d1.abs()),
+                        None => d1,
+                    }
+                };
+                if !far25 {
+                    // 23.423(a). The linear model has no stall, so the history ends where the load factor
+                    // passes the stall value of [aero].
+                    let w = cond.mass_kg * G;
+                    let cap = |cl: f64| qbar * s * cl / w;
+                    let (n_hi, n_lo) = c.aero.as_ref().map_or((n_pos, vn.n_neg), |a| {
+                        let neg = a.cl_max_neg.map(f64::abs).unwrap_or(a.cl_max_clean);
+                        (cap(a.cl_max_clean), -cap(neg))
+                    });
+                    for (nose_up, d1) in [(true, lim_up), (false, -lim_dn)] {
+                        let (m, _) = case.reduce(
+                            c,
+                            ("23.423(a)", nose_up, vname, alt),
+                            &held(d1),
+                            T_HELD,
+                            &|n| if nose_up { n >= n_hi } else { n <= n_lo },
+                        );
+                        out.push(m);
+                    }
+                    continue;
+                }
+                if vname == "VA" {
+                    // (c)(1): loads after n exceeds the positive limit need not be considered.
+                    let (m, _) = case.reduce(
+                        c,
+                        ("25.331(c)(1)", true, vname, alt),
+                        &held(lim_up),
+                        T_HELD,
+                        &|n| n > n_pos,
+                    );
+                    out.push(m);
+                }
+                // (c)(2).
+                let m = &case.model;
+                // NaN for a statically unstable airplane, so the floor then applies.
+                let w = m.frequency_damping().0.max(PI * v / (2.0 * va));
+                for nose_up in [true, false] {
+                    let (d1, d_rev, sign) = if nose_up {
+                        (lim_up, lim_dn, 1.0)
+                    } else {
+                        (lim_dn, lim_up, -1.0)
+                    };
+                    let rev = d_rev / d1;
+                    // Load factor change needed: to n+ going up, to 0 g going down.
+                    let target = if nose_up { n_pos - 1.0 } else { 1.0 };
+                    let t_max = |dt: f64| 3.0 * PI / (2.0 * w) + dt;
+                    let peak = |dt: f64| {
+                        m.response(&|t| sign * d1 * checked_shape(t, w, dt, rev), t_max(dt))
+                            .iter()
+                            .map(|x| sign * x.dn)
+                            .fold(0.0, f64::max)
+                    };
+                    let p0 = peak(0.0);
+                    let (dt, scale, reached) = if p0 >= target {
+                        (0.0, target / p0, true)
+                    } else if peak(HOLD_MAX_S) < target {
+                        (HOLD_MAX_S, 1.0, false)
+                    } else {
+                        let (mut lo, mut hi) = (0.0, HOLD_MAX_S);
+                        for _ in 0..30 {
+                            let mid = 0.5 * (lo + hi);
+                            if peak(mid) >= target {
+                                hi = mid;
+                            } else {
+                                lo = mid;
+                            }
+                        }
+                        (hi, 1.0, true)
+                    };
+                    let (mut man, _) = case.reduce(
+                        c,
+                        ("25.331(c)(2)", nose_up, vname, alt),
+                        &|t| sign * scale * d1 * checked_shape(t, w, dt, rev),
+                        t_max(dt),
+                        // (v): loads after n goes below 0 g (nose-up) or above n+ (nose-down).
+                        &|n| {
+                            if nose_up {
+                                n < 0.0
+                            } else {
+                                n > n_pos
+                            }
+                        },
+                    );
+                    man.omega_rad_s = Some(w);
+                    man.hold_s = dt;
+                    man.scale = scale;
+                    man.reached = reached;
+                    out.push(man);
+                }
+            }
+        }
+    }
+    let mut assumptions = vec![format!(
+        "{what}: linear two-degree-of-freedom short-period model at constant speed from 1 g trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}), used unchanged for every loading condition; surface deflection proportional to the flight deck control; Cm_alphadot is taken as zero (less pitch damping than the airplane has). Tail load = balancing load at the instantaneous n and entry speed minus Iyy q' over the {arm:.2} m between the wing and tail aerodynamic centres (wing pitching moment only, no fuselage moment). Sea level and {:.0} m; no Mach, thrust or flexibility effects. Stick pushers and other system inputs (25.331(c)(2)(iv)) and out-of-trim conditions (25.255) are not modelled.",
+        pc.cm_alpha_per_rad,
+        pc.cm_q_per_rad,
+        pc.cm_delta_per_rad,
+        c.speeds.design_altitude_m
+    )];
+    assumptions.push(if far25 {
+        format!("25.331(c)(1): control moved {} to the stop or pilot limit and held; loads are kept until n first exceeds {n_pos:.2} (or {T_HELD:.0} s). 25.331(c)(2): the history runs to the end of the prescribed input, cut at 0 g (nose-up) or n {n_pos:.2} (nose-down); the reverse deflection is truncated at its own stop or pilot limit.",
+            if rate.is_some() { "at max_rate_deg_s" } else { "instantaneously (conservative)" })
+    } else {
+        format!("23.423(a): control moved {} to the stop or pilot limit and held. The history ends when n reaches the stall value q S CLmax / W of [aero] (the linear model has no stall) or after {T_HELD:.0} s; the regulation states no cut-off.",
+            if rate.is_some() { "at max_rate_deg_s" } else { "instantaneously (conservative)" })
+    });
+    Ok(PitchLoads {
+        manoeuvres: out,
+        assumptions,
+        issues,
+    })
+}
+
+/// The governing tail loads of the manoeuvres: for each loading condition and clause, the largest up and the
+/// largest down load, with the manoeuvre it comes from.
+pub fn governing(p: &PitchLoads) -> Vec<(&Manoeuvre, PitchSample, &'static str)> {
+    let mut out: Vec<(&Manoeuvre, PitchSample, &'static str)> = Vec::new();
+    for m in &p.manoeuvres {
+        for (s, tag, sign) in [(m.max_up, "up", 1.0), (m.max_down, "down", -1.0)] {
+            match out
+                .iter_mut()
+                .find(|(o, _, t)| o.condition == m.condition && o.clause == m.clause && *t == tag)
+            {
+                Some(o) => {
+                    if sign * s.tail_load_n > sign * o.1.tail_load_n {
+                        *o = (m, s, tag);
+                    }
+                }
+                None => out.push((m, s, tag)),
+            }
+        }
+    }
+    out
+}
+
+/// Short label of a tail case taken from a manoeuvre, without the loading condition.
+pub(crate) fn case_label(m: &Manoeuvre, s: &PitchSample, tag: &str) -> String {
+    format!(
+        "{} {} {} h={:.0} m t={:.2} s, largest {tag}",
+        m.clause,
+        if m.nose_up { "nose-up" } else { "nose-down" },
+        m.speed,
+        m.altitude_m,
+        s.t_s
+    )
+}
+
+/// The manoeuvres for `alder tail`: the result, or its problems as warnings so the other tail cases are still
+/// given.
+pub(crate) fn for_tail(
+    c: &Contract,
+    vn: &VnResult,
+    wing: &WingLoads,
+    issues: &mut Vec<Issue>,
+    assumptions: &mut Vec<String>,
+) -> Option<PitchLoads> {
+    match compute(c, vn, wing) {
+        Ok(p) => {
+            issues.extend(p.issues.iter().cloned());
+            assumptions.extend(p.assumptions.iter().cloned());
+            Some(p)
+        }
+        Err(e) => {
+            issues.extend(e.into_iter().map(|mut i| {
+                i.severity = Severity::Warning;
+                i
+            }));
+            None
+        }
+    }
+}
+
+pub fn to_json(p: &PitchLoads) -> String {
+    use serde_json::json;
+    let sample = |s: &PitchSample| {
+        json!({
+            "t_s": s.t_s, "control_deg": s.control_deg, "n": s.n,
+            "pitch_rate_rad_s": s.pitch_rate_rad_s, "pitch_accel_rad_s2": s.pitch_accel_rad_s2,
+            "balancing_n": s.balancing_n, "inertial_n": s.inertial_n, "tail_load_n": s.tail_load_n,
+        })
+    };
+    let v = json!({
+        "assumptions": p.assumptions,
+        "issues": p.issues.iter().map(|i| json!({
+            "severity": if i.severity == Severity::Error {"error"} else {"warning"},
+            "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),
+        "manoeuvres": p.manoeuvres.iter().map(|m| json!({
+            "condition": m.condition, "clause": m.clause, "nose_up": m.nose_up, "speed": m.speed,
+            "v_eas_ms": m.v_eas_ms, "altitude_m": m.altitude_m, "omega_rad_s": m.omega_rad_s,
+            "hold_s": m.hold_s, "control_deg": m.control_deg, "scale": m.scale, "reached": m.reached,
+            "n_extreme": m.n_extreme, "pitch_accel_max_rad_s2": m.pitch_accel_max_rad_s2,
+            "pitch_rate_max_rad_s": m.pitch_rate_max_rad_s, "end_s": m.end_s,
+            "max_up": sample(&m.max_up), "max_down": sample(&m.max_down),
+            "history": m.history.iter().map(sample).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    });
+    serde_json::to_string_pretty(&v).expect("json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checked_shape_follows_25_331_c2() {
+        let w = 2.0;
+        let t1 = PI / 4.0;
+        // (i): sine to 3 pi / (2 w), ending at -1.
+        assert!((checked_shape(t1, w, 0.0, 1.0) - 1.0).abs() < 1e-12);
+        assert!((checked_shape(3.0 * t1, w, 0.0, 1.0) + 1.0).abs() < 1e-12);
+        // Reverse direction truncated at the available displacement.
+        assert_eq!(checked_shape(3.0 * t1, w, 0.0, 0.6), -0.6);
+        // (iii): held at 1 from t1 to t1 + dt, then the same sine delayed by dt; tmax = t2 + pi / w.
+        assert_eq!(checked_shape(t1 + 0.5, w, 1.0, 1.0), 1.0);
+        let t_max = t1 + 1.0 + PI / w;
+        assert!((checked_shape(t_max, w, 1.0, 1.0) + 1.0).abs() < 1e-12);
+    }
+}

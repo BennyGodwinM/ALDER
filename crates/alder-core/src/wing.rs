@@ -311,6 +311,17 @@ pub fn balancing_tail_load(
     Some((m0 - dw * n * mass_kg * G0) / (xt - pf.x_ac_mac()))
 }
 
+/// Distance from the wing aerodynamic centre to the tail aerodynamic centre used by
+/// [`balancing_tail_load`] (m, positive for an aft tail).
+pub(crate) fn balancing_arm_m(c: &Contract) -> Option<f64> {
+    let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing)?;
+    let tail = c
+        .surfaces
+        .iter()
+        .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard))?;
+    Some(Planform::new(tail, 0.4).x_ac_mac() - Planform::new(wing, 0.40).x_ac_mac())
+}
+
 /// Compute wing loads for every governing point of every V-n diagram.
 pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
     if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) && vn.part != "user" {

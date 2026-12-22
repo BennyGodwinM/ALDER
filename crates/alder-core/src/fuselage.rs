@@ -164,7 +164,7 @@ fn sections(loads: &[Load], x0: f64, x1: f64) -> Vec<Section> {
     xs.into_iter().map(|x| section_at(loads, x)).collect()
 }
 
-fn section_at(loads: &[Load], x: f64) -> Section {
+pub(crate) fn section_at(loads: &[Load], x: f64) -> Section {
     let (mut v, mut m, mut t) = (0.0, 0.0, 0.0);
     for l in loads.iter().filter(|l| l.x_m < x) {
         v += l.force_n;

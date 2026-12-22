@@ -6,6 +6,10 @@
 //! parameter `K = 4 W / (g pi rho S c)` and `s = c / L`. The turbulence spectrum is
 //! `L/pi (1 + 3 W^2 L^2) / (1 + W^2 L^2)^2` (Dryden), not the von Karman spectrum of 25.341(b), so
 //! the test integrates ALDER's own frequency response against that spectrum.
+//!
+//! ALDER is 3 to 9 percent above the figure. `rigid_heave` below is the same airplane in closed form,
+//! so that the lift functions can be swapped: with ALDER's it reproduces ALDER, and with the older,
+//! simpler pair it reproduces the figure.
 use alder_core::gustdyn::{build, response, DynInputs, PitchTail, Planform, STRIPS};
 use alder_core::turbulence::a_bar;
 use std::f64::consts::PI;
@@ -63,6 +67,63 @@ fn factor(k: f64, s: f64) -> f64 {
     sum.sqrt() / per_g * (1.0 + k) / k
 }
 
+type C = (f64, f64);
+
+fn div(a: C, b: C) -> C {
+    let d = b.0 * b.0 + b.1 * b.1;
+    ((a.0 * b.0 + a.1 * b.1) / d, (a.1 * b.0 - a.0 * b.1) / d)
+}
+
+/// `1 - sum a_i ik/(ik + b_i)`: the frequency response of a two-exponential indicial function.
+fn indicial(k: f64, terms: [(f64, f64); 2]) -> C {
+    terms.iter().fold((1.0, 0.0), |acc, &(a, b)| {
+        let (re, im) = div((0.0, a * k), (b, k));
+        (acc.0 - re, acc.1 - im)
+    })
+}
+
+#[derive(Clone, Copy)]
+enum Lift {
+    /// ALDER: R. T. Jones' Kussner function for the gust and Wagner function for the airplane's motion.
+    Jones,
+    /// `|gust lift|^2 = 1/(1 + 2 pi k)` (Liepmann; NACA Report 1181 equation 49) and no wake lag on
+    /// the airplane's own motion.
+    Liepmann,
+}
+
+/// `sqrt(I(K, s) / pi)` of equation (21): the integral over the reduced frequency `k` (semichords) of
+/// the normalised Dryden spectrum times `|gust lift|^2 / |1 - 2 i C / (k (1 + K))|^2`, where `C` is
+/// the lift response to the airplane's own motion.
+fn rigid_heave(k_mass: f64, s: f64, lift: Lift) -> f64 {
+    let (lo, hi, n) = (1e-7_f64, 300.0_f64, 6000);
+    let mut sum = 0.0;
+    let mut prev: Option<(f64, f64)> = None;
+    for i in 0..=n {
+        let k = lo * (hi / lo).powf(f64::from(i) / f64::from(n));
+        let (gust_sq, c) = match lift {
+            Lift::Jones => {
+                let (re, im) = indicial(k, [(0.5, 0.13), (0.5, 1.0)]);
+                (
+                    re * re + im * im,
+                    indicial(k, [(0.165, 0.0455), (0.335, 0.3)]),
+                )
+            }
+            Lift::Liepmann => (1.0 / (1.0 + 2.0 * PI * k), (1.0, 0.0)),
+        };
+        let g = 2.0 / (k * (1.0 + k_mass));
+        // 1 - i g C
+        let (re, im) = (1.0 + g * c.1, -g * c.0);
+        let x = 2.0 * k / s;
+        let phi = 2.0 / (PI * s) * (1.0 + 3.0 * x * x) / (1.0 + x * x).powi(2);
+        let f = gust_sq / (re * re + im * im) * phi;
+        if let Some((k0, f0)) = prev {
+            sum += 0.5 * (f0 + f) * (k - k0);
+        }
+        prev = Some((k, f));
+    }
+    sum.sqrt()
+}
+
 const KAPPA: [f64; 4] = [225.0, 425.0, 625.0, 975.0];
 /// Figure 7: DIGITISED from the page image, about +/-0.006. One row per `s = c/L`.
 const FIG7: [(f64, [f64; 4]); 4] = [
@@ -82,12 +143,42 @@ fn rms_response_factor_is_3_to_9_percent_above_report_1272_figure_7() {
                 "s {s} K {k}: figure 7 {reference:.3}, ALDER {got:.4} ({:+.1} %)",
                 100.0 * d
             );
-            // Observed +3.0 % to +8.9 %; the largest at the steep left end of the curves, where the
-            // reading uncertainty is largest. This is a recorded disagreement, not a pass within
-            // reading accuracy: the report does not state the lift functions behind the figure.
+            // Observed +3.0 % to +8.9 %; the largest at the steep left end of the curves. Explained
+            // by the lift functions: see the two tests below.
             assert!(d > 0.02 && d < 0.095, "s {s} K {k}: {got} vs {reference}");
         }
     }
+}
+
+/// ALDER's state-space model against the closed form with the same lift functions.
+#[test]
+fn state_space_model_matches_the_closed_form() {
+    for (s, _) in FIG7 {
+        for k in KAPPA {
+            let d = factor(k, s) / rigid_heave(k, s, Lift::Jones) - 1.0;
+            assert!(d.abs() < 0.002, "s {s} K {k}: {d}");
+        }
+    }
+}
+
+/// The report does not say which lift functions Fung used. These two simpler ones reproduce the
+/// figure within its reading accuracy, which accounts for ALDER's higher values.
+#[test]
+fn older_lift_functions_reproduce_report_1272_figure_7() {
+    let mut mean = 0.0;
+    for (s, row) in FIG7 {
+        for (k, reference) in KAPPA.into_iter().zip(row) {
+            let got = rigid_heave(k, s, Lift::Liepmann);
+            let d = got / reference - 1.0;
+            println!(
+                "s {s} K {k}: figure 7 {reference:.3}, older functions {got:.4} ({:+.1} %)",
+                100.0 * d
+            );
+            assert!(d.abs() < 0.025, "s {s} K {k}: {got} vs {reference}");
+            mean += d / 16.0;
+        }
+    }
+    assert!(mean.abs() < 0.006, "{mean}");
 }
 
 #[test]
