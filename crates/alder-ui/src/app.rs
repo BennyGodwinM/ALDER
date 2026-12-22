@@ -18,6 +18,8 @@ pub mod spanwise_api;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 #[cfg(feature = "server")]
 #[path = "api/install.rs"]
@@ -52,6 +54,8 @@ pub struct App {
     pub restart_after_update: std::sync::atomic::AtomicBool,
     /// Requests that change project files run one at a time; update routes run alongside.
     pub(crate) serial: std::sync::Mutex<()>,
+    /// Stop flags of the slow requests in progress, by the `run` id the page chose.
+    runs: std::sync::Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>,
 }
 
 #[cfg(feature = "server")]
@@ -113,7 +117,40 @@ impl App {
             #[cfg(feature = "server")]
             restart_after_update: std::sync::atomic::AtomicBool::new(false),
             serial: std::sync::Mutex::new(()),
+            runs: Default::default(),
         }
+    }
+
+    fn runs(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Arc<AtomicBool>>> {
+        self.runs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The flag of run `id`, made if this is the first request that names it. A Stop can overtake
+    /// the request it stops, so either side may create the entry.
+    fn run_flag(&self, id: &str) -> Arc<AtomicBool> {
+        let mut runs = self.runs();
+        // Entries left by a Stop that came after its run had ended; drop them if they pile up.
+        if runs.len() >= 64 {
+            runs.retain(|_, f| Arc::strong_count(f) > 1);
+        }
+        runs.entry(id.to_string()).or_default().clone()
+    }
+
+    /// Stop the slow request that was sent with `run=<id>`.
+    fn stop(&self, id: &str) {
+        self.run_flag(id).store(true, Ordering::Relaxed);
+    }
+
+    /// Answer a slow GET so that `POST /api/stop` with the same `run` id abandons the computation.
+    fn cancellable(&self, query: &str, f: impl FnOnce() -> Reply) -> Reply {
+        let Some(id) = query.split('&').find_map(|kv| kv.strip_prefix("run=")) else {
+            return f();
+        };
+        let reply = alder_core::cancel::run(self.run_flag(id), f);
+        self.runs().remove(id);
+        reply.unwrap_or_else(|| json_reply(409, json!({"error": "Stopped.", "stopped": true})))
     }
 
     /// A snapshot of the current project and plugin folders.
@@ -171,7 +208,9 @@ impl App {
             );
         }
         if get && url == "/api/gust" {
-            return result_reply(gust_api::gust(self.ctx().contract.as_deref(), query), 400);
+            return self.cancellable(query, || {
+                result_reply(gust_api::gust(self.ctx().contract.as_deref(), query), 400)
+            });
         }
         if get && url == "/api/vn" {
             return result_reply(api_vn::vn(&self.ctx(), query), 400);
@@ -209,7 +248,8 @@ impl App {
                 json!({"error": "Missing or wrong session token. Reload the page."}),
             );
         }
-        let _serial = if url.starts_with("/api/update/") {
+        // Stop and the update routes must not wait behind a slow change to the project.
+        let _serial = if url.starts_with("/api/update/") || url == "/api/stop" {
             None
         } else {
             Some(self.serial.lock().unwrap_or_else(|e| e.into_inner()))
@@ -301,6 +341,10 @@ impl App {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
                 *self.ctx.write().unwrap_or_else(|e| e.into_inner()) = Ctx::from_env(Some(path));
                 Ok(json!({"project": name}))
+            }
+            "/api/stop" => {
+                self.stop(&s(&j()?, "run")?);
+                Ok(json!({}))
             }
             "/api/cancel" => {
                 service::cancel(&s(&j()?, "token")?);

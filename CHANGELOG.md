@@ -31,6 +31,15 @@ under **Unreleased**.
 - Browser version: gust and turbulence runs happen in their own Web Worker (`web/gust-worker.js`), so Stop really cancels the computation and the rest of the app keeps answering while a long analysis runs.
 - Docs: `docs/contracts/REQUIREMENTS.md` refreshed (2026-12-21): priorities re-ordered by the current milestone (P1 = M2), browser build added as AL-20, gust, MIL and mode-import statuses brought up to PR 178, contract 0.20 to 0.22 flagged for publishing.
 
+### Fixed
+- `alder ui`: the page could stop part way through loading, because the local web server left one of the browser's connections unanswered (measured on Linux: 7 of 25 loads). The server is now a small one of our own that answers one request per connection.
+- `alder ui`: **Stop** on the gust and turbulence screen now ends the computation in the local server, not only the wait for it; reloading or closing the page does too.
+- Windows: the restart after an in-app update no longer breaks when the program's folder or the project's file name contains `&` or `^`.
+- Known issue in 0.1.0 on Windows: after an in-app update the page can stay on "Loading…". The new version is installed; close ALDER and start it again.
+
+### Release engineering
+- The release workflow signs `alder.exe` once a signing certificate is configured (see `RELEASING.md`); until then releases stay unsigned. The update check in CI now also downloads the real latest release from GitHub.
+
 ## [0.1.0] - 2026-12-20
 - `alder mil-spectrum`: MIL-A-8866C(AS) fatigue usage spectrum per service life (read from the page images, printed pp. 2-8): Table I sinking-speed distribution (non-flared and flared, drift-landing rows marked), Table II runway-roughness load factors, 3.7 per-event counts (taxi braking/turning/pivot, catapult, arrestment, sudden extension, gear cycles), 3.8 pressurization, each with the 4-life analysis and 2-life test multiples; a user-supplied maneuver exceedance table (3.5) converted to occurrences per band (loaded at the upper edge) and a seeded random flight-by-flight sequence CSV; 3.6 check of 4 percent of life at VH sea level. A usage spectrum only, no fatigue life.
 - `alder mil-flutter <envelope.csv>`: MIL-A-8870C(AS) (read from the page images, printed pp. 3-9) required flutter boundary from your VL/ML altitude-Mach envelope (15 percent equivalent-airspeed margin at constant Mach and at constant altitude, Figure 1; damping g >= 0.03, Figure 2), pass/fail of flutter results you supply, and the 3.1.2.2 factors (1.5 on aeroacoustic pressure, scatter 2 on vibroacoustic life). `alder mil-balance`: 3.2.1.1.1.3 balance-weight attachment loads (100/60 g normal, 50/30 g in-plane, 500 kilocycles) and the twice-the-mode frequency rule. ALDER still computes no flutter.
