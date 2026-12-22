@@ -29,6 +29,48 @@ impl Verification {
 const CFR23: &str = "14 CFR Part 23, 1 Jan 2017 edition (govinfo PDF, Amdt 23-48 text)";
 const CFR25: &str = "14 CFR Part 25, 1 Jan 2017 edition (govinfo PDF)";
 const DATE: &str = "2026-12-13";
+/// Pages read again for the gust altitudes and the ground loads.
+const DATE_GROUND: &str = "2026-12-22";
+/// Date of the control surface and Appendix A checks (issue 198).
+const DATE_CONTROLS: &str = "2026-12-22";
+
+/// Water load pages (`water.rs`).
+const WATER_DATE: &str = "2026-12-22";
+
+/// The water load sections and their appendix figures.
+fn water_pages(section: &str) -> Option<(&'static str, &'static str)> {
+    Some(match section {
+        "23.521" | "23.523" => (CFR23, "PDF p. 58 (printed 234)"),
+        "23.525" => (CFR23, "PDF pp. 58-59 (printed 234-235)"),
+        "23.527" => (
+            CFR23,
+            "PDF p. 59 (printed 235) and Appendix I figure 2, PDF p. 191 (printed 367)",
+        ),
+        "23.529" => (CFR23, "PDF pp. 59-60 (printed 235-236)"),
+        "23.531" => (CFR23, "PDF p. 60 (printed 236)"),
+        "23.533" => (
+            CFR23,
+            "PDF pp. 60-61 (printed 236-237) and Appendix I, PDF pp. 190-191 (printed 366-367)",
+        ),
+        "23.535" => (CFR23, "PDF pp. 61-62 (printed 237-238)"),
+        "23.537" => (CFR23, "PDF p. 62 (printed 238)"),
+        "25.521" | "25.523" => (CFR25, "PDF pp. 61-62 (printed 444-445)"),
+        "25.525" => (CFR25, "PDF p. 62 (printed 445)"),
+        "25.527" => (
+            CFR25,
+            "PDF p. 62 (printed 445) and Appendix B figure 2, PDF p. 188 (printed 571)",
+        ),
+        "25.529" => (CFR25, "PDF pp. 62-63 (printed 445-446)"),
+        "25.531" => (CFR25, "PDF p. 63 (printed 446)"),
+        "25.533" => (
+            CFR25,
+            "PDF pp. 63-64 (printed 446-447) and Appendix B, PDF pp. 187-189 (printed 570-572)",
+        ),
+        "25.535" => (CFR25, "PDF pp. 64-65 (printed 447-448)"),
+        "25.537" => (CFR25, "PDF p. 65 (printed 448)"),
+        _ => return None,
+    })
+}
 
 /// Section number such as `23.337` from a clause string like `23.337(a)`, `14 CFR 25.333(b), 25.335(c)`.
 fn first_section(clause: &str) -> Option<&str> {
@@ -57,14 +99,30 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     if clause.contains("A23.11") {
         return Some(Verification {
             document: CFR23,
-            pages: "PDF pp. 166-174 (printed 342-350)",
-            checked: DATE,
+            pages: "PDF pp. 164-174 (printed 340-350), Table 2 on printed p. 344",
+            checked: DATE_CONTROLS,
         });
     }
-    let (document, pages) = match first_section(clause)? {
-        "23.333" | "23.335" | "23.337" | "23.341" | "23.345" => {
-            (CFR23, "PDF pp. 44-45 (printed 220-221)")
-        }
+    if let Some((document, pages)) = first_section(clause).and_then(water_pages) {
+        return Some(Verification {
+            document,
+            pages,
+            checked: WATER_DATE,
+        });
+    }
+    let section = first_section(clause)?;
+    let checked = match section {
+        "23.333" | "23.415" | "23.425" | "23.443" | "23.471" | "23.473" | "23.477" | "23.479"
+        | "23.481" | "23.483" | "23.485" | "23.493" | "23.497" | "23.499" | "23.505" | "23.507"
+        | "23.509" | "23.511" | "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485"
+        | "25.489" | "25.493" | "25.495" | "25.497" | "25.499" => DATE_GROUND,
+        // Engine mount sections read again from the page images on 2026-12-22.
+        "23.361" | "23.371" | "25.361" | "25.362" => "2026-12-22",
+        _ => DATE,
+    };
+    let (document, pages) = match section {
+        "23.333" => (CFR23, "PDF p. 42 (printed 218)"),
+        "23.335" | "23.337" | "23.341" | "23.345" => (CFR23, "PDF pp. 44-45 (printed 220-221)"),
         "23.347" | "23.349" => (CFR23, "PDF p. 45 (printed 221)"),
         "23.361" | "23.363" | "23.365" => (CFR23, "PDF p. 46 (printed 222)"),
         "23.371" => (CFR23, "PDF p. 47 (printed 223)"),
@@ -72,18 +130,30 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.391" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.393" | "23.395" | "23.397" => (CFR23, "PDF p. 48 (printed 224)"),
         "23.399" | "23.405" | "23.407" | "23.409" | "23.415" => (CFR23, "PDF p. 49 (printed 225)"),
+        "23.455" | "23.459" => (CFR23, "PDF pp. 53-54 (printed 229-230)"),
+        "25.459" => (CFR25, "PDF p. 55 (printed 438)"),
         "25.391" => (CFR25, "PDF pp. 51-52 (printed 434-435)"),
         "25.393" | "25.395" | "25.397" | "25.399" | "25.405" => (CFR25, "PDF p. 52 (printed 435)"),
         "25.407" | "25.409" | "25.415" => (CFR25, "PDF pp. 53-54 (printed 436-437)"),
         "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
         "23.441" | "23.443" => (CFR23, "PDF pp. 51-53 (printed 227-229)"),
-        "23.471" | "23.473" | "23.477" => (CFR23, "PDF p. 54 (printed 230)"),
-        "23.479" | "23.481" | "23.483" | "23.485" => (CFR23, "PDF p. 55 (printed 231)"),
-        "23.493" | "23.497" | "23.499" => (CFR23, "PDF p. 56 (printed 232)"),
-        "25.473" | "25.479" | "25.481" | "25.483" | "25.485" => {
-            (CFR25, "PDF pp. 55-57 (printed 438-440)")
-        }
-        "25.487" | "25.489" | "25.491" | "25.493" | "25.495" | "25.497" | "25.499" => {
+        "23.471" | "23.473" | "23.477" => (CFR23, "PDF pp. 54-55 (printed 230-231)"),
+        "23.479" | "23.481" | "23.483" | "23.485" => (
+            CFR23,
+            "PDF pp. 55-56 (printed 231-232), Appendix C (PDF pp. 174-175, printed 350-351)",
+        ),
+        "23.493" | "23.497" => (CFR23, "PDF p. 56 (printed 232)"),
+        "23.499" | "23.505" | "23.507" => (CFR23, "PDF pp. 56-57 (printed 232-233)"),
+        "23.509" | "23.511" => (CFR23, "PDF pp. 57-58 (printed 233-234)"),
+        "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485" => (
+            CFR25,
+            "PDF pp. 55-57 (printed 438-440), Appendix A Figures 2-5 (printed 566-567)",
+        ),
+        "25.493" | "25.495" => (
+            CFR25,
+            "PDF pp. 57-58 (printed 440-441), Appendix A Figures 6-7 (printed 568)",
+        ),
+        "25.487" | "25.489" | "25.491" | "25.497" | "25.499" => {
             (CFR25, "PDF pp. 57-58 (printed 440-441)")
         }
         "25.503" | "25.507" | "25.509" | "25.511" => (CFR25, "PDF pp. 59-61 (printed 442-444)"),
@@ -100,15 +170,19 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.331" | "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
     };
-    // Sections read again from the page images on 2026-12-22.
-    let checked = match first_section(clause) {
-        Some("23.361" | "23.371" | "25.361" | "25.362") => "2026-12-22",
-        _ => DATE,
-    };
+    let controls = [
+        "23.391", "23.393", "23.395", "23.397", "23.399", "23.405", "23.407", "23.409", "23.415",
+        "23.455", "23.459", "25.391", "25.393", "25.395", "25.397", "25.399", "25.405", "25.407",
+        "25.409", "25.415", "25.459",
+    ];
     Some(Verification {
         document,
         pages,
-        checked,
+        checked: if controls.contains(&section) {
+            DATE_CONTROLS
+        } else {
+            checked
+        },
     })
 }
 
@@ -132,9 +206,10 @@ mod tests {
     fn lookup_reports_document_pages_and_date() {
         let v = lookup("23.425(d)").unwrap();
         assert!(
-            v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-13"
+            v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-22"
         );
         assert!(describe("25.337(b)").unwrap().contains("Part 25"));
+        assert!(lookup("23.509").unwrap().pages.contains("233-234"));
         assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));
         assert!(lookup("25.519(b)(1)").unwrap().pages.contains("444"));
         assert!(lookup("25.361(a)(2)(ii)").unwrap().pages.contains("432"));
@@ -156,7 +231,8 @@ mod tests {
         assert!(lookup("A23.11(c)(1), Figure A5")
             .unwrap()
             .pages
-            .contains("342-350"));
+            .contains("340-350"));
+        assert_eq!(lookup("23.455(a)(2)").unwrap().checked, "2026-12-22");
         assert!(lookup("O. Schrenk, NACA TM 948").is_none());
         assert!(lookup("plugin com.x.y 1.0.0 clause 4.1: tailoring of 23.337(a)").is_none());
     }
