@@ -1,0 +1,42 @@
+# SYNTHETIC example for `alder mil-sonic`. No number here describes a real airplane, panel or material.
+flight_hours = 6000
+catapult_launches = 1000
+# jbd_exposures = 1000        # default: one per catapult launch
+
+[panel]
+name = "aft fuselage skin bay (SYNTHETIC)"
+natural_frequency_hz = 250
+damping_ratio = 0.02          # or q = 25, or g = 0.04
+stress_per_pressure = 900     # static stress per unit uniform pressure, Pa per Pa
+kt = 1.0
+
+# N = c / S^b, S in MPa. stress = "peak": constant-amplitude data (stress amplitude);
+# stress = "rms": random-amplitude data (preferred, 4.2.2.4.1b).
+[sn]
+c = 5.0e12
+b = 4.0
+stress = "peak"
+
+# Levels are pressure spectrum levels (1 Hz band) at the natural frequency, dB re 2e-5 Pa.
+[[condition]]
+name = "catapult"
+spectrum_level_db = 130
+data_samples = 3
+
+[[condition]]
+name = "jbd"
+spectrum_level_db = 128
+data_samples = 2              # fewer than 3 samples: 3.5 dB is added (4.2.2.6d)
+
+[[condition]]
+name = "ground-run"
+spectrum_level_db = 124
+
+[[condition]]
+name = "hush-house"
+spectrum_level_db = 124
+
+[[condition]]
+name = "high-speed low-level flight"
+hours = 600
+spectrum_level_db = 112

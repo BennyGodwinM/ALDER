@@ -4,6 +4,8 @@
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use alder_core::manifest::RunManifest;
 
+mod mil8870;
+
 const USAGE: &str = "Usage:
   alder --version
   alder new <contract.toml>   write a commented starter file
@@ -34,6 +36,10 @@ const USAGE: &str = "Usage:
   alder mil-spectrum --landings <n> [--kind flared|non-flared] [--vv-fps <v> --sigma-fps <s> | --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>] [--taxi-runs <n>] [--catapults <n>] [--arrestments <n>] [--touch-and-go <n>] [--gag-cycles <n>] [--transport] [--life-hours <h> --exceedance <csv> [--flight-hours <h>] [--seed <n>] [--sequence-csv <out>]] [--vh-fraction <f>] [--json <out>]   (MIL-A-8866C(AS) fatigue usage spectrum: Table I and II ground cycles, 3.7 per-event counts, exceedance table to flight-by-flight spectrum)
   alder mil-flutter <envelope.csv> [--aeroacoustic-pa <Pa> --vibro-hours <h>]   (MIL-A-8870C(AS) required flutter boundary from your VL/ML envelope: 15 % at constant Mach and at constant altitude, damping g >= 0.03; checks flutter results you add; exit 1 if any fails)
   alder mil-balance --mass-kg <kg> [--mode-hz <Hz>]   (MIL-A-8870C(AS) 3.2.1.1.1.2/3 balance-weight design loads and minimum attachment frequency)
+  alder mil-exposure --flight-hours <h> --catapults <n> [--jbd <n>] [--condition <name>=<h>]...   (MIL-A-8870C(AS) 3.1.2.1 vibroacoustic exposure times, scatter factor 2)
+  alder mil-sonic <panel.toml>   (sonic fatigue ESTIMATE of one panel mode with the 3.1.2.1 exposure and 3.1.2.2 factors; exit 1 if it fails or is incomplete)
+  alder mil-divergence <wing.toml>   (strip-theory torsional divergence ESTIMATE, unswept or aft-swept, against 1.15 VL; exit 1 if it fails)
+  alder mil-stores <stores.toml> [--results <results.csv>] [--max <n>]   (MIL-A-8870C(AS) 3.2.1.2 store carriage configurations; checks your flutter speed and damping per configuration; exit 1 if any fails)
   alder jssg <program.toml> [--json <out.json>]   (JSSG-2006 record of the program blanks you filled, load factors and 3.2.10.3 landing attitude combinations; ALDER holds no JSSG values)
   alder mil-ground <contract.toml|.json> [--landing-kg <kg>]   (MIL-A-8863C(AS) 3.12 ground maneuvering and 3.13 towing, jacking, hoisting loads, Navy version)
   alder mil-landing --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <knots>   (MIL-A-8863C(AS) Table I design sinking speed, Navy version)
@@ -3570,6 +3576,10 @@ fn main() {
         Some("mil-spectrum") => std::process::exit(mil_spectrum_cmd(&args[1..])),
         Some("mil-flutter") => std::process::exit(mil_flutter_cmd(&args[1..])),
         Some("mil-balance") => std::process::exit(mil_balance_cmd(&args[1..])),
+        Some("mil-exposure") => std::process::exit(mil8870::exposure_cmd(&args[1..])),
+        Some("mil-sonic") => std::process::exit(mil8870::sonic_cmd(&args[1..])),
+        Some("mil-divergence") => std::process::exit(mil8870::divergence_cmd(&args[1..])),
+        Some("mil-stores") => std::process::exit(mil8870::stores_cmd(&args[1..])),
         Some("jssg") => std::process::exit(jssg_cmd(&args[1..])),
         Some("mil-ground") => std::process::exit(mil_ground_cmd(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
