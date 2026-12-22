@@ -120,7 +120,9 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         | "25.489" | "25.493" | "25.495" | "25.497" | "25.499" => DATE_GROUND,
         // Engine mount, cabin, landing and residual strength sections read again from the page images on 2026-12-22.
         "23.361" | "23.365" | "23.369" | "23.371" | "23.561" | "23.562" | "23.571" | "23.572"
-        | "23.573" | "25.302" | "25.361" | "25.362" | "25.365" | "25.561" | "25.571" => "2026-12-22",
+        | "23.573" | "25.302" | "25.361" | "25.362" | "25.365" | "25.561" | "25.571" => {
+            "2026-12-22"
+        }
         _ => DATE,
     };
     let (document, pages) = match section {
