@@ -186,7 +186,7 @@ pub struct Condition {
 #[serde(deny_unknown_fields)]
 pub struct SonicInput {
     pub flight_hours: f64,
-    #[serde(default)]
+    /// Required: 0 for an airplane that is never catapulted.
     pub catapult_launches: u32,
     #[serde(default)]
     pub jbd_exposures: Option<u32>,
@@ -469,6 +469,8 @@ psd_pa2_hz = 0
         close(r.damage_with_scatter, 2.0 * 2.0 * d, 1e-9);
         assert!(r.missing.is_empty());
         assert_eq!(r.pass(), Some(true));
+        // The launch count is never assumed to be zero.
+        assert!(parse_sonic(&PANEL.replace("catapult_launches = 0", "")).is_err());
     }
 
     #[test]

@@ -12,7 +12,7 @@
 //! not by which position is empty.
 
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::Deserialize;
 
@@ -635,11 +635,11 @@ pub fn check(
     results: &BTreeMap<String, FlutterResult>,
     limit_speed_eas_mps: f64,
 ) -> Result<Vec<Status>, String> {
-    let known: HashMap<&str, ()> = configurations.iter().map(|c| (c.id.as_str(), ())).collect();
+    let known: HashSet<&str> = configurations.iter().map(|c| c.id.as_str()).collect();
     let unknown: Vec<&str> = results
         .keys()
         .map(String::as_str)
-        .filter(|k| !known.contains_key(k))
+        .filter(|k| !known.contains(k))
         .collect();
     if !unknown.is_empty() {
         return Err(format!(
