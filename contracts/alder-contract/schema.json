@@ -856,6 +856,14 @@
     "GearLeg": {
       "additionalProperties": false,
       "properties": {
+        "axle_height_m": {
+          "description": "Height of the wheel axle above the ground contact point `position_m` in the static attitude (m).\n14 CFR 25.479(d)(3) and 25.481(a)(3) take the vertical and drag loads of the landing cases as\nacting at the axle; without it they act at the ground contact point and the result says so.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
         },
@@ -2682,5 +2690,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.24"
+  "x-schema-version": "0.25"
 }

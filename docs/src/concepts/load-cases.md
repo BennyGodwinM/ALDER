@@ -18,6 +18,7 @@ marked as governing; these are the critical cases that the wing-root loads are c
 | Envelope shape: A, D, G, F, E | 23.333(b) |
 | Gust 50 ft/s at VC, 25 ft/s at VD, 66 ft/s at VB (commuter); reduced above 20,000 ft | 23.333(c) |
 | Gust load factor `n = 1 + Kg Ude V a / (498 W/S)`, `Kg = 0.88 mu/(5.3 + mu)` | 23.341(c) |
+| Gusts at the critical altitude: sea level, every 1,000 ft (with the 20,000 ft break), the design and the maximum operating altitude | 23.321(b)(1), 23.333(c)(1) |
 | Minimum VC, VD, VA, VB checks | 23.335 |
 
 The equations were checked against the printed pages of 14 CFR Part 23 as in force through
@@ -324,9 +325,9 @@ and carry a warning; they are not a 25.341 result.
 | --- | --- |
 | Balancing load at each governing V-n point (moment balance about the CG) | 23.421 |
 | Checked manoeuvre at VA, VC, VD: nose-up n = 1.0, angular acceleration `+39 nm/V (nm - 1.5)`; nose-down n = nm, `-39 nm/V (nm - 1.5)` (V in knots); total = balancing load plus `Iyy x acceleration / arm` | 23.423(b) |
-| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s) | 23.425(a), (d) |
+| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d) |
 | Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
-| Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio | 23.443(a), (c) |
+| Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude | 23.443(a), (c) |
 
 Tail lift-curve slopes (Helmbold), the wing downwash factor and the pitch and yaw inertias (from the
 mass items, point masses unless an item gives its own inertia) are estimates and are flagged. The abrupt
@@ -337,6 +338,14 @@ control-surface data the contract does not carry yet and are reported as not mod
 
 `alder ground <contract> [--n-inertia n]` needs a `[gear]` section (kind and one `[[gear.legs]]` entry per
 leg: name, position, stroke; see `examples/light_twin_gear_far23.toml`) and gives limit loads per leg.
+
+Every loading condition of the mass items is run (23.321(b)(2), 23.473(a)). For each case the full-load
+set is listed, and the set of another condition is added, with `, condition <name>` in its label, when it
+raises a leg load above the sets already listed. A condition whose CG is outside the wheelbase is skipped
+with a warning. The cases need a nose or tail wheel arrangement (23.477): `gear.kind = "retractable"` is
+read from the leg positions (and says so); bicycle, skid and no gear are refused as not computed.
+The result also gives, for each case, the load application points and the moment of the leg loads about
+the CG.
 
 | Item | Clause |
 | --- | --- |
@@ -351,7 +360,7 @@ leg: name, position, stroke; see `examples/light_twin_gear_far23.toml`) and give
 The limit inertia load factor comes from a drop test (23.723). Without one, ALDER uses an energy
 estimate (assumed efficiency 0.7 and the main leg stroke), flags it, and `--n-inertia` replaces it. Tail wheel
 loads (23.497), steering, Appendix D spin-up and spring-back, tip-tank dynamics and unbalanced moments
-are not modelled; the design landing weight is taken as the full-load mass.
+are not modelled; the design landing weight is taken as the condition mass.
 
 ## Engine mount loads (14 CFR Part 23)
 
@@ -592,10 +601,30 @@ for that). The yaw manoeuvre of 25.351 needs `[rudder]`, described below.
 `alder ground` with `cert_basis = "far25"` applies 25.473-25.499 from the printed pages: the vertical ground reaction is
 `n - 1` times the weight (lift = W, 25.473(b)) with `n` from a flagged energy estimate or `--n-inertia` (the 25.723 drop test);
 level and tail-down landings carry an aft drag of 25 % of the vertical, the drift landing 75 % vertical with 40 % drag and 25 %
-side, braked roll 1.2 W with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
-f = 2.0 and mu = 0.8. The full-load mass stands in for the design landing weight (conservative). Rebound (25.487(b), printed p. 440) is 20 g on each
+side, braked roll 1.2 W (design landing weight) and 1.0 W (ramp weight) with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
+f = 2.0 and mu = 0.8. 
+**Weights and conditions (25.471(b), 25.473(a)).** Every loading condition of the mass items is run; the full-load set of each
+case is listed and another condition's set is added (`, condition <name>`) when it raises a leg load. The design landing weight is
+`aircraft.max_landing_mass_kg` (or the condition mass when lighter): 10 ft/s landings and the 1.2 braked roll use it. The condition
+mass is the take-off and ramp weight: the 6 ft/s landing cases of 25.473(a)(3) (`, 6 fps at take-off weight`, with an energy-estimate
+load factor never above the 10 ft/s one) and the ground handling cases use it. Without the landing mass the condition mass serves
+as both and the 6 ft/s case is covered by the 10 ft/s case.
+
+**Where the loads act (25.479(d)(3), 25.481(a)(3)).** Give `gear.legs[].axle_height_m` (contract 0.25), the axle height above the
+ground contact point, and the landing loads act at the axle; without it they act at the contact point, with a warning. Braking, side
+load and ground handling loads act at the ground. The result gives the moment of each case about the CG.
+
+**Arrangement and equilibrium (25.477, 25.481(b), 25.493, 25.495).** Cases are computed for nose and tail wheel arrangements only
+(`retractable` is read from the leg positions; bicycle, skid and no gear are refused). A tail-wheel airplane also gets the tail-down
+case with the tail wheel reaction up and aft at 45 degrees, taken as the same vertical component plus an equal aft component
+(ALDER's reading; the text gives no magnitude). The all-wheel braked roll is in pitch equilibrium with the braking drag at the
+ground (Appendix A Figure 6, unbraked nose wheel): `V_main = n W A / (A + B + 0.8 E)`, with `A`, `B` the horizontal distances of
+the CG from the nose wheel and main axles line and `E` its height. Turning (Figure 7) moves `0.5 W E / track` from the inner to the
+outer main wheel, and both turn directions are listed.
+
+Rebound (25.487(b), printed p. 440) is 20 g on each
 leg's unsprung weight (`gear.legs[].unsprung_mass_kg`, schema 0.4); it is skipped with a warning when none is given. Reversed braking (25.507(a): 0.55 of the static vertical, forward, on braked wheels) and
-towing (25.509: F_TOW from the ramp weight, main gear loads 1-4 and auxiliary gear loads 5-9 and 12; the full-load mass stands in for the ramp weight) are
+towing (25.509: F_TOW from the ramp weight, main gear loads 1-4 and auxiliary gear loads 5-9 and 12; the condition mass is the ramp weight) are
 included (printed pp. 442-443). Pivoting (25.503, Appendix A Figure 8, printed p. 569) is included as ALDER's reading of the figure, which shows static reactions and the inertia torque but no force table: every sliding wheel carries 0.8 of its static vertical perpendicular to the line to the pivot, and the pivot unit balances the horizontal sum. Where a leg has `wheels` of two or more, the deflated-tire cases of 25.511(d) (landing: 60 % of the unit load for one deflated tire, 50 % for two on units of four or more wheels, 100 % vertical in the side-load condition) and 25.511(f) (towing 60 % and 50 %) are added (printed pp. 443-444). Braked roll with deflated tires (25.511(e)(2)-(3), printed p. 444) is added for the same units: the vertical factor is 60 % or 50 % of 1.2 but not below 1 g (so 1.0), and the drag on each inflated tire is not less than in the symmetrical distribution (ALDER's reading: unit drag times inflated wheels over wheels). Jacking by the landing gear (25.519(b)(1), printed p. 444, not 25.489) gives each leg, acting singly, 1.33 times its static reaction alone and with a horizontal load of 0.33 times the static reaction aft, forward and lateral; intermediate directions, jacking by other structure (25.519(b)(2)) and tie-down (25.519(c)) are not computed.
 
 Read from the printed pages but with no value to compute: 25.489 (design ramp weight, no wing lift, static struts and tires, which the cases above already use), 25.491 (loads not less than those over the roughest ground expected) and spin-up and springback, which are named only in 25.473(c)(2) as elements of the analysis method. Wheel-to-wheel distribution (25.511(b)) needs tire stiffness and tolerances that the contract does not carry; `ground25::unequal_wheel_loads` gives the (b)(2) split for a two-wheel rigid axle as a library function (a linear-spring reading, not printed text). The 25.511(e)(1) taxiing factors are not modelled.

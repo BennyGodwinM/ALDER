@@ -915,6 +915,11 @@ pub struct GearLeg {
     /// conditions of 25.511(d) and (f); two deflated tires need four or more wheels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wheels: Option<u32>,
+    /// Height of the wheel axle above the ground contact point `position_m` in the static attitude (m).
+    /// 14 CFR 25.479(d)(3) and 25.481(a)(3) take the vertical and drag loads of the landing cases as
+    /// acting at the axle; without it they act at the ground contact point and the result says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axle_height_m: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
