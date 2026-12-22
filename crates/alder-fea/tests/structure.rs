@@ -474,3 +474,91 @@ fn csv_has_one_row_per_node_per_set_and_defects_are_caught() {
     assert_eq!(Format::parse("csv"), Some(Format::Csv));
     assert_eq!(Format::Csv.file_name(), "alder_fea_loads.csv");
 }
+
+/// Two cases loading different nodes: each ANSYS load step must state both nodes, so nothing carries over.
+#[test]
+fn ansys_load_steps_do_not_depend_on_the_step_before() {
+    let mut m = hand();
+    m.nodes.push(Node {
+        id: 1003,
+        x: 0.2,
+        y: 5.0,
+        z: 0.2,
+        eta: 1.0,
+    });
+    let mut s = m.sets[0].clone();
+    s.id = 8;
+    s.loads = vec![NodalLoad {
+        node: 2,
+        fz_n: 10.0,
+        mx_nm: 0.0,
+        my_nm: 0.0,
+    }];
+    (s.root_shear_n, s.root_mx_nm, s.root_my_nm) = s.sum_about_root(&m.nodes);
+    m.sets.push(s);
+    let t = render(&m, Format::AnsysApdl, false);
+    assert!(t.contains("F,1003,FZ,0.000000000e0\nLSWRITE,1\n"), "{t}");
+    assert!(t.contains("F,1002,FZ,0.000000000e0\n"), "{t}");
+    let c = |s: &str| check(&m, Format::AnsysApdl, false, s);
+    assert!(c(&t).is_empty(), "{:?}", c(&t));
+    assert!(has(
+        &c(&mutate(&t, "F,1003,FZ,0.000000000e0\n", "")),
+        "does not state every node"
+    ));
+    assert!(has(
+        &c(&mutate(
+            &t,
+            "F,1003,FZ,0.000000000e0\n",
+            "F,1003,FZ,0.000000000e0\nF,1003,FZ,0.000000000e0\n"
+        )),
+        "repeats node 1003"
+    ));
+}
+
+#[test]
+fn check_models_print_the_root_reactions() {
+    let m = hand();
+    let ans = render(&m, Format::AnsysApdl, true);
+    let c = |s: &str| check(&m, Format::AnsysApdl, true, s);
+    assert!(has(
+        &c(&mutate(&ans, "*GET,ALDERMY,NODE,1001,RF,MY\n", "")),
+        "root FZ, MX and MY"
+    ));
+    assert!(has(
+        &c(&mutate(&ans, "NODE,1001,RF,FZ", "NODE,1002,RF,FZ")),
+        "RF of the root node"
+    ));
+    assert!(has(
+        &c(&mutate(&ans, "(F8.0,", "(F9.0,")),
+        "format line next"
+    ));
+    assert!(has(
+        &c(&mutate(&ans, "*DO,ALDERI,1,1", "*DO,ALDERI,1,2")),
+        "every load step"
+    ));
+    let abq = render(&m, Format::AbaqusInp, true);
+    assert!(abq.contains("*Node Print, nset=ALDERROOT\nRF, RM\n"));
+    assert!(has(
+        &check(
+            &m,
+            Format::AbaqusInp,
+            true,
+            &mutate(&abq, "RF, RM", "RF, RT")
+        ),
+        "*NODE PRINT requests"
+    ));
+}
+
+/// Case labels come from the user's contract; Abaqus names stop at 80 characters.
+#[test]
+fn abaqus_step_names_are_cut_to_80_characters() {
+    let mut m = hand();
+    m.sets[0].label = "a very long mass case name ".repeat(6);
+    let t = render(&m, Format::AbaqusInp, false);
+    let name = t
+        .lines()
+        .find_map(|l| l.strip_prefix("*Step, name="))
+        .unwrap();
+    assert_eq!(name.len(), 80);
+    assert!(check(&m, Format::AbaqusInp, false, &t).is_empty());
+}

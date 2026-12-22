@@ -48,8 +48,8 @@ transfer the loads to your nodes with your solver's load-mapping tools.
 | OptiStruct (`optistruct`) | `alder_fea_optistruct.fem` | The same large-field `GRID*`, `FORCE*`, `MOMENT*` cards as the Nastran file (OptiStruct reads Nastran bulk data). With `--check-model` the output request is OptiStruct's `SPCFORCES`. Not run in OptiStruct (see below). |
 | CSV (`csv`) | `alder_fea_loads.csv` | A table: `set_id,case,condition,clause,level,node_id,x_m,y_m,z_m,fz_n,mx_nm,my_nm`, one row per node per load set (the root with zero loads), RFC 4180 quoting, numbers to 10 digits. Ignores `--check-model`. For spreadsheets and scripts. |
 | CalculiX (`calculix`) | `alder_fea_calculix.inp` | One `*STEP` per case with `*CLOAD, OP=NEW`; dof 3 = Fz, 4 = Mx, 5 = My. Include it after your model. |
-| Abaqus (`abaqus`) | `alder_fea_abaqus.inp` | Same layout in Abaqus keyword syntax (`*Step`, `*Static`, `*Cload`). |
-| ANSYS (`ansys`) | `alder_fea_ansys.mac` | APDL: `F,node,FZ|MX|MY,value`, one load step per case (`LSWRITE`). |
+| Abaqus (`abaqus`) | `alder_fea_abaqus.inp` | Same layout in Abaqus keyword syntax (`*Step`, `*Static`, `*Cload`). Step names are cut to Abaqus' 80 characters. With `--check-model` the root reactions also go to the `.dat` file (`*Node Print`). |
+| ANSYS (`ansys`) | `alder_fea_ansys.mac` | APDL: `F,node,FZ|MX|MY,value`, one load step per case (`LSWRITE`). Every step states every loaded node and component (zero where a case has none), so nothing carries over between steps. Each step starts with `FDELE,ALL,ALL`, which also deletes nodal forces you applied yourself. With `--check-model` the root reactions are written to `alder_reactions.csv`. |
 
 `--check-model` adds case control, a beam stick, a material and a root constraint so the file
 runs on its own. Its solved root reactions must equal the root resultant printed in each load
@@ -62,28 +62,30 @@ next to the report and lists them, with SHA-256, in section 12. Each file is a r
 
 ## Verification status
 
-Three levels, from strongest to weakest. `cargo test` runs no third-party solver; the solver checks below are scripts in `scripts/`, run by the optional `FEA solvers` workflow (not a required check) or by hand.
+**ANSYS and Abaqus themselves have never read these files.** No licence was available. What has been done instead is listed below, strongest first. `cargo test` runs no third-party software; the checks in section 1 and 2 are scripts in `scripts/`, run by the optional `FEA solvers` workflow (not a required check) or by hand.
 
 ### 1. Solver runs (open-source solvers)
 
 | Solver | Deck | What was run and compared | Result |
 | --- | --- | --- | --- |
 | **MYSTRAN 18.0.0** (Nastran-compatible) | Nastran `--check-model`, wing, htail, fuselage, light twin (23) and transport (25) | `scripts/verify_mystran.py`: SOL 101 solves every load set; the SPC reaction at the root (shear, Mx, My) is compared with `alder loads --json` (wing, independent) or with the resultant stated in the deck (htail, fuselage) | 25 wing cases, 65 htail cases and 25 fuselage cases agree to within 0.001 % |
-| **CalculiX 2.21** | CalculiX `--check-model` | `scripts/verify_calculix.py`: tip deflection of every case against the closed-form cantilever for the same nodal loads | within 1 % |
-| **CalculiX 2.21, nonlinear** | same, with `*STEP, NLGEOM` | `scripts/verify_calculix.py --nlgeom`: same comparison with large displacements | converges for all 25 cases; tip deflection is 0.05 % to 2.8 % lower than linear (geometric stiffening), as expected for tip deflections of 10 to 15 % of the span |
-| **CalculiX 2.21** | Abaqus `--check-model` | `scripts/verify_calculix.py` on the Abaqus file (keywords upper-cased, the Abaqus output request swapped for a tip displacement print): tip deflection of every case against the closed form. CalculiX's reader accepts these Abaqus keywords, so this checks the loads, signs and keywords of the file; it does not show that Abaqus accepts it | 25 wing cases, tip deflection within 1 % of the closed form (workflow run on the PR that added this row) |
+| **CalculiX 2.21** | CalculiX `--check-model`, wing | `scripts/verify_calculix.py`: root Fz reaction and tip deflection of every case against the deck and the closed-form cantilever | reaction within 0.1 %, deflection within 1 % |
+| **CalculiX 2.21, nonlinear** | same, with `*STEP, NLGEOM` | `scripts/verify_calculix.py --nlgeom` | converges for all 25 cases; tip deflection is 0.05 % to 2.8 % lower than linear (geometric stiffening), as expected for tip deflections of 10 to 15 % of the span |
+| **CalculiX 2.21** | Abaqus `--check-model`, wing, htail, fuselage | `scripts/verify_calculix.py` on the Abaqus file (keywords upper-cased, step names dropped, the Abaqus output requests swapped for CalculiX prints): root Fz reaction of every step, plus tip deflection for the wing. It fails if CalculiX reports a card it did not understand | 25 wing, 65 htail and 25 fuselage steps pass. This checks that a second solver reads the Abaqus keywords; it does not show that Abaqus accepts them |
 | **Code_Aster 18.1.8** (conda-forge) | CalculiX `--check-model` (nodes and loads re-read into an Aster beam model) | `scripts/verify_aster.py`: linear `POU_D_T` beam, tip deflection against the closed form | within 1 % of the closed form and equal to CalculiX to 4 digits |
 
 The MYSTRAN run found one defect, now fixed: the horizontal-tail model dropped the share of the semi-span load that fell
 on the fixed root node, so the reaction was 6 % below the stated load. The root node now carries its share.
 
-**Not verified:** Altair OptiStruct has not been run either: its file shares every card with the Nastran file that MYSTRAN solved, and differs only in the comment header and the `SPCFORCES` request. ANSYS (APDL) has no open-source solver and has never been run. Abaqus has not been run in Abaqus, only
-read by CalculiX. Nastran has been run in MYSTRAN, not in MSC or NX. Code_Aster geometric nonlinearity (`POU_D_T_GD`) did
-not run: the tangent matrix was singular on this model, cause not found. Torsion (My) is compared only in the MYSTRAN
-reactions; the CalculiX and Code_Aster tip deflection does not see it. These runs check loads and signs on a stick of
-arbitrary properties, not a structural model of your aircraft.
+CalculiX leaves a load applied on the restrained node out of its reaction (the htail and fuselage check decks have one), and prints no moment reactions for beams.
 
-### 2. Structural checks (`alder_fea::check`, run by `cargo test`, no solver)
+### 2. The ANSYS deck read by Ansys's own library
+
+`scripts/verify_ansys.py` reads the APDL file with [PyMAPDL](https://github.com/ansys/pymapdl) 0.74.1, the MIT-licensed Python library Ansys publishes, which needs no ANSYS installation. Its converter parses every command, and each one is bound to the signature of the matching method, generated from the Ansys command reference. Unknown commands, extra arguments and lines that go missing fail. The loads are then replayed with MAPDL's documented defaults (a repeated `F` replaces, `FDELE` deletes) and compared with the CSV export and, for the wing, with `alder loads`. The wing run also plants six faults in the deck and requires each to be reported. Decks checked: wing, htail and fuselage with `--check-model`, and wing and htail without.
+
+PyMAPDL is not the MAPDL solver. It does not show that MAPDL runs the file, that the element settings are accepted, or that the `/POST1` reaction output works.
+
+### 3. Structural checks (`alder_fea::check`, run by `cargo test`, no solver)
 
 Each exported file, with and without `--check-model`, for the wing, horizontal tail and fuselage models, is
 read back by a checker in `crates/alder-fea/src/check.rs` and must give no problem. Negative tests change one
@@ -93,9 +95,9 @@ checker to name it.
 | Format | Checked |
 | --- | --- |
 | Nastran bulk data | Every non-comment line at most 80 columns, ASCII, no tabs. Large-field cards (`GRID*`, `FORCE*`, `MOMENT*`) have the `*` name, 16-character fields in columns 9-24, 25-40, 41-56, 57-72, nothing in the continuation field (73-80), and exactly one continuation line starting `*` with columns 2-8 blank. Fixed-field cards (`CBAR`, `PBAR`, `MAT1`, `SPC1`) have 8-character fields. Each field has the type the card needs (integer, real with a decimal point or exponent, component digits) and no space inside a field. Unknown cards are refused. GRID ids and element ids are unique; every `FORCE`/`MOMENT` node, `CBAR` grid, `CBAR` property (PBAR), `PBAR` material (MAT1), `SPC1` grid, `LOAD =` set and `SPC =` set exists; load-set ids equal the model's; `FORCE` acts along z and `MOMENT` about x or y with unit direction. With `--check-model`: `ID`, `SOL`, `CEND`, `BEGIN BULK` in order, one `SUBCASE` per set numbered 1..n, `ENDDATA` present. Without it, `ENDDATA` must be absent (the file is an include). Comment lines are not length-checked: Nastran ignores them. |
-| CalculiX and Abaqus `.inp` | Keywords are only those ALDER writes for that dialect (`*NODE PRINT` is CalculiX only; `*OUTPUT`, `*NODE OUTPUT` Abaqus only). Required parameters present (`TYPE`, `ELSET`, `NAME`, `NSET`, `MATERIAL`, `SECTION`, `OP=NEW`). Data lines have the right count and type for the keyword, dofs are 1-6 (loads 3-5), `*BOUNDARY` first dof not above last. `*STEP` is closed by `*END STEP`, never nested, `*CLOAD` and output requests only inside a step, model data not inside a step. Node and element ids unique; elements, `*BOUNDARY`, `*NSET` and `*CLOAD` reference nodes that exist; `*BEAM SECTION` refers to an element set and a material that are defined; a node set is defined before the output request that uses it. Abaqus step names are unique, at most 80 letters, digits or underscores, starting with a letter (this is ALDER's conservative rule, not a copy of Abaqus'). Data lines at most 132 characters (CalculiX) or 256 (Abaqus). |
+| CalculiX and Abaqus `.inp` | Keywords are only those ALDER writes for that dialect (`*OUTPUT`, `*NODE OUTPUT` Abaqus only; `*NODE PRINT` asks for `RF`, plus `RM` in Abaqus). Required parameters present (`TYPE`, `ELSET`, `NAME`, `NSET`, `MATERIAL`, `SECTION`, `OP=NEW`). Data lines have the right count and type for the keyword, dofs are 1-6 (loads 3-5), `*BOUNDARY` first dof not above last. `*STEP` is closed by `*END STEP`, never nested, `*CLOAD` and output requests only inside a step, model data not inside a step. Node and element ids unique; elements, `*BOUNDARY`, `*NSET` and `*CLOAD` reference nodes that exist; `*BEAM SECTION` refers to an element set and a material that are defined; a node set is defined before the output request that uses it. Abaqus step names are unique, at most 80 letters, digits or underscores, starting with a letter (this is ALDER's conservative rule, not a copy of Abaqus'). Data lines at most 132 characters (CalculiX) or 256 (Abaqus). |
 | CSV | The header is exact; every row has 12 fields; set and node ids are whole numbers and exist in the model; numbers are finite; node coordinates and the level equal the model's; every node appears once in every set; loads and the resultant about the root are read back and compared with the model like the other formats. |
-| ANSYS APDL | Only the commands ALDER writes (`/PREP7`, `ET`, `MP`, `SECTYPE`, `SECDATA`, `N`, `E`, `D`, `FINISH`, `/SOLU`, `ANTYPE`, `FDELE`, `F`, `LSWRITE`, `LSSOLVE`), each with the argument count and types its form needs. Ordering: `ET`, section and all three `MP` before `E`; `FINISH` before `/SOLU`; `ANTYPE` before `LSWRITE`. Nodes unique; `E` and `D` refer to defined nodes; `F` labels `FZ`/`MX`/`MY` on nodes of the model; `LSWRITE` numbers are 1..n in order; no `F` left after the last `LSWRITE`; `LSSOLVE,1,n` solves every step. Command lines at most 132 characters; the longer header comments are not checked. |
+| ANSYS APDL | Only the commands ALDER writes (`/PREP7`, `ET`, `MP`, `SECTYPE`, `SECDATA`, `N`, `E`, `D`, `FINISH`, `/SOLU`, `ANTYPE`, `FDELE`, `F`, `LSWRITE`, `LSSOLVE`, and the `/POST1` reaction output), each with the argument count and types its form needs. Every load step states the same nodes and components, and none twice. Ordering: `ET`, section and all three `MP` before `E`; `FINISH` before `/SOLU`; `ANTYPE` before `LSWRITE`. Nodes unique; `E` and `D` refer to defined nodes; `F` labels `FZ`/`MX`/`MY` on nodes of the model; `LSWRITE` numbers are 1..n in order; no `F` left after the last `LSWRITE`; `LSSOLVE,1,n` solves every step. Command lines at most 132 characters; the longer header comments are not checked. |
 
 **Round trip.** The loads are parsed back out of the text and compared with the model: per load set, the same
 nodes, the same dofs and the same values to a relative 1e-8 (the writers keep 10 significant digits). Where the file carries
@@ -103,11 +105,35 @@ node coordinates (Nastran always, `--check-model` for the others) the resultant 
 and compared with the model's. The existing tests also check that the model re-sums to the root and station resultants of `alder loads`.
 Two hand-worked tests (a two-node model with Fz = 1000 N and Mx = -500 N m) fix the exact column positions and number text.
 
-### 3. What the structural checks do not show
+### 4. What none of this shows
 
-They are ALDER's reading of the cards and keywords it writes, not a copy of any solver's input reader. A file that passes
-can still be refused by Nastran, Abaqus or ANSYS (for example for a version-specific rule, an option ALDER does not know
-about, or a name restriction not listed above), and a file that fails the check might be accepted. They do not check that
-the physics is right (signs, dof conventions of Nastran, Abaqus and ANSYS beyond what the CalculiX run covers, torsion),
-that the load maps onto your model. Solver runs are listed in section 1. Until you run them in your own solver, treat
-MSC/NX Nastran, Abaqus and ANSYS as unverified.
+The checks above are ALDER's, CalculiX's and PyMAPDL's reading of the cards and keywords, not the input readers of Abaqus, ANSYS, MSC or NX Nastran or OptiStruct. A file that passes can still be refused (a version-specific rule, an element or option default, a name restriction), and none of it checks that the loads map onto your model. For Abaqus, two pages of the vendor documentation were also compared with the deck ([input syntax rules](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-inputsyntax.htm), [nodal output variables](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEOUTRefMap/simaout-c-std-nodalvariables.htm)), not every keyword page. Moment reactions (Mx, My) from the Abaqus file have not been computed by any solver.
+
+**Not verified:** Abaqus and ANSYS have not run these files. Nastran has been run in MYSTRAN, not in MSC or NX. OptiStruct has not been run: its file shares every card with the Nastran file that MYSTRAN solved, and differs only in the comment header and the `SPCFORCES` request. Code_Aster geometric nonlinearity (`POU_D_T_GD`) did not run: the tangent matrix was singular on this model, cause not found. All runs use a stick of arbitrary properties, not a structural model of your aircraft.
+
+## Checking the files in Abaqus or ANSYS
+
+If you have a licence, this takes a few minutes and closes the gap. Make the check decks from any contract (the repository example is used here), run them, and compare.
+
+```
+alder fea examples/light_twin_far23.toml --out check --format abaqus,ansys --check-model
+cd check
+```
+
+Abaqus/Standard (11 nodes):
+
+```
+abaqus job=alder_fea_abaqus input=alder_fea_abaqus.inp interactive
+python ../scripts/check_reactions.py alder_fea_abaqus.inp alder_fea_abaqus.dat
+```
+
+ANSYS Mechanical APDL, in batch (the executable is named for the release, for example `ansys252`):
+
+```
+ansys252 -b -i alder_fea_ansys.mac -o ansys.out
+python ../scripts/check_reactions.py alder_fea_ansys.mac alder_reactions.csv
+```
+
+`check_reactions.py` needs only Python. It compares the root reaction FZ, MX and MY of every load step with the resultant stated in the deck. Read the solver log as well: any warning about an ALDER line is a finding. Please report the solver version, the warnings and the script's output, and attach the `.dat` or `.csv` file, on [issue 85](https://github.com/BennyGodwinM/ALDER/issues/85). The script's Abaqus reader follows the documented table layout and has never seen real Abaqus output. Repeat with `--part htail` and `--part fuselage` to cover the other models.
+
+Free editions exist but are not used by ALDER's CI, and their terms restrict who may run them. The [Abaqus Learning Edition](https://www.3ds.com/edu/education/students/solutions/abaqus-le) is offered for personal and educational use (Windows, up to 1,000 nodes, free 3DEXPERIENCE account). Ansys' [academic terms](https://ansys.synopsys.com/academic/terms-and-conditions) do not allow commercial activity. Read the current terms before using either for this.
