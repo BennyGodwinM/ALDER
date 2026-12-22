@@ -72,6 +72,229 @@ fn major(v: &str) -> Option<&str> {
     v.split('.').next()
 }
 
+/// Checks of the hinge, tab, control system, secondary control and special device data.
+fn validate_controls(c: &Contract, v: &mut V) {
+    let finite = |v: &mut V, path: String, x: f64| {
+        if !x.is_finite() {
+            v.err(path, "must be a finite number", "Give a number.");
+        }
+    };
+    for (i, cs) in c.control_surfaces.iter().enumerate() {
+        let p = format!("control_surfaces[{i}]");
+        if let Some(h) = &cs.hinge {
+            for (n, x) in [
+                ("ch0", Some(h.ch0)),
+                ("ch_alpha_per_rad", Some(h.ch_alpha_per_rad)),
+                ("ch_delta_per_rad", Some(h.ch_delta_per_rad)),
+                ("cn0", Some(h.cn0)),
+                ("cn_alpha_per_rad", h.cn_alpha_per_rad),
+                ("cn_delta_per_rad", h.cn_delta_per_rad),
+            ] {
+                if let Some(x) = x {
+                    finite(v, format!("{p}.hinge.{n}"), x);
+                }
+            }
+            if h.cn_alpha_per_rad.is_some() != h.cn_delta_per_rad.is_some() {
+                v.err(
+                    format!("{p}.hinge"),
+                    "cn_alpha_per_rad and cn_delta_per_rad go together",
+                    "Give both for the surface normal force, or neither.",
+                );
+            }
+            if let Some(t) = &h.trim_tab {
+                finite(
+                    v,
+                    format!("{p}.hinge.trim_tab.ch_delta_per_rad"),
+                    t.ch_delta_per_rad,
+                );
+                if let Some(x) = t.cn_delta_per_rad {
+                    finite(v, format!("{p}.hinge.trim_tab.cn_delta_per_rad"), x);
+                }
+                v.pos(
+                    &format!("{p}.hinge.trim_tab.max_deflection_deg"),
+                    t.max_deflection_deg,
+                    "degrees",
+                );
+            }
+        }
+        for (k, cd) in cs.conditions.iter().enumerate() {
+            let q = format!("{p}.conditions[{k}]");
+            v.pos(&format!("{q}.v_eas_ms"), cd.v_eas_ms, "m/s");
+            finite(v, format!("{q}.alpha_deg"), cd.alpha_deg);
+            finite(v, format!("{q}.delta_deg"), cd.delta_deg);
+        }
+        if !cs.conditions.is_empty() && cs.hinge.is_none() {
+            v.warn(
+                format!("{p}.conditions"),
+                "conditions are given without [control_surfaces.hinge] data, so no load is computed",
+                "Add the hinge-moment derivatives of this surface.",
+            );
+        }
+        let Some(t) = &cs.tab else { continue };
+        let q = format!("{p}.tab");
+        if cs.kind != ControlKind::Tab {
+            v.err(
+                q.clone(),
+                "tab data belong to a control surface of kind \"tab\"",
+                "Set kind = \"tab\" or remove the table.",
+            );
+        }
+        finite(v, format!("{q}.cn_delta_per_rad"), t.cn_delta_per_rad);
+        finite(v, format!("{q}.cn0"), t.cn0);
+        if let Some(x) = t.ch_delta_per_rad {
+            finite(v, format!("{q}.ch_delta_per_rad"), x);
+        }
+        if let Some(x) = t.v_eas_ms {
+            v.pos(&format!("{q}.v_eas_ms"), x, "m/s");
+        }
+        if let Some(x) = t.trim_offset_deg {
+            v.pos(&format!("{q}.trim_offset_deg"), x, "degrees");
+        }
+        match t.function {
+            TabFunction::Trim => match t.max_deflection_deg {
+                Some(x) => v.pos(&format!("{q}.max_deflection_deg"), x, "degrees"),
+                None => v.err(
+                    format!("{q}.max_deflection_deg"),
+                    "a trim tab needs its largest deflection",
+                    "Give max_deflection_deg.",
+                ),
+            },
+            TabFunction::Balance | TabFunction::Servo => {
+                let found = t.primary.as_ref().is_some_and(|n| {
+                    c.control_surfaces
+                        .iter()
+                        .any(|o| &o.name == n && o.kind != ControlKind::Tab)
+                });
+                if !found {
+                    v.err(
+                        format!("{q}.primary"),
+                        "a balance or servo tab needs the name of its primary control surface",
+                        "Give primary = the name of an entry in [[control_surfaces]].",
+                    );
+                }
+                match t.deflection_ratio {
+                    Some(x) => finite(v, format!("{q}.deflection_ratio"), x),
+                    None => v.err(
+                        format!("{q}.deflection_ratio"),
+                        "a balance or servo tab needs its gear ratio",
+                        "Give tab degrees per degree of primary deflection.",
+                    ),
+                }
+            }
+        }
+    }
+    for (i, s) in c.control_systems.iter().enumerate() {
+        let p = format!("control_systems[{i}]");
+        let fits = matches!(
+            (s.kind, s.pilot_control),
+            (
+                ControlKind::Aileron | ControlKind::Elevator,
+                PilotControl::Stick | PilotControl::Wheel
+            ) | (ControlKind::Rudder, PilotControl::Pedals)
+        );
+        if !fits {
+            v.err(
+                format!("{p}.pilot_control"),
+                "use stick or wheel for aileron and elevator, pedals for rudder",
+                "Set kind and pilot_control to one of those pairs.",
+            );
+        }
+        if c.control_systems[..i].iter().any(|o| o.kind == s.kind) {
+            v.err(
+                format!("{p}.kind"),
+                "only one control system per kind",
+                "Merge the two entries.",
+            );
+        }
+        if !c.control_surfaces.iter().any(|o| o.kind == s.kind) {
+            v.warn(
+                format!("{p}.kind"),
+                "no control surface of this kind",
+                "Add [[control_surfaces]] of the same kind.",
+            );
+        }
+        for (n, x, unit) in [
+            ("gearing_m", s.gearing_m, "N m per N"),
+            (
+                "autopilot_hinge_moment_nm",
+                s.autopilot_hinge_moment_nm,
+                "N m",
+            ),
+            ("power_hinge_moment_nm", s.power_hinge_moment_nm, "N m"),
+            ("horn_arm_m", s.horn_arm_m, "m"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("{p}.{n}"), x, unit);
+            }
+        }
+        for (n, x, lo, hi) in [
+            ("boost_ratio", s.boost_ratio, 1.0, f64::MAX),
+            ("hinge_moment_factor", s.hinge_moment_factor, 1.0, 1.25),
+            ("gust_dynamic_factor", s.gust_dynamic_factor, 1.2, 1.6),
+            ("stop_impact_factor", s.stop_impact_factor, 1.0, f64::MAX),
+        ] {
+            if let Some(x) = x {
+                if !(x.is_finite() && x >= lo && x <= hi) {
+                    v.err(
+                        format!("{p}.{n}"),
+                        format!("{x} is outside the permitted range"),
+                        if hi < f64::MAX {
+                            format!("Give a value from {lo} to {hi}.")
+                        } else {
+                            format!("Give a value of at least {lo}.")
+                        },
+                    );
+                }
+            }
+        }
+        let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+        if part25 && s.hinge_moment_factor.is_some_and(|x| x < 1.25) {
+            v.err(
+                format!("{p}.hinge_moment_factor"),
+                "25.395(a) requires 1.25",
+                "Remove the field.",
+            );
+        }
+        if !part25
+            && (s.reliable_hinge_data
+                || s.gust_dynamic_factor.is_some()
+                || s.stop_impact_factor.is_some())
+        {
+            v.warn(
+                p.clone(),
+                "reliable_hinge_data, gust_dynamic_factor and stop_impact_factor are Part 25 data and are not used",
+                "Remove them for a Part 23 airplane.",
+            );
+        }
+    }
+    for (i, s) in c.secondary_controls.iter().enumerate() {
+        let p = format!("secondary_controls[{i}]");
+        for (n, x, unit) in [
+            ("radius_m", s.radius_m, "m"),
+            ("force_n", s.force_n, "N"),
+            ("torque_nm", s.torque_nm, "N m"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("{p}.{n}"), x, unit);
+            }
+        }
+    }
+    for (i, d) in c.special_devices.iter().enumerate() {
+        let p = format!("special_devices[{i}]");
+        finite(v, format!("{p}.force_n"), d.force_n);
+        if let Some(x) = d.hinge_moment_nm {
+            finite(v, format!("{p}.hinge_moment_nm"), x);
+        }
+        if d.source.trim().is_empty() {
+            v.err(
+                format!("{p}.source"),
+                "test data need a source",
+                "Name the test report the loads come from (23.459, 25.459).",
+            );
+        }
+    }
+}
+
 /// Validate a contract. No issue with severity `Error` means the contract can be used.
 pub fn validate(c: &Contract) -> Vec<Issue> {
     let mut v = V(Vec::new());
@@ -442,6 +665,10 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+    if let Some(vh) = s.vh_eas_ms {
+        v.pos("speeds.vh_eas_ms", vh, "m/s");
+    }
+    validate_controls(c, &mut v);
     if s.vs1_eas_ms > 150.0 || s.vd_eas_ms > 500.0 {
         v.warn(
             "speeds",

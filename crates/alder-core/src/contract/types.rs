@@ -31,6 +31,16 @@ pub struct Contract {
     /// control-system loads of `alder controls` (14 CFR 23.391-23.415 and 25.391-25.415).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub control_surfaces: Vec<ControlSurface>,
+    /// Primary control systems (one per aileron, elevator or rudder circuit) for the pilot-effort limit,
+    /// system loads, dual controls and ground-gust locks of 14 CFR 23.395-23.399 and 25.395-25.415.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub control_systems: Vec<ControlSystem>,
+    /// Secondary controls (flap, tab, spoiler, brake levers) for 14 CFR 23.405 and 25.405.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secondary_controls: Vec<SecondaryControl>,
+    /// Loads of special devices (slots, spoilers) from test data (14 CFR 23.459, 25.459).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub special_devices: Vec<SpecialDeviceLoad>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aero: Option<Aero>,
     pub mass: Mass,
@@ -363,6 +373,10 @@ pub struct Speeds {
     /// it; when absent that gust is not drawn and the result says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vg_eas_ms: Option<f64>,
+    /// Maximum speed in level flight with maximum continuous power (VH). Only used for the relief
+    /// "VC min need not exceed 0.9 VH" of Figure A3 of Appendix A to Part 23.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vh_eas_ms: Option<f64>,
     /// Design cruise altitude (m).
     pub design_altitude_m: f64,
     /// Maximum operating altitude (m); 25.365(d) uses 1.67 instead of 1.33 above 45,000 ft. When
@@ -456,6 +470,196 @@ pub struct ControlSurface {
     /// Appendix A of Part 23 (Figure A6). Absent means the value the figure is drawn for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cn: Option<f64>,
+    /// Hinge-moment and normal-force derivatives for the flight-condition loads of 23.391 and 25.391.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinge: Option<HingeData>,
+    /// Flight conditions for which you give the surface's local angle of attack and deflection.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<SurfaceCondition>,
+    /// Tab data (kind = "tab") for the tab loads of 23.409 and 25.409.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<TabData>,
+}
+
+/// Hinge-moment and normal-force data of one piece. Coefficients are referred to the area and mean
+/// chord of the piece AFT of the hinge line: `H = (Ch0 + Ch_a a + Ch_d d) q S c`,
+/// `N = (Cn0 + Cn_a a + Cn_d d) q S`. Angles in radians. `d` and `H` are positive trailing edge down
+/// (to one side for a rudder); `a` is positive when it loads the surface in the same direction as `d`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HingeData {
+    #[serde(default)]
+    pub ch0: f64,
+    pub ch_alpha_per_rad: f64,
+    pub ch_delta_per_rad: f64,
+    #[serde(default)]
+    pub cn0: f64,
+    /// With `cn_delta_per_rad`, gives the surface normal force; without both only the hinge moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cn_alpha_per_rad: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cn_delta_per_rad: Option<f64>,
+    /// Effect of the trim tab on this surface (23.407, 25.407).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim_tab: Option<TrimTabEffect>,
+}
+
+/// Effect of a trim tab on the surface that carries it, per radian of tab deflection, on the same
+/// reference area and chord as the surface.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TrimTabEffect {
+    pub ch_delta_per_rad: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cn_delta_per_rad: Option<f64>,
+    /// Largest "out of trim" tab deflection for the condition (degrees, positive magnitude).
+    pub max_deflection_deg: f64,
+}
+
+/// One flight condition of a control surface (from your trim and manoeuvre analysis).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceCondition {
+    /// Surfaces of the same control that act together use the same name; their hinge moments add.
+    pub name: String,
+    pub v_eas_ms: f64,
+    /// Local angle of attack of the fixed surface (degrees).
+    pub alpha_deg: f64,
+    /// Control deflection (degrees).
+    pub delta_deg: f64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TabFunction {
+    Trim,
+    Balance,
+    Servo,
+}
+
+/// Data of a tab (a `[[control_surfaces]]` entry of kind "tab"); area and chord are the tab's own.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TabData {
+    pub function: TabFunction,
+    /// Tab normal-force coefficient per radian of tab deflection (on the tab area).
+    pub cn_delta_per_rad: f64,
+    #[serde(default)]
+    pub cn0: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ch_delta_per_rad: Option<f64>,
+    /// Trim tab: largest deflection (degrees, magnitude).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_deflection_deg: Option<f64>,
+    /// Trim tab: speed at which that deflection is reached; absent means VD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v_eas_ms: Option<f64>,
+    /// Balance or servo tab: name of the primary surface that drives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary: Option<String>,
+    /// Balance or servo tab: tab degrees per degree of primary deflection (signed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_ratio: Option<f64>,
+    /// Balance or servo tab: trim setting added to the geared deflection, for example the trim tab
+    /// opposing a servo tab (25.409(c)) (degrees, magnitude).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim_offset_deg: Option<f64>,
+}
+
+/// Which pilot control works a primary control system; it selects the force of 23.397(b) / 25.397(c).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PilotControl {
+    Stick,
+    Wheel,
+    Pedals,
+}
+
+/// One primary control system.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ControlSystem {
+    pub name: String,
+    /// `aileron`, `elevator` or `rudder`: the system drives every surface of that kind.
+    pub kind: ControlKind,
+    pub pilot_control: PilotControl,
+    /// Total surface hinge moment (N m) held by one newton of pilot force at the grip or pedal (for a
+    /// wheel, per newton of the couple force, so it includes the wheel diameter). Absent for a system
+    /// whose surfaces the pilot does not hold by force (fully powered, irreversible).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gearing_m: Option<f64>,
+    /// Surface hinge moment with boost divided by that without (at least 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boost_ratio: Option<f64>,
+    /// Largest total hinge moment the automatic pilot alone can produce.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autopilot_hinge_moment_nm: Option<f64>,
+    /// Largest total hinge moment the power actuators can produce.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_hinge_moment_nm: Option<f64>,
+    /// Two sets of pilot controls (23.399, 25.399).
+    #[serde(default)]
+    pub dual: bool,
+    /// Part 25 only: hinge-moment data are reliable, so the pilot-effort limit on the surface load may
+    /// use two-thirds of the maximum aileron and elevator forces (25.397(b)).
+    #[serde(default)]
+    pub reliable_hinge_data: bool,
+    /// Part 23 only: factor on computed hinge moments, 1.0 to 1.25 (23.395(b), lower than 1.25 only
+    /// with accurate flight-test data). Absent: 1.25.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinge_moment_factor: Option<f64>,
+    /// Moment arm of the surface horn (m), for the horn force.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horn_arm_m: Option<f64>,
+    /// A gust lock is fitted (25.415(f), (g)).
+    #[serde(default)]
+    pub gust_lock: bool,
+    /// Part 25 only: dynamic factor of 25.415(e) from a rational analysis (1.2 to 1.6). Absent: 1.6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gust_dynamic_factor: Option<f64>,
+    /// Part 25 only: factor (at least 1) on the ground-gust load for impact with the stops (25.415(f)),
+    /// from your analysis of the system flexibility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_impact_factor: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SecondaryDevice {
+    /// Crank, wheel or lever.
+    Lever,
+    Twist,
+    PushPull,
+}
+
+/// A secondary control (23.405, 25.405).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SecondaryControl {
+    pub name: String,
+    pub device: SecondaryDevice,
+    /// Crank, wheel or lever radius (m), for the 25.405 formula.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius_m: Option<f64>,
+    /// The force a pilot is likely to apply (N). Needed for Part 23 and for a Part 25 push-pull.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force_n: Option<f64>,
+    /// The torque a pilot is likely to apply to a twist control (N m).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torque_nm: Option<f64>,
+}
+
+/// A load of a special aerodynamic device taken from test data (23.459, 25.459).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SpecialDeviceLoad {
+    pub name: String,
+    pub condition: String,
+    pub force_n: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinge_moment_nm: Option<f64>,
+    /// Test report or other source of the numbers.
+    pub source: String,
 }
 
 fn one_piece() -> u32 {

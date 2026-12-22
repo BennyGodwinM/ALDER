@@ -1,6 +1,6 @@
 # SYNTHETIC EXAMPLE. Every number is a placeholder chosen to be self-consistent, not taken from
 # AVIDES or a real aircraft. All provenance entries say "estimated". Replace with an AVIDES export.
-schema_version = "0.25"
+schema_version = "0.24"
 
 [aircraft]
 name = "Example light twin"
