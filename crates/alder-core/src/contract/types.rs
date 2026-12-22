@@ -50,6 +50,10 @@ pub struct Contract {
     /// does not compute them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub high_lift: Option<HighLift>,
+    /// Manoeuvring load factors below those of 23.337 / 25.337, justified by design features that make it
+    /// impossible to exceed them in flight (23.337(c), 25.337(d)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lower_load_factors: Option<LowerLoadFactors>,
     /// Structural reserve fuel condition (14 CFR 23.343(c), 25.343).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structural_reserve_fuel: Option<ReserveFuel>,
@@ -689,6 +693,17 @@ pub struct Speeds {
     pub vh_eas_ms: Option<f64>,
     /// Design cruise altitude (m).
     pub design_altitude_m: f64,
+    /// Mach number of the design cruising speed, MC, at altitudes where compressibility limits it
+    /// (23.335(a)(4), 25.335(a)(3)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mc: Option<f64>,
+    /// Mach number of the design dive speed, MD (23.335(b)(4), 25.335(b)(2)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub md: Option<f64>,
+    /// Speed increase (EAS, m/s) of the upset manoeuvre of 25.335(b)(1) / 23.335(b)(4)(i) from VC, from your
+    /// analysis or flight test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upset_speed_increase_ms: Option<f64>,
     /// Maximum operating altitude (m); 25.365(d) uses 1.67 instead of 1.33 above 45,000 ft. When
     /// absent ALDER uses the design cruise altitude and says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1124,6 +1139,19 @@ pub struct SpeedDevice {
     pub eta_end: f64,
 }
 
+/// Load factors lower than the regulation minima, 23.337(c) / 25.337(d).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LowerLoadFactors {
+    /// Positive limit manoeuvring load factor.
+    pub n_pos: f64,
+    /// Negative limit manoeuvring load factor (a negative number); absent: the regulation value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n_neg: Option<f64>,
+    /// The design feature that makes it impossible to exceed these values in flight.
+    pub justification: String,
+}
+
 /// Structural reserve fuel: the minimum fuel of the flight load conditions (23.343(c), 25.343(a), (b)).
 /// The reserve itself is the mass of the named fuel items, which must not be `variable`.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -1337,6 +1365,10 @@ pub struct Envelope {
     pub cases: bool,
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 fn yes() -> bool {
     true
 }
@@ -1382,6 +1414,11 @@ pub struct Mass {
     /// loadings or envelope limit cases exist. Default true.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub derived_conditions: bool,
+    /// Intermediate fuel states added to the derived conditions, evenly spaced between empty and full
+    /// variable fuel: 1 adds half fuel, 3 adds 25, 50 and 75 % (23.343(a), 25.343(a): each fuel load
+    /// from zero to maximum). Default 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fuel_steps: u32,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

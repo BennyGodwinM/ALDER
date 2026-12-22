@@ -113,7 +113,7 @@ fn wing_plus_tail_carry_the_whole_load_factor_times_weight() {
     for k in &w.cases {
         let nw = k.n * k.mass_kg * 9.80665;
         assert!(
-            (k.wing_lift_n + k.tail_load_n - nw).abs() < 1e-6 * nw.abs(),
+            (k.wing_lift_n + k.tail_load_n - nw).abs() < 1e-6 * nw.abs().max(1.0),
             "{}",
             k.label
         );

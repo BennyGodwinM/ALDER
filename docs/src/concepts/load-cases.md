@@ -31,6 +31,28 @@ the variable groups (fuel, payload, ...) removed. The envelope is computed for e
 gust load factor rises as weight falls and the stall boundary moves with weight
 (23.321(b)(2)-(3), 23.343(a)).
 
+`mass.fuel_steps` adds intermediate fuel states (1 is half fuel, 3 is 25, 50 and 75 %); without it, or partial-fuel
+`mass.loadings`, a civil contract with variable fuel gets a warning. Where a condition without fuel is heavier than
+`aircraft.max_zero_fuel_mass_kg`, its payload is reduced in proportion to that mass (23.343(b), 25.343(a)); forward
+and aft payload at that mass come from the `[mass.envelope]` cases.
+
+### Factor of safety, design speeds and lower load factors
+
+- **23.303 / 25.303:** ultimate = limit x `structure.ultimate_factor` (1.5 without it). For Part 23, Part 25, CS and
+  ASTM bases a value below 1.5 is an error. The limit-load commands of a `far23` or `far25` contract state the factor
+  on screen and in their `--json` file (`factor_of_safety`); wing, fuselage, wing box, FEA and report outputs also
+  apply it. Values marked ultimate already include their factor.
+- **23.335 / 25.335(a)-(c):** `speeds.va_eas_ms` below `VS sqrt(n)` (not above VC) is an error. 23.335(a)(3): VC need
+  not exceed 0.9 `vh_eas_ms`; 25.335(a)(2): nor VH. 23.335(b)(4): with `mc`, `md` and `upset_speed_increase_ms`, a
+  margin of Mach 0.05 (commuter 0.07) replaces the VD minima. 25.335(b): VC above 0.8 VD needs the upset increase
+  covered; MD - MC below 0.05 is an error and below 0.07 needs a rational analysis. The upset manoeuvre itself and the
+  atmospheric margin are not computed.
+- **23.337(c) / 25.337(d):** `[lower_load_factors]` (`n_pos`, `n_neg`, `justification`) replaces the regulation load
+  factors in the V-n diagrams and everything computed from them, with a warning that repeats the justification.
+
+Not computed: compressibility (Mach) corrections to loads (23.321(c), 25.321(b)), thrust and nacelle moments in the
+balance (25.321(d)), and aeroelastic redistribution (23.301(c), 25.301(c)).
+
 ### V-n diagram (14 CFR Part 25)
 
 Set `cert_basis = "far25"` and `category = "transport"` (see `examples/transport_far25.toml`).
@@ -280,7 +302,8 @@ fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 374
 
     alder loads examples/light_twin_far23.toml --svg out/ --json out/loads.json
 
-For every governing V-n point of every loading condition ALDER balances the aircraft and
+For every V-n point of every loading condition, inside the envelope too, and at VC with the limit manoeuvring
+load factor (23.333(a), 25.321(c)), ALDER balances the aircraft and
 integrates the wing loads from the tip to each station. It reports limit loads (and ultimate, the
 limit times `structure.ultimate_factor`, 23.303) at the root and at 200 stations, the extreme
 root values with the case that produces them, and a per-component breakdown at the root: wing
@@ -313,8 +336,8 @@ cases. These are on the roadmap.
 
 ### Wing loads for Part 25
 
-`alder loads` also runs on `cert_basis = "far25"` contracts. The cases are the governing points of
-the Part 25 V-n diagram. Gust-point (B, C, D) loads inherit the preliminary rigid gust estimate
+`alder loads` also runs on `cert_basis = "far25"` contracts. The cases are the points of
+the Part 25 V-n diagram and VC at the limit load factor. Gust-point (B, C, D) loads inherit the preliminary rigid gust estimate
 and carry a warning; they are not a 25.341 result.
 
 ## Tail loads (14 CFR Part 23)
@@ -323,7 +346,7 @@ and carry a warning; they are not a 25.341 result.
 
 | Case | Clause |
 | --- | --- |
-| Balancing load at each governing V-n point (moment balance about the CG) | 23.421 |
+| Balancing load at each V-n point (moment balance about the CG) | 23.421 |
 | Checked manoeuvre at VA, VC, VD: nose-up n = 1.0, angular acceleration `+39 nm/V (nm - 1.5)`; nose-down n = nm, `-39 nm/V (nm - 1.5)` (V in knots); total = balancing load plus `Iyy x acceleration / arm` | 23.423(b) |
 | Sudden pitch control at VA, nose-up and nose-down, as a time history (see below); needs `[pitch_control]` | 23.423(a) |
 | Flaps fully extended at VF: balancing at n = 1 and 2.0, and gusts of 25 ft/s on the 1 g balancing load, at the critical altitude; needs `vf_eas_ms` and `aero.cm_ac_flaps` | 23.421(b), 23.425(a)(2), (c), 23.345(a) |
@@ -475,7 +498,7 @@ For Part 25 (`cert_basis = "far25"`) `alder engine` gives the torque cases of 25
 | Engine failure or bird strike, ULTIMATE, engine mount and pylon | 25.362(a), (b)(1) | `engine_failure_torque_nm` x 1.0 | 1 g |
 | Engine failure or bird strike, ULTIMATE, adjacent supporting airframe | 25.362(a), (b)(2) | `engine_failure_torque_nm` x 1.25 | 1 g |
 
-The 1 Jan 2017 printed text has no engine paragraphs (b) and (c) in 25.361: (b) is the auxiliary power unit (see below). The contract holds one maximum accelerating torque, used for the takeoff and the maximum continuous case (conservative if they differ). The sudden-stop, maximum accelerating and engine failure torques are manufacturer data that no formula gives; a case whose datum is missing is skipped with a warning, and `alder validate` warns too. 25.362 asks for the most critical transient dynamic loads from dynamic analysis. Give all six components in `failure_loads` (contract 0.27; `engine_failure_torque_nm` remains for a torque-only value): each is combined with the 1 g engine weight and the whole condition is multiplied by 1.0 on mounts and pylons and 1.25 on adjacent airframe (25.362(b)). 25.371 (printed p. 434) requires gyroscopic loads from the conditions of 25.331, 25.341, 25.349, 25.351, 25.473, 25.479 and 25.481 at the maximum rotating speed, with the 25.331(c)(1) pitch manoeuvre carried to point A2 of 25.333(b); it prints no angular velocity. ALDER gives H = (propeller `prop_polar_inertia_kgm2` x `max_continuous_rpm` + `rotor_polar_inertia_kgm2` x `max_rotor_rpm`) x 2 pi / 60 and the yawing moment H q for a steady pull-up rate q = g (n - 1) / VA at point A (A2 coincides with A because ALDER takes VA = VS1 sqrt(n1)); that rate is an estimate and is flagged. ALDER also computes, as rows labelled "(computed)": the level steady turn at condition A, the peak pitch rate of the 25.331(c) histories (needs `[pitch_control]`) and the peak yaw rate of the sudden rudder input of 25.351(a) (needs `[rudder]`; damped second-order response); Part 23 gets the same from 23.423(a) and 23.441(a). For the gust and landing conditions multiply H by the rates from your manoeuvre simulation. The 25.363(a) side load is the larger of 1.33, one third of the condition A factor and the lateral factor of the 25.351 yaw conditions (see below).
+The 1 Jan 2017 printed text has no engine paragraphs (b) and (c) in 25.361: (b) is the auxiliary power unit (see below). The contract holds one maximum accelerating torque, used for the takeoff and the maximum continuous case (conservative if they differ). The sudden-stop, maximum accelerating and engine failure torques are manufacturer data that no formula gives; a case whose datum is missing is skipped with a warning, and `alder validate` warns too. 25.362 asks for the most critical transient dynamic loads from dynamic analysis. Give all six components in `failure_loads` (contract 0.37; `engine_failure_torque_nm` remains for a torque-only value): each is combined with the 1 g engine weight and the whole condition is multiplied by 1.0 on mounts and pylons and 1.25 on adjacent airframe (25.362(b)). 25.371 (printed p. 434) requires gyroscopic loads from the conditions of 25.331, 25.341, 25.349, 25.351, 25.473, 25.479 and 25.481 at the maximum rotating speed, with the 25.331(c)(1) pitch manoeuvre carried to point A2 of 25.333(b); it prints no angular velocity. ALDER gives H = (propeller `prop_polar_inertia_kgm2` x `max_continuous_rpm` + `rotor_polar_inertia_kgm2` x `max_rotor_rpm`) x 2 pi / 60 and the yawing moment H q for a steady pull-up rate q = g (n - 1) / VA at point A (A2 coincides with A because ALDER takes VA = VS1 sqrt(n1)); that rate is an estimate and is flagged. ALDER also computes, as rows labelled "(computed)": the level steady turn at condition A, the peak pitch rate of the 25.331(c) histories (needs `[pitch_control]`) and the peak yaw rate of the sudden rudder input of 25.351(a) (needs `[rudder]`; damped second-order response); Part 23 gets the same from 23.423(a) and 23.441(a). For the gust and landing conditions multiply H by the rates from your manoeuvre simulation. The 25.363(a) side load is the larger of 1.33, one third of the condition A factor and the lateral factor of the 25.351 yaw conditions (see below).
 
 | Item | Clause |
 | --- | --- |
@@ -552,7 +575,7 @@ For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
 
 ## High-lift and speed-control devices (14 CFR 23.345, 23.373, 25.335(e)-(f), 25.345, 25.373, 25.457)
 
-`alder highlift <contract>` needs `[high_lift]` (contract 0.32): `flap_settings` (name, phase, design speed, `cl_max`,
+`alder highlift <contract>` needs `[high_lift]` (contract 0.36): `flap_settings` (name, phase, design speed, `cl_max`,
 lift increment `delta_cl`, `cm_ac`; optional operating speed, lift slope, flap `cn_flap` and centre of pressure), the
 `flap` geometry of one side and `speed_devices` (design speed, `delta_cl`, `cm_ac`, span). All coefficients are yours.
 Without the block, or without a value a clause needs, the output says what is not computed.

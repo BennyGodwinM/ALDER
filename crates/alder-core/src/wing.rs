@@ -1,7 +1,7 @@
-//! Wing spanwise loads and root shear, bending moment and torque for each critical V-n case.
+//! Wing spanwise loads and root shear, bending moment and torque for each V-n case.
 //!
 //! Method (all of it standard and reported with the result):
-//! * Quasi-static symmetric flight at the load factor and speed of each governing V-n point
+//! * Quasi-static symmetric flight at the load factor and speed of each V-n point, plus VC at n max
 //!   (14 CFR 23.321, 23.331(a)). Pitch acceleration is not modelled.
 //! * Horizontal-tail (or canard) balancing load from moment equilibrium about the CG, taking the
 //!   tail lift at the quarter chord of its mean aerodynamic chord and the wing section moment
@@ -366,7 +366,34 @@ pub(crate) fn balancing_arm_m(c: &Contract) -> Option<f64> {
     Some(Planform::new(tail, 0.4).x_ac_mac() - Planform::new(wing, 0.40).x_ac_mac())
 }
 
-/// Compute wing loads for every governing point of every V-n diagram.
+/// The positive manoeuvre point at VC, on the stall line where that limits it.
+fn vc_maneuver_point(
+    c: &Contract,
+    vn: &VnResult,
+    d: &crate::vn::VnDiagram,
+) -> Option<crate::vn::VnPoint> {
+    let vc = c.speeds.vc_eas_ms;
+    if !(vn.n_pos > 0.0 && d.vs1_eas_ms > 0.0) || d.points.is_empty() {
+        return None;
+    }
+    let n = vn.n_pos.min((vc / d.vs1_eas_ms).powi(2));
+    Some(crate::vn::VnPoint {
+        label: "C-man".into(),
+        kind: crate::vn::PointKind::Maneuver,
+        v_eas_ms: vc,
+        n,
+        clause: if vn.part == "25" {
+            "25.321(c), 25.333(b)".into()
+        } else {
+            "23.333(a)-(b)".into()
+        },
+        description: "Limit manoeuvring load factor at VC".into(),
+        governs: false,
+        altitude_m: 0.0,
+    })
+}
+
+/// Compute wing loads for every point of every V-n diagram and the manoeuvre point at VC.
 pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
     crate::basis::finish(c, compute_rules(c, vn))
 }
@@ -568,10 +595,16 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
     }
 
     let conds: Vec<Condition> = conditions(c);
-    let ult = c.structure.as_ref().map_or(1.5, |s| s.ultimate_factor);
+    let ult = crate::contract::factor_of_safety(c);
     let mut cases = Vec::new();
     for (d, cond) in vn.diagrams.iter().zip(conds.iter()) {
-        for p in d.points.iter().filter(|p| p.governs) {
+        // Every point of the diagram, not only the governing corners, and the manoeuvre point at VC:
+        // a part may be critical inside the envelope (23.333(a), 25.321(c), 25.333(a)).
+        let mut points = d.points.clone();
+        if let Some(p) = vc_maneuver_point(c, vn, d) {
+            points.push(p);
+        }
+        for p in &points {
             let q = 0.5 * RHO0 * p.v_eas_ms * p.v_eas_ms;
             let weight = p.n * cond.mass_kg * G0;
             let m0 = cm_ac * q * pf.area * pf.mac;
@@ -691,7 +724,7 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
     let (env_max, env_min) = (pick(true), pick(false));
     let assumptions = vec![
         "Quasi-static symmetric flight; pitch acceleration and its inertia relief are not modelled.".to_string(),
-        "Tail load from moment balance about the CG with the wing at its quarter-chord and the tail lift at its MAC quarter chord; drag, thrust and fuselage moments are neglected.".to_string(),
+        "Tail load from moment balance about the CG with the wing at its quarter-chord and the tail lift at its MAC quarter chord; drag, thrust (25.321(d)), nacelle and fuselage moments are neglected, and there is no compressibility (Mach) correction (23.321(c), 25.321(b)).".to_string(),
         if user.is_some() {
             "Wing lift distribution supplied by the user (aero.sectional), scaled to the wing lift.".to_string()
         } else {

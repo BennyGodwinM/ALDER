@@ -70,6 +70,7 @@ pub mod plot;
 pub mod residual;
 pub mod rolling;
 pub mod special;
+pub mod speeds;
 pub mod tail;
 pub mod tail25;
 pub mod tailbox;
