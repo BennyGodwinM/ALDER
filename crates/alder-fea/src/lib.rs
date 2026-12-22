@@ -243,7 +243,17 @@ pub fn from_fuselage(
         Level::Limit => 1.0,
         Level::Ultimate => f.ultimate_factor,
     };
-    let cases: Vec<_> = f.cases.iter().filter(|c| c.plane == "vertical").collect();
+    // A case with no load anywhere on the fuselage (n = 0 and no tail load) has nothing to apply,
+    // and a deck that names an empty load set does not solve.
+    let (cases, unloaded): (Vec<_>, Vec<_>) = f
+        .cases
+        .iter()
+        .filter(|c| c.plane == "vertical")
+        .partition(|c| {
+            c.loads
+                .iter()
+                .any(|l| l.force_n != 0.0 || l.couple_nm != 0.0)
+        });
     if cases.is_empty() {
         return Err(
             "the fuselage loads hold no vertical cases. Run 'alder fuselage' and fix its errors."
@@ -306,7 +316,7 @@ pub fn from_fuselage(
         set.root_my_nm = rmy;
         sets.push(set);
     }
-    let notes = vec![
+    let mut notes = vec![
         format!(
             "Loads are {} loads{}.",
             o.level.name(),
@@ -319,6 +329,13 @@ pub fn from_fuselage(
         "Fuselage free-body loads of the symmetric flight cases, applied at their stations on the fuselage axis (y = 0, z = 0). Each set is in equilibrium: the 'root resultant' below is the residual and should be ~0.".into(),
         "Point masses make stepped loads: split structure into frames in the contract to smooth them. Lateral, pressure and emergency-landing cases are not exported.".into(),
     ];
+    if !unloaded.is_empty() {
+        let names: Vec<&str> = unloaded.iter().map(|c| c.label.as_str()).collect();
+        notes.push(format!(
+            "Not exported, no load on the fuselage in these cases: {}.",
+            names.join(", ")
+        ));
+    }
     Ok(NodalLoadModel {
         surface: "fuselage".into(),
         level: o.level,

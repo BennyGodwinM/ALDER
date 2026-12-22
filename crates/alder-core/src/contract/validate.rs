@@ -305,6 +305,29 @@ fn special_checks(c: &Contract, v: &mut V) {
 }
 
 /// Checks of the hinge, tab, control system, secondary control and special device data.
+/// Certification bases whose rules prescribe the 1.5 factor of safety (x.303).
+fn civil_basis(b: CertBasis) -> bool {
+    matches!(
+        b,
+        CertBasis::Far23
+            | CertBasis::Cs23
+            | CertBasis::AstmF3116
+            | CertBasis::Far25
+            | CertBasis::Cs25
+    )
+}
+
+/// The factor of safety on limit loads (23.303, 25.303): `structure.ultimate_factor`, 1.5 without it,
+/// and never below 1.5 for a civil certification basis.
+pub fn factor_of_safety(c: &Contract) -> f64 {
+    let f = c.structure.as_ref().map_or(1.5, |s| s.ultimate_factor);
+    if civil_basis(c.aircraft.cert_basis) {
+        f.max(1.5)
+    } else {
+        f
+    }
+}
+
 /// The flap settings, flap geometry, speed-control devices and reserve fuel.
 fn validate_high_lift(c: &Contract, v: &mut V) {
     let finite = |v: &mut V, path: String, x: f64| {
@@ -396,6 +419,60 @@ fn validate_high_lift(c: &Contract, v: &mut V) {
             finite(v, format!("{p}.cm_ac"), d.cm_ac);
             span(v, p, d.eta_start, d.eta_end);
         }
+    }
+    for (name, x) in [
+        ("speeds.mc", c.speeds.mc),
+        ("speeds.md", c.speeds.md),
+        (
+            "speeds.upset_speed_increase_ms",
+            c.speeds.upset_speed_increase_ms,
+        ),
+    ] {
+        if let Some(x) = x {
+            v.pos(name, x, "(positive)");
+        }
+    }
+    if let (Some(mc), Some(md)) = (c.speeds.mc, c.speeds.md) {
+        if md <= mc {
+            v.err("speeds.md", "must exceed speeds.mc", "Check MC and MD.");
+        }
+    }
+    if let Some(l) = &c.lower_load_factors {
+        v.pos("lower_load_factors.n_pos", l.n_pos, "(load factor)");
+        if l.n_neg.is_some_and(|n| !(n.is_finite() && n < 0.0)) {
+            v.err(
+                "lower_load_factors.n_neg",
+                "must be a negative number",
+                "Give the negative limit load factor with its sign.",
+            );
+        }
+        if l.justification.trim().is_empty() {
+            v.err(
+                "lower_load_factors.justification",
+                "is empty",
+                "Name the design feature that prevents exceeding these values (23.337(c), 25.337(d)).",
+            );
+        }
+    }
+    if c.mass.fuel_steps > 9 {
+        v.err(
+            "mass.fuel_steps",
+            "is above 9",
+            "Use at most 9 intermediate fuel states.",
+        );
+    }
+    let civil = civil_basis(c.aircraft.cert_basis);
+    let variable_fuel = c
+        .mass
+        .items
+        .iter()
+        .any(|i| i.variable && i.group == MassGroup::Fuel);
+    if civil && variable_fuel && c.mass.fuel_steps == 0 && c.mass.loadings.is_empty() {
+        v.warn(
+            "mass.fuel_steps",
+            "only full and empty fuel are run; each fuel load from zero to maximum must be covered (23.343(a), 25.343(a))",
+            "Set mass.fuel_steps (3 gives 25, 50 and 75 %) or declare partial-fuel mass.loadings.",
+        );
     }
     if let Some(r) = &c.structural_reserve_fuel {
         if !(r.minutes.is_finite() && r.minutes > 0.0 && r.minutes <= 45.0) {
@@ -1763,6 +1840,20 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                 "must be at least 1.0",
                 "The ultimate factor on limit is normally 1.5.",
             );
+        } else if st.ultimate_factor < 1.5 - 1e-9 {
+            if civil_basis(c.aircraft.cert_basis) {
+                v.err(
+                    "structure.ultimate_factor",
+                    "is below the factor of safety of 1.5 (23.303, 25.303)",
+                    "Use 1.5 or more.",
+                );
+            } else {
+                v.warn(
+                    "structure.ultimate_factor",
+                    "is below the usual factor of safety of 1.5",
+                    "Confirm that your requirements allow it.",
+                );
+            }
         }
         for (i, m) in st.materials.iter().enumerate() {
             let p = format!("structure.materials[{i}]");

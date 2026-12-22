@@ -315,9 +315,9 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
                     side_opposite_n: total / 2.0 * pct,
                 });
             };
-            // 23.421: balancing loads at every governing V-n point of this condition.
+            // 23.421: balancing loads at every V-n point of this condition, inside the envelope too (23.333(a)).
             if let Some(d) = vn.diagrams.iter().find(|d| d.condition == cond.name) {
-                for p in d.points.iter().filter(|p| p.governs) {
+                for p in &d.points {
                     push(
                         &format!("balancing {}", p.label),
                         "23.421",

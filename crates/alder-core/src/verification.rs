@@ -270,12 +270,18 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         }
         // High-lift, speed-control and fuel load sections read again from the page images.
         "23.335" | "23.343" | "23.345" | "23.373" | "25.335" | "25.343" | "25.345" | "25.373"
-        | "25.457" => "2026-12-22",
+        | "25.457" | "23.301" | "23.303" | "23.321" | "23.337" | "25.301" | "25.303" | "25.321"
+        | "25.337" => "2026-12-22",
         _ => DATE,
     };
     let (document, pages) = match section {
         "23.333" => (CFR23, "PDF p. 42 (printed 218)"),
-        "23.335" | "23.337" | "23.341" | "23.345" => (CFR23, "PDF pp. 44-45 (printed 220-221)"),
+        "23.301" | "23.303" => (CFR23, "PDF p. 40 (printed 216)"),
+        "23.321" => (CFR23, "PDF p. 41 (printed 217)"),
+        "25.301" | "25.303" => (CFR25, "PDF p. 39 (printed 422)"),
+        "25.321" => (CFR25, "PDF p. 40 (printed 423)"),
+        "23.335" | "23.337" => (CFR23, "PDF pp. 43-44 (printed 219-220)"),
+        "23.341" | "23.345" => (CFR23, "PDF pp. 44-45 (printed 220-221)"),
         "23.347" | "23.349" => (CFR23, "PDF p. 45 (printed 221)"),
         "23.361" | "23.363" | "23.365" => (CFR23, "PDF p. 46 (printed 222)"),
         "23.371" => (CFR23, "PDF p. 47 (printed 223)"),
@@ -404,6 +410,11 @@ mod tests {
         assert!(
             g.document.contains("Part 25") && g.pages.contains("428") && g.pages.contains("45")
         );
+        // Factor of safety and design speeds.
+        assert!(lookup("23.303").unwrap().pages.contains("216"));
+        assert!(lookup("25.303").unwrap().pages.contains("422"));
+        assert!(lookup("25.321(c)").unwrap().pages.contains("423"));
+        assert!(lookup("23.337(c)").unwrap().pages.contains("219-220"));
         // High-lift, speed-control and reserve fuel pages.
         assert!(lookup("23.373(a)").unwrap().pages.contains("223"));
         assert!(lookup("25.373(a), 25.333(b)")

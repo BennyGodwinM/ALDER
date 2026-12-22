@@ -389,6 +389,18 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
             "Amdt 23-64 and later reference consensus standards (ASTM F3116) instead of the detailed text; confirm your means of compliance.",
         ));
     }
+    let (n1, n_neg) = crate::speeds::lower_factors(c, n1, n_neg, &mut issues);
+    let n_e = f64::max(n_e, n_neg);
+    // 23.335(a)(3): VC need not be more than 0.9 VH.
+    let vc_min = match sp.vh_eas_ms {
+        Some(vh) => vc_min.min(0.9 * vh),
+        None => vc_min,
+    };
+    if let Some(a) = c.aero.as_ref() {
+        let vs1 = crate::speeds::stall_speed_clean(mtow, s_m2, a.cl_max_clean);
+        crate::speeds::check_va(c, vs1, n1, "23", &mut issues);
+    }
+    let margin_shown = crate::speeds::part23_margin_shown(c, &mut issues);
     if sp.vc_eas_ms + 1e-9 < vc_min {
         issues.push(err(
             "speeds.vc_eas_ms",
@@ -399,7 +411,7 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
             "Raise the design cruising speed or justify the wing loading.",
         ));
     }
-    if sp.vd_eas_ms + 1e-9 < 1.25 * sp.vc_eas_ms {
+    if !margin_shown && sp.vd_eas_ms + 1e-9 < 1.25 * sp.vc_eas_ms {
         issues.push(err(
             "speeds.vd_eas_ms",
             format!(
@@ -410,7 +422,7 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
             "Raise VD or show the speed margin of 23.335(b)(4).",
         ));
     }
-    if sp.vd_eas_ms + 1e-9 < vd_min {
+    if !margin_shown && sp.vd_eas_ms + 1e-9 < vd_min {
         issues.push(err(
             "speeds.vd_eas_ms",
             format!(

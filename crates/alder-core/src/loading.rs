@@ -4,7 +4,8 @@
 //! contains and how much of each (needed for inertia relief). There are three sources, in this order:
 //!
 //! 1. **Derived**: every item, then every combination with the variable groups (fuel, payload, ...)
-//!    switched off (14 CFR 23.343(a), 23.321(b)(2)-(3)).
+//!    switched off (14 CFR 23.343(a), 23.321(b)(2)-(3)), intermediate fuel (`mass.fuel_steps`), with
+//!    the payload of dry combinations limited to the maximum zero fuel mass (23.343(b)).
 //! 2. **Declared loadings** (`[[mass.loadings]]`): the fuel, payload and stores the user lists.
 //! 3. **Envelope limits** (`[mass.envelope]`): at each corner mass of the envelope, a loading of the
 //!    listed items whose centre of gravity lies on the forward limit, and one on the aft limit, or as
@@ -386,6 +387,64 @@ pub fn limit_cases(c: &Contract) -> Vec<LimitCase> {
     out
 }
 
+/// Fuel states between empty and full (`mass.fuel_steps`) and the maximum zero fuel mass, for the
+/// derived conditions (14 CFR 23.343(a)-(b), 25.343(a)). A dry combination heavier than
+/// `aircraft.max_zero_fuel_mass_kg` is not a permitted loading: its variable payload is reduced in
+/// proportion to that mass (its forward and aft extremes come from the `mass.envelope` cases).
+fn fuel_and_zero_fuel(c: &Contract, out: &mut Vec<Condition>) {
+    let is_fuel = |i: usize| c.mass.items[i].variable && c.mass.items[i].group == MassGroup::Fuel;
+    if !(0..c.mass.items.len()).any(is_fuel) {
+        return;
+    }
+    if let Some(z) = c.aircraft.max_zero_fuel_mass_kg {
+        for k in out.iter_mut() {
+            if k.mass_kg <= 1.005 * z || k.items.iter().any(|&(i, _)| is_fuel(i)) {
+                continue;
+            }
+            let payload: f64 = k
+                .items
+                .iter()
+                .filter(|&&(i, _)| c.mass.items[i].variable)
+                .map(|&(_, m)| m)
+                .sum();
+            let keep = z - (k.mass_kg - payload);
+            if payload <= 0.0 || keep < 0.0 {
+                continue;
+            }
+            let mut masses = vec![0.0; c.mass.items.len()];
+            for &(i, m) in &k.items {
+                masses[i] = if c.mass.items[i].variable {
+                    m * keep / payload
+                } else {
+                    m
+                };
+            }
+            if let Some(reduced) = from_masses(c, k.name.clone(), &masses, Source::Derived) {
+                *k = reduced;
+            }
+        }
+    }
+    let steps = c.mass.fuel_steps.min(9);
+    for n in 1..=steps {
+        let f = f64::from(n) / f64::from(steps + 1);
+        let masses: Vec<f64> = c
+            .mass
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| {
+                if is_fuel(i) {
+                    f * it.mass_kg
+                } else {
+                    it.mass_kg
+                }
+            })
+            .collect();
+        let name = format!("fuel {:.0} %", 100.0 * f);
+        out.extend(from_masses(c, name, &masses, Source::Derived));
+    }
+}
+
 /// Every condition the load cases are computed for.
 pub fn conditions(c: &Contract) -> Vec<Condition> {
     let mut extra = declared(c);
@@ -393,7 +452,9 @@ pub fn conditions(c: &Contract) -> Vec<Condition> {
         extra.extend(limit_cases(c).into_iter().map(|k| k.condition));
     }
     let mut out = if c.mass.derived_conditions || extra.is_empty() {
-        derived(c)
+        let mut d = derived(c);
+        fuel_and_zero_fuel(c, &mut d);
+        d
     } else {
         Vec::new()
     };

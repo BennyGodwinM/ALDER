@@ -3826,8 +3826,9 @@ fn water_cmd(args: &[String]) -> i32 {
     }
     let errors = print_issues(&r.issues);
     println!(
-        "Water loads, 14 CFR Part {} (limit; ultimate = limit x 1.5)",
-        r.part
+        "Water loads, 14 CFR Part {} (limit; ultimate = limit x {})",
+        r.part,
+        alder_core::contract::factor_of_safety(&contract)
     );
     println!(
         "Design landing mass {:.0} kg, take-off {:.0} kg, VS0 {:.2} m/s, pitch radius of gyration {:.3} m, wing lift {:.3} W ({}.525(d))",
@@ -4309,8 +4310,9 @@ fn controls_cmd(args: &[String]) -> i32 {
     }
     let errors = print_issues(&r.issues);
     println!(
-        "Control surface and system loads, 14 CFR Part {} (limit; ultimate = limit x 1.5)",
-        r.part
+        "Control surface and system loads, 14 CFR Part {} (limit; ultimate = limit x {})",
+        r.part,
+        alder_core::contract::factor_of_safety(&contract)
     );
     if !r.ground_gust.is_empty() {
         println!(
@@ -4884,6 +4886,51 @@ fn contract_and_json(
     Ok((contract, json_out))
 }
 
+/// Runs a command that reports limit loads of a civil regulation and states the factor of safety of
+/// 23.303 / 25.303 with its output, on screen and in the `--json` file.
+fn limit_load_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
+    let code = run(args);
+    if code != 0 {
+        return code;
+    }
+    let Some(contract) = args.first().and_then(|p| load_contract(p).ok()) else {
+        return code;
+    };
+    use alder_core::contract::CertBasis;
+    let (basis, rule) = match contract.aircraft.cert_basis {
+        CertBasis::Far23 | CertBasis::Cs23 => ("Part 23", "23.303"),
+        CertBasis::Far25 | CertBasis::Cs25 => ("Part 25", "25.303"),
+        _ => return code,
+    };
+    let factor = alder_core::contract::factor_of_safety(&contract);
+    println!("\nFactor of safety ({rule}, {basis}): ultimate = limit x {factor} for the limit loads above; values marked ultimate already include their factor.");
+    let Some(out) = args
+        .iter()
+        .position(|a| a == "--json")
+        .and_then(|i| args.get(i + 1))
+    else {
+        return code;
+    };
+    let annotated = std::fs::read_to_string(out)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|mut v| {
+            v.as_object_mut()?.insert(
+                "factor_of_safety".to_string(),
+                serde_json::json!({"factor": factor, "clause": cited(rule.to_string()),
+                    "applies_to": "limit loads; values named ultimate already include their factor"}),
+            );
+            serde_json::to_string_pretty(&v).ok()
+        });
+    if let Some(text) = annotated {
+        if let Err(e) = std::fs::write(out, text) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+    }
+    code
+}
+
 fn write_json(out: Option<String>, json: impl Fn() -> String) -> i32 {
     if let Some(out) = out {
         if let Err(e) = std::fs::write(&out, json()) {
@@ -5302,16 +5349,16 @@ fn main() {
         Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
-        Some("flaps") => std::process::exit(flaps_cmd(&args[1..])),
-        Some("highlift") => std::process::exit(highlift_cmd(&args[1..])),
-        Some("fuel") => std::process::exit(fuel_cmd(&args[1..])),
-        Some("gust") => std::process::exit(gust_cmd(&args[1..])),
-        Some("turbulence") => std::process::exit(turbulence_cmd(&args[1..])),
-        Some("roll") => std::process::exit(roll_cmd(&args[1..])),
-        Some("engine") => std::process::exit(engine_cmd(&args[1..])),
-        Some("ground") => std::process::exit(ground_cmd(&args[1..])),
-        Some("water") => std::process::exit(water_cmd(&args[1..])),
-        Some("pitch") => std::process::exit(pitch_cmd(&args[1..])),
+        Some("flaps") => std::process::exit(limit_load_cmd(&args[1..], flaps_cmd)),
+        Some("highlift") => std::process::exit(limit_load_cmd(&args[1..], highlift_cmd)),
+        Some("fuel") => std::process::exit(limit_load_cmd(&args[1..], fuel_cmd)),
+        Some("gust") => std::process::exit(limit_load_cmd(&args[1..], gust_cmd)),
+        Some("turbulence") => std::process::exit(limit_load_cmd(&args[1..], turbulence_cmd)),
+        Some("roll") => std::process::exit(limit_load_cmd(&args[1..], roll_cmd)),
+        Some("engine") => std::process::exit(limit_load_cmd(&args[1..], engine_cmd)),
+        Some("ground") => std::process::exit(limit_load_cmd(&args[1..], ground_cmd)),
+        Some("water") => std::process::exit(limit_load_cmd(&args[1..], water_cmd)),
+        Some("pitch") => std::process::exit(limit_load_cmd(&args[1..], pitch_cmd)),
         Some("oei") => std::process::exit(oei_cmd(&args[1..])),
         Some("spin") => std::process::exit(spin_cmd(&args[1..])),
         Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
@@ -5346,14 +5393,14 @@ fn main() {
         Some("mil-flight") => std::process::exit(mil_flight::run(&args[1..])),
         Some("mil-landing") => std::process::exit(mil_landing_cmd(&args[1..])),
         Some("mil-multivariate") => std::process::exit(mil_multivariate::run(&args[1..])),
-        Some("tail") => std::process::exit(tail_cmd(&args[1..])),
-        Some("appendix-a") => std::process::exit(appendix_a_cmd(&args[1..])),
-        Some("special") => std::process::exit(special_cmd(&args[1..])),
-        Some("controls") => std::process::exit(controls_cmd(&args[1..])),
-        Some("fuselage") => std::process::exit(fuselage_cmd(&args[1..])),
+        Some("tail") => std::process::exit(limit_load_cmd(&args[1..], tail_cmd)),
+        Some("appendix-a") => std::process::exit(limit_load_cmd(&args[1..], appendix_a_cmd)),
+        Some("special") => std::process::exit(limit_load_cmd(&args[1..], special_cmd)),
+        Some("controls") => std::process::exit(limit_load_cmd(&args[1..], controls_cmd)),
+        Some("fuselage") => std::process::exit(limit_load_cmd(&args[1..], fuselage_cmd)),
         Some("residual") => std::process::exit(residual_cmd(&args[1..])),
-        Some("truss") => std::process::exit(truss_cmd(&args[1..])),
-        Some("loads") => std::process::exit(loads_cmd(&args[1..])),
+        Some("truss") => std::process::exit(limit_load_cmd(&args[1..], truss_cmd)),
+        Some("loads") => std::process::exit(limit_load_cmd(&args[1..], loads_cmd)),
         Some("wb") => std::process::exit(wb::run(&args[1..])),
         Some("box") => std::process::exit(box_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),

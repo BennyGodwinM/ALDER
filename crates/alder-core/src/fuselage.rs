@@ -494,7 +494,8 @@ fn compute_rules(
                 });
             }
         }
-        let reference = (wc.n * cond.mass_kg * G0).abs().max(1.0);
+        // At least the 1 g weight, so that a zero load factor case is not measured against nothing.
+        let reference = (wc.n.abs().max(1.0) * cond.mass_kg * G0).max(1.0);
         let case = make_case(
             wc.label.clone(),
             wc.condition.clone(),
