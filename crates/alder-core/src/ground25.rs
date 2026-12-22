@@ -54,7 +54,7 @@ use crate::ground::{
     dedup_issues, envelope, layout, Computed, GroundCase, GroundLoads, Layout, LegLoad,
     ASSUMED_EFFICIENCY,
 };
-use crate::loading::{conditions, Condition};
+use crate::loading::{full_load_first, Condition};
 use crate::units::*;
 
 const LB_PER_KG_: f64 = 2.204_622_621_848_776;
@@ -107,7 +107,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "Add [gear] with kind and one [[gear.legs]] entry per leg (name, position_m, stroke_m).",
         )]);
     };
-    let conds = conditions(c);
+    let conds = full_load_first(c);
     let Some(full) = conds.first() else {
         return Err(vec![issue(
             Severity::Error,
@@ -245,7 +245,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
                 clause: "25.487(b)".into(),
                 legs: rebound,
             },
-            condition: "full load".into(),
+            condition: full.name.clone(),
             cg_m: full.cg_m,
             weight_n: full.mass_kg * G0,
             lift_n: 0.0,

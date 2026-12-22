@@ -23,7 +23,7 @@
 //! Axes: x aft, y right, z up. Vertical is positive up, drag positive aft, side positive +y.
 
 use crate::contract::{CertBasis, Contract, Gear, GearLeg, GearType, Issue, Severity};
-use crate::loading::conditions;
+use crate::loading::full_load_first;
 use crate::units::*;
 
 const LB_PER_KG: f64 = 2.204_622_621_848_776;
@@ -325,7 +325,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "Add [gear] with kind and one [[gear.legs]] entry per leg (name, position_m, stroke_m).",
         )]);
     };
-    let conds = conditions(c);
+    let conds = full_load_first(c);
     let Some(full) = conds.first() else {
         return Err(vec![issue(
             Severity::Error,

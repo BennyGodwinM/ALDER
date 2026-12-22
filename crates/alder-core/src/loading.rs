@@ -410,6 +410,22 @@ pub fn conditions(c: &Contract) -> Vec<Condition> {
     out
 }
 
+/// [`conditions`] with the heaviest one (the first of equals) moved to the front, for the ground
+/// and water rules, which take the first as the full load. With `mass.loadings` or a
+/// `mass.envelope` the first listed condition need not be the heaviest.
+pub fn full_load_first(c: &Contract) -> Vec<Condition> {
+    let mut out = conditions(c);
+    let top = out
+        .iter()
+        .map(|k| k.mass_kg)
+        .fold(f64::NEG_INFINITY, f64::max);
+    if let Some(i) = out.iter().position(|k| k.mass_kg >= top - 1e-6) {
+        let k = out.remove(i);
+        out.insert(0, k);
+    }
+    out
+}
+
 /// Compare declared conditions with the built ones.
 pub fn cross_check(c: &Contract) -> Vec<Issue> {
     let built = conditions(c);

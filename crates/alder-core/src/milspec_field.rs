@@ -18,7 +18,7 @@
 //! the skew from the square crossing, which is an assumption.
 
 use crate::contract::{Contract, GearLeg, GearType, Issue, Severity};
-use crate::loading::conditions;
+use crate::loading::full_load_first;
 use crate::units::G0;
 
 const FT: f64 = 0.3048;
@@ -268,7 +268,7 @@ fn shares(c: &Contract) -> Result<Vec<Share>, Vec<Issue>> {
     let base = crate::milspec_ground::compute(c, None)?;
     let _ = base;
     let gear = c.gear.as_ref().expect("checked by milspec_ground");
-    let cond = conditions(c).into_iter().next().expect("checked");
+    let cond = full_load_first(c).into_iter().next().expect("checked");
     let cgx = cond.cg_m[0];
     let w = cond.mass_kg * G0;
     let (aux, mains): (Vec<_>, Vec<_>) = match gear.kind {
@@ -354,7 +354,7 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
             inp.skews_deg.clone()
         };
         let speeds: Vec<f64> = (1..=8).map(|i| vmax * i as f64 / 8.0).collect();
-        let cond = conditions(c).into_iter().next().expect("checked");
+        let cond = full_load_first(c).into_iter().next().expect("checked");
         let cgx = cond.cg_m[0];
         let lengths_ft = [20.0, 40.0, 70.0, 100.0, 150.0, 250.0, 400.0, 700.0, 1000.0];
         for s in &sh {

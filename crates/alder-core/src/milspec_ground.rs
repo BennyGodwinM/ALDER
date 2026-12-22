@@ -26,7 +26,7 @@
 
 use crate::contract::{Contract, GearType, Issue, Severity};
 use crate::ground::{GroundCase, LegLoad};
-use crate::loading::conditions;
+use crate::loading::full_load_first;
 use crate::units::G0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,7 +109,7 @@ pub fn compute(c: &Contract, landing_kg: Option<f64>) -> Result<MilGround, Vec<I
             "Add [gear] with kind and one [[gear.legs]] entry per leg (name, position_m, stroke_m).",
         )]);
     };
-    let cond = conditions(c).into_iter().next().ok_or_else(|| {
+    let cond = full_load_first(c).into_iter().next().ok_or_else(|| {
         vec![issue(
             Severity::Error,
             "mass",

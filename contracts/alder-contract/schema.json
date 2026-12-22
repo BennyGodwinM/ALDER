@@ -404,6 +404,34 @@
         }
       ]
     },
+    "CgLimit": {
+      "additionalProperties": false,
+      "description": "One point of a forward or aft centre-of-gravity limit. Give exactly one of `x_m` (contract axes)\nand `pct_mac` (percent of the wing mean aerodynamic chord aft of its leading edge).",
+      "properties": {
+        "mass_kg": {
+          "format": "double",
+          "type": "number"
+        },
+        "pct_mac": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mass_kg"
+      ],
+      "type": "object"
+    },
     "ControlKind": {
       "description": "What a movable surface does. It selects the ground-gust hinge-moment factor of 14 CFR 23.415 and\n25.415 and the average surface loading of Appendix A of Part 23.",
       "enum": [
@@ -713,6 +741,77 @@
       ],
       "type": "object"
     },
+    "Envelope": {
+      "additionalProperties": false,
+      "description": "Weight and centre-of-gravity envelope (14 CFR 23.23, 23.25, 25.23 to 25.27). The limits vary linearly\nwith mass between the points and are constant beyond the first and last one.",
+      "properties": {
+        "aft": {
+          "description": "Aft limit points, by increasing mass.",
+          "items": {
+            "$ref": "#/$defs/CgLimit"
+          },
+          "type": "array"
+        },
+        "cases": {
+          "description": "Whether ALDER adds loading conditions at the forward and aft limits to the load cases. Default true.",
+          "type": "boolean"
+        },
+        "forward": {
+          "description": "Forward limit points, by increasing mass.",
+          "items": {
+            "$ref": "#/$defs/CgLimit"
+          },
+          "type": "array"
+        },
+        "max_mass_kg": {
+          "description": "Maximum mass of the envelope (kg). Absent: `aircraft.mtow_kg`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_mass_kg": {
+          "description": "Minimum flying mass (kg).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "min_mass_kg",
+        "forward",
+        "aft"
+      ],
+      "type": "object"
+    },
+    "Fill": {
+      "additionalProperties": false,
+      "description": "How much of one variable mass item a loading carries: `fraction` of the item's mass, or `mass_kg`.\nNeither means the whole item.",
+      "properties": {
+        "fraction": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "item": {
+          "description": "Name of the entry in `[[mass.items]]`.",
+          "type": "string"
+        },
+        "mass_kg": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "type": "object"
+    },
     "FlexibleModel": {
       "additionalProperties": false,
       "description": "Free-free symmetric structural modes of the airplane for one loading condition, from a finite\nelement normal-modes run (e.g. Nastran SOL 103). The rigid heave mode is added by ALDER.",
@@ -1006,6 +1105,45 @@
       ],
       "type": "object"
     },
+    "Lengthwise": {
+      "additionalProperties": false,
+      "description": "A mass spread along the fuselage between two stations, with a density that varies linearly so that\nits centre of gravity is the item's `position_m` x. The x must lie in the middle third of the range.",
+      "properties": {
+        "x_end_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "x_start_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_start_m",
+        "x_end_m"
+      ],
+      "type": "object"
+    },
+    "Loading": {
+      "additionalProperties": false,
+      "description": "A declared loading case (fuel, payload, stores). Items that are not `variable` are always present;\na variable item is present only if listed.",
+      "properties": {
+        "fill": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Fill"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "LoadingCondition": {
       "additionalProperties": false,
       "description": "A named loading condition: a total, a CG and inertias (or the items that make it).",
@@ -1111,9 +1249,30 @@
           },
           "type": "array"
         },
+        "derived_conditions": {
+          "description": "Whether the combinations built by switching variable groups off stay in the load cases when\nloadings or envelope limit cases exist. Default true.",
+          "type": "boolean"
+        },
+        "envelope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Envelope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "items": {
           "items": {
             "$ref": "#/$defs/MassItem"
+          },
+          "type": "array"
+        },
+        "loadings": {
+          "description": "Declared loading cases; each becomes a loading condition of the load cases.",
+          "items": {
+            "$ref": "#/$defs/Loading"
           },
           "type": "array"
         }
@@ -1141,6 +1300,15 @@
     "MassItem": {
       "additionalProperties": false,
       "properties": {
+        "burn_order": {
+          "description": "Order in which variable fuel items burn (lowest first; equal numbers burn together in\nproportion). Fuel without it burns last.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "group": {
           "$ref": "#/$defs/MassGroup"
         },
@@ -1156,6 +1324,17 @@
             "array",
             "null"
           ]
+        },
+        "lengthwise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lengthwise"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The item is spread along the fuselage (structure, systems, a cargo floor) instead of acting at a\npoint. `position_m` stays its centre of gravity and `y` must be 0."
         },
         "mass_kg": {
           "format": "double",
@@ -2690,5 +2869,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.25"
+  "x-schema-version": "0.26"
 }

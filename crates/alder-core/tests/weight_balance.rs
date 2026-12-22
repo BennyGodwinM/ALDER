@@ -235,3 +235,43 @@ fn contracts_without_the_new_fields_keep_their_conditions() {
         ]
     );
 }
+
+#[test]
+fn ground_loads_use_the_heaviest_condition_whatever_is_listed_first() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/light_twin_gear_far23.toml"
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut c = Contract::from_toml_str(&text).unwrap();
+    let carried: Vec<_> = c
+        .mass
+        .items
+        .iter()
+        .filter(|i| i.variable)
+        .map(|i| alder_core::contract::Fill {
+            item: i.name.clone(),
+            fraction: None,
+            mass_kg: None,
+        })
+        .collect();
+    c.mass.loadings = vec![
+        alder_core::contract::Loading {
+            name: "empty".into(),
+            fill: vec![],
+        },
+        alder_core::contract::Loading {
+            name: "everything".into(),
+            fill: carried,
+        },
+    ];
+    c.mass.derived_conditions = false;
+    assert_eq!(conditions(&c)[0].name, "empty");
+    let heaviest = conditions(&c)[1].mass_kg;
+    let g = alder_core::ground::compute(&c, None).unwrap();
+    assert!(
+        (g.weight_n - heaviest * 9.80665).abs() < 1.0,
+        "{}",
+        g.weight_n
+    );
+}
