@@ -128,6 +128,25 @@ pub struct Response {
     pub over_stroke: bool,
 }
 
+impl Response {
+    /// Peak tire force over the static load.
+    pub fn ratio(&self) -> f64 {
+        self.peak_tire_n / self.static_n
+    }
+
+    /// Lift-off and stroke flags as text.
+    pub fn note(&self) -> String {
+        let mut note = String::new();
+        if self.liftoff {
+            note.push_str("tire lifts off; ");
+        }
+        if self.over_stroke {
+            note.push_str("exceeds stroke");
+        }
+        note
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct MilField {
     pub roughness: Vec<RoughnessRow>,
@@ -324,6 +343,10 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
         let cs_given = inp.strut_c_nspm;
         if cs_given.is_none() {
             assumptions.push("No --strut-c-nspm: the strut is undamped, which overstates the response near resonance.".into());
+        }
+        if inp.stroke_time_s.is_none() {
+            assumptions
+                .push("3.11.3.7.1 single contours need --stroke-time-s; not computed.".into());
         }
         let skews = if inp.skews_deg.is_empty() {
             vec![0.0, 45.0]

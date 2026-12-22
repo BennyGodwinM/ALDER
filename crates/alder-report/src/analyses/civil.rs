@@ -30,7 +30,7 @@ pub fn controls(r: &ControlLoads) -> Analysis {
     let mut a = Analysis::new(
         AnalysisGroup::Load,
         "Control surface and system loads",
-        &format!("14 CFR Part {p}, {p}.391 to {p}.415"),
+        &format!("14 CFR Part {p}, {p}.391 to {p}.459"),
     );
     a.verification = "K tables, pilot force tables and factors read from images of the 1 Jan 2017 printed pages; the numbers are not compared with an independent tool".into();
     a.notes = warnings(&r.issues);
@@ -145,9 +145,254 @@ pub fn controls(r: &ControlLoads) -> Analysis {
                 .collect(),
         );
     }
+    flight_controls(&mut a, r);
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_modelled.clone();
     a
+}
+
+/// Flight-condition loads, control systems, tabs, secondary controls and special devices.
+fn flight_controls(a: &mut Analysis, r: &ControlLoads) {
+    let f = &r.flight;
+    let p = r.part;
+    a.table(
+        "aileron single tangential force, 1.25 x the couple force",
+        &["Control", "Clause", "Max N", "Min N"],
+        r.pilot_forces
+            .iter()
+            .filter(|w| w.wheel_couple)
+            .map(|w| {
+                vec![
+                    w.control.clone(),
+                    format!("{p}.397"),
+                    opt(w.single_tangential_max_n, 0),
+                    opt(w.single_tangential_min_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "aileron deflections in unsymmetrical flight (each aileron)",
+        &[
+            "Speed",
+            "Clause",
+            "V m/s",
+            "Deflection deg",
+            "Roll rate deg/s",
+        ],
+        f.aileron_deflections
+            .iter()
+            .map(|d| {
+                vec![
+                    d.speed.into(),
+                    d.clause.clone(),
+                    num(d.v_eas_ms, 1),
+                    num(d.delta_deg, 2),
+                    num(d.roll_rate_rad_s.to_degrees(), 1),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "flight-condition hinge moments and normal forces of one piece (your hinge-moment derivatives)",
+        &[
+            "Surface",
+            "Clause",
+            "Condition",
+            "V m/s",
+            "Alpha deg",
+            "Delta deg",
+            "Hinge N.m",
+            "Force N",
+            "Pilot-limited delta deg",
+            "Pilot-limited hinge N.m",
+            "Pilot-limited force N",
+            "Pieces",
+        ],
+        f.cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.surface.clone(),
+                    k.clause.clone(),
+                    k.condition.clone(),
+                    num(k.v_eas_ms, 1),
+                    num(k.alpha_deg, 1),
+                    num(k.delta_deg, 1),
+                    num(k.hinge_moment_nm, 1),
+                    opt(k.normal_force_n, 0),
+                    opt(k.limited.as_ref().map(|l| l.delta_deg), 1),
+                    opt(k.limited.as_ref().map(|l| l.hinge_moment_nm), 1),
+                    opt(k.limited.as_ref().and_then(|l| l.normal_force_n), 0),
+                    k.pieces.to_string(),
+                ]
+            })
+            .collect(),
+    );
+    for k in &f.cases {
+        if let Some(n) = &k.limit_note {
+            let n = format!("{}, {}: {n}", k.surface, k.condition);
+            if !a.notes.contains(&n) {
+                a.notes.push(n);
+            }
+        }
+    }
+    a.table(
+        "control system limit loads",
+        &[
+            "Name",
+            "Clause",
+            "Condition",
+            "Computed N.m",
+            "Factor",
+            "Floor N.m",
+            "Cap N.m",
+            "Limit load N.m",
+            "Governed by",
+            "Pilot force N",
+            "Horn force N",
+        ],
+        f.systems
+            .iter()
+            .map(|s| {
+                vec![
+                    s.name.clone(),
+                    s.clause.clone(),
+                    s.condition.clone().unwrap_or_else(|| "-".into()),
+                    opt(s.computed_nm, 1),
+                    num(s.factor, 2),
+                    opt(s.floor_nm, 1),
+                    opt(s.cap_nm, 1),
+                    opt(s.design_nm, 1),
+                    s.governed_by.into(),
+                    opt(s.pilot_force_n, 0),
+                    opt(s.horn_force_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "dual controls",
+        &[
+            "System",
+            "Clause",
+            "Opposed, each N",
+            "Same direction, each N",
+            "At the surfaces N.m",
+        ],
+        f.systems
+            .iter()
+            .filter_map(|s| s.dual.as_ref().map(|d| (s, d)))
+            .map(|(s, d)| {
+                vec![
+                    s.name.clone(),
+                    s.clause.clone(),
+                    num(d.opposed_each_n, 0),
+                    num(d.same_direction_each_n, 0),
+                    num(d.same_direction_moment_nm, 1),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "control system ground gust, 25.415(e) to (g)",
+        &[
+            "System",
+            "Clause",
+            "Gust lock",
+            "1.25 H N.m",
+            "Dynamic factor",
+            "Stop impact factor",
+            "Surface side N.m",
+            "Flight deck side N.m",
+        ],
+        f.systems
+            .iter()
+            .filter_map(|s| s.ground.as_ref().map(|g| (s, g)))
+            .map(|(s, g)| {
+                vec![
+                    s.name.clone(),
+                    s.clause.clone(),
+                    if g.gust_lock { "yes" } else { "no" }.into(),
+                    num(g.static_nm, 1),
+                    num(g.dynamic_factor, 2),
+                    opt(g.stop_impact_factor, 2),
+                    num(g.surface_side_nm, 1),
+                    opt(g.cockpit_side_nm, 1),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "tab loads of one piece",
+        &[
+            "Tab",
+            "Function",
+            "Clause",
+            "Condition",
+            "V m/s",
+            "Tab deg",
+            "Force N",
+            "Hinge N.m",
+            "Pieces",
+        ],
+        f.tabs
+            .iter()
+            .map(|t| {
+                vec![
+                    t.tab.clone(),
+                    format!("{:?}", t.function).to_lowercase(),
+                    t.clause.clone(),
+                    t.condition.clone(),
+                    num(t.v_eas_ms, 1),
+                    num(t.tab_deg, 1),
+                    num(t.normal_force_n, 0),
+                    opt(t.hinge_moment_nm, 1),
+                    t.pieces.to_string(),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "secondary controls",
+        &["Control", "Clause", "Force N", "Torque N.m", "Basis"],
+        f.secondary
+            .iter()
+            .map(|x| {
+                vec![
+                    x.name.clone(),
+                    x.clause.clone(),
+                    opt(x.force_n, 0),
+                    opt(x.torque_nm, 2),
+                    x.basis.into(),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "special devices from your test data",
+        &[
+            "Device",
+            "Clause",
+            "Condition",
+            "Force N",
+            "Hinge N.m",
+            "Source",
+        ],
+        f.special
+            .iter()
+            .map(|d| {
+                vec![
+                    d.name.clone(),
+                    format!("{p}.459"),
+                    d.condition.clone(),
+                    num(d.force_n, 0),
+                    opt(d.hinge_moment_nm, 1),
+                    d.source.clone(),
+                ]
+            })
+            .collect(),
+    );
 }
 
 /// Like [`warnings`], but an engine error (part of the result was skipped) is not called a warning.

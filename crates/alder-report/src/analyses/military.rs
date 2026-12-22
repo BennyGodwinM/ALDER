@@ -194,6 +194,8 @@ pub fn pitch(r: &PitchResult, basic_kg: Option<f64>) -> Analysis {
             "Defl. deg / hold s",
             "q' rad/s2",
             "Tail inertia N",
+            "Tail up N",
+            "Tail down N",
             "Reached",
         ],
         r.cases
@@ -209,6 +211,8 @@ pub fn pitch(r: &PitchResult, basic_kg: Option<f64>) -> Analysis {
                     format!("{} / {}", num(k.delta_deg, 2), num(k.hold_s, 2)),
                     num(k.pitch_accel_rad_s2, 2),
                     newtons(k.tail_inertia_n),
+                    newtons(k.tail_total_n.map(|x| x.0)),
+                    newtons(k.tail_total_n.map(|x| x.1)),
                     if k.attainable { "yes" } else { "NO (stops)" }.into(),
                 ]
             })
@@ -226,6 +230,8 @@ pub fn pitch(r: &PitchResult, basic_kg: Option<f64>) -> Analysis {
             "n at far end",
             "q' rad/s2",
             "Tail inertia N",
+            "Tail up N",
+            "Tail down N",
         ],
         r.recoveries
             .iter()
@@ -240,6 +246,8 @@ pub fn pitch(r: &PitchResult, basic_kg: Option<f64>) -> Analysis {
                     num(k.n_recovery, 2),
                     num(k.pitch_accel_rad_s2, 2),
                     newtons(k.tail_inertia_n),
+                    newtons(k.tail_total_n.map(|x| x.0)),
+                    newtons(k.tail_total_n.map(|x| x.1)),
                 ]
             })
             .collect(),
