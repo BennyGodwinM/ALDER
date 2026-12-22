@@ -112,9 +112,10 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     }
     let section = first_section(clause)?;
     let checked = match section {
-        "23.333" | "23.425" | "23.443" | "23.477" | "23.479" | "23.481" | "23.483" | "23.485"
-        | "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485" | "25.489" | "25.493"
-        | "25.495" | "25.497" | "25.499" => DATE_GROUND,
+        "23.333" | "23.415" | "23.425" | "23.443" | "23.471" | "23.473" | "23.477" | "23.479"
+        | "23.481" | "23.483" | "23.485" | "23.493" | "23.497" | "23.499" | "23.505" | "23.507"
+        | "23.509" | "23.511" | "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485"
+        | "25.489" | "25.493" | "25.495" | "25.497" | "25.499" => DATE_GROUND,
         _ => DATE,
     };
     let (document, pages) = match section {
@@ -135,8 +136,13 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
         "23.441" | "23.443" => (CFR23, "PDF pp. 51-53 (printed 227-229)"),
         "23.471" | "23.473" | "23.477" => (CFR23, "PDF pp. 54-55 (printed 230-231)"),
-        "23.479" | "23.481" | "23.483" | "23.485" => (CFR23, "PDF p. 55 (printed 231)"),
-        "23.493" | "23.497" | "23.499" => (CFR23, "PDF p. 56 (printed 232)"),
+        "23.479" | "23.481" | "23.483" | "23.485" => (
+            CFR23,
+            "PDF pp. 55-56 (printed 231-232), Appendix C (PDF pp. 174-175, printed 350-351)",
+        ),
+        "23.493" | "23.497" => (CFR23, "PDF p. 56 (printed 232)"),
+        "23.499" | "23.505" | "23.507" => (CFR23, "PDF pp. 56-57 (printed 232-233)"),
+        "23.509" | "23.511" => (CFR23, "PDF pp. 57-58 (printed 233-234)"),
         "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485" => (
             CFR25,
             "PDF pp. 55-57 (printed 438-440), Appendix A Figures 2-5 (printed 566-567)",
@@ -202,6 +208,7 @@ mod tests {
             v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-22"
         );
         assert!(describe("25.337(b)").unwrap().contains("Part 25"));
+        assert!(lookup("23.509").unwrap().pages.contains("233-234"));
         assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));
         assert!(lookup("25.519(b)(1)").unwrap().pages.contains("444"));
         assert!(lookup("25.361(a)(2)(ii)").unwrap().pages.contains("432"));

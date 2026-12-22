@@ -9,21 +9,26 @@
 //!   3,000 lb and 0.33 from 6,000 lb, linear between; main wheel and nose/tail wheel shares by
 //!   the wheelbase geometry (`a'/d'`, `b'/d'`, `a/d`, `b/d`).
 //! * 23.483 one-wheel, 23.485 side load (n = 1.33, side 0.83 W split 0.5 W inboard on one side and
-//!   0.33 W outboard on the other), 23.493 braked roll (1.33, drag 0.8 x vertical),
+//!   0.33 W outboard on the other, both senses),
 //!   23.499 nose wheel (vertical 2.25 x static; aft drag 0.8, forward 0.4, side 0.7 x vertical).
 //!
 //! The limit inertia load factor itself comes from a drop test (23.723). ALDER has no shock-absorber
 //! data beyond the stroke, so it uses a rational energy estimate with an assumed efficiency and
 //! flags it; replace it with the tested value through `--n-inertia`.
 //!
-//! Not modelled: tail wheel supplementary loads (23.497), steering (23.499(d), (e)), spin-up and
-//! spring-back (Appendix D, only the 23.479(b) minimum of 25 % is applied through K), tip tank
-//! dynamics (23.479(d)), unbalanced moments (balanced by inertia, not resolved here).
+//! The braked roll, handling and supplementary conditions (23.493, 23.497, 23.499(d)-(e),
+//! 23.505-23.511, 23.415(c)) are in [`crate::ground23`].
+//!
+//! Every case is balanced by inertia (23.471): the result gives the load factors and angular
+//! accelerations. Not modelled: spin-up and spring-back (Appendix D, only the 23.479(b) minimum of
+//! 25 % is applied through K), tip tank dynamics (23.479(d)) and the distribution of the loads along
+//! the wing and fuselage.
 //!
 //! Axes: x aft, y right, z up. Vertical is positive up, drag positive aft, side positive +y.
 
 use crate::contract::{CertBasis, Contract, Gear, GearLeg, GearType, Issue, Severity};
-use crate::loading::conditions;
+use crate::ground23::{Ctx, Special, TieDownLoad};
+use crate::loading::{conditions, Condition};
 use crate::units::*;
 
 const LB_PER_KG: f64 = 2.204_622_621_848_776;
@@ -56,6 +61,13 @@ pub struct CaseBalance {
     pub lift_n: f64,
     /// Application point of each leg load (m), in the order of the case's `legs`.
     pub points_m: Vec<[f64; 3]>,
+    /// Torques about the vertical axis on legs (N m, positive nose left), included in `moment_nm`.
+    pub leg_torques_nm: Vec<(String, f64)>,
+    /// External loads over the weight (x aft, y right, z up): the inertia forces balance them (23.471).
+    pub load_factor: [f64; 3],
+    /// Angular acceleration `moment / inertia` about x, y, z (rad/s2); positive is right wing up, nose up,
+    /// nose left.
+    pub angular_accel_rad_s2: [f64; 3],
     /// Moment of the leg loads about the CG (N m), about x (aft), y (right) and z (up).
     pub moment_nm: [f64; 3],
 }
@@ -68,6 +80,57 @@ pub(crate) struct Computed {
     pub cg_m: [f64; 3],
     pub weight_n: f64,
     pub lift_n: f64,
+    /// Application points where they are not those of the gear legs.
+    pub points: Option<Vec<[f64; 3]>>,
+    pub torques: Vec<(String, f64)>,
+    /// Roll, pitch and yaw inertia about the CG (kg m2).
+    pub inertia_kgm2: [f64; 3],
+}
+
+impl Computed {
+    pub fn new(
+        case: GroundCase,
+        condition: &str,
+        cg_m: [f64; 3],
+        weight_n: f64,
+        lift_n: f64,
+    ) -> Self {
+        Computed {
+            case,
+            condition: condition.into(),
+            cg_m,
+            weight_n,
+            lift_n,
+            points: None,
+            torques: Vec::new(),
+            inertia_kgm2: [0.0; 3],
+        }
+    }
+}
+
+/// Roll, pitch and yaw inertia of a condition: `[directional]` and `[longitudinal]` values when given,
+/// else summed from the mass items (point masses plus any own inertia).
+pub(crate) fn inertia(c: &Contract, cond: &Condition) -> [f64; 3] {
+    let (iyy, izz) = crate::tail::inertias(c, cond);
+    let ixx: f64 = cond
+        .item_indices
+        .iter()
+        .map(|&i| {
+            let it = &c.mass.items[i];
+            let (dy, dz) = (
+                it.position_m[1] - cond.cg_m[1],
+                it.position_m[2] - cond.cg_m[2],
+            );
+            it.mass_kg * (dy * dy + dz * dz) + it.inertia_kgm2.map_or(0.0, |o| o[0])
+        })
+        .sum();
+    let d = c.directional.as_ref();
+    let l = c.longitudinal.as_ref();
+    [
+        d.and_then(|d| d.ixx_kgm2).unwrap_or(ixx),
+        l.and_then(|l| l.iyy_kgm2).unwrap_or(iyy),
+        d.and_then(|d| d.izz_kgm2).unwrap_or(izz),
+    ]
 }
 
 /// Name of the full-load condition of [`crate::loading::conditions`].
@@ -201,16 +264,24 @@ pub(crate) fn envelope(
     for label in labels {
         let set: Vec<&Computed> = all.iter().filter(|k| k.case.label == label).collect();
         let mut kept = vec![0usize];
-        for l in &gear.legs {
+        let mut names: Vec<&str> = Vec::new();
+        for k in &set {
+            for l in &k.case.legs {
+                if !names.contains(&l.leg.as_str()) {
+                    names.push(&l.leg);
+                }
+            }
+        }
+        for name in names {
             for comp in 0..3 {
                 for sign in [1.0, -1.0] {
                     let have = kept
                         .iter()
-                        .map(|&i| sign * value(set[i], &l.name, comp))
+                        .map(|&i| sign * value(set[i], name, comp))
                         .fold(0.0, f64::max);
                     let (mut best, mut at) = (have, None);
                     for (i, k) in set.iter().enumerate() {
-                        let v = sign * value(k, &l.name, comp);
+                        let v = sign * value(k, name, comp);
                         if v > best * (1.0 + 1e-9) + 1e-6 {
                             (best, at) = (v, Some(i));
                         }
@@ -233,30 +304,60 @@ pub(crate) fn envelope(
     (cases, balance)
 }
 
+/// The gear leg an entry belongs to: its name, or the longest leg name it starts with
+/// ("main left wheel A").
+fn leg_of<'a>(gear: &'a Gear, entry: &str) -> Option<&'a GearLeg> {
+    gear.legs
+        .iter()
+        .filter(|g| entry == g.name || entry.starts_with(&format!("{} ", g.name)))
+        .max_by_key(|g| g.name.len())
+}
+
 fn balance_of(k: &Computed, gear: &Gear, axle_clauses: &[&str]) -> CaseBalance {
     let at_axle = axle_clauses.iter().any(|p| k.case.clause.starts_with(p));
     let mut points = Vec::new();
     let mut m = [0.0; 3];
-    for l in &k.case.legs {
-        let Some(g) = gear.legs.iter().find(|g| g.name == l.leg) else {
-            continue;
+    let mut sum = [0.0, 0.0, k.lift_n];
+    for (i, l) in k.case.legs.iter().enumerate() {
+        let p = match &k.points {
+            Some(p) => p[i],
+            None => {
+                let g = leg_of(gear, &l.leg).expect("case entries are gear legs");
+                let mut p = g.position_m;
+                if at_axle {
+                    p[2] += g.axle_height_m.unwrap_or(0.0);
+                }
+                p
+            }
         };
-        let mut p = g.position_m;
-        if at_axle {
-            p[2] += g.axle_height_m.unwrap_or(0.0);
-        }
         let r = [p[0] - k.cg_m[0], p[1] - k.cg_m[1], p[2] - k.cg_m[2]];
         let f = [l.drag_n, l.side_n, l.vertical_n];
         m[0] += r[1] * f[2] - r[2] * f[1];
         m[1] += r[2] * f[0] - r[0] * f[2];
         m[2] += r[0] * f[1] - r[1] * f[0];
+        for (s, f) in sum.iter_mut().zip(f) {
+            *s += f;
+        }
         points.push(p);
     }
+    for (_, t) in &k.torques {
+        m[2] += t;
+    }
+    let ang = |i: usize| {
+        if k.inertia_kgm2[i] > 0.0 {
+            m[i] / k.inertia_kgm2[i]
+        } else {
+            0.0
+        }
+    };
     CaseBalance {
         cg_m: k.cg_m,
         weight_n: k.weight_n,
         lift_n: k.lift_n,
         points_m: points,
+        leg_torques_nm: k.torques.clone(),
+        load_factor: sum.map(|s| s / k.weight_n),
+        angular_accel_rad_s2: [ang(0), ang(1), ang(2)],
         moment_nm: m,
     }
 }
@@ -282,6 +383,8 @@ pub struct GroundLoads {
     pub cases: Vec<GroundCase>,
     /// Application points and moment about the CG of each case, in the order of `cases`.
     pub balance: Vec<CaseBalance>,
+    /// Part 23 tie-down hinge moments of 23.415(c).
+    pub tie_down: Vec<TieDownLoad>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
 }
@@ -353,6 +456,10 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
     let mains = &lay.mains;
     let lift = 2.0 / 3.0;
     let stroke = mains.iter().map(|l| l.stroke_m).sum::<f64>() / mains.len() as f64;
+    let mlw = c.aircraft.max_landing_mass_kg;
+    if let Some(m) = mlw {
+        check_design_landing_mass(c, full, m, &mut issues);
+    }
     let mut all: Vec<Computed> = Vec::new();
     let mut header = None;
     for cond in &conds {
@@ -368,9 +475,12 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             ));
             continue;
         };
+        // 23.473(a): the landing conditions of 23.479-23.483 are at the design landing weight, the rest
+        // at the design maximum weight.
         let w = cond.mass_kg * G0;
-        let w_lb = cond.mass_kg * LB_PER_KG;
-        let v_fps = descent_velocity_fps(w / wing_area / PA_PER_PSF);
+        let m_land = mlw.map_or(cond.mass_kg, |m| cond.mass_kg.min(m));
+        let w_land = m_land * G0;
+        let v_fps = descent_velocity_fps(w_land / wing_area / PA_PER_PSF);
         let v = ft_to_m(v_fps);
         let (n, basis) = match n_inertia_override {
             Some(n) => (n.max(2.67), "given (drop test)"),
@@ -389,16 +499,55 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             }
         };
         let n_gr = (n - lift).max(2.0);
-        let k = k_factor(w_lb);
+        let k = k_factor(m_land * LB_PER_KG);
         header.get_or_insert((w, v, n, basis, k));
-        for (case, landing) in cases_for(&lay, w, n, n_gr, k, vr_share, vf_share) {
-            all.push(Computed {
-                case,
-                condition: cond.name.clone(),
-                cg_m: cond.cg_m,
-                weight_n: w,
-                lift_n: if landing { lift * w } else { 0.0 },
-            });
+        let ctx = Ctx {
+            c,
+            gear,
+            lay: &lay,
+            cg_m: cond.cg_m,
+            w,
+            vr: vr_share,
+            vf: vf_share,
+        };
+        let inertia = inertia(c, cond);
+        let mut add = |s: Special, w: f64, lift_n: f64| {
+            let mut k = Computed::new(s.case, &cond.name, cond.cg_m, w, lift_n);
+            (k.points, k.torques, k.inertia_kgm2) = (s.points, s.torques, inertia);
+            all.push(k)
+        };
+        let (landing, obstruction) = landing_cases(&ctx, cond, w_land, n, n_gr, k, &mut issues);
+        let side = side_cases(&ctx);
+        let braking = crate::ground23::braked_roll(&ctx, &mut issues);
+        let side_and_braking: Vec<GroundCase> = side
+            .iter()
+            .chain(braking.iter().map(|s| &s.case))
+            .cloned()
+            .collect();
+        let dual = crate::ground23::multiple_wheels(gear, &landing, &side_and_braking);
+        for case in dual {
+            let landing_case =
+                !case.clause.starts_with("23.485") && !case.clause.starts_with("23.493");
+            if landing_case {
+                add(case.into(), w_land, lift * w_land);
+            } else {
+                add(case.into(), w, 0.0);
+            }
+        }
+        for case in landing.into_iter().chain(obstruction) {
+            add(case.into(), w_land, lift * w_land);
+        }
+        for case in side {
+            add(case.into(), w, 0.0);
+        }
+        for s in braking {
+            add(s, w, 0.0);
+        }
+        for case in nose_wheel(&ctx) {
+            add(case.into(), w, 0.0);
+        }
+        for s in crate::ground23::handling(&ctx, &mut issues) {
+            add(s, w, 0.0);
         }
     }
     let Some((w, v, n, basis, k)) = header else {
@@ -418,21 +567,45 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "Add both main legs.",
         ));
     }
-    let (cases, balance) = envelope(all, gear, &[]);
+    let tie_down = crate::ground23::tie_down(c, &mut issues);
+    if gear.legs.iter().any(|l| l.axle_height_m.is_none()) {
+        issues.push(issue(
+            Severity::Warning,
+            "gear.legs",
+            "axle_height_m not given on every leg: the loads that act at the axle are taken at the ground contact point",
+            "Give each leg's axle height above the ground contact point.",
+        ));
+    }
+    let axle = [
+        "23.479",
+        "23.481",
+        "23.483",
+        "23.497(a)",
+        "23.499(a)",
+        "23.499(b)",
+    ];
+    let (cases, balance) = envelope(all, gear, &axle);
     dedup_issues(&mut issues);
     issues.push(issue(
         Severity::Warning,
         "gear",
-        "23.497 tail wheel loads, 23.499(d), (e) steering and Appendix D spin-up are not modelled; unbalanced moments are not resolved",
+        "Appendix D spin-up and spring-back and 23.479(d) tip tank dynamics are not modelled; the loads are not distributed along the wing and fuselage",
         "Add them before relying on the gear and fuselage attachment loads.",
     ));
     let assumptions = vec![
         "Every loading condition of the mass items is run (23.321(b)(2), 23.473(a)); the full-load set of each case is listed, and other conditions where they raise a leg load. The header values are those of the full load.".to_string(),
-        "Design landing weight is the condition mass (the highest is conservative against 23.473(b)).".to_string(),
-        "Wing lift 2/3 W at the CG, so the ground reaction factor is n - 2/3 with a floor of 2.0 (23.473(e), (g)).".to_string(),
+        match mlw {
+            Some(m) => format!("Design landing weight is aircraft.max_landing_mass_kg ({m:.0} kg), or the condition mass when lighter, for 23.479-23.483; everything else is at the condition mass (23.473(a))."),
+            None => "Design landing weight is the condition mass (aircraft.max_landing_mass_kg is not given; the highest is conservative against 23.473(b)).".to_string(),
+        },
+        "Wing lift 2/3 W at the CG in the landing conditions, so the ground reaction factor is n - 2/3 with a floor of 2.0 (23.473(e), (g)).".to_string(),
         format!("Inertia load factor floor 2.67 (23.473(g)); the energy estimate assumes shock absorber efficiency {ASSUMED_EFFICIENCY}."),
-        "Gear shares use the wheelbase moment balance of Appendix C; drag acts at the ground contact point.".to_string(),
-        "Loads are limit loads.".to_string(),
+        "Each case is balanced by inertia (23.471): load factor = external loads over weight, angular acceleration = moment about the CG over the inertia of that condition (products of inertia neglected).".to_string(),
+        "Appendix C: the inclined reactions of the nose wheel level landing are shared by the arms a', b' measured normal to them; axle loads act at the axle where axle_height_m is given.".to_string(),
+        "23.511(a): pivoting forces split as for 25.503 (the rule prints only n = 1 and friction 0.8).".to_string(),
+        "23.509(c): the wheel reaction equals the applied horizontal load up to that wheel's vertical reaction; airplane inertia takes the rest.".to_string(),
+        "Conditions on one wheel or point (23.497, 23.499, the tail bumper) list only that load: the reactions of the other wheels are not prescribed, so the balance is of the listed loads alone.".to_string(),
+        "Loads are limit loads; the 23.505 skiplane force takes a factor of safety of 1.".to_string(),
     ];
     Ok(GroundLoads {
         weight_n: w,
@@ -443,176 +616,210 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
         k,
         cases,
         balance,
+        tie_down,
         assumptions,
         issues,
     })
 }
 
-/// The Part 23 cases of one loading condition; the flag marks landing conditions (wing lift acts).
-fn cases_for(
-    lay: &Layout,
-    w: f64,
-    n: f64,
-    n_gr: f64,
-    k: f64,
-    vr_share: f64,
-    vf_share: f64,
-) -> Vec<(GroundCase, bool)> {
-    let mains = &lay.mains;
-    let nm = mains.len() as f64;
-    let f = lay.aux;
-    let mut cases = Vec::new();
-    // Level, tail-down and one-wheel landings come first; only they carry wing lift.
-    let mut landing: usize;
-    let leg = |name: &str, v: f64, d: f64, s: f64| LegLoad {
+/// 23.473(b), (c): the lowest design landing weight a small reduction may use.
+fn check_design_landing_mass(c: &Contract, full: &Condition, mlw: f64, issues: &mut Vec<Issue>) {
+    let fuel: f64 = full
+        .item_indices
+        .iter()
+        .map(|&i| &c.mass.items[i])
+        .filter(|i| i.group == crate::contract::MassGroup::Fuel)
+        .map(|i| i.mass_kg)
+        .sum();
+    let mtow = c.aircraft.mtow_kg;
+    let lowest = (0.95 * mtow).min(mtow - 0.25 * fuel);
+    if mlw < lowest * (1.0 - 1e-9) {
+        issues.push(issue(
+            Severity::Warning,
+            "aircraft.max_landing_mass_kg",
+            format!(
+                "design landing mass {mlw:.0} kg is below {lowest:.0} kg, the lowest of 23.473(b) (95 % of the maximum, or the maximum less 25 % of the fuel)"
+            ),
+            "Only a multiengine airplane meeting 23.473(c) (one-engine climb and fuel jettisoning) may go lower; confirm it or raise the landing mass.",
+        ));
+    }
+}
+
+fn leg(name: &str, v: f64, d: f64, s: f64) -> LegLoad {
+    LegLoad {
         leg: name.into(),
         vertical_n: v,
         drag_n: d,
         side_n: s,
+    }
+}
+
+/// Arms of Appendix C for the inclined reactions of a nose wheel airplane: the distances `a'` (nose)
+/// and `b'` (main) from the CG to the reaction lines, inclined aft by `drag / vertical = slope`.
+fn inclined_arms(nose: [f64; 3], main: [f64; 3], cg: [f64; 3], slope: f64) -> (f64, f64) {
+    let (ux, uz) = {
+        let h = (1.0 + slope * slope).sqrt();
+        (slope / h, 1.0 / h)
     };
-    let split =
-        |label: &str, clause: &str, vert: f64, drag: f64, share: f64, nf: Option<(f64, f64)>| {
-            let mut legs: Vec<LegLoad> = mains
-                .iter()
-                .map(|l| leg(&l.name, vert * share / nm, drag * share / nm, 0.0))
-                .collect();
-            if let Some((fv, fd)) = nf {
-                legs.push(leg(&f.name, fv, fd, 0.0));
-            }
-            GroundCase {
-                label: label.into(),
-                clause: clause.into(),
-                legs,
-            }
-        };
-    match lay.tricycle {
-        false => {
-            cases.push(split(
-                "level landing",
-                "23.479(a)(1), App. C",
-                n_gr * w,
-                k * n * w,
-                1.0,
-                None,
-            ));
-            cases.push(split(
-                "tail-down landing",
-                "23.481(a)(1), App. C",
-                n_gr * w,
-                0.0,
-                vr_share,
-                Some((n_gr * w * vf_share, 0.0)),
-            ));
-        }
-        true => {
-            cases.push(split(
-                "level landing, nose wheel just clear",
-                "23.479(a)(2)(ii), App. C",
-                n_gr * w,
-                k * n * w,
-                1.0,
-                None,
-            ));
-            cases.push(split(
-                "level landing, inclined reactions",
-                "23.479(a)(2)(i), App. C",
-                n_gr * w,
-                k * n * w,
-                vr_share,
-                Some((n_gr * w * vf_share, k * n * w * vf_share)),
-            ));
-            cases.push(split(
-                "tail-down landing",
-                "23.481(a)(2), (b), App. C",
-                n_gr * w,
-                0.0,
-                1.0,
-                None,
-            ));
-        }
-    }
-    landing = cases.len();
-    // 23.483 one-wheel: the side's reactions from the level landing; each main carries its own half.
-    if mains.len() >= 2 {
-        let lvl = &cases[0];
-        let one = &lvl.legs[0];
-        cases.push(GroundCase {
-            label: "one-wheel landing".into(),
-            clause: "23.483".into(),
-            legs: vec![leg(&one.leg, one.vertical_n, one.drag_n, 0.0)],
-        });
-        landing = cases.len();
-        // 23.485 side load: vertical 1.33 W equally on the main wheels; side 0.83 W, 0.5 W inboard on
-        // one side and 0.33 W outboard on the other, at the ground contact point.
-        let mut legs: Vec<LegLoad> = mains
+    // Pitching moment (positive nose up) per unit reaction at each point.
+    let moment = |p: [f64; 3]| (p[2] - cg[2]) * ux - (p[0] - cg[0]) * uz;
+    (moment(nose).max(0.0), (-moment(main)).max(0.0))
+}
+
+/// The landing conditions of 23.479-23.483 (and, second, the tail wheel obstruction of 23.497(a)) at
+/// the design landing weight `w`.
+fn landing_cases(
+    x: &Ctx,
+    cond: &Condition,
+    w: f64,
+    n: f64,
+    n_gr: f64,
+    k: f64,
+    issues: &mut Vec<Issue>,
+) -> (Vec<GroundCase>, Option<GroundCase>) {
+    let lay = x.lay;
+    let mains = &lay.mains;
+    let nm = mains.len() as f64;
+    let f = lay.aux;
+    let mains_with = |vert: f64, drag: f64| -> Vec<LegLoad> {
+        mains
             .iter()
-            .map(|l| leg(&l.name, 1.33 * w / nm, 0.0, 0.0))
-            .collect();
-        // Inboard = toward the centreline: the right leg (y > 0) is pushed to -y.
-        for (i, l) in mains.iter().enumerate() {
-            let right = l.position_m[1] > 0.0;
-            let loaded_inboard = i == 0;
-            let side = if loaded_inboard {
-                if right {
-                    -0.5 * w
-                } else {
-                    0.5 * w
-                }
-            } else if right {
-                0.33 * w
-            } else {
-                -0.33 * w
-            };
-            legs[i].side_n = side;
-        }
-        cases.push(GroundCase {
-            label: "side load".into(),
-            clause: "23.485".into(),
-            legs,
-        });
-    }
-    // 23.493 braked roll: vertical factor 1.33 with the 23.479 shares, drag 0.8 x vertical.
-    let br_share = if lay.tricycle { vr_share } else { 1.0 };
-    let mut legs: Vec<LegLoad> = mains
-        .iter()
-        .map(|l| {
-            let vz = 1.33 * w * br_share / nm;
-            leg(&l.name, vz, 0.8 * vz, 0.0)
-        })
-        .collect();
-    if lay.tricycle {
-        legs.push(leg(&f.name, 1.33 * w * vf_share, 0.0, 0.0));
-    }
-    cases.push(GroundCase {
-        label: "braked roll".into(),
-        clause: "23.493".into(),
+            .map(|l| leg(&l.name, vert / nm, drag / nm, 0.0))
+            .collect()
+    };
+    let case = |label: &str, clause: &str, legs: Vec<LegLoad>| GroundCase {
+        label: label.into(),
+        clause: clause.into(),
         legs,
-    });
-    // 23.499 nose wheel supplementary loads: vertical 2.25 x static load on the wheel.
+    };
+    let mut cases = Vec::new();
+    let mut obstruction = None;
     if lay.tricycle {
-        let stat = w * vf_share;
-        for (label, clause, drag, side) in [
-            ("nose wheel aft load", "23.499(a)", 0.8, 0.0),
-            ("nose wheel forward load", "23.499(b)", -0.4, 0.0),
-            ("nose wheel side load", "23.499(c)", 0.0, 0.7),
-        ] {
-            cases.push(GroundCase {
-                label: label.into(),
-                clause: clause.into(),
-                legs: vec![leg(
-                    &f.name,
-                    2.25 * stat,
-                    drag * 2.25 * stat,
-                    side * 2.25 * stat,
-                )],
-            });
+        cases.push(case(
+            "level landing, nose wheel just clear",
+            "23.479(a)(2)(ii), App. C",
+            mains_with(n_gr * w, k * n * w),
+        ));
+        // Inclined reactions: D / V = K n / (n - L) on every wheel, shared by the arms a', b'.
+        let at_axle = |l: &GearLeg| {
+            let p = l.position_m;
+            [p[0], p[1], p[2] + l.axle_height_m.unwrap_or(0.0)]
+        };
+        let mut main_pt = [0.0; 3];
+        for l in mains {
+            for (m, p) in main_pt.iter_mut().zip(at_axle(l)) {
+                *m += p / nm;
+            }
         }
+        let (a, b) = inclined_arms(at_axle(f), main_pt, cond.cg_m, k * n / n_gr);
+        if a <= 0.0 || b <= 0.0 {
+            issues.push(issue(
+                Severity::Warning,
+                "gear.legs",
+                "an inclined level-landing reaction passes on the wrong side of the CG, so one wheel takes no load (Appendix C)",
+                "Check the gear positions and the CG height.",
+            ));
+        }
+        let main_share = if a + b > 0.0 { a / (a + b) } else { x.vr };
+        let mut legs = mains_with(n_gr * w * main_share, k * n * w * main_share);
+        let ns = 1.0 - main_share;
+        legs.push(leg(&f.name, n_gr * w * ns, k * n * w * ns, 0.0));
+        cases.push(case(
+            "level landing, inclined reactions",
+            "23.479(a)(2)(i), App. C",
+            legs,
+        ));
+        cases.push(case(
+            "tail-down landing",
+            "23.481(a)(2), (b), App. C",
+            mains_with(n_gr * w, 0.0),
+        ));
+    } else {
+        cases.push(case(
+            "level landing",
+            "23.479(a)(1), App. C",
+            mains_with(n_gr * w, k * n * w),
+        ));
+        let mut legs = mains_with(n_gr * w * x.vr, 0.0);
+        let tail = n_gr * w * x.vf;
+        legs.push(leg(&f.name, tail, 0.0, 0.0));
+        cases.push(case(
+            "tail-down landing",
+            "23.481(a)(1), App. C",
+            legs.clone(),
+        ));
+        // 23.497(a): that reaction acting up and aft through the axle at 45 degrees.
+        if let Some(t) = legs.last_mut() {
+            t.vertical_n = tail * std::f64::consts::FRAC_1_SQRT_2;
+            t.drag_n = tail * std::f64::consts::FRAC_1_SQRT_2;
+        }
+        obstruction = Some(case("tail wheel obstruction", "23.497(a)", legs));
     }
-    cases
+    // 23.483 one-wheel: the reactions of that side in the level landing.
+    if mains.len() >= 2 {
+        let one = cases[0].legs[0].clone();
+        cases.push(case("one-wheel landing", "23.483", vec![one]));
+    }
+    (cases, obstruction)
+}
+
+/// 23.485 side load at the condition weight: 1.33 vertical, 0.5 W inboard on one main and 0.33 W
+/// outboard on the other, at the ground contact point, in both directions.
+fn side_cases(x: &Ctx) -> Vec<GroundCase> {
+    let mains = &x.lay.mains;
+    let nm = mains.len() as f64;
+    let w = x.w;
+    if mains.len() < 2 {
+        return Vec::new();
+    }
+    [("side load", 0), ("side load, opposite direction", 1)]
         .into_iter()
-        .enumerate()
-        .map(|(i, k)| (k, i < landing))
+        .map(|(label, inboard)| GroundCase {
+            label: label.into(),
+            clause: "23.485".into(),
+            legs: mains
+                .iter()
+                .enumerate()
+                .map(|(i, l)| {
+                    // Inboard is toward the centreline: the right leg (y > 0) is pushed to -y.
+                    let toward = if l.position_m[1] > 0.0 { -1.0 } else { 1.0 };
+                    let side = if i == inboard {
+                        toward * 0.5 * w
+                    } else {
+                        -toward * 0.33 * w
+                    };
+                    leg(&l.name, 1.33 * w / nm, 0.0, side)
+                })
+                .collect(),
+        })
         .collect()
+}
+
+/// 23.499(a)-(c) nose wheel supplementary loads: vertical 2.25 x the static load on the wheel.
+fn nose_wheel(x: &Ctx) -> Vec<GroundCase> {
+    if !x.lay.tricycle {
+        return Vec::new();
+    }
+    let f = x.lay.aux;
+    let v = 2.25 * x.w * x.vf;
+    [
+        ("nose wheel aft load", "23.499(a)", 0.8, 0.0),
+        ("nose wheel forward load", "23.499(b)", -0.4, 0.0),
+        ("nose wheel side load", "23.499(c)", 0.0, 0.7),
+        (
+            "nose wheel side load, opposite direction",
+            "23.499(c)",
+            0.0,
+            -0.7,
+        ),
+    ]
+    .into_iter()
+    .map(|(label, clause, drag, side)| GroundCase {
+        label: label.into(),
+        clause: clause.into(),
+        legs: vec![leg(&f.name, v, drag * v, side * v)],
+    })
+    .collect()
 }
 
 pub fn to_json(g: &GroundLoads) -> String {
@@ -622,6 +829,10 @@ pub fn to_json(g: &GroundLoads) -> String {
         "n_inertia": g.n_inertia, "n_inertia_basis": g.n_inertia_basis,
         "lift_fraction": g.lift_fraction, "k": g.k,
         "assumptions": g.assumptions,
+        "tie_down": g.tie_down.iter().map(|t| json!({
+            "surface": t.surface, "position": t.position, "k": t.k, "clause": "23.415(c)",
+            "hinge_moment_nm": t.hinge_moment_nm, "system_moment_nm": t.system_moment_nm,
+            "pieces": t.pieces})).collect::<Vec<_>>(),
         "issues": g.issues.iter().map(|i| json!({
             "severity": if i.severity == Severity::Error {"error"} else {"warning"},
             "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),
@@ -629,6 +840,8 @@ pub fn to_json(g: &GroundLoads) -> String {
             "label": k.label, "clause": k.clause,
             "cg_m": b.cg_m, "weight_n": b.weight_n, "lift_n": b.lift_n,
             "moment_about_cg_nm": b.moment_nm, "points_m": b.points_m,
+            "leg_torques_nm": b.leg_torques_nm, "load_factor": b.load_factor,
+            "angular_accel_rad_s2": b.angular_accel_rad_s2,
             "legs": k.legs.iter().map(|l| json!({"leg": l.leg, "vertical_n": l.vertical_n, "drag_n": l.drag_n, "side_n": l.side_n})).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     });

@@ -125,6 +125,11 @@ cannot drift from the code.
 
 - `[[gear.legs]].axle_height_m`: height of the wheel axle above the ground contact point; the landing loads of 25.479(d)(3) and 25.481(a)(3) act there.
 
+## Changes in 0.26 (additive)
+
+- `[[gear.legs]]`: `max_brake_torque_nm` (23.493(c)), `swivel_trail_m` and `tail_wheel_lock` (23.497(b)), `steering_torque_nm`, `steering_torque_limit_nm` and `pedal_steering_ratio_m` (23.499(d), (e)).
+- `[gear]`: `skiplane` and `ski_side_force_point_m` (23.505), `[gear.tail_bumper]` (23.497(c)), `[[gear.jack_points]]` (23.507), `[[gear.tow_points]]` (23.509(b)).
+
 ## Schema and compatibility
 
 The contract has a JSON Schema generated from the same Rust types ALDER reads, so the two cannot

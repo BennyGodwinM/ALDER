@@ -979,8 +979,38 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         }
     }
     for (i, l) in c.gear.iter().flat_map(|g| &g.legs).enumerate() {
-        if let Some(x) = l.axle_height_m {
-            v.pos(&format!("gear.legs[{i}].axle_height_m"), x, "m");
+        for (field, x, unit) in [
+            ("axle_height_m", l.axle_height_m, "m"),
+            ("max_brake_torque_nm", l.max_brake_torque_nm, "N m"),
+            ("swivel_trail_m", l.swivel_trail_m, "m"),
+            ("steering_torque_nm", l.steering_torque_nm, "N m"),
+            (
+                "steering_torque_limit_nm",
+                l.steering_torque_limit_nm,
+                "N m",
+            ),
+            ("pedal_steering_ratio_m", l.pedal_steering_ratio_m, "m"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("gear.legs[{i}].{field}"), x, unit);
+            }
+        }
+    }
+    if let Some(g) = &c.gear {
+        if let Some(p) = g.ski_side_force_point_m {
+            v.finite3("gear.ski_side_force_point_m", p);
+        }
+        if let Some(b) = &g.tail_bumper {
+            v.finite3("gear.tail_bumper.position_m", b.position_m);
+            v.finite3("gear.tail_bumper", [b.vertical_n, b.drag_n, b.side_n]);
+        }
+        for (list, points) in [
+            ("jack_points", &g.jack_points),
+            ("tow_points", &g.tow_points),
+        ] {
+            for (i, p) in points.iter().enumerate() {
+                v.finite3(&format!("gear.{list}[{i}].position_m"), p.position_m);
+            }
         }
     }
     for (i, p) in c.propulsion.iter().enumerate() {
