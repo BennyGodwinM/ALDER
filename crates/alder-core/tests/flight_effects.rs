@@ -29,6 +29,7 @@ fn constant_table(c: &Contract) -> Compressibility {
         cl_max_neg: vec![a.cl_max_neg.unwrap(); 2],
         cm_ac: Vec::new(),
         ac_frac: Vec::new(),
+        tail_cl_alpha_ratio: Vec::new(),
     }
 }
 
@@ -236,6 +237,41 @@ fn part_23_tail_loads_include_the_wing_case_balancing_loads() {
         .find(|k| k.label.ends_with("balancing D+thrust (wing case)"))
         .unwrap();
     assert_eq!(k.total_n, case(&w, "D+thrust").tail_load_n);
+}
+
+/// 25.321(b): a tail slope ratio scales the gust increments and leaves the balancing loads and the
+/// prescribed-acceleration manoeuvres alone.
+#[test]
+fn tail_slope_ratio_scales_the_tail_gust_increments_only() {
+    let tail = |ratio: Vec<f64>| {
+        let mut c = base();
+        let mut k = constant_table(&c);
+        k.tail_cl_alpha_ratio = ratio;
+        c.compressibility = Some(k);
+        let vn = alder_core::vn::compute(&c).unwrap();
+        let w = alder_core::wing::compute(&c, &vn).unwrap();
+        alder_core::tail::compute(&c, &vn, &w).unwrap()
+    };
+    let (plain, scaled) = (tail(Vec::new()), tail(vec![1.2; 2]));
+    assert_eq!(plain.cases.len(), scaled.cases.len());
+    let (mut gusts, mut others) = (0, 0);
+    for (a, b) in plain.cases.iter().zip(&scaled.cases) {
+        assert_eq!(a.label, b.label);
+        assert!((b.balancing_n - a.balancing_n).abs() < 1e-9);
+        if a.clause.contains("23.423") {
+            assert!((b.increment_n - a.increment_n).abs() < 1e-9);
+            others += 1;
+        } else if a.clause.contains("gust") && a.increment_n != 0.0 {
+            assert!(
+                (b.increment_n - 1.2 * a.increment_n).abs() < 1e-6,
+                "{}",
+                a.label
+            );
+            assert!((b.total_n - (b.balancing_n + b.increment_n)).abs() < 1e-6);
+            gusts += 1;
+        }
+    }
+    assert!(gusts > 0 && others > 0);
 }
 
 /// 25.343(b)(1)(ii): the gust and turbulence increments of the zero-wing-fuel airplane at 85 %.

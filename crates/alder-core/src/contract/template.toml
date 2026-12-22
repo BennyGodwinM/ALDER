@@ -281,6 +281,7 @@ rotation_sense = "counterclockwise"
 # cl_max_neg = [0.9, 0.85, 0.75]   # optional
 # cm_ac = [-0.05, -0.055, -0.065]  # optional, wing section
 # ac_frac = [0.25, 0.25, 0.26]     # optional, wing aerodynamic centre, fraction of chord
+# tail_cl_alpha_ratio = [1.0, 1.08, 1.22] # optional, tail slope over its low-speed value
 # Aeroelastic redistribution (23.301(c), 25.301(c)): wing stiffness about the elastic axis.
 # [wing_stiffness]
 # eta = [0.0, 0.5, 1.0]

@@ -63,8 +63,10 @@ rigid. The regulations print no method, so these methods are ALDER's.
   V-n points of the wing loads are evaluated at sea level, the design and highest altitudes, the altitudes where VC
   reaches MC and VD reaches MD and the gust altitude. Speeds are limited by MC (MD), `CL max(M)` limits the manoeuvre
   load factors (A and G move along the stall line), gust increments follow `a(M)`, and the wing moment and aerodynamic
-  centre take the values at M. Cases away from sea level are named `A@20000ft`. Tail surface slopes, the spanwise lift
-  shape and the other load commands are not Mach-corrected. For Part 23 the tail table adds the balancing tail loads of
+  centre take the values at M. Cases away from sea level are named `A@20000ft`. With `tail_cl_alpha_ratio`
+  (tail slope over its low-speed value) the tail gust, sideslip and rudder loads of `alder tail` are multiplied by it at
+  the case speed, the largest over the altitudes. The spanwise lift shape, the dihedral-gust, engine-failure and
+  dynamic-response loads and the other load commands are not Mach-corrected. For Part 23 the tail table adds the balancing tail loads of
   the corrected wing cases.
 * **`max_continuous_thrust_n`** on each engine: every case is balanced without thrust and with maximum continuous thrust
   (`+thrust` cases), with drag (from `aero.cd0`, `aero.k1`) and the fuselage normal force of `[longitudinal]`. Wing-mounted

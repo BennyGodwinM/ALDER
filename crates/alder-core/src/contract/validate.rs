@@ -347,6 +347,7 @@ fn validate_flight_effects(c: &Contract, v: &mut V) {
             ("cl_max_clean", &k.cl_max_clean, true),
             ("cl_max_neg", &k.cl_max_neg, false),
             ("ac_frac", &k.ac_frac, false),
+            ("tail_cl_alpha_ratio", &k.tail_cl_alpha_ratio, false),
         ] {
             if (needed || !x.is_empty()) && (x.len() != n || !positive(x)) {
                 v.err(

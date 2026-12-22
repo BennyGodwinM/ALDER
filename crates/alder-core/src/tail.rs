@@ -219,6 +219,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
 fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
     if c.aircraft.cert_basis.is_part25() {
         let mut t = crate::tail25::compute(c, vn, wing)?;
+        correct_for_mach(c, &mut t.cases);
         crate::empennage::add(c, wing, &mut t);
         t.pitch_rates = crate::pitch::rates(c, vn);
         return Ok(t);
@@ -529,6 +530,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
     assumptions.push(
         "23.427(b) split: the heavier side carries total/2, the other side that times (100 - 10(n-1))% limited to 80%.".to_string(),
     );
+    correct_for_mach(c, &mut cases);
     let mut t = TailLoads {
         cases,
         empennage: Vec::new(),
@@ -538,6 +540,31 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
     };
     crate::empennage::add(c, wing, &mut t);
     Ok(t)
+}
+
+/// 23.321(c), 25.321(b): the increments that are proportional to a tail lift-curve slope (gusts,
+/// sideslip and rudder deflection) at the Mach number of their speed. Balancing loads and the
+/// manoeuvres of a given pitching acceleration do not depend on the slope.
+fn correct_for_mach(c: &Contract, cases: &mut [TailCase]) {
+    for k in cases {
+        let slope = [
+            "gust", "23.425", "23.441", "23.443", "23.445", "25.341", "25.351",
+        ]
+        .iter()
+        .any(|s| k.clause.contains(s));
+        let Some(r) = crate::flight_effects::tail_slope_ratio(c, k.v_eas_ms).filter(|_| slope)
+        else {
+            continue;
+        };
+        let total = k.balancing_n + k.increment_n * r;
+        if k.total_n != 0.0 {
+            let f = total / k.total_n;
+            k.side_loaded_n *= f;
+            k.side_opposite_n *= f;
+        }
+        k.increment_n *= r;
+        k.total_n = total;
+    }
 }
 
 pub fn to_json(t: &TailLoads) -> String {

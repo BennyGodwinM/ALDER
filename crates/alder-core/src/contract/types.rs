@@ -636,6 +636,10 @@ pub struct Compressibility {
     /// Wing aerodynamic centre as a fraction of the chord. Absent: 0.25 at every Mach number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ac_frac: Vec<f64>,
+    /// Tail lift-curve slope at each Mach number divided by its low-speed value. Absent: the tail
+    /// gust and sideslip loads are not Mach-corrected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tail_cl_alpha_ratio: Vec<f64>,
 }
 
 /// Bending and torsion stiffness of the wing along the semi-span, about the elastic axis.
