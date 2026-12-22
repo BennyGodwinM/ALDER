@@ -38,8 +38,6 @@
 use crate::contract::{Contract, Issue, PitchControl, Severity, SurfaceKind};
 
 const G: f64 = 9.80665;
-/// 3.2.2.1 K for M < 0.6.
-const K_BUFFET: f64 = 1.25;
 /// Time to apply the opposite control in 3.2.2d ("abrupt"; the clause gives no time, ALDER uses 0.2 s as 3.3.3).
 const T_ABRUPT: f64 = 0.2;
 
@@ -100,7 +98,7 @@ pub struct RecoveryCase {
 pub struct EntrySpeed {
     pub condition: String,
     pub n_limit: f64,
-    /// (a) `sqrt(2 n W / (rho0 S K CN_max))`, K = 1.25, CN_max taken as `aero.cl_max_clean` (m/s EAS).
+    /// (a) `sqrt(2 n W / (rho0 S K CN_max))`, K of Figure 2, CN_max taken as `aero.cl_max_clean` (m/s EAS).
     pub v_a_ms: f64,
     /// (b) least speed at which the stop deflection applied in 0.5 s reaches `n` in the model, within the same stall cap.
     pub v_b_ms: f64,
@@ -390,14 +388,15 @@ pub fn compute_with(
             let w = cond.mass_kg * G;
             let cn = aero.cl_max_clean;
             let rho = crate::atmosphere::RHO0;
-            let v_a = (2.0 * n_pos * w / (rho * s * K_BUFFET * cn)).sqrt();
+            let vs1 = (2.0 * w / (rho * s * cn)).sqrt();
+            let v_a = crate::milspec::corner_speed(vs1, n_pos, &crate::milspec::figure2_k);
             // (b): least speed at which the stop deflection, applied in 0.5 s and held, reaches n_pos (capped by CN_max).
             let reach = |v: f64| {
                 let qbar = 0.5 * rho * v * v;
                 let mdl = ShortPeriod::new(&frame(cond.mass_kg, iyy), qbar, v);
                 let r = mdl.response(&|t| (t / 0.5).min(1.0) * stop, 8.0);
                 let lin = 1.0 + peaks(&r, f64::MAX, 1.0).0;
-                lin.min(qbar * s * K_BUFFET * cn / w)
+                lin.min(qbar * s * crate::milspec::figure2_k(v) * cn / w)
             };
             let (mut lo, mut hi) = (10.0, 2.0 * v_a.max(va));
             let v_b = if reach(hi) < n_pos {
@@ -569,7 +568,7 @@ pub fn compute_with(
                                         * v
                                         * v
                                         * wing.area_m2
-                                        * K_BUFFET
+                                        * crate::milspec::figure2_k(v)
                                         * cn
                                         / (cond.mass_kg * G)
                                 };
@@ -662,7 +661,7 @@ pub fn compute_with(
         }
     }
     let assumptions = vec![format!(
-        "MIL-A-8861B(AS) 3.2.2 (ESTIMATE): linear two-degree-of-freedom short-period model at constant speed, started from trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_alphadot {cmad:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}); sea-level density with the equivalent speed; mean chord {cbar:.2} m (area over span); control shapes of Figure 3 with t1 = {t1_s} s (Table I); the deflection is the surface deflection (no pilot force or control system); the clause's maximum-aft-CG limit for shape (c) is not applied (every condition is run); positive and negative stops are equal; the limit pull-up and push-over corners are those the preset draws (VA and VC at n+, VC at n-). 'Tail inertia' is Iyy q' over the tail arm from the CG, the inertia part only. 'Tail up/down' are the largest and smallest total horizontal tail load in the manoeuvre (positive up): moment equilibrium about the CG with the wing-body lift at the wing aerodynamic centre and the wing cm_ac {cm_ac:.3}, no fuselage moment, no elevator section moment, no spanwise split. Sea level only: at altitude the same equivalent speed gives less aerodynamic pitch damping. 3.2.2d: the opposite stop is applied in 0.2 s (the clause says abrupt, no time) from the largest load factor of the 3.2.2a case; the far-end load factor (capped at K CN_max when `[aero]` is given, the linear model has no stall) and the peak pitch acceleration are shown. 3.2.2.1: V_e by (a) uses K = 1.25 (M < 0.6) and CN_max = aero.cl_max_clean; by (b) the stop applied in 0.5 s with the same stall cap. 3.2.2.2 (DLC or thrust vectoring) is in `alder mil-translate`, not here. Not modelled: 3.2.2e augmented systems.",
+        "MIL-A-8861B(AS) 3.2.2 (ESTIMATE): linear two-degree-of-freedom short-period model at constant speed, started from trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_alphadot {cmad:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}); sea-level density with the equivalent speed; mean chord {cbar:.2} m (area over span); control shapes of Figure 3 with t1 = {t1_s} s (Table I); the deflection is the surface deflection (no pilot force or control system); the clause's maximum-aft-CG limit for shape (c) is not applied (every condition is run); positive and negative stops are equal; the limit pull-up and push-over corners are those the preset draws (VA and VC at n+, VC at n-). 'Tail inertia' is Iyy q' over the tail arm from the CG, the inertia part only. 'Tail up/down' are the largest and smallest total horizontal tail load in the manoeuvre (positive up): moment equilibrium about the CG with the wing-body lift at the wing aerodynamic centre and the wing cm_ac {cm_ac:.3}, no fuselage moment, no elevator section moment, no spanwise split. Sea level only: at altitude the same equivalent speed gives less aerodynamic pitch damping. 3.2.2d: the opposite stop is applied in 0.2 s (the clause says abrupt, no time) from the largest load factor of the 3.2.2a case; the far-end load factor (capped at K CN_max when `[aero]` is given, the linear model has no stall) and the peak pitch acceleration are shown. 3.2.2.1: V_e by (a) uses K(M) of Figure 2 (1.25 to M 0.6, sea level) and CN_max = aero.cl_max_clean; by (b) the stop applied in 0.5 s with the same stall cap. 3.2.2.2 (DLC or thrust vectoring) is in `alder mil-translate`, not here. Not modelled: 3.2.2e augmented systems.",
         pc.cm_alpha_per_rad, pc.cm_q_per_rad, pc.cm_delta_per_rad
     )];
     Ok(PitchResult {
