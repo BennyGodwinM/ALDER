@@ -132,6 +132,89 @@ pub fn occupant_margin(n_seat: f64) -> f64 {
     20.0 - n_seat
 }
 
+pub const BARRICADE_NOTE: &str = "3.11.3.10: gear on the deck and alternately just clear of it with struts extended, strap slipping and the directions of Figures 8 and 9 are not modelled; the yaw moment is drag times the offset only.";
+pub const BUMPER_NOTE: &str = "3.14.5.1: the vertical load is yours, from the 3.11 tail-down landing; 0.2 side load per 3.14.5, drag 0.4 only for a skid or pad. 3.14.5.2 over-rotation needs pitch dynamics and is not computed.";
+pub const OCCUPANT_NOTE: &str =
+    "3.14.6: ALDER only compares the value you supply (from your seat/structure analysis) with 20.";
+
+/// The program values of the supplemental cases; each case runs when its values are given.
+#[derive(Clone, Debug, Default)]
+pub struct SuppInput {
+    pub strut_pa: Option<f64>,
+    pub oil: Option<f64>,
+    pub tire_pa: Option<f64>,
+    pub vpa_kn: Option<f64>,
+    pub barricade_drag_n: Option<f64>,
+    pub bumper_landing_n: Option<f64>,
+    pub bumper_skid: bool,
+    pub seat_g: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Supp {
+    pub servicing: Vec<Servicing>,
+    pub free_flight: Option<FreeFlight>,
+    pub barricade_drag_n: Option<f64>,
+    pub barricade: Vec<Barricade>,
+    /// Vertical, drag and side load (N) of the tail bumper landing.
+    pub bumper: Option<(f64, f64, f64)>,
+    /// Seat load factor given and its margin to 20.
+    pub occupant: Option<(f64, f64)>,
+    /// Cases left out because their values were not given.
+    pub skipped: Vec<String>,
+}
+
+/// Run the cases whose values are given. Errors name the command-line flags.
+pub fn run(i: &SuppInput) -> Result<Supp, String> {
+    for (flag, v) in [
+        ("--strut-pa", i.strut_pa),
+        ("--oil", i.oil),
+        ("--tire-pa", i.tire_pa),
+        ("--vpa-kn", i.vpa_kn),
+        ("--barricade-drag-n", i.barricade_drag_n),
+        ("--bumper-landing-n", i.bumper_landing_n),
+        ("--seat-g", i.seat_g),
+    ] {
+        if v.is_some_and(|v| !v.is_finite() || v <= 0.0) {
+            return Err(format!("{flag} needs a positive number"));
+        }
+    }
+    let mut skipped = Vec::new();
+    let servicing = match (i.strut_pa, i.oil, i.tire_pa) {
+        (Some(p), Some(o), Some(t)) => servicing_matrix(p, o, t),
+        (None, None, None) => {
+            skipped.push(
+                "3.8 servicing variations need --strut-pa, --oil and --tire-pa; not computed."
+                    .into(),
+            );
+            Vec::new()
+        }
+        _ => return Err("--strut-pa, --oil and --tire-pa go together".into()),
+    };
+    if i.vpa_kn.is_none() {
+        skipped.push("3.11.3.3 free-flight engagement needs --vpa-kn; not computed.".into());
+    }
+    if i.barricade_drag_n.is_none() {
+        skipped
+            .push("3.11.3.10 barricade engagement needs --barricade-drag-n; not computed.".into());
+    }
+    if i.bumper_landing_n.is_none() {
+        skipped.push("3.14.5.1 tail bumper landing needs --bumper-landing-n; not computed.".into());
+    }
+    if i.seat_g.is_none() {
+        skipped.push("3.14.6 occupant load factor needs --seat-g; not checked.".into());
+    }
+    Ok(Supp {
+        servicing,
+        free_flight: i.vpa_kn.map(free_flight),
+        barricade_drag_n: i.barricade_drag_n,
+        barricade: i.barricade_drag_n.map(barricade).unwrap_or_default(),
+        bumper: i.bumper_landing_n.map(|v| bumper_landing(v, i.bumper_skid)),
+        occupant: i.seat_g.map(|g| (g, occupant_margin(g))),
+        skipped,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
