@@ -5,7 +5,7 @@
 Water loads of 14 CFR 23.521 to 23.537 with Appendix I, and 25.521 to 25.537 with Appendix B
 (`cert_basis` `far25` or `cs25` selects Part 25; anything else uses the Part 23 text, with a
 warning unless it is `far23`). All hull and float geometry is yours, in `[water]` of the contract
-(schema 0.23); ALDER estimates none of it. Without `[water]` nothing is computed. The loads are
+(schema 0.24); ALDER estimates none of it. Without `[water]` nothing is computed. The loads are
 limit loads.
 
 ## Input

@@ -16,26 +16,24 @@
 //!   p. 436: `H = K (1/2) rho0 V^2 c S` at V = 65 knots, with the 1.25 system factor and the 1.6
 //!   dynamic factor of 25.415(d) and (e)).
 //!
-//! * Appendix A to Part 23 (A23.11, Figures A5-A7, Table 1; printed pp. 343-350), the simplified
-//!   design load criteria for single-engine airplanes of 6,000 lb or less: average surface loadings
-//!   `w` of the tail (Figure A5), aileron, flap and tab (Figure A6), and the chordwise distributions of
-//!   Figure A7 and the parabolic elevator and rudder loading of A23.11(c)(1)(v), from which the elevator
-//!   and rudder surface loads and hinge moments follow. The 12 lb/ft2 floor of the graphs is read from
-//!   the figures (digitised). Table 2 of the appendix (chordwise loading of ailerons, flaps and tabs) is
-//!   referenced by A23.11 but is not printed in the 2017 edition, so those hinge moments are not computed.
+//! * Appendix A to Part 23 (A23.3, A23.11, Figures A3 and A5-A7, Tables 1 and 2; printed pp. 340-350),
+//!   the simplified design load criteria for single-engine airplanes of 6,000 lb or less: average
+//!   surface loadings `w` of the tail (Figure A5), aileron, flap and tab (Figure A6), the chordwise
+//!   distributions of Figure A7, the parabolic elevator and rudder loading of A23.11(c)(1)(v) and the
+//!   chordwise shapes of Table 2 (printed p. 344 as a graphic), with the Table 2 note that multiplies
+//!   the loadings by (V selected / V minimum)^2. The 12 lb/ft2 floor of the graphs is read from the
+//!   figures (digitised).
 //!
-//! Not modelled (no printed formula, or data ALDER does not hold): hinge moments in the flight
-//! conditions of 23.391 and 25.391 (they need the designer's hinge-moment derivatives and the
-//! surface angle of attack and deflection in each condition), the pilot-effort limit on the surface
-//! load, trim tab effects (23.407, 25.407), tab loads (23.409, 25.409), secondary controls (23.405,
-//! 25.405), the tie-down condition of 23.415(c) and system flexibility and impact loads
-//! (25.415(e)-(g)). Estimates that are not in the regulation are listed in `assumptions`.
+//! The flight-condition loads of 23.391 and 25.391, control system loads, tabs, secondary controls and
+//! 25.415(e)-(g) are in [`crate::hinge`]. The tie-down condition of 23.415(c) is not modelled here.
+//! Estimates that are not in the regulation are listed in `assumptions`.
 
 use crate::atmosphere::RHO0;
 use crate::contract::{
     Category, CertBasis, Contract, ControlKind, ControlSurface, Issue, Severity, Surface,
     SurfaceKind,
 };
+use crate::hinge::FlightLoads;
 use crate::units::*;
 
 const N_PER_LBF: f64 = 4.448_221_615_260_5;
@@ -90,6 +88,10 @@ pub struct PilotForce {
     pub min_n: Option<f64>,
     /// 0.75 x the maximum: the dual-control opposition force cannot exceed it (23.399(a), 25.399(a)).
     pub dual_max_n: Option<f64>,
+    /// Aileron wheel only: limit single tangential force, 1.25 x the couple force (footnote 3 to
+    /// 23.397(b), footnote 1 to 25.397(c)), from the maximum and the minimum force.
+    pub single_tangential_max_n: Option<f64>,
+    pub single_tangential_min_n: Option<f64>,
     /// The values are couple forces: torque = force x wheel diameter.
     pub wheel_couple: bool,
 }
@@ -108,6 +110,8 @@ pub struct SurfaceLoading {
     /// Hinge moment of one piece, N m, where the appendix prints a chordwise distribution.
     pub hinge_moment_nm: Option<f64>,
     pub pieces: u32,
+    /// The "other side" of an unsymmetrical horizontal tail loading.
+    pub unsymmetrical: bool,
 }
 
 /// The simplified criteria of Appendix A to Part 23 applied to the control surfaces.
@@ -117,6 +121,14 @@ pub struct AppendixA {
     pub n1: f64,
     /// Design maximum weight over wing area, lb/ft2.
     pub ws_psf: f64,
+    /// Minimum design speeds of Figure A3 used by the Table 2 note (m/s EAS).
+    pub va_min_ms: f64,
+    pub vc_min_ms: f64,
+    pub vf_min_ms: f64,
+    /// Table 2 note factor on the tail, aileron and tab loadings (the higher of the VA and VC ratios
+    /// squared, not below 1) and on the flap loading (VF ratio squared, not below 1).
+    pub speed_factor: f64,
+    pub flap_speed_factor: f64,
     pub cases: Vec<SurfaceLoading>,
 }
 
@@ -133,6 +145,8 @@ pub struct ControlLoads {
     pub appendix_a: Option<AppendixA>,
     /// Why Appendix A was or was not applied (Part 23 only).
     pub appendix_a_note: Option<String>,
+    /// Flight-condition loads, control systems, tabs and secondary controls.
+    pub flight: FlightLoads,
     pub assumptions: Vec<String>,
     pub not_modelled: Vec<String>,
     pub issues: Vec<Issue>,
@@ -212,6 +226,8 @@ pub fn pilot_forces(part25: bool, factor: f64) -> Vec<PilotForce> {
                 min_n: min.map(|f| f * N_PER_LBF),
                 dual_max_n: max_n.map(|f| 0.75 * f),
                 wheel_couple: wheel,
+                single_tangential_max_n: max_n.filter(|_| wheel).map(|f| 1.25 * f),
+                single_tangential_min_n: min.filter(|_| wheel).map(|f| 1.25 * f * N_PER_LBF),
             }
         })
         .collect()
@@ -349,8 +365,18 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         ));
     }
     for cs in &c.control_surfaces {
+        let dynamic = c
+            .control_systems
+            .iter()
+            .find(|s| s.kind == cs.kind)
+            .and_then(|s| s.gust_dynamic_factor)
+            .unwrap_or(1.6);
         let rows = gust_rows(cs.kind, part25);
         if rows.is_empty() {
+            // Tabs have their own loads (23.409, 25.409).
+            if cs.kind == ControlKind::Tab {
+                continue;
+            }
             issues.push(issue(
                 Severity::Warning,
                 &format!("control_surfaces.{}", cs.name),
@@ -378,7 +404,7 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
                 q_pa,
                 hinge_moment_nm: h,
                 system_moment_nm: sys,
-                system_dynamic_moment_nm: part25.then_some(sys * 1.6),
+                system_dynamic_moment_nm: part25.then_some(sys * dynamic),
                 pieces: cs.count,
             });
         }
@@ -422,16 +448,11 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         ));
     }
 
-    let mut not_modelled = vec![
-        format!("Hinge moments in the flight conditions of {} (the surface loads of the manoeuvre, gust and yaw cases): no printed formula; they need the designer's hinge-moment derivatives and the surface angle and deflection in each condition", if part25 { "25.391" } else { "23.391" }),
-        format!("{}: pilot-effort limit on the surface load and the effects of servo mechanisms, tabs and autopilot", if part25 { "25.397(b)" } else { "23.397(a)" }),
-        format!("{}: effect of trim tabs on the surface design conditions", if part25 { "25.407" } else { "23.407" }),
-        format!("{}: tab loads", if part25 { "25.409" } else { "23.409" }),
-        format!("{}: secondary controls (wheel brakes, spoilers, tab controls)", if part25 { "25.405" } else { "23.405" }),
-    ];
-    if part25 {
-        not_modelled.push("25.415(e)-(g): control system flexibility (the 1.6 factor is listed but not applied automatically), control stops and locks, impact loads".to_string());
-    } else {
+    let mut flight = crate::hinge::compute(c, part25, &pilot, &ground_gust, appendix_a.as_ref());
+    issues.append(&mut flight.issues);
+    assumptions.append(&mut flight.assumptions);
+    let mut not_modelled = flight.not_computed.clone();
+    if !part25 {
         not_modelled.push(
             "23.415(c): tie-down condition (65 knot wind with the airplane tied down)".to_string(),
         );
@@ -450,6 +471,7 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         pilot_forces: pilot,
         appendix_a,
         appendix_a_note,
+        flight,
         assumptions,
         not_modelled,
         issues,
@@ -579,6 +601,37 @@ fn appendix_a(c: &Contract, issues: &mut Vec<Issue>) -> (Option<AppendixA>, Stri
     let ws_psf = c.aircraft.mtow_kg * G0 / s_wing / PA_PER_PSF;
     let x = n1 * ws_psf;
     let acro = c.aircraft.category == Category::GaAerobatic;
+    // Figure A3 minimum design speeds (knots) and the Table 2 note.
+    let sp = &c.speeds;
+    let va_min = (15.0 * x.sqrt() * MS_PER_KT).min(sp.vc_eas_ms);
+    let vc_min = {
+        let v = 17.0 * x.sqrt() * MS_PER_KT;
+        sp.vh_eas_ms.map_or(v, |vh| v.min(0.9 * vh))
+    };
+    let vf_min = 11.0 * x.sqrt() * MS_PER_KT;
+    let va = sp.va_eas_ms.unwrap_or(sp.vs1_eas_ms * n1.sqrt());
+    let speed_factor = (va / va_min)
+        .powi(2)
+        .max((sp.vc_eas_ms / vc_min).powi(2))
+        .max(1.0);
+    let flap_speed_factor = sp
+        .vf_eas_ms
+        .map_or(1.0, |vf| (vf / vf_min).powi(2).max(1.0));
+    if sp.vf_eas_ms.is_none()
+        && c.control_surfaces
+            .iter()
+            .any(|s| s.kind == ControlKind::Flap)
+    {
+        issues.push(issue(
+            Severity::Warning,
+            "speeds.vf_eas_ms",
+            format!(
+                "no VF: the Appendix A flap loading is at the minimum VF = {:.1} m/s; a higher selected VF raises it by (VF / VF min)^2",
+                vf_min
+            ),
+            "Give speeds.vf_eas_ms.",
+        ));
+    }
     let mut cases = Vec::new();
     for cs in &c.control_surfaces {
         let Some(par) = parent(c, cs) else { continue };
@@ -589,7 +642,12 @@ fn appendix_a(c: &Contract, issues: &mut Vec<Issue>) -> (Option<AppendixA>, Stri
             None
         });
         let w_psf = average_loading_psf(cs.kind, vertical, x, cn);
-        let w_pa = w_psf * PA_PER_PSF;
+        let factor = if cs.kind == ControlKind::Flap {
+            flap_speed_factor
+        } else {
+            speed_factor
+        };
+        let w_pa = w_psf * PA_PER_PSF * factor;
         let (clause_fig, label) = match cs.kind {
             ControlKind::Elevator | ControlKind::Rudder => ("A23.11(c)(1), Figure A5", "tail"),
             _ => ("A23.11(c)(1), Figure A6", "surface"),
@@ -603,6 +661,7 @@ fn appendix_a(c: &Contract, issues: &mut Vec<Issue>) -> (Option<AppendixA>, Stri
             force_n: f,
             hinge_moment_nm: h,
             pieces: cs.count,
+            unsymmetrical: false,
         };
         match cs.kind {
             ControlKind::Elevator | ControlKind::Rudder => {
@@ -637,30 +696,81 @@ fn appendix_a(c: &Contract, issues: &mut Vec<Issue>) -> (Option<AppendixA>, Stri
                 }
                 for (case, f, h) in rows {
                     cases.push(mk(case.clone(), f, Some(h), 1.0));
-                    if acro && cs.kind == ControlKind::Elevator && case.contains("parabolic") {
-                        cases.push(mk(
-                            "acrobatic unsymmetrical load, other side 50 percent of the parabolic case (A23.11(c)(2))".to_string(),
-                            0.5 * f,
-                            Some(0.5 * h),
-                            0.5,
-                        ));
+                    if cs.kind != ControlKind::Elevator {
+                        continue;
                     }
+                    // Table 2, horizontal tail b), and A23.11(c)(2) for the acrobatic category.
+                    let (other, clause) = if acro {
+                        (
+                            0.5,
+                            "acrobatic unsymmetrical load, other side 50 percent (A23.11(c)(2))",
+                        )
+                    } else {
+                        (0.65, "unsymmetrical load, other side 65 percent (Table 2)")
+                    };
+                    let mut k = mk(
+                        format!("{clause}: {case}"),
+                        other * f,
+                        Some(other * h),
+                        other,
+                    );
+                    k.unsymmetrical = true;
+                    cases.push(k);
                 }
             }
-            _ => {
+            ControlKind::Aileron => {
+                // Table 2 (C): w up to the hinge line, then tapering to zero at the trailing edge.
+                let s = cs.area_m2;
                 cases.push(mk(
-                    "average surface loading on the piece (the chordwise distribution of Table 2 is not printed in the 2017 edition, so no hinge moment)".to_string(),
-                    w_pa * cs.area_m2,
-                    None,
+                    "average surface loading, up and down; hinge moment w S cf/6 from the Table 2 (C) shape aft of the hinge line (no balance-area credit)".to_string(),
+                    w_pa * s,
+                    Some(w_pa * s * cs.mean_chord_m / 6.0),
                     1.0,
                 ));
+            }
+            ControlKind::Flap | ControlKind::Tab => {
+                // Table 2 (D): 2w at the leading edge, w at the trailing edge.
+                let f = 1.5 * w_pa * cs.area_m2;
+                let h = 2.0 / 3.0 * w_pa * cs.area_m2 * cs.mean_chord_m;
+                if cs.kind == ControlKind::Flap {
+                    for (name, k) in [("up", 1.0), ("down, 0.25 x the up load", 0.25)] {
+                        cases.push(mk(
+                            format!("flap load {name}, Table 2 (D) shape (2w leading edge, w trailing edge)"),
+                            k * f,
+                            Some(k * h),
+                            1.0,
+                        ));
+                    }
+                } else {
+                    cases.push(mk(
+                        "tab load up and down, Table 2 (D) shape (2w leading edge, w trailing edge)"
+                            .to_string(),
+                        f,
+                        Some(h),
+                        1.0,
+                    ));
+                }
             }
         }
     }
     (
-        Some(AppendixA { n1, ws_psf, cases }),
+        Some(AppendixA {
+            n1,
+            ws_psf,
+            va_min_ms: va_min,
+            vc_min_ms: vc_min,
+            vf_min_ms: vf_min,
+            speed_factor,
+            flap_speed_factor,
+            cases,
+        }),
         format!(
-            "Appendix A to Part 23 applied (A23.1 criteria met except the ones ALDER cannot check: tail volume coefficient at least 0.34, wing nearer the CG than the empennage, symmetrical tail airfoils, and no canard, biplane, T-tail, V-tail, cruciform, slatted or winglet arrangement): n1 = {n1} (Table 1), W/S = {ws_psf:.1} lb/ft2, n1 W/S = {x:.1} lb/ft2."
+            "Appendix A to Part 23 applied (A23.1 criteria met except the ones ALDER cannot check: tail volume coefficient at least 0.34, wing nearer the CG than the empennage, symmetrical tail airfoils, and no canard, biplane, T-tail, V-tail, cruciform, slatted or winglet arrangement): n1 = {n1} (Table 1), W/S = {ws_psf:.1} lb/ft2, n1 W/S = {x:.1} lb/ft2. Figure A3 minimum speeds VA {va_min:.1}, VC {vc_min:.1}, VF {vf_min:.1} m/s EAS{}; the Table 2 note multiplies the tail, aileron and tab loadings by {speed_factor:.3} and the flap loading by {flap_speed_factor:.3}. Table 2 (D) is applied with its printed ordinates (2w and w), 1.5 w on average, although the table heading calls w the average loading.",
+            if sp.vh_eas_ms.is_none() {
+                " (no speeds.vh_eas_ms, so the 0.9 VH relief of VC min is not taken; if it applied the factor would be higher)"
+            } else {
+                ""
+            }
         ),
     )
 }
@@ -683,7 +793,42 @@ pub fn to_json(r: &ControlLoads) -> String {
             "force_n": h.force_n, "pieces": h.pieces})).collect::<Vec<_>>(),
         "pilot_forces": r.pilot_forces.iter().map(|p| json!({
             "control": p.control, "clause": p.clause, "max_n": p.max_n, "min_n": p.min_n,
-            "dual_max_n": p.dual_max_n, "wheel_couple": p.wheel_couple})).collect::<Vec<_>>(),
+            "dual_max_n": p.dual_max_n, "wheel_couple": p.wheel_couple,
+            "single_tangential_max_n": p.single_tangential_max_n,
+            "single_tangential_min_n": p.single_tangential_min_n})).collect::<Vec<_>>(),
+        "aileron_deflections": r.flight.aileron_deflections.iter().map(|d| json!({
+            "speed": d.speed, "clause": d.clause, "v_eas_ms": d.v_eas_ms, "delta_deg": d.delta_deg,
+            "roll_rate_rad_s": d.roll_rate_rad_s})).collect::<Vec<_>>(),
+        "hinge_cases": r.flight.cases.iter().map(|k| json!({
+            "surface": k.surface, "clause": k.clause, "condition": k.condition, "v_eas_ms": k.v_eas_ms,
+            "q_pa": k.q_pa, "alpha_deg": k.alpha_deg, "delta_deg": k.delta_deg, "pieces": k.pieces,
+            "hinge_moment_nm": k.hinge_moment_nm, "normal_force_n": k.normal_force_n,
+            "limited": k.limited.as_ref().map(|l| json!({
+                "delta_deg": l.delta_deg, "tab_deg": l.tab_deg, "hinge_moment_nm": l.hinge_moment_nm,
+                "normal_force_n": l.normal_force_n})),
+            "limit_note": k.limit_note})).collect::<Vec<_>>(),
+        "control_systems": r.flight.systems.iter().map(|s| json!({
+            "name": s.name, "kind": format!("{:?}", s.kind).to_lowercase(), "clause": s.clause,
+            "factor": s.factor, "computed_nm": s.computed_nm, "condition": s.condition,
+            "cap_nm": s.cap_nm, "floor_nm": s.floor_nm, "design_nm": s.design_nm,
+            "governed_by": s.governed_by, "pilot_force_n": s.pilot_force_n,
+            "horn_force_n": s.horn_force_n,
+            "dual": s.dual.as_ref().map(|d| json!({
+                "opposed_each_n": d.opposed_each_n, "same_direction_each_n": d.same_direction_each_n,
+                "same_direction_moment_nm": d.same_direction_moment_nm})),
+            "ground": s.ground.as_ref().map(|g| json!({
+                "static_nm": g.static_nm, "dynamic_factor": g.dynamic_factor,
+                "stop_impact_factor": g.stop_impact_factor, "surface_side_nm": g.surface_side_nm,
+                "cockpit_side_nm": g.cockpit_side_nm, "gust_lock": g.gust_lock}))})).collect::<Vec<_>>(),
+        "tab_loads": r.flight.tabs.iter().map(|t| json!({
+            "tab": t.tab, "function": format!("{:?}", t.function).to_lowercase(), "clause": t.clause,
+            "condition": t.condition, "v_eas_ms": t.v_eas_ms, "tab_deg": t.tab_deg,
+            "normal_force_n": t.normal_force_n, "hinge_moment_nm": t.hinge_moment_nm,
+            "pieces": t.pieces})).collect::<Vec<_>>(),
+        "secondary_controls": r.flight.secondary.iter().map(|x| json!({
+            "name": x.name, "clause": x.clause, "force_n": x.force_n, "torque_nm": x.torque_nm,
+            "basis": x.basis})).collect::<Vec<_>>(),
+        "special_devices": r.flight.special,
         "appendix_a_note": r.appendix_a_note,
         "appendix_a": r.appendix_a.as_ref().map(|a| json!({
             "n1": a.n1, "ws_psf": a.ws_psf,

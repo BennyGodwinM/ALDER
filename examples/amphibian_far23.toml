@@ -1,6 +1,6 @@
 # SYNTHETIC EXAMPLE of an amphibian for `alder water`. Every number is a placeholder, including
 # the whole hull and float geometry; none comes from a real aircraft. Replace them with your own.
-schema_version = "0.23"
+schema_version = "0.24"
 
 [aircraft]
 name = "Example amphibian"
@@ -124,7 +124,7 @@ position_m = [-0.8, 2.2, 0.0]
 mass_kg = 190.0
 power_w = 190000.0
 
-# Water loads, 14 CFR 23.521-23.537 (contract 0.23). `alder water` needs [water].
+# Water loads, 14 CFR 23.521-23.537 (contract 0.24). `alder water` needs [water].
 [water]
 arrangement = "hull"
 takeoff_mass_kg = 2000.0

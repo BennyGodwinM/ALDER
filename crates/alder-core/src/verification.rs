@@ -29,6 +29,9 @@ impl Verification {
 const CFR23: &str = "14 CFR Part 23, 1 Jan 2017 edition (govinfo PDF, Amdt 23-48 text)";
 const CFR25: &str = "14 CFR Part 25, 1 Jan 2017 edition (govinfo PDF)";
 const DATE: &str = "2026-12-13";
+/// Date of the control surface and Appendix A checks (issue 198).
+const DATE_CONTROLS: &str = "2026-12-22";
+
 /// Water load pages (`water.rs`).
 const WATER_DATE: &str = "2026-12-22";
 
@@ -94,8 +97,8 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     if clause.contains("A23.11") {
         return Some(Verification {
             document: CFR23,
-            pages: "PDF pp. 166-174 (printed 342-350)",
-            checked: DATE,
+            pages: "PDF pp. 164-174 (printed 340-350), Table 2 on printed p. 344",
+            checked: DATE_CONTROLS,
         });
     }
     if let Some((document, pages)) = first_section(clause).and_then(water_pages) {
@@ -116,6 +119,8 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.391" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.393" | "23.395" | "23.397" => (CFR23, "PDF p. 48 (printed 224)"),
         "23.399" | "23.405" | "23.407" | "23.409" | "23.415" => (CFR23, "PDF p. 49 (printed 225)"),
+        "23.455" | "23.459" => (CFR23, "PDF pp. 53-54 (printed 229-230)"),
+        "25.459" => (CFR25, "PDF p. 55 (printed 438)"),
         "25.391" => (CFR25, "PDF pp. 51-52 (printed 434-435)"),
         "25.393" | "25.395" | "25.397" | "25.399" | "25.405" => (CFR25, "PDF p. 52 (printed 435)"),
         "25.407" | "25.409" | "25.415" => (CFR25, "PDF pp. 53-54 (printed 436-437)"),
@@ -144,10 +149,20 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.331" | "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
     };
+    let section = first_section(clause)?;
+    let controls = [
+        "23.391", "23.393", "23.395", "23.397", "23.399", "23.405", "23.407", "23.409", "23.415",
+        "23.455", "23.459", "25.391", "25.393", "25.395", "25.397", "25.399", "25.405", "25.407",
+        "25.409", "25.415", "25.459",
+    ];
     Some(Verification {
         document,
         pages,
-        checked: DATE,
+        checked: if controls.contains(&section) {
+            DATE_CONTROLS
+        } else {
+            DATE
+        },
     })
 }
 
@@ -195,7 +210,8 @@ mod tests {
         assert!(lookup("A23.11(c)(1), Figure A5")
             .unwrap()
             .pages
-            .contains("342-350"));
+            .contains("340-350"));
+        assert_eq!(lookup("23.455(a)(2)").unwrap().checked, "2026-12-22");
         assert!(lookup("O. Schrenk, NACA TM 948").is_none());
         assert!(lookup("plugin com.x.y 1.0.0 clause 4.1: tailoring of 23.337(a)").is_none());
     }
