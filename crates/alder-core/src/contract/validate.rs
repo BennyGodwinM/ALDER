@@ -1044,10 +1044,22 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                 "kg m2",
             ),
             ("max_rotor_rpm", p.max_rotor_rpm, "rpm"),
+            ("limit_torque_factor", p.limit_torque_factor, "-"),
+            ("prop_normal_force_n", p.prop_normal_force_n, "N"),
         ] {
             if let Some(x) = x {
                 v.pos(&format!("propulsion[{i}].{field}"), x, unit);
             }
+        }
+        for (k, l) in p.failure_loads.iter().enumerate() {
+            v.finite3(
+                &format!("propulsion[{i}].failure_loads[{k}].force_n"),
+                l.force_n,
+            );
+            v.finite3(
+                &format!("propulsion[{i}].failure_loads[{k}].moment_nm"),
+                l.moment_nm,
+            );
         }
         // Part 25 turbine engines: torque (25.361), failure (25.362) and gyroscopic (25.371) data.
         if c.aircraft.cert_basis == CertBasis::Far25 && p.kind.is_turbine() {

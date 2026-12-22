@@ -129,6 +129,12 @@ power_w = 190000.0
 prop_polar_inertia_kgm2 = 4.2
 max_continuous_rpm = 2575.0
 rotation_sense = "clockwise"
+# Optional engine mount data (contract 0.27):
+# prop_normal_force_n = 800.0   # 23.371(a) propeller in-plane force at maximum continuous rpm
+# limit_torque_factor = 1.25    # electric motors only: 23.361(c) prints no factor, give your own
+# Turbine engines: sudden_stop_torque_nm, max_accelerating_torque_nm (23.361(b)), and for 25.362
+# the six-component ultimate transients from your dynamic analysis:
+# failure_loads = [{ name = "blade off", force_n = [0.0, 0.0, 0.0], moment_nm = [0.0, 0.0, 0.0] }]
 
 [[propulsion]]
 name = "engine right"

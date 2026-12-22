@@ -103,7 +103,7 @@ fn part25_turboprop_torque_follows_25_361() {
 
 // ---- 23.371 gyroscopic loads (printed p. 223) ----
 
-use alder_core::contract::{RotationSense, Severity};
+use alder_core::contract::{PropulsorKind, RotationSense, Severity};
 
 fn gyro_contract(sense: Option<RotationSense>) -> Contract {
     let mut c =
@@ -321,6 +321,8 @@ fn part25_turbofan_torque_and_failure_cases_match_hand_calculation() {
     assert!(k.label.contains("ULTIMATE"));
     assert!((k.vertical_n - 24516.625).abs() < 1e-9);
     assert_eq!(find("25.362(a), (b)(2)").torque_nm, 250_000.0);
+    // 25.362(b)(2): the factor covers the whole combined condition, so the 1 g load too.
+    assert!((find("25.362(a), (b)(2)").vertical_n - 1.25 * 24516.625).abs() < 1e-9);
     // No generic "no torque case for turbine engine" warning when the data are given.
     assert!(!e.issues.iter().any(|i| i.message.starts_with("no ")));
 }
@@ -404,4 +406,134 @@ fn part25_complete_turbofan_data_validates_without_new_warnings() {
     let c = turbofan25();
     let issues = alder_core::contract::validate(&c);
     assert!(!issues.iter().any(|i| i.path.starts_with("propulsion[")));
+}
+
+// ---- Part 23 (a)(3) with (c)(1), (b), electric, supporting structure; printed p. 222 ----
+
+fn twin23(kind: PropulsorKind) -> Contract {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/light_twin_far23.toml")).unwrap();
+    for p in c.propulsion.iter_mut() {
+        p.kind = kind;
+        p.power_w = Some(500_000.0);
+        p.rpm = Some(2000.0);
+    }
+    c
+}
+
+/// Mean torque = 500 000 W / (2000 rpm x 2 pi / 60 = 209.4395 rad/s) = 2387.324 N m.
+/// (c)(1): x 1.25 = 2984.155 N m; (a)(3): x 1.6 more = 4774.648 N m (2.0 x mean).
+#[test]
+fn part23_turboprop_malfunction_torque_includes_the_1_25_factor() {
+    let c = twin23(PropulsorKind::Turboprop);
+    let e = engine::compute(&c, &vn::compute(&c).unwrap(), None).unwrap();
+    let k = e
+        .cases
+        .iter()
+        .find(|k| k.clause.starts_with("23.361(a)(3)"))
+        .unwrap();
+    assert!((k.torque_nm - 4774.648).abs() < 1e-3, "{}", k.torque_nm);
+}
+
+#[test]
+fn part23_turbine_stoppage_and_acceleration_torques_23_361_b() {
+    let mut c = twin23(PropulsorKind::Turbofan);
+    for p in c.propulsion.iter_mut() {
+        p.sudden_stop_torque_nm = Some(9000.0);
+        p.max_accelerating_torque_nm = Some(4000.0);
+    }
+    let e = engine::compute(&c, &vn::compute(&c).unwrap(), None).unwrap();
+    let t = |clause: &str| {
+        e.cases
+            .iter()
+            .find(|k| k.clause == clause)
+            .unwrap()
+            .torque_nm
+    };
+    assert_eq!(t("23.361(b)(1)"), 9000.0);
+    assert_eq!(t("23.361(b)(2)"), 4000.0);
+    // No printed (a) factor for a turbofan: warned, not invented.
+    assert!(!e.cases.iter().any(|k| k.clause.starts_with("23.361(a)")));
+    assert!(e
+        .issues
+        .iter()
+        .any(|i| i.message.starts_with("no 23.361(a) torque case")));
+}
+
+#[test]
+fn electric_torque_needs_the_designer_factor() {
+    let mut c = twin23(PropulsorKind::Electric);
+    let e = engine::compute(&c, &vn::compute(&c).unwrap(), None).unwrap();
+    assert!(!e.cases.iter().any(|k| k.torque_nm != 0.0));
+    assert!(e
+        .issues
+        .iter()
+        .any(|i| i.path == "propulsion.limit_torque_factor"));
+    for p in c.propulsion.iter_mut() {
+        p.limit_torque_factor = Some(1.5);
+    }
+    let e = engine::compute(&c, &vn::compute(&c).unwrap(), None).unwrap();
+    let k = e
+        .cases
+        .iter()
+        .find(|k| k.clause.starts_with("23.361(a)(1)"))
+        .unwrap();
+    assert!((k.torque_nm - 1.5 * 2387.324).abs() < 1e-2);
+    assert!(k.clause.contains("designer"));
+}
+
+/// Engine at y = +-2.2 m on the wing: the inertia force goes to the elastic axis there, the torque is a
+/// wing bending increment. Pitching moment about the axis = -(x_eng - x_ea) x Fz.
+#[test]
+fn supporting_structure_gets_force_arm_and_torque() {
+    let c = twin23(PropulsorKind::Turboprop);
+    let e = engine::compute(&c, &vn::compute(&c).unwrap(), None).unwrap();
+    let k = e
+        .cases
+        .iter()
+        .find(|k| k.clause.starts_with("23.361(a)(2)"))
+        .unwrap();
+    let s = e
+        .support
+        .iter()
+        .find(|s| s.engine == k.engine && s.clause == k.clause)
+        .unwrap();
+    let p = &c.propulsion[0];
+    assert_eq!(s.carried_by, "wing");
+    assert_eq!(s.force_n[2], -k.vertical_n);
+    assert_eq!(s.torque_nm, k.torque_nm);
+    let arm = p.position_m[0] - s.ref_m[0];
+    assert!(arm < 0.0, "engine ahead of the elastic axis");
+    assert!((s.moment_nm[1] - (-arm * s.force_n[2])).abs() < 1e-6);
+}
+
+#[test]
+fn transient_loads_25_362_combine_with_1g_and_scale() {
+    let mut c = turbofan25();
+    c.propulsion[0].failure_loads = vec![alder_core::contract::TransientLoad {
+        name: "blade off".into(),
+        force_n: [1000.0, 2000.0, -3000.0],
+        moment_nm: [10.0, 20.0, 30.0],
+    }];
+    let e = engine::compute(&c, &vn::compute(&c).unwrap(), None).unwrap();
+    assert_eq!(e.transient.len(), 2);
+    // 1 g: 2500 x 9.80665 = 24516.625 N down.
+    assert!((e.transient[0].force_n[2] + 27516.625).abs() < 1e-6);
+    assert!((e.transient[1].force_n[2] + 34395.78125).abs() < 1e-6);
+    assert_eq!(e.transient[1].moment_nm, [12.5, 25.0, 37.5]);
+}
+
+/// 23.371(a): thrust and propeller normal force come from the contract and ride on the gyroscopic rows.
+#[test]
+fn gyroscopic_rows_carry_thrust_and_propeller_force() {
+    let mut c = twin23(PropulsorKind::Turboprop);
+    for p in c.propulsion.iter_mut() {
+        p.thrust_n = Some(3000.0);
+        p.prop_normal_force_n = Some(700.0);
+    }
+    let e = engine::compute(&c, &vn::compute(&c).unwrap(), None).unwrap();
+    assert!(e
+        .gyro
+        .iter()
+        .all(|g| g.thrust_n == Some(3000.0) && g.prop_normal_force_n == Some(700.0)));
 }

@@ -2782,6 +2782,61 @@ fn engine_cmd(args: &[String]) -> i32 {
             );
         }
         println!("  Moments are signed (nose-up pitch rate, nose-right yaw rate positive; reversing a rate reverses its moment) when the propulsor has rotation_sense, magnitudes otherwise.");
+        for g in e
+            .gyro
+            .iter()
+            .filter(|g| g.thrust_n.is_some() || g.prop_normal_force_n.is_some())
+        {
+            let f = |x: Option<f64>| x.map_or("not given".to_string(), |x| format!("{x:.0} N"));
+            println!(
+                "  with {} {}: thrust {}, propeller normal force {}",
+                g.engine,
+                g.clause,
+                f(g.thrust_n),
+                f(g.prop_normal_force_n)
+            );
+        }
+    }
+    if !e.support.is_empty() {
+        println!(
+            "\n  Supporting structure (23.361(a), 23.363, 25.361(a)(1), 25.363(a)): inertia force and moment about the reference point, torque about x either sign"
+        );
+        println!("  engine           carried by   ref x, y m       Fy N      Fz N    Mx Nm    My Nm    Mz Nm  torque Nm  case");
+        for s in &e.support {
+            println!(
+                "  {:<16} {:<10} {:>7.2} {:>6.2} {:>9.0} {:>9.0} {:>8.0} {:>8.0} {:>8.0} {:>10.0}  {} ({})",
+                s.engine,
+                s.carried_by,
+                s.ref_m[0],
+                s.ref_m[1],
+                s.force_n[1],
+                s.force_n[2],
+                s.moment_nm[0],
+                s.moment_nm[1],
+                s.moment_nm[2],
+                s.torque_nm,
+                s.label,
+                s.clause
+            );
+        }
+    }
+    if !e.transient.is_empty() {
+        println!("\n  Engine failure transient loads, ULTIMATE, with 1 g (25.362), at the engine CG (x aft, y right, z up)");
+        println!("  engine           case                                             Fx N      Fy N      Fz N    Mx Nm    My Nm    Mz Nm  clause");
+        for t in &e.transient {
+            println!(
+                "  {:<16} {:<45}{:>10.0}{:>10.0}{:>10.0}{:>9.0}{:>9.0}{:>9.0}  {}",
+                t.engine,
+                t.name,
+                t.force_n[0],
+                t.force_n[1],
+                t.force_n[2],
+                t.moment_nm[0],
+                t.moment_nm[1],
+                t.moment_nm[2],
+                t.clause
+            );
+        }
     }
     if let Some(out) = json_out {
         if let Err(err) = std::fs::write(&out, alder_core::engine::to_json(&e)) {

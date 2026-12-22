@@ -501,7 +501,7 @@ pub fn compute(
             Severity::Warning,
             "aircraft.cert_basis",
             "no lateral fuselage cases: no vertical-tail loads (needs a vtail surface and far23 or far25)",
-            "Add a surface of kind \"vtail\"; Part 25 lateral loads are a preliminary gust estimate (25.351 is not modelled).",
+            "Add a surface of kind \"vtail\"; for Part 25 add [rudder] too, so the 25.351 yaw manoeuvre cases are included.",
         ));
     }
 
