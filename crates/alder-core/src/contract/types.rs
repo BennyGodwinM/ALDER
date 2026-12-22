@@ -301,6 +301,10 @@ pub struct Aircraft {
     /// uses Fg = 1 and says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_landing_mass_kg: Option<f64>,
+    /// Design ramp weight (maximum weight for ground handling), 25.489. Default: each loading
+    /// condition's mass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_ramp_mass_kg: Option<f64>,
     /// Maximum zero fuel weight as a mass (kg), for R2 of 14 CFR 25.341(a)(6). When absent
     /// `alder gust` uses Fg = 1 and says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1508,6 +1512,21 @@ pub struct GearLeg {
     /// (N m per N, that is a length in m), 23.499(e).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedal_steering_ratio_m: Option<f64>,
+    /// Structure that carries this leg's loads in the airframe distribution of the ground cases.
+    /// Default: the wing when the leg is outboard of half the fuselage width, else the fuselage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach: Option<GearAttach>,
+    /// Nominal maximum static brake torque of the braked wheels of this leg together (N m). With
+    /// `axle_height_m` it limits the 25.507(a) reversed-braking load to the load developed by 1.2 times it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_brake_torque_nm: Option<f64>,
+    /// Shock absorber plus tyre deflection in the static attitude of `position_m` (m), for 25.479(d)(2)(ii).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_deflection_m: Option<f64>,
+    /// Shock absorber plus tyre deflection at the maximum ground reaction of 25.473(a)(2) (m), for
+    /// 25.479(d)(2)(ii): the lateral drift case is taken at 75 % of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_reaction_deflection_m: Option<f64>,
     /// Wheel, tire and strut data for the gear dynamic loads (spin-up and spring-back, rough-ground
     /// roll, wheel-to-wheel distribution).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1608,6 +1627,14 @@ pub struct GearDynamicsData {
     pub overhung_masses: Vec<OverhungMass>,
 }
 
+/// Structure a landing gear leg is mounted on.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GearAttach {
+    Wing,
+    Fuselage,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Gear {
@@ -1626,12 +1653,72 @@ pub struct Gear {
     /// Jacking points on primary flight structure, for the level-attitude case of 23.507.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub jack_points: Vec<GearPoint>,
-    /// Towing fittings that are not on the landing gear, 23.509(b).
+    /// Towing fittings that are not on the landing gear, 23.509(b) and 25.509(b).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tow_points: Vec<GearPoint>,
+    /// Attitude of the tail-down landing of a nose wheel airplane, degrees nose up: the lesser of the
+    /// stalling angle and the largest angle that keeps everything but the main wheels clear of the
+    /// ground, 25.481(c). Absent: the loads are resolved as in the level attitude.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail_down_attitude_deg: Option<f64>,
+    /// An effective drag of 0.8 of the vertical reaction cannot be attained under any likely loading,
+    /// and you have substantiated it (25.493(c)): the braked-roll drag is then limited by
+    /// `max_brake_torque_nm` over `axle_height_m`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brake_drag_substantiated: Option<bool>,
+    /// Maximum approved jacking weight for jacking by the airframe jack points (kg), 25.519(b)(2).
+    /// Default: the design ramp weight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_jacking_mass_kg: Option<f64>,
+    /// Tie-down points, ropes and wind force coefficients for the 65 knot wind of 23.415(c) and 25.519(c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_down: Option<TieDown>,
     /// Data for the gear dynamic loads: landing speeds, rough ground, overhung masses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamics: Option<GearDynamicsData>,
+}
+
+/// Tie-down of the airplane in wind (14 CFR 23.415(c), 25.519(c)).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TieDown {
+    /// Greatest weight declared for tie-down (kg). Default: all loading conditions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mass_kg: Option<f64>,
+    /// Reference area of the wind force coefficients (m2).
+    pub reference_area_m2: f64,
+    /// Reference length of the wind moment coefficients (m).
+    pub reference_length_m: f64,
+    /// Point the wind moments are taken about (contract frame, m).
+    pub moment_reference_m: [f64; 3],
+    /// Wind force and moment coefficients of the whole tied-down airplane, one row per wind azimuth.
+    pub wind: Vec<WindCoefficients>,
+    /// Tie-down points and the ground anchors of their ropes.
+    pub points: Vec<TieDownPoint>,
+}
+
+/// Aerodynamic coefficients of the parked airplane at one wind azimuth, in the airplane axes
+/// (x aft, y right, z up; moments by the right-hand rule about those axes).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WindCoefficients {
+    /// Direction the wind comes from, degrees: 0 from ahead, 90 from the right.
+    pub azimuth_deg: f64,
+    /// Force coefficients: aft, right, up.
+    pub force: [f64; 3],
+    /// Moment coefficients about x (right wing up), y (nose up), z (nose left).
+    #[serde(default)]
+    pub moment: [f64; 3],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TieDownPoint {
+    pub name: String,
+    /// The tie-down fitting on the airplane (m).
+    pub position_m: [f64; 3],
+    /// Where its rope is anchored, in the airplane frame with the airplane parked (m).
+    pub anchor_m: [f64; 3],
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]

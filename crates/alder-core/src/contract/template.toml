@@ -14,6 +14,7 @@ cert_basis = "far23"
 cert_amendment = "Amdt 23-64"
 layout = "conventional"
 mtow_kg = 2000.0
+# max_ramp_mass_kg = 2010.0   # design ramp weight (25.489, ground handling); default: each condition's mass
 
 [frame]
 origin = "wing_root_leading_edge"
@@ -404,3 +405,42 @@ basis = "estimated"
 # source = "test report"
 # force_n = [0.0, 0.0, 10000.0]
 # point_m = [0.5, 1.0, -0.8]
+
+# ---- Landing gear (needed for `alder ground`) ----
+# [gear]
+# kind = "tricycle"                 # or "taildragger"
+# tail_down_attitude_deg = 11.0     # 25.481(c): lesser of stall angle and ground-clearance angle
+# brake_drag_substantiated = false  # 25.493(c): true only if 0.8 x vertical cannot be attained
+# max_jacking_mass_kg = 2010.0      # 25.519(b)(2), with [[gear.jack_points]]; default design ramp weight
+# [[gear.legs]]
+# name = "nose"
+# position_m = [0.6, 0.0, -1.0]     # ground contact point in the static attitude
+# stroke_m = 0.20
+# axle_height_m = 0.15
+# attach = "fuselage"               # or "wing"; default by the leg's distance from the centreline
+# static_brake_torque_nm = 900.0    # braked wheels: 25.507(a), 1.2 x this caps reversed braking
+# static_deflection_m = 0.08        # shock + tyre deflection, static (25.479(d)(2)(ii))
+# max_reaction_deflection_m = 0.22  # shock + tyre deflection at the 25.473(a)(2) ground reaction
+# steering_torque_nm = 300.0        # 23.499(d), 25.499(e)
+# [[gear.jack_points]]
+# name = "jack nose"
+# position_m = [0.9, 0.0, -0.4]
+# [[gear.tow_points]]
+# name = "tow ring"
+# position_m = [0.3, 0.0, -0.5]     # 23.509(b), 25.509(b): a fitting that is not on the gear
+#
+# Tie-down in a 65 knot wind, 23.415(c) and 25.519(c). The coefficients are yours (wind tunnel or
+# handbook data for the parked airplane); give every azimuth you want checked.
+# [gear.tie_down]
+# max_mass_kg = 2000.0
+# reference_area_m2 = 16.0
+# reference_length_m = 1.6
+# moment_reference_m = [2.4, 0.0, 0.0]
+# [[gear.tie_down.wind]]
+# azimuth_deg = 0.0                 # wind from ahead (90 from the right)
+# force = [0.10, 0.0, 0.30]         # aft, right, up
+# moment = [0.0, 0.05, 0.0]         # about x, y, z
+# [[gear.tie_down.points]]
+# name = "left wing"
+# position_m = [2.4, -3.0, 0.3]
+# anchor_m = [2.4, -3.4, -1.0]      # ground anchor, airplane frame

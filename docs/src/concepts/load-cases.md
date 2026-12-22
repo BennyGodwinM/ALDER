@@ -467,9 +467,11 @@ stiff jacks (exact for three). The all-wheel braked roll has an unbraked nose wh
 **Gear dynamics.** Spin-up and spring-back (23.479(b), (c), Appendix D) and the response of tip tanks and
 overhung masses (23.479(d)) are computed from designer data; see [Gear dynamic loads](gear-dynamics.md).
 
-**Not computed.** Loads at the tie-down points (they need wind force coefficients and the tie-down
-geometry) and the distribution of the loads along the wing and fuselage. Steering, skiplane, tail bumper and airframe jack point cases are
-reported as not computed when their data is absent.
+**Not computed.** Steering,
+skiplane, tail bumper, airframe jack point and tie-down point cases are reported as not computed when
+their data is absent. The loads carried into the wing and fuselage and the tie-down points are described
+under [Ground loads in the airframe](#ground-loads-in-the-airframe-23471-25471a2) and
+[Tie-down](#tie-down-23415c-25519c).
 
 The limit inertia load factor comes from a drop test (23.723). Without one, ALDER uses an energy
 estimate (assumed efficiency 0.7 and the main leg stroke), flags it, and `--n-inertia` replaces it.
@@ -802,7 +804,8 @@ the 25.331(c) pitch manoeuvres above are included.
 `n - 1` times the weight (lift = W, 25.473(b)) with `n` from a flagged energy estimate or `--n-inertia` (the 25.723 drop test);
 level and tail-down landings carry an aft drag of 25 % of the vertical, the drift landing 75 % vertical with 40 % drag and 25 %
 side, braked roll 1.2 W (design landing weight) and 1.0 W (ramp weight) with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
-f = 2.0 and mu = 0.8. 
+f = 2.0 and mu = 0.8 (the main gear carries the rest of 1 g and its braking drag).
+
 **Weights and conditions (25.471(b), 25.473(a)).** Every loading condition of the mass items is run; the full-load set of each
 case is listed and another condition's set is added (`, condition <name>`) when it raises a leg load. The design landing weight is
 `aircraft.max_landing_mass_kg` (or the condition mass when lighter): 10 ft/s landings and the 1.2 braked roll use it. The condition
@@ -822,15 +825,97 @@ ground (Appendix A Figure 6, unbraked nose wheel): `V_main = n W A / (A + B + 0.
 the CG from the nose wheel and main axles line and `E` its height. Turning (Figure 7) moves `0.5 W E / track` from the inner to the
 outer main wheel, and both turn directions are listed.
 
-Rebound (25.487(b), printed p. 440) is 20 g on each
-leg's unsprung weight (`gear.legs[].unsprung_mass_kg`, schema 0.4); it is skipped with a warning when none is given. Reversed braking (25.507(a): 0.55 of the static vertical, forward, on braked wheels) and
-towing (25.509: F_TOW from the ramp weight, main gear loads 1-4 and auxiliary gear loads 5-9 and 12; the condition mass is the ramp weight) are
-included (printed pp. 442-443). Pivoting (25.503, Appendix A Figure 8, printed p. 569) is included as ALDER's reading of the figure, which shows static reactions and the inertia torque but no force table: every sliding wheel carries 0.8 of its static vertical perpendicular to the line to the pivot, and the pivot unit balances the horizontal sum. Where a leg has `wheels` of two or more, the deflated-tire cases of 25.511(d) (landing: 60 % of the unit load for one deflated tire, 50 % for two on units of four or more wheels, 100 % vertical in the side-load condition) and 25.511(f) (towing 60 % and 50 %) are added (printed pp. 443-444). Braked roll with deflated tires (25.511(e)(2)-(3), printed p. 444) is added for the same units: the vertical factor is 60 % or 50 % of 1.2 but not below 1 g (so 1.0), and the drag on each inflated tire is not less than in the symmetrical distribution (ALDER's reading: unit drag times inflated wheels over wheels). Jacking by the landing gear (25.519(b)(1), printed p. 444, not 25.489) gives each leg, acting singly, 1.33 times its static reaction alone and with a horizontal load of 0.33 times the static reaction aft, forward and lateral; intermediate directions, jacking by other structure (25.519(b)(2)) and tie-down (25.519(c)) are not computed.
+Rebound (25.487(b), printed p. 440) is 20 g on each leg's unsprung weight (`gear.legs[].unsprung_mass_kg`,
+schema 0.4); it is skipped with a warning when none is given.
 
-25.489 (design ramp weight, no wing lift, static struts and tires) fixes conditions that the cases above already use. Spin-up and
-springback (25.473(c)(2)), the landing speeds of 25.479(a), the rough-ground roll of 25.491 and the wheel-to-wheel distribution
-of 25.511(b) are computed from designer data; see [Gear dynamic loads](gear-dynamics.md). The 25.511(e)(1) taxiing factors are
-not modelled.
+**Ramp weight (25.489).** `aircraft.max_ramp_mass_kg` (contract 0.35) is the design ramp weight: the full-load
+ground handling cases (braked roll at 1.0, turning, yaw, one-side braking, pivoting, reversed braking, towing,
+jacking by the gear) use it at the full-load CG. Without it the condition mass serves. The 25.493(d) nose gear
+braking stays at the take-off weight.
+
+**Cases that need your data** (each is warned as not computed, or not reduced, without it):
+
+| Clause | Case | Input |
+| --- | --- | --- |
+| 25.479(d)(2)(ii) | lateral drift loads with the wheels at 75 % of the maximum deflection | `gear.legs[].static_deflection_m`, `max_reaction_deflection_m` |
+| 25.481(c) | tail-down attitude of a nose wheel airplane (the loads are turned into airplane axes) | `gear.tail_down_attitude_deg`: the lesser of stall and ground-clearance angle |
+| 25.493(c) | braked-roll drag limited by the brakes | `gear.brake_drag_substantiated = true` with `max_brake_torque_nm` and `axle_height_m` |
+| 25.497(b), (c) | tail wheel swivelled 90 degrees; trailing with a lock | `swivel_trail_m`, `tail_wheel_lock` |
+| 25.499(e) | full steering torque with 1.33 x the maximum static nose reaction, both senses | `steering_torque_nm` |
+| 25.507(a) | 1.2 x the static brake torque where less than 0.55 of the vertical | `static_brake_torque_nm`, `axle_height_m` |
+| 25.509(b) | towing at fittings off the gear | `[[gear.tow_points]]` |
+| 25.519(b)(2) | airframe jacks: 1.33 (structure) and 2.0 (pads) x static, with 0.33 horizontal | `[[gear.jack_points]]`, `gear.max_jacking_mass_kg` |
+| 25.519(c) | tie-down point loads | `[gear.tie_down]` |
+
+**Other conditions.** Nose wheel yaw (25.499(a)) and tail wheel yawing (25.497(a)) are listed in both senses
+with the other wheels at their static load. One-side braking (25.499(b)-(c)) is solved in equilibrium: 1 g, a
+drag of 0.8 of the braked side's vertical, its forward inertia at the CG, and the side and vertical loads at the
+nose wheel; the nose side load is limited to 0.8 of its vertical, the rest of the yawing moment going to inertia.
+The reductions of 25.499(d) for the rest of the structure are not taken. Reversed braking (25.507(a)) is 0.55 of
+the vertical, forward, on braked wheels; a nose wheel airplane's pitching moment goes to inertia (b), a tail
+wheel airplane's resultant passes through the CG (c). Towing (25.509, printed pp. 442-443) applies loads 1-12 at
+the towing fittings and reacts them as in (c): a side load at a main gear at the static ground line, drag and
+auxiliary-gear loads by a force at the axle up to the wheel's vertical reaction, the rest by inertia. Pivoting
+(25.503, Appendix A Figure 8, printed p. 569) is ALDER's reading of the figure, which shows static reactions and
+the inertia torque but no force table: every sliding wheel carries 0.8 of its static vertical perpendicular to
+the line to the pivot, and the pivot unit balances the horizontal sum. On the three-wheel level landing
+(25.479(c)(2)) and the tail-wheel tail-down case (25.481(b)) the split that gives no pitching acceleration is
+run besides the static shares (ALDER's choice; the rule prints no split).
+
+**Multiple wheels (25.511, printed pp. 443-444).** Where a leg has `wheels` of two or more: (d) landing cases at
+60 % of the unit load (one deflated tire) and 50 % (two, four or more wheels), 100 % vertical in the side-load
+condition; (e)(1) and (3) turning and reversed braking with 50 % and 40 % of the side or drag factor at 1 g
+(ALDER's reading of "the most severe condition"); (e)(2)-(3) braked roll with a vertical factor of 1.0 and the
+drag on each inflated tire unchanged; (f) towing with F_TOW at 60 % and 50 %. Jacking by the landing gear
+(25.519(b)(1)) gives each leg, acting singly, 1.33 times its static reaction alone and with 0.33 of it aft,
+forward and lateral; intermediate directions are not evaluated.
+
+Spin-up and springback (25.473(c)(2)), the landing speeds of 25.479(a), the rough-ground roll of 25.491 and
+the wheel-to-wheel distribution of 25.511(b) are computed from designer data; see
+[Gear dynamic loads](gear-dynamics.md). On `cs25` the discrete load cases of AMC 25.491 are computed as well.
+The 25.511(c)(2) strut distribution is not modelled.
+
+## Ground loads in the airframe (23.471, 25.471(a)(2))
+
+`alder ground` carries every complete ground condition of Part 23 and Part 25 into the wing and the fuselage,
+with the inertia loads that balance it (also 25.483(b) and 25.485: unbalanced loads reacted by inertia). The
+rules ask for equilibrium; the method is ALDER's:
+
+- The airplane is rigid. Every mass item of the loading condition takes `-m g n - m (a x r)`: `n` is the sum of
+  the external forces over the weight, `a` solves `J a = M` with the full inertia tensor of the mass model, `r`
+  is from its CG. The free body closes to rounding.
+- An item with a `spanwise` range is spread over both wings in proportion to chord. Items and gear legs outboard
+  of half the fuselage width are on the wing, the rest on the fuselage; set `gear.legs[].attach` to `"wing"` or
+  `"fuselage"` where that is wrong. Given `ixx_kgm2`, `iyy_kgm2` or `izz_kgm2` larger than the items' own is
+  spread over them.
+- The wing lift of the landing cases is spread as in the flight loads, with its resultant through the CG.
+- Gear loads enter at the point the case applies them (axle or ground), with their moments; the leg attachment
+  points are not in the contract. The wing's loads reach the fuselage as one force and moment at the wing root.
+
+The result gives, at each span station, the drag, spanwise and vertical force, bending, torsion (about the
+elastic axis) and in-plane bending of either wing, and at each fuselage station the axial force, vertical and
+lateral shear and bending and torsion, each with the case that makes it (CLI: the extremes; `--json`: the whole
+envelope and the root and fuselage values of every case). Single-wheel and single-point conditions, jacking and
+rebound are local and are listed as not carried in. Limit loads; the airframe's elastic response
+(25.473(c)(4)) is not included.
+
+A mass list with every item on the centreline has almost no roll inertia, which makes the roll accelerations
+of the one-sided cases meaningless; ALDER warns when the roll radius of gyration is below a tenth of the
+semi-span.
+
+## Tie-down (23.415(c), 25.519(c))
+
+Give `[gear.tie_down]` (contract 0.35): the force and moment coefficients of the parked airplane at each wind
+azimuth (`reference_area_m2`, `reference_length_m`, `moment_reference_m`, `[[gear.tie_down.wind]]`), and each
+tie-down fitting with the ground anchor of its rope (`[[gear.tie_down.points]]`). ALDER applies a 65 knot
+(CS 23.415(c): 120 km/h) horizontal wind at sea-level density and solves the rigid airplane on its wheels and ropes, for every loading
+condition up to `max_mass_kg`. Its assumptions: wheels react vertically in compression only (no friction, no
+chocks), so the ropes hold all the side and drag load; ropes pull only, along their own lines, all with the same
+stiffness, much softer than the wheels. The solution is linear in the displacement, so a rope in the plane of
+symmetry gives no side restraint; a wind the ropes cannot hold is reported. Only your azimuths are computed
+(a gap over 45 degrees is warned). The result is the largest rope tension at each point and its force on the
+fitting (limit). Without the data the point loads are reported as not computed. For Part 23 the control surface
+and gust lock hinge moments of 23.415(c) are listed as before.
 
 ## Fuselage loads
 
