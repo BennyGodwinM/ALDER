@@ -346,6 +346,9 @@ fn tie_down_hinge_moments_at_65_knots_23_415_c() {
         count: 1,
         mass_kg: None,
         cn: None,
+        hinge: None,
+        conditions: Vec::new(),
+        tab: None,
     }];
     let g = run(&c);
     let v = 65.0 * 0.514_444_444_444;
