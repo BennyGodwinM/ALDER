@@ -393,8 +393,8 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
     let need = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
     let part = c.aircraft.cert_basis.is_part23() || c.aircraft.cert_basis.is_part25();
     let far25 = c.aircraft.cert_basis.is_part25();
-    // Residual strength, water loads and the rear lift truss run on 14 CFR only so far.
-    let far = matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25);
+    // CS-25 has no water load requirements.
+    let has_water_rules = part && c.aircraft.cert_basis != CertBasis::Cs25;
     let tail = c
         .surfaces
         .iter()
@@ -451,21 +451,21 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             "truss",
             vec![],
             need(
-                c.aircraft.cert_basis == CertBasis::Far23 && alder_core::truss::applies(c),
-                "needs a rear lift truss and cert_basis far23",
+                c.aircraft.cert_basis.is_part23() && alder_core::truss::applies(c),
+                "needs a rear lift truss and cert_basis far23 or cs23",
             ),
         ),
         (
             "residual",
             vec![],
-            need(far, "needs cert_basis far23 or far25"),
+            need(part, "needs cert_basis far23, far25, cs23 or cs25"),
         ),
         (
             "water",
             vec![],
             need(
-                far && c.water.is_some(),
-                "needs [water] and cert_basis far23 or far25",
+                has_water_rules && c.water.is_some(),
+                "needs [water] and cert_basis far23, far25 or cs23",
             ),
         ),
         (

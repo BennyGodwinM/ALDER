@@ -28,7 +28,7 @@ the wing, tail, fuselage, ground, engine, roll, flap, control surface and gust l
 23 and Part 25, adds MIL-A-8861B/8863C/8866C/8870C and JSSG-2006 cases on a labelled user-defined
 basis, estimates wing box margins, exports FEA load files (Nastran, OptiStruct, CalculiX, Abaqus,
 ANSYS, CSV) and writes the technical report. `main` also has the app running in the browser, a gust
-screen and more gust and MIL cases, not yet in a release. CS-23 and CS-25 are **not** implemented.
+screen, more gust and MIL cases and the EASA CS-23 and CS-25 bases, not yet in a release.
 Work is under way on M2 onward, including a clause-by-clause audit of Part 23 and Part 25 Subpart C
 (M4). The chart below is built from the GitHub milestones and issues; the table under
 "Features and load cases" says what is implemented, verified or planned.
@@ -66,7 +66,7 @@ loads are reported **per component**, not only as a total.
 |---|---|
 | Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.31) |
 | AVIDES and ORION importers | Implemented |
-| V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25 (CS-23 and CS-25 not implemented) (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (0.1.0) (`alder vn`) |
+| V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25, and CS-23 and CS-25 on `main` (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (0.1.0) (`alder vn`) |
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (0.1.0) (`alder loads`) |
 | Tail loads (Part 23: 23.421-23.445; Part 25: 25.331(a), (c), 25.351, 25.353, 25.427(b)), landing and ground loads (23.473-23.499, 25.473-25.499), engine mounts (23.361, 23.363), rolling conditions (23.349(a), aileron torsion 23.349(b)), flaps (23.345), asymmetric wing masses | Implemented (0.1.0) (`alder tail`, `ground`, `engine`, `roll`, `flaps`; Part 25 discrete gust 25.341(a) and continuous turbulence 25.341(b) on a rigid airplane or with wing elastic modes, with indicial unsteady lift: `gust`, `turbulence`; lateral gust on the vertical tail: `gust --lateral`) |
 | Fuselage shear, bending and torsion by station with per-component breakdown, cabin pressure (23.365(d), 25.365(d)), emergency landing (23.561(b), 25.561) | Implemented (0.1.0) (`alder fuselage`) |
