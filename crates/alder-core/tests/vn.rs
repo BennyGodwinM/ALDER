@@ -142,3 +142,35 @@ fn far25_manoeuvre_envelope_and_flagged_gust() {
     // only if the larger increment is at SL, so just require it to be in the plausible range.
     assert!(cp > 1.5 && cp < 2.2, "{cp}");
 }
+
+#[test]
+fn gusts_are_critical_at_20_000_ft_above_it_23_333_c() {
+    // Ude is 50 ft/s up to 20,000 ft and the alleviation factor grows with altitude, so with a design
+    // altitude above 20,000 ft (9 000 m) the 20,000 ft point governs.
+    let mut c = example();
+    c.speeds.design_altitude_m = 9_000.0;
+    let r = compute(&c).unwrap();
+    let p = r.diagrams[0]
+        .points
+        .iter()
+        .find(|p| p.label == "C+")
+        .unwrap();
+    assert!((p.altitude_m - 6_096.0).abs() < 1e-9, "{}", p.altitude_m);
+    let cbar = 17.0
+        / c.surfaces
+            .iter()
+            .find(|s| s.name.to_lowercase().contains("wing"))
+            .unwrap()
+            .span_m;
+    let rho = alder_core::atmosphere::isa(6_096.0).density_kgm3 / 515.378_818_4;
+    let ws = 2000.0 * 9.806_65 / 17.0 / 47.880_258_98;
+    let (n, _, _) = alder_core::vn::gust_load_factor_us(
+        ws,
+        rho,
+        cbar / 0.3048,
+        c.aero.as_ref().unwrap().cl_alpha_per_rad,
+        p.v_eas_ms / 0.514_444_444_4,
+        50.0,
+    );
+    assert!((p.n - n).abs() < 1e-6, "{} {n}", p.n);
+}

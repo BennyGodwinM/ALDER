@@ -75,7 +75,16 @@ const ALDER = (() => {
   function paintProj() {
     const p = $("proj");
     p.textContent = info.project ? "· " + info.project : "· no project open";
-    if (info.web && info.project) p.append(" ", el("button", {type: "button", class: "link", title: "Download the contract file to your computer", onclick: () => saveFile("api/web/contract?name=" + encodeURIComponent(info.project), info.project)}, "Save contract"));
+    if (info.web && info.project) p.append(" ", el("button", {type: "button", class: "link", title: ALDER.files && ALDER.files.canWriteBack ? "Write the contract to a file on your computer" : "Download the contract file to your computer", onclick: saveContract}, "Save contract"));
+  }
+  // Chrome and Edge write the file back to disk (web/files.js); other browsers download a copy.
+  async function saveContract() {
+    const name = info.project;
+    if (!ALDER.files || !ALDER.files.canWriteBack) return saveFile("api/web/contract?name=" + encodeURIComponent(name), name);
+    try {
+      const written = await ALDER.files.save(name);
+      if (written) $("st-core").textContent = "Saved " + written;
+    } catch (e) { $("st-core").textContent = "Could not save " + name + ": " + e.message; }
   }
   // Browser build: download a file the engine holds. A plain <a download> link skips the service
   // worker in Chromium and asks the static web host instead, so fetch it and hand over the bytes.
@@ -89,9 +98,10 @@ const ALDER = (() => {
       setTimeout(() => URL.revokeObjectURL(href), 60000);
     } catch (e) { $("st-core").textContent = "Could not save " + name + ": " + e.message; }
   }
-  async function openProject(path) {
+  async function openProject(path, handle) {
     const r = await post("api/project/open", {path});
     info = await get("api/shell");
+    if (ALDER.files) ALDER.files.opened(handle);
     paintProj();
     location.hash = "#/overview";
     return r;
@@ -113,14 +123,17 @@ const ALDER = (() => {
     buildNav();
     try { info = await get("api/shell"); }
     catch (e) { $("main").replaceChildren(el("div", {class: "banner e", role: "alert"}, "Could not reach ALDER: " + e.message + " Restart 'alder ui' and reload this page.")); return; }
+    // Loaded in the browser build only; the path is relative to this script.
+    if (info.web) api.files = await import("../files.js").catch(() => null);
     paintProj();
     $("st-contract").textContent = "Contract " + info.contract_version;
     $("st-ver").textContent = "ALDER v" + info.version;
-    if (info.web) { $("st-update").hidden = true; $("st-ver").textContent += " (web)"; document.querySelector(".title .sp").prepend(el("span", {class: "pill", title: "Everything runs in this browser. Nothing is uploaded."}, "Runs in your browser")); }
+    if (info.web) { $("st-update").hidden = true; $("st-ver").textContent += " (web)"; document.querySelector(".title .sp").prepend(el("span", {class: "pill", title: window.ALDER_NO_SW ? "Everything runs in this browser. Nothing is uploaded. This browser cannot keep ALDER for offline use." : "Everything runs in this browser. Nothing is uploaded."}, window.ALDER_NO_SW ? "Runs in your browser · online only" : "Runs in your browser")); }
     else $("st-update").addEventListener("click", () => ALDER.openUpdate && ALDER.openUpdate());
     addEventListener("hashchange", show);
     show();
   }
   document.addEventListener("DOMContentLoaded", () => setTimeout(start, 0));
-  return {openProject, saveFile, get state() { return info; }, TOKEN, token: TOKEN, $, el, register, get, post, NAV, NOT_NAV, setTheme, route: () => current};
+  const api = {openProject, saveFile, get state() { return info; }, TOKEN, token: TOKEN, $, el, register, get, post, NAV, NOT_NAV, setTheme, route: () => current};
+  return api;
 })();
