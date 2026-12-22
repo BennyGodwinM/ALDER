@@ -24,7 +24,7 @@ const srv = createServer((q, r) => {
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://localhost:${srv.address().port}/app/`;
-const ROUTES = ["overview", "project", "import", "weight", "vn", "cases", "margins", "spanwise", "gust", "report", "trace", "plugins"];
+const ROUTES = ["overview", "project", "import", "weight", "vn", "cases", "margins", "spanwise", "gust", "mil", "report", "trace", "plugins"];
 const matrix = [
   ["chromium-desktop", chromium, { viewport: { width: 1440, height: 900 } }, false],
   ["webkit-desktop", webkit, { viewport: { width: 1440, height: 900 } }, false],
@@ -119,6 +119,25 @@ for (const [name, type, opts, ipad] of matrix) {
       return [x.status, (j.turbulence || []).length, j.error || ""];
     });
     if (lat[0] !== 200 || lat[1] < 1) fail(`${name}: lateral turbulence answered ${lat[0]} with ${lat[1]} rows ${lat[2]}`);
+    // MIL tools run in the browser: the flutter boundary on the example file, then the ground
+    // handling loads of an uploaded project with landing gear.
+    await page.goto(base + "#/mil/flutter");
+    await page.click("#mil-envelope-example");
+    await page.waitForFunction(() => document.getElementById("mil-envelope").value.includes("SYNTHETIC"), null, { timeout: 30000 });
+    await page.click("#mil-run");
+    await page.waitForSelector(".mil-out tbody tr, .mil-out .banner.e", { timeout: 60000 });
+    const points = await page.locator(".mil-out tbody tr").count();
+    if (points !== 3) fail(`${name}: MIL flutter listed ${points} points, expected 3`);
+    await shot("mil-flutter");
+    const gear = fs.readFileSync(new URL("../../examples/light_twin_gear_far23.toml", import.meta.url));
+    const mil = await page.evaluate(async (t) => {
+      const H = { "X-Alder-Token": "web" };
+      await fetch("api/web/upload", { method: "POST", headers: { ...H, "X-File-Name": "gear.toml" }, body: t });
+      const x = await fetch("api/mil/ground", { method: "POST", headers: { ...H, "Content-Type": "application/json" }, body: "{}" });
+      const j = await x.json();
+      return [x.status, j.state, ((j.tables || [])[0] || { rows: [] }).rows.length];
+    }, gear.toString());
+    if (mil[0] !== 200 || mil[1] !== "ok" || mil[2] < 10) fail(`${name}: MIL ground handling answered ${JSON.stringify(mil)}`);
     // Upload a contract file.
     const toml = fs.readFileSync(new URL("../../examples/transport_far25.toml", import.meta.url));
     const res = await page.evaluate(async (t) => {
