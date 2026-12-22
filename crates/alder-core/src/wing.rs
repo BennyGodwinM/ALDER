@@ -143,6 +143,13 @@ pub fn naca4_cm_ac(name: &str) -> Option<f64> {
     Some(PI / 4.0 * (a2 * k - a1 * k))
 }
 
+/// x of the elastic axis of a lifting surface at spanwise station `y` (absolute value used), with the
+/// wing default of 0.40 chord when `elastic_axis_frac` is not given.
+pub fn elastic_axis_x(s: &crate::contract::Surface, y: f64) -> f64 {
+    let p = Planform::new(s, 0.40);
+    p.x_le(y.abs()) + p.ea * p.chord(y.abs())
+}
+
 /// Planform of one semi-span (trapezoidal, with sweep and dihedral).
 struct Planform {
     s: f64,

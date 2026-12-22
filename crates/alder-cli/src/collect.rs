@@ -120,6 +120,30 @@ fn commands() -> Vec<Command> {
             "14 CFR 23.471 to 23.511 or 25.471 to 25.519",
         ),
         c(
+            "fuselage",
+            crate::fuselage_cmd,
+            C,
+            Load,
+            "Cabin pressure and emergency-landing cases",
+            "14 CFR 23.365 and 23.561 or 25.365 and 25.561",
+        ),
+        c(
+            "truss",
+            crate::truss_cmd,
+            C,
+            Load,
+            "Rear lift truss, reversed airflow",
+            "14 CFR 23.369",
+        ),
+        c(
+            "residual",
+            crate::residual_cmd,
+            C,
+            Load,
+            "Residual-strength load sets",
+            "14 CFR 23.571 to 23.573, 25.571 and 25.302",
+        ),
+        c(
             "water",
             crate::water_cmd,
             C,
@@ -406,6 +430,27 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             ),
         ),
         (
+            "fuselage",
+            vec![],
+            need(
+                part && c.fuselage.is_some(),
+                "needs [fuselage] and cert_basis far23 or far25",
+            ),
+        ),
+        (
+            "truss",
+            vec![],
+            need(
+                c.aircraft.cert_basis == CertBasis::Far23 && alder_core::truss::applies(c),
+                "needs a rear lift truss and cert_basis far23",
+            ),
+        ),
+        (
+            "residual",
+            vec![],
+            need(part, "needs cert_basis far23 or far25"),
+        ),
+        (
             "water",
             vec![],
             need(
@@ -529,6 +574,25 @@ fn resolve_files(
 }
 
 /// Run the automatic commands and the requested ones.
+/// Commands that are not load analyses, or whose results have their own report section.
+const NOT_LOAD_ANALYSES: &[&str] = &[
+    "box", "fea", "import", "loads", "new", "plugin", "report", "schema", "ui", "validate", "vn",
+];
+
+/// The command names of the usage text, in order, without repeats.
+fn usage_commands(usage: &str) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();
+    for line in usage.lines() {
+        if let Some(rest) = line.strip_prefix("  alder ") {
+            let name = rest.split_whitespace().next().unwrap_or_default();
+            if !name.starts_with('-') && !name.is_empty() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
 pub fn collect(
     contract: &Contract,
     contract_path: &str,
@@ -613,6 +677,15 @@ pub fn collect(
             out.coverage.push(Coverage {
                 command: cmd.name.into(),
                 status: "not run: list it in an analyses file (--analyses)".into(),
+            });
+        }
+    }
+    // a command in the usage text that has no adapter yet is said so, not silently left out
+    for name in usage_commands(crate::USAGE) {
+        if !known.iter().any(|c| c.name == name) && !NOT_LOAD_ANALYSES.contains(&name) {
+            out.coverage.push(Coverage {
+                command: name.into(),
+                status: "not included: this report has no adapter for the command yet".into(),
             });
         }
     }

@@ -7,11 +7,14 @@ use alder_core::contract::{ControlKind, Issue, Severity};
 use alder_core::controls::ControlLoads;
 use alder_core::engine::EngineLoads;
 use alder_core::flaps::FlapResult;
+use alder_core::fuselage::FuselageLoads;
 use alder_core::ground::GroundLoads;
 use alder_core::gust25::GustResult;
 use alder_core::gustlat::LatResult;
+use alder_core::residual::ResidualLoads;
 use alder_core::rolling::{AileronCase, RollManoeuvre, RollingLoads};
 use alder_core::tail::TailLoads;
+use alder_core::truss::TrussLoads;
 use alder_core::turbulence::TurbResult;
 use alder_core::water::WaterLoads;
 
@@ -946,6 +949,291 @@ pub fn water(w: &WaterLoads) -> Analysis {
     a
 }
 
+/// The cabin results of `alder fuselage` that Section 9 does not tabulate.
+pub fn cabin(f: &FuselageLoads) -> Analysis {
+    let c = &f.cabin;
+    let mut a = load(
+        "Cabin pressure and emergency-landing cases",
+        "14 CFR 23.365 and 23.561 or 25.365 and 25.561",
+    );
+    a.verification = "See Section 9 for the fuselage loads they combine with; not an independent validation of the results".into();
+    a.notes = notes(&f.issues);
+    if c.stall_speed_factor > 1.0 {
+        a.notes.push(format!(
+            "23.562(d)(1): the 23.561(b) factors include x {}.",
+            num(c.stall_speed_factor, 3)
+        ));
+    }
+    let sec = if f.pressure_clause.starts_with("25.") {
+        "25"
+    } else {
+        "23"
+    };
+    a.table(
+        "flight loads with pressure from 0 to the relief setting, limit",
+        &[
+            "x m",
+            "Clause",
+            "Shear N",
+            "Bending max N.m",
+            "Bending min N.m",
+            "Lateral N.m",
+            "Axial N",
+            "Hoop max N/m",
+            "Hoop min N/m",
+        ],
+        c.combined
+            .iter()
+            .map(|p| {
+                vec![
+                    num(p.x_m, 2),
+                    format!("{sec}.365(a), (b)"),
+                    num(p.shear_n, 0),
+                    num(p.bending_max_nm, 0),
+                    num(p.bending_min_nm, 0),
+                    num(p.lateral_bending_nm, 0),
+                    num(p.axial_max_n, 0),
+                    num(p.hoop_max_n_per_m, 0),
+                    num(p.hoop_min_n_per_m, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "pressure to combine with the ground cases",
+        &["x m", "Clause", "Axial N", "Hoop N/m"],
+        c.landing
+            .iter()
+            .map(|p| {
+                vec![
+                    num(p.x_m, 2),
+                    format!("{sec}.365(c)"),
+                    num(p.axial_n, 0),
+                    num(p.hoop_n_per_m, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "partition and floor loads from decompression",
+        &[
+            "Partition",
+            "Clause",
+            "Pressure Pa",
+            "Force N",
+            "Basis",
+            "Level",
+        ],
+        c.partitions
+            .iter()
+            .map(|p| {
+                vec![
+                    p.name.clone(),
+                    p.clause.clone(),
+                    num(p.delta_p_pa, 0),
+                    num(p.force_n, 0),
+                    if p.given {
+                        "your venting analysis"
+                    } else {
+                        "no venting relief"
+                    }
+                    .into(),
+                    if p.ultimate { "ultimate" } else { "limit" }.into(),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "emergency landing, airplane conditions, ultimate",
+        &["Case", "Clause", "Condition", "Longitudinal N", "Normal N"],
+        c.crash_cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.label.clone(),
+                    k.clause.clone(),
+                    k.condition.clone(),
+                    num(k.longitudinal_n, 0),
+                    num(k.normal_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    if a.tables.is_empty() {
+        a.notes.push(
+            "No pressure-combination or airplane emergency-landing case applies to this contract."
+                .into(),
+        );
+    }
+    a.assumptions = f.assumptions.clone();
+    a
+}
+
+/// `alder truss`: rear lift truss, reversed airflow.
+pub fn truss(t: &TrussLoads) -> Analysis {
+    let mut a = load("Rear lift truss, reversed airflow", "14 CFR 23.369");
+    a.verification = "Read from the page image of printed p. 223 of the 1 Jan 2017 edition; not an independent validation of the results".into();
+    a.notes = notes(&t.issues);
+    a.notes.push("Limit loads, air load only.".into());
+    a.table(
+        "design condition and wing root loads",
+        &[
+            "Clause",
+            "W/S lb/ft2",
+            "V m/s EAS",
+            "q Pa",
+            "Total N",
+            "Root shear N",
+            "Root bending N.m",
+            "Root torsion N.m",
+        ],
+        vec![vec![
+            "23.369(a), (b)".into(),
+            num(t.wing_loading_lb_ft2, 2),
+            num(t.v_eas_ms, 1),
+            num(t.q_pa, 0),
+            num(t.total_n, 0),
+            num(t.root_shear_n, 0),
+            num(t.root_bending_nm, 0),
+            num(t.root_torsion_nm, 0),
+        ]],
+    );
+    a.table(
+        "strut load (tension positive)",
+        &["Rear spar share", "Vertical N", "Axial N", "Angle deg"],
+        t.strut
+            .iter()
+            .map(|s| {
+                vec![
+                    num(s.rear_spar_share, 3),
+                    num(s.vertical_n, 0),
+                    num(s.axial_n, 0),
+                    num(s.angle_deg, 1),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = t.assumptions.clone();
+    a
+}
+
+/// `alder residual`: residual-strength load sets and the 25.302 factors.
+pub fn residual(r: &ResidualLoads) -> Analysis {
+    let mut a = load(
+        "Residual-strength load sets",
+        "14 CFR 23.571 to 23.573, 25.571(b), (e) and 25.302",
+    );
+    a.verification = "Read from page images (23.571-23.573 and 25.571 of the 1 Jan 2017 edition; 25.302 from Federal Register 89 FR 68732-68733); not an independent validation of the results".into();
+    a.notes = notes(&r.issues);
+    a.notes
+        .push("Loads only: the strength showing is your analysis or test.".into());
+    a.table(
+        "largest and smallest loads of each set, after its factor",
+        &[
+            "Clause",
+            "Description",
+            "Quantity",
+            "Factor",
+            "Max",
+            "Max case",
+            "Min",
+            "Min case",
+        ],
+        r.rows
+            .iter()
+            .map(|k| {
+                vec![
+                    k.clause.clone(),
+                    k.description.clone(),
+                    k.quantity.clone(),
+                    num(k.factor, 3),
+                    num(k.max, 0),
+                    k.max_case.clone(),
+                    num(k.min, 0),
+                    k.min_case.clone(),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "pressure loads",
+        &["Clause", "x m", "Axial N", "Hoop N/m", "Description"],
+        r.pressure
+            .iter()
+            .map(|p| {
+                vec![
+                    p.clause.clone(),
+                    num(p.x_m, 2),
+                    num(p.axial_n, 0),
+                    num(p.hoop_n_per_m, 0),
+                    p.description.clone(),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "system failure conditions, factors of safety (25.302)",
+        &[
+            "Condition",
+            "Clause",
+            "Applies",
+            "FS occurrence",
+            "Qj",
+            "FS continuation",
+        ],
+        r.failures
+            .iter()
+            .map(|f| {
+                vec![
+                    f.condition.clone(),
+                    "25.302".into(),
+                    if f.applies {
+                        "yes"
+                    } else {
+                        "no (extremely improbable)"
+                    }
+                    .into(),
+                    opt(f.fs_occurrence, 3),
+                    f.qj.map_or_else(|| "-".into(), |q| format!("{q:.2e}")),
+                    opt(f.fs_continuation, 3),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "system failure conditions, loads (25.302)",
+        &[
+            "Condition",
+            "Clause",
+            "Phase",
+            "Load",
+            "Unit",
+            "Limit",
+            "FS",
+            "Ultimate",
+            "Residual",
+        ],
+        r.failure_loads
+            .iter()
+            .map(|l| {
+                vec![
+                    l.condition.clone(),
+                    "25.302".into(),
+                    l.phase.into(),
+                    l.name.clone(),
+                    l.unit.clone(),
+                    num(l.limit, 0),
+                    num(l.factor_of_safety, 3),
+                    num(l.ultimate, 0),
+                    num(l.residual, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = r.assumptions.clone();
+    a
+}
+
 /// `alder engine`: mount torque and side loads and, when computed, the gyroscopic loads.
 pub fn engine(e: &EngineLoads, part25: bool, cylinders: Option<u32>) -> Vec<Analysis> {
     let mut a = load(
@@ -992,13 +1280,62 @@ pub fn engine(e: &EngineLoads, part25: bool, cylinders: Option<u32>) -> Vec<Anal
             })
             .collect(),
     );
+    let v3 = |v: [f64; 3]| v.map(|x| num(x, 0));
+    a.table(
+        "loads into the supporting structure (force N, moment N.m about the reference point; side load and torque act either way)",
+        &[
+            "Engine",
+            "Case",
+            "Clause",
+            "Carried by",
+            "Ref x, y, z m",
+            "Fx",
+            "Fy",
+            "Fz",
+            "Mx",
+            "My",
+            "Mz",
+            "Torque",
+        ],
+        e.support
+            .iter()
+            .map(|k| {
+                let mut row = vec![
+                    k.engine.clone(),
+                    k.label.clone(),
+                    k.clause.clone(),
+                    k.carried_by.into(),
+                    k.ref_m.map(|x| num(x, 2)).join(", "),
+                ];
+                row.extend(v3(k.force_n));
+                row.extend(v3(k.moment_nm));
+                row.push(num(k.torque_nm, 0));
+                row
+            })
+            .collect(),
+    );
+    a.table(
+        "25.362 ULTIMATE transient loads with 1 g flight load, at the engine CG (N, N.m)",
+        &[
+            "Engine", "Set", "Clause", "Fx", "Fy", "Fz", "Mx", "My", "Mz",
+        ],
+        e.transient
+            .iter()
+            .map(|k| {
+                let mut row = vec![k.engine.clone(), k.name.clone(), k.clause.clone()];
+                row.extend(v3(k.force_n));
+                row.extend(v3(k.moment_nm));
+                row
+            })
+            .collect(),
+    );
     a.assumptions = e.assumptions.clone();
     a.limitations = if part25 {
-        lines(&["25.362 transient loads other than the torque given in the contract."])
-    } else {
         lines(&[
-            "Turbine malfunction torques (23.361(b)), engine failure (23.367), pressurised cabin and rear lift truss.",
+            "25.362 transient loads other than those given in the contract (they come from your dynamic analysis).",
         ])
+    } else {
+        lines(&["Engine failure (23.367)."])
     };
     let mut out = vec![a];
     if !e.gyro.is_empty() {
