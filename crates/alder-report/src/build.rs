@@ -1409,7 +1409,11 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         );
     }
     if load.is_empty() {
-        b.p("No other load analysis was run for this report.");
+        b.p(if res.coverage.is_empty() {
+            "The other load analyses are not part of this report. A report made with the alder report command line runs them."
+        } else {
+            "No other load analysis was run for this report."
+        });
     }
     analysis_section(&mut b, S_LOADS, &load);
     b.h2(S_MIL, "Military specification and JSSG-2006 analyses");

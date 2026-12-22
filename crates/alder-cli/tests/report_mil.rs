@@ -126,6 +126,12 @@ fn example_analyses_file_puts_each_command_in_the_report() {
             &["MIL-A-8870C(AS) 3.2.1.1.4a", "MIL-A-8866C(AS) 3.3.2"],
         ),
         ("jssg", "JSSG-2006 program record", &["3.2.10.3"]),
+        (
+            "mil-translate",
+            "Vertical translation manoeuvre",
+            &["3.2.2.2"],
+        ),
+        ("mil-crack", "Damage tolerance crack growth", &["3.4.2.1"]),
     ] {
         assert!(
             md.lines()

@@ -282,7 +282,7 @@ pub fn pitch(r: &PitchResult, basic_kg: Option<f64>) -> Analysis {
             .push("3.2.2.1 says Ve is either speed; compare your VA with both.".into());
     }
     a.assumptions = r.assumptions.clone();
-    a.limitations = vec!["3.2.2.2 vertical translation (DLC or thrust vectoring) is not computed: apply your own control-system loads if the airplane has such controls.".into()];
+    a.limitations = vec!["3.2.2.2 vertical translation (DLC or thrust vectoring) is not part of this analysis: add alder mil-translate to the analyses file.".into()];
     a
 }
 
@@ -1129,5 +1129,235 @@ pub fn jssg(r: &alder_core::jssg::Report) -> Analysis {
             .collect(),
     );
     a.assumptions = r.assumptions.clone();
+    a
+}
+
+/// `alder mil-translate`.
+pub fn mil_translate(r: &alder_core::milspec_translate::TranslationResult) -> Analysis {
+    let mut a = Analysis::new(
+        AnalysisGroup::Military,
+        "Vertical translation manoeuvre",
+        "MIL-A-8861B(AS) 3.2.2.2 (Navy version)",
+    );
+    a.estimated = true;
+    a.verification = "3.2.2.2 read from the page image (printed p. 14); the clause gives no method, the model is ALDER's and is not compared with an independent tool".into();
+    a.notes = warnings(&r.issues);
+    let clause = "3.2.2.2";
+    a.table(
+        "control forces and balancing tail load (ESTIMATE)",
+        &[
+            "Condition",
+            "Speed",
+            "V m/s EAS",
+            "Control",
+            "DLC N",
+            "TVC N",
+            "Tail N",
+            "Moment N.m",
+            "Clause",
+        ],
+        r.cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.condition.clone(),
+                    k.speed.to_string(),
+                    num(k.v_eas_ms, 1),
+                    k.control.clone(),
+                    num(k.dlc_force_n, 0),
+                    num(k.tvc_force_n, 0),
+                    k.tail_load_n.map_or_else(|| "-".into(), |t| num(t, 0)),
+                    num(k.moment_nm, 0),
+                    clause.into(),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "load factors (ESTIMATE)",
+        &[
+            "Condition",
+            "Speed",
+            "Control",
+            "dn instant",
+            "dn ramp",
+            "n peak",
+            "n design",
+            "Note",
+            "Clause",
+        ],
+        r.cases
+            .iter()
+            .map(|k| {
+                let mut note = Vec::new();
+                if k.capped {
+                    note.push("capped at design n");
+                }
+                if k.beyond_lift {
+                    note.push("lift beyond K CNmax");
+                }
+                vec![
+                    k.condition.clone(),
+                    k.speed.to_string(),
+                    k.control.clone(),
+                    num(k.dn_instant, 3),
+                    num(k.dn_ramp, 3),
+                    num(k.n_peak, 2),
+                    num(k.n_design, 2),
+                    note.join(", "),
+                    clause.into(),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = r.assumptions.clone();
+    a
+}
+
+/// `alder mil-crack`.
+pub fn mil_crack(
+    case: &alder_core::milspec_crack::Case,
+    o: &alder_core::milspec_crack::Outcome,
+    from_sequence: bool,
+    ground_cycle: bool,
+) -> Analysis {
+    use alder_core::milspec_crack::{CrackType, End};
+    let mut a = Analysis::new(
+        AnalysisGroup::Military,
+        "Damage tolerance crack growth",
+        "MIL-A-8866C(AS) 3.4 (Navy version)",
+    );
+    a.estimated = true;
+    a.verification = "3.4.1 and 3.4.2.1 read from the page images (printed pp. 4 and 5); the growth model is textbook linear elastic fracture mechanics on your data and is not compared with an independent tool or test".into();
+    a.notes = o.warnings.iter().map(|w| format!("Warning: {w}")).collect();
+    let mm = |x: f64| num(x * 1e3, 3);
+    let kind = match case.kind {
+        CrackType::Surface => format!("surface flaw, a/c = {} held constant", case.a_over_c),
+        CrackType::Through => "through crack, two tips (surface length 2a)".into(),
+        CrackType::Edge => "through crack, one tip (surface length a)".into(),
+    };
+    let mut data: Vec<Vec<String>> = case
+        .data
+        .iter()
+        .map(|d| vec![d.clone(), "3.4.2.1".into()])
+        .collect();
+    data.push(vec![kind, "3.4.2.1".into()]);
+    if let Some(t) = case.thickness_m {
+        data.push(vec![format!("thickness {} mm", mm(t)), "3.4.2.1".into()]);
+    }
+    data.push(vec![
+        format!("residual strength stress {} MPa", num(case.residual_mpa, 1)),
+        "3.4.2.1".into(),
+    ]);
+    data.push(vec![
+        format!(
+            "one lifetime: {} cycles of the spectrum",
+            num(o.cycles_per_lifetime, 0)
+        ),
+        "3.4.2.1".into(),
+    ]);
+    a.table("data used (yours)", &["Data", "Clause"], data);
+    let life = match o.end {
+        End::Critical => format!("critical after {} lifetimes", num(o.lifetimes, 3)),
+        End::SpectrumFracture => format!(
+            "fracture under a spectrum stress after {} lifetimes",
+            num(o.lifetimes, 3)
+        ),
+        End::Breakthrough => format!(
+            "through the thickness after {} lifetimes (growth as a through crack is not modelled)",
+            num(o.lifetimes, 3)
+        ),
+        End::Survived => format!("more than {} lifetimes (not critical)", num(o.lifetimes, 0)),
+        End::NoGrowth => "no growth: no cycle exceeds the threshold in tension".into(),
+    };
+    let size = |x: Option<f64>| {
+        x.map_or_else(
+            || "none up to the thickness".into(),
+            |v| format!("{} mm", mm(v)),
+        )
+    };
+    // a breakthrough ends the model, so a criterion it cannot settle is not a demonstrated failure
+    let criterion = |b: bool| {
+        if b {
+            "PASS"
+        } else if o.end == End::Breakthrough {
+            "NOT SHOWN"
+        } else {
+            "FAIL"
+        }
+    };
+    let row = |k: &str, v: String| vec![k.to_string(), v, "3.4.2.1".to_string()];
+    a.table(
+        "result (ESTIMATE from your data)",
+        &["Item", "Value", "Clause"],
+        vec![
+            row("initial flaw a", format!("{} mm", mm(case.a0_m))),
+            row(
+                "initial surface length",
+                format!("{} mm", mm(case.surface_length_m(case.a0_m))),
+            ),
+            row(
+                "critical a at the residual strength stress",
+                size(o.critical_a_m),
+            ),
+            row("critical surface length", size(o.critical_length_m)),
+            row("life", life),
+            row("cycles run", num(o.cycles, 0)),
+            row("onset of rapid propagation", o.mode.clone()),
+            row(
+                "flaw does not reach critical size within one lifetime",
+                criterion(o.growth_ok).into(),
+            ),
+            row(
+                "flaw at failure not smaller than 0.25 in surface length (ALDER's reading)",
+                criterion(o.length_ok).into(),
+            ),
+            row("overall", if o.pass { "PASS" } else { "FAIL" }.into()),
+        ],
+    );
+    let end = o.history.last().map_or(0.0, |p| p.lifetimes);
+    let mut picked: Vec<usize> = [0.0, 0.25, 0.5, 0.75, 0.9, 1.0]
+        .iter()
+        .filter(|_| !o.history.is_empty())
+        .map(|f| {
+            o.history
+                .iter()
+                .position(|p| p.lifetimes >= f * end - 1e-12)
+                .unwrap_or(o.history.len() - 1)
+        })
+        .collect();
+    picked.dedup();
+    a.table(
+        "crack size against life",
+        &[
+            "Lifetimes",
+            "a mm",
+            "Surface length mm",
+            "K at residual stress MPa.m^0.5",
+        ],
+        picked
+            .into_iter()
+            .map(|i| {
+                let p = &o.history[i];
+                vec![
+                    num(p.lifetimes, 3),
+                    mm(p.a_m),
+                    mm(p.surface_length_m),
+                    num(p.kmax_residual, 2),
+                ]
+            })
+            .collect(),
+    );
+    if from_sequence {
+        a.notes.push("Stresses are your stress per g times the load factors of the manoeuvre sequence (ALDER assumption: one cycle from 1 g per event). The sequence holds manoeuvres only: gust, landing and ground loads are missing.".into());
+        if !ground_cycle {
+            a.notes
+                .push("Warning: no ground-air-ground cycle was given.".into());
+        }
+    }
+    a.limitations = vec![
+        "No load-interaction (retardation) model, no sustained-load or environmental growth, no net-section check. beta must include the flaw shape and free-surface factors.".into(),
+        "3.4.2.2 (composites) is shown by test and is not computed.".into(),
+    ];
     a
 }

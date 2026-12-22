@@ -94,3 +94,13 @@ args = [
 [[analysis]]
 command = "jssg"
 args = ["../jssg/program_SYNTHETIC.toml"]
+
+# 3.2.2.2 vertical translation with direct lift control (ESTIMATE)
+[[analysis]]
+command = "mil-translate"
+args = ["--mil-class", "VS", "--dlc-dcl", "0.15", "--dlc-x-m", "13.0"]
+
+# MIL-A-8866C(AS) 3.4 crack growth; the case and spectrum files are SYNTHETIC
+[[analysis]]
+command = "mil-crack"
+args = ["crack_case_SYNTHETIC.toml", "crack_spectrum_SYNTHETIC.csv"]

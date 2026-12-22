@@ -184,6 +184,22 @@ fn commands() -> Vec<Command> {
             "MIL-A-8861B(AS) 3.4",
         ),
         c(
+            "mil-translate",
+            crate::mil_translate::run,
+            C,
+            Military,
+            "Vertical translation manoeuvre",
+            "MIL-A-8861B(AS) 3.2.2.2",
+        ),
+        c(
+            "mil-crack",
+            crate::mil_crack::run,
+            File,
+            Military,
+            "Damage tolerance crack growth",
+            "MIL-A-8866C(AS) 3.4",
+        ),
+        c(
             "mil-ground",
             crate::mil_ground_cmd,
             C,
@@ -411,7 +427,7 @@ pub fn read_requests(path: &str) -> Result<(Vec<Request>, ExtraInput), String> {
         if let Some(a) = r
             .args
             .iter()
-            .find(|a| matches!(a.as_str(), "--json" | "--svg" | "--sequence-csv"))
+            .find(|a| matches!(a.as_str(), "--json" | "--svg" | "--sequence-csv" | "--csv"))
         {
             return Err(format!(
                 "'{path}': {a} writes a file, so leave it out of {}; the report writes its own results",
@@ -440,9 +456,16 @@ fn resolve_files(
 ) -> (Vec<String>, Vec<(String, String)>) {
     let mut out = args.to_vec();
     let mut files = Vec::new();
+    // mil-crack takes two files (case and spectrum) and every one of its flags takes a value
+    let crack = cmd.name == "mil-crack";
     for i in 0..out.len() {
-        let is_file =
-            (i == 0 && cmd.takes == Takes::File) || (i > 0 && out[i - 1] == "--exceedance");
+        let after = |flag: &str| i > 0 && args[i - 1] == flag;
+        let positional = if crack {
+            !args[i].starts_with("--") && !(i > 0 && args[i - 1].starts_with("--"))
+        } else {
+            i == 0 && cmd.takes == Takes::File
+        };
+        let is_file = positional || after("--exceedance") || after("--sequence");
         if !is_file {
             continue;
         }
