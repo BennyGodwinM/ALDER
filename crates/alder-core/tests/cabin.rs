@@ -245,7 +245,7 @@ fn part23_residual_strength_sets() {
         .any(|k| k.clause.starts_with("23.571") && k.factor == 0.75));
 }
 
-/// 25.302 Figures 1 and 2 (89 FR 68732-68733).
+/// 25.302 Figures 1 and 2 (89 FR 68732-68734).
 #[test]
 fn factors_of_safety_25_302() {
     assert_eq!(residual::fs_occurrence(1e-3), 1.5);
@@ -263,6 +263,8 @@ fn factors_of_safety_25_302() {
         probability_per_fh: 1e-7,
         time_in_condition_h: Some(2.0),
         single_failure: single,
+        qj_dispatch: None,
+        strength_ratio: None,
         extremely_improbable: true,
         occurrence_loads: vec![NamedLoad {
             name: "root bending".into(),
@@ -304,4 +306,41 @@ fn rear_lift_truss_23_369() {
         s.axial_n < 0.0,
         "down load puts a lift strut in compression"
     );
+}
+
+/// 25.302(b), (d)(2) and (e) (89 FR 68732, 68734), and the 25.571(b) sets that other calculations give.
+#[test]
+fn operative_systems_indication_dispatch_and_the_other_residual_sets() {
+    let mut c = transport();
+    c.system_operative_loads = vec![NamedLoad {
+        name: "root bending".into(),
+        limit: 1000.0,
+        unit: "N m".into(),
+    }];
+    c.failure_conditions = vec![FailureCondition {
+        name: "dispatched with one channel off".into(),
+        probability_per_fh: 1e-4,
+        time_in_condition_h: Some(100.0),
+        single_failure: false,
+        extremely_improbable: false,
+        qj_dispatch: Some(1e-3),
+        strength_ratio: Some(1.2),
+        occurrence_loads: vec![],
+        continuation_loads: vec![],
+    }];
+    let r = residual_of(&c);
+    assert!((r.operative_loads[0].ultimate - 1500.0).abs() < 1e-9);
+    let f = &r.failures[0];
+    // Qj is the dispatch value, not Tj Pj = 1e-2: FS = 1 + 0.5 x (-3 + 5)/5 = 1.2.
+    assert_eq!(f.qj, Some(1e-3));
+    assert!((f.fs_continuation.unwrap() - 1.2).abs() < 1e-12);
+    assert_eq!(f.indication_required, Some(true));
+
+    // (b)(3) rolling and (b)(6) ground rows where the data exist, else a statement of why not.
+    let has = |clause: &str| r.rows.iter().any(|k| k.clause.starts_with(clause));
+    let said = |text: &str| r.issues.iter().any(|i| i.message.contains(text));
+    assert!(has("25.571(b)(3), 25.349") || said("25.349"));
+    assert!(has("25.571(b)(3), 25.367") || said("25.367"));
+    assert!(has("25.571(b)(6)") || said("(b)(6)"));
+    assert!(said("25.345 flap conditions not tabulated") || has("25.571(b)(1)-(2), 25.345"));
 }

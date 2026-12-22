@@ -328,6 +328,104 @@ pub fn factor_of_safety(c: &Contract) -> f64 {
     }
 }
 
+/// Compressibility data, wing stiffness, thrust and the system data of 25.302.
+fn validate_flight_effects(c: &Contract, v: &mut V) {
+    let ascending =
+        |x: &[f64]| x.iter().all(|a| a.is_finite()) && x.windows(2).all(|w| w[1] > w[0]);
+    let positive = |x: &[f64]| x.iter().all(|a| a.is_finite() && *a > 0.0);
+    if let Some(k) = &c.compressibility {
+        let n = k.mach.len();
+        if n == 0 || !ascending(&k.mach) || k.mach[0] < 0.0 || k.mach[n - 1] >= 1.0 {
+            v.err(
+                "compressibility.mach",
+                "must be ascending Mach numbers from 0 to below 1",
+                "List the Mach numbers of your data in ascending order; the method is subsonic.",
+            );
+        }
+        for (name, x, needed) in [
+            ("cl_alpha_per_rad", &k.cl_alpha_per_rad, true),
+            ("cl_max_clean", &k.cl_max_clean, true),
+            ("cl_max_neg", &k.cl_max_neg, false),
+            ("ac_frac", &k.ac_frac, false),
+        ] {
+            if (needed || !x.is_empty()) && (x.len() != n || !positive(x)) {
+                v.err(
+                    format!("compressibility.{name}"),
+                    "needs one positive value for each Mach number",
+                    "Give as many values as compressibility.mach.",
+                );
+            }
+        }
+        if !k.cm_ac.is_empty() && (k.cm_ac.len() != n || k.cm_ac.iter().any(|a| !a.is_finite())) {
+            v.err(
+                "compressibility.cm_ac",
+                "needs one value for each Mach number",
+                "Give as many values as compressibility.mach.",
+            );
+        }
+    }
+    if let Some(s) = &c.wing_stiffness {
+        let n = s.eta.len();
+        if n < 2 || !ascending(&s.eta) || s.eta[0].abs() > 1e-9 || (s.eta[n - 1] - 1.0).abs() > 1e-9
+        {
+            v.err(
+                "wing_stiffness.eta",
+                "must be ascending span fractions from 0 to 1",
+                "Start at the centreline (0) and end at the tip (1).",
+            );
+        }
+        for (name, x) in [("ei_nm2", &s.ei_nm2), ("gj_nm2", &s.gj_nm2)] {
+            if x.len() != n || !positive(x) {
+                v.err(
+                    format!("wing_stiffness.{name}"),
+                    "needs one positive value for each station",
+                    "Give as many values as wing_stiffness.eta.",
+                );
+            }
+        }
+    }
+    for (i, p) in c.propulsion.iter().enumerate() {
+        if p.max_continuous_thrust_n
+            .is_some_and(|t| !(t.is_finite() && t >= 0.0))
+        {
+            v.err(
+                format!("propulsion[{i}].max_continuous_thrust_n"),
+                "must be 0 or more",
+                "Give the maximum continuous thrust in newton.",
+            );
+        }
+    }
+    for (i, l) in c.system_operative_loads.iter().enumerate() {
+        if !l.limit.is_finite() {
+            v.err(
+                format!("system_operative_loads[{i}].limit"),
+                "must be a finite number",
+                "Give the limit load.",
+            );
+        }
+    }
+    for (i, f) in c.failure_conditions.iter().enumerate() {
+        if f.qj_dispatch
+            .is_some_and(|q| !(q.is_finite() && q > 0.0 && q <= 1.0))
+        {
+            v.err(
+                format!("failure_conditions[{i}].qj_dispatch"),
+                "must be a probability above 0 and at most 1",
+                "Give the combined probability Qj.",
+            );
+        }
+        if f.strength_ratio
+            .is_some_and(|r| !(r.is_finite() && r > 0.0))
+        {
+            v.err(
+                format!("failure_conditions[{i}].strength_ratio"),
+                "must be above 0",
+                "Give the factor between strength and the subpart C loads.",
+            );
+        }
+    }
+}
+
 /// The flap settings, flap geometry, speed-control devices and reserve fuel.
 fn validate_high_lift(c: &Contract, v: &mut V) {
     let finite = |v: &mut V, path: String, x: f64| {
@@ -1909,6 +2007,7 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
 
     special_checks(c, &mut v);
     validate_high_lift(c, &mut v);
+    validate_flight_effects(c, &mut v);
 
     // Structure.
     if let Some(st) = &c.structure {

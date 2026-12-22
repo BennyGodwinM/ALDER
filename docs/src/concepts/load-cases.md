@@ -41,7 +41,11 @@ and aft payload at that mass come from the `[mass.envelope]` cases.
 - **23.303 / 25.303:** ultimate = limit x `structure.ultimate_factor` (1.5 without it). For Part 23, Part 25, CS and
   ASTM bases a value below 1.5 is an error. The limit-load commands of a `far23` or `far25` contract state the factor
   on screen and in their `--json` file (`factor_of_safety`); wing, fuselage, wing box, FEA and report outputs also
-  apply it. Values marked ultimate already include their factor.
+  apply it. Values marked ultimate already include their factor. Those commands (and `alder yaw` for a civil contract)
+  end with an **Ultimate loads** table: the largest and smallest limit value of every load quantity of the output, its
+  value times the factor and the case it comes from; the `--json` file has the same rows in `ultimate_loads`. Loads
+  that are ultimate already (25.353, 23.561/25.561) are not factored again. `alder residual` loads are considered
+  ultimate as they stand (25.571(b)).
 - **23.335 / 25.335(a)-(c):** `speeds.va_eas_ms` below `VS sqrt(n)` (not above VC) is an error. 23.335(a)(3): VC need
   not exceed 0.9 `vh_eas_ms`; 25.335(a)(2): nor VH. 23.335(b)(4): with `mc`, `md` and `upset_speed_increase_ms`, a
   margin of Mach 0.05 (commuter 0.07) replaces the VD minima. 25.335(b): VC above 0.8 VD needs the upset increase
@@ -50,8 +54,26 @@ and aft payload at that mass come from the `[mass.envelope]` cases.
 - **23.337(c) / 25.337(d):** `[lower_load_factors]` (`n_pos`, `n_neg`, `justification`) replaces the regulation load
   factors in the V-n diagrams and everything computed from them, with a warning that repeats the justification.
 
-Not computed: compressibility (Mach) corrections to loads (23.321(c), 25.321(b)), thrust and nacelle moments in the
-balance (25.321(d)), and aeroelastic redistribution (23.301(c), 25.301(c)).
+### Compressibility, thrust balance and aeroelastic redistribution (23.301(c), 23.321(c), 25.301(c), 25.321(b), (d))
+
+Each is computed only from data you give; without it the output says the airplane is incompressible, thrust-free or
+rigid. The regulations print no method, so these methods are ALDER's.
+
+* **`[compressibility]`** (`mach`, `cl_alpha_per_rad`, `cl_max_clean`, optional `cl_max_neg`, `cm_ac`, `ac_frac`): the
+  V-n points of the wing loads are evaluated at sea level, the design and highest altitudes, the altitudes where VC
+  reaches MC and VD reaches MD and the gust altitude. Speeds are limited by MC (MD), `CL max(M)` limits the manoeuvre
+  load factors (A and G move along the stall line), gust increments follow `a(M)`, and the wing moment and aerodynamic
+  centre take the values at M. Cases away from sea level are named `A@20000ft`. Tail surface slopes, the spanwise lift
+  shape and the other load commands are not Mach-corrected. For Part 23 the tail table adds the balancing tail loads of
+  the corrected wing cases.
+* **`max_continuous_thrust_n`** on each engine: every case is balanced without thrust and with maximum continuous thrust
+  (`+thrust` cases), with drag (from `aero.cd0`, `aero.k1`) and the fuselage normal force of `[longitudinal]`. Wing-mounted
+  thrust and the fore-and-aft inertia of off-centre masses twist the wing; the fuselage takes the remaining couple.
+  Nacelle aerodynamics enter only through that fuselage normal force (give it for fuselage and nacelles
+  together) and the wing moment coefficient; propeller forces, slipstream and in-plane wing loads are not computed.
+* **`[wing_stiffness]`** (`eta`, `ei_nm2`, `gj_nm2`): the airload is iterated with the streamwise incidence change from
+  twist and swept bending at constant total lift, and the balancing tail load follows the centre of lift. A case that
+  does not converge (at or above divergence) is an error. Fuselage and tail deflection are not included.
 
 ### V-n diagram (14 CFR Part 25)
 
@@ -359,8 +381,8 @@ and carry a warning; they are not a 25.341 result.
 
 Tail lift-curve slopes (Helmbold), the wing downwash factor and the pitch and yaw inertias (from the
 mass items, point masses unless an item gives its own inertia) are estimates and are flagged. A case whose data is
-missing is reported as not computed. Not modelled: 23.445(a), (c), (d), the induced loads and end-plate effects of
-outboard fins.
+missing is reported as not computed. 23.445(a), (c), (d) (induced loads and end-plate effects of outboard
+fins) are in the combined and induced empennage loads below.
 
 ## Yawing manoeuvres: 23.441
 
@@ -618,8 +640,10 @@ devices, and automatic schedules other than the positions and speeds you list.
 `alder fuel <contract>` needs `[structural_reserve_fuel]` (the reserve fuel items, fixed, and the minutes, at most 45).
 The fixed reserve makes it the minimum fuel of every other flight load command. The command then removes all wing fuel
 and computes the wing root loads at 90 % of the 23.337 load factors and 85 % of the gust velocities (commuter), or at
-n = +2.25 and 85 % of the preliminary gust (Part 25). Turbulence at 85 % (25.343(b)(1)(ii)), fatigue and flutter with
-zero fuel are not computed. Without a reserve fuel, the flight loads run down to zero fuel at full load factors.
+n = +2.25 and 85 % of the preliminary gust (Part 25). For Part 25 it also lists 85 % of the `alder gust` and
+`alder turbulence` increments of the airplane with no wing fuel (25.343(b)(1)(ii)) and the largest fuselage shear and
+bending of the cases. Fatigue (25.343(b)(2)) and flutter and vibration (25.343(b)(3)) evaluations of this airplane are
+record only: they are not load calculations, so run them with your own fatigue and flutter analyses. Without a reserve fuel, the flight loads run down to zero fuel at full load factors.
 
 ## Control surface and system loads (14 CFR 23.391-23.415, 25.391-25.415)
 
@@ -664,6 +688,10 @@ deflections at `n = 0` and `2/3 n1`, and the neutral aileron at every V-n point 
 surface loads need not exceed what the maximum pilot force, or a stronger autopilot or power actuator, produces. ALDER reduces the deflection
 until the hinge moments of the pieces together equal that, and prints both. For Part 25 with `reliable_hinge_data = true` the aileron and
 elevator limit uses two-thirds of the maximum force. If the angle of attack alone exceeds the limit, the unlimited load is kept and said so.
+
+**Appendix A surfaces (A23.11(b)).** The Appendix A surface loads are limited the same way: the load need not exceed
+what the maximum pilot force or device produces, with the trim tab at VD helping. The output gives the factor applied to
+each surface (`pilot_limit_factor`), and a tab load is held to its Table 2 value.
 
 **Trim tabs (23.407, 25.407).** Only for pilot-limited loads: with `[control_surfaces.hinge.trim_tab]` the tab is set to its largest
 deflection on the side that helps the pilot, so the surface can go further.
@@ -759,8 +787,10 @@ replaces 23.321 to 23.459, so do not mix these numbers with the rational cases o
 - **Engine mount (A23.9(d)):** `n1` vertical with METO torque (`power_w`, `rpm`; factor 1.33, 2, 3, 4 by `--cylinders`, or
   `limit_torque_factor` for electric) and the side load factor 1.47 (2.0 acrobatic). The rear lift truss alternative is `alder truss`.
 
-Not computed: certification in several categories at once (A23.5), the pilot-force relief of A23.11(b), and outboard fins (they exclude the
-appendix). Movable-surface loadings, hinge moments and control-system loads (A23.13) stay in `alder controls`.
+The pilot-force relief of A23.11(b) is applied by `alder controls` (above). A23.11(d) (outboard fins) is covered by the
+outboard-fin loads of `alder tail` (23.445), and A23.11(e) (special devices) by the test-data loads of
+`alder controls` (23.459).
+Not computed: certification in several categories at once (A23.5); the appendix does not apply to outboard fins. Movable-surface loadings, hinge moments and control-system loads (A23.13) stay in `alder controls`.
 
 ## Rolling conditions (14 CFR 23.349)
 
@@ -1045,13 +1075,20 @@ and the tail loads are envelopes of the `alder loads` and `alder tail` cases; pr
   the damage-tolerance set of 23.573(a)(3), (b) (limit flight loads as ultimate; operating differential with external pressure,
   and 1.1 x operating differential with 1 g external pressure).
 * **Part 25** (pp. 450-451): 25.571(b)(1)-(5): flight loads up to VC as ultimate, operating differential with external pressure,
-  and 1.15 x (operating differential with 1 g external pressure). The flap, rolling, engine-failure and ground sets of (b) are
-  not tabulated; take `alder flaps`, `roll` and `ground` limit loads as ultimate. 25.571(e) uses your
+  and 1.15 x (operating differential with 1 g external pressure). The other sets of (b) are rows of their own, from the
+  calculations of `alder highlift` (25.345 flaps), `alder gust` (25.341(a) dynamic increments), `alder roll` (25.349),
+  `alder yaw` (25.367 fin force) and `alder ground` ((b)(6): 25.473, 25.491, 25.493 gear legs and airframe), all up to
+  VC and considered ultimate. A set whose data are missing is named in a warning. 25.571(e) uses your
   `damage_tolerance.discrete_source` load factors to scale wing root shear and bending (approximate).
-* **25.302** (not in the 2017 edition; read from 89 FR 68732-68733, 27 August 2024): for each `[[failure_conditions]]` entry,
+* **25.302** (not in the 2017 edition; read from 89 FR 68732-68734, 27 August 2024): for each `[[failure_conditions]]` entry,
   the factor of safety at occurrence (Figure 1: 1.25 at 1e-9 to 1.5 at 1e-5 and above) and for continuation of flight
   (Figure 2: 1.0 up to Qj = 1e-5, 1.5 at 1; 1.5 if Pj exceeds 1e-3 per hour), applied to your limit loads; residual strength is
-  two thirds of the ultimate load. Interpolation is linear in log10 of the probability. 25.302(b), (d) and (e) are not computed.
+  two thirds of the ultimate load. Interpolation is linear in log10 of the probability.
+  25.302(b): give the limit loads with the systems working in `[[system_operative_loads]]`; ALDER applies the factor of
+  safety. (d)(2): a condition with `strength_ratio` below 1.25 is marked as needing indication. (e): `qj_dispatch` replaces
+  `Tj * Pj` for Figure 2 when dispatch in the failed condition is intended.
+  Record only (analysis and design statements, no load to compute): (c)(1)(iv) and (c)(2)(iv) freedom from flutter and
+  divergence, including 25.629, and (d)(1) failure detection and annunciation.
 
 ### Rear lift truss: `alder truss` (23.369)
 

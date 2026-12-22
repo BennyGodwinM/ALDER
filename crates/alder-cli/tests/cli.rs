@@ -608,3 +608,41 @@ fn water_loads_print_and_write_json() {
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stdout).contains("Add [water]"));
 }
+
+#[test]
+fn limit_load_commands_state_the_ultimate_loads_25_303() {
+    let contract = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let out = alder().args(["roll", contract]).output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Ultimate loads (25.303: limit x 1.5)"));
+    assert!(!text.contains("wrote "));
+
+    let json = std::env::temp_dir().join(format!("alder-ult-{}.json", std::process::id()));
+    let out = alder()
+        .args(["roll", contract, "--json"])
+        .arg(&json)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+    let _ = std::fs::remove_file(&json);
+    let rows = v["ultimate_loads"].as_array().unwrap();
+    let shear = rows
+        .iter()
+        .find(|r| r["quantity"] == "cases.loaded_side.shear_n")
+        .unwrap();
+    // The ultimate value is the largest limit shear of the cases times 1.5.
+    let limit = v["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["loaded_side"]["shear_n"].as_f64().unwrap())
+        .fold(f64::MIN, f64::max);
+    assert!((shear["limit_max"].as_f64().unwrap() - limit).abs() < 1e-6);
+    assert!((shear["ultimate_max"].as_f64().unwrap() - 1.5 * limit).abs() < 1e-6);
+}

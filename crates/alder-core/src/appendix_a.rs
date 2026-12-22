@@ -820,7 +820,7 @@ pub fn compute(c: &Contract, cylinders: Option<u32>) -> Result<AppendixALoads, V
         "A23.5: certification in several categories (n1 W held constant) is not combined; run each category.".to_string(),
         "A23.7(c), (d): the dead-weight supporting structure at the minimum weight and the fuselage over the CG range are yours to substantiate with the factors above.".to_string(),
         "A23.9(d)(1) rear lift truss: `alder truss` gives 23.369, which may replace condition G.".to_string(),
-        "A23.11(b) pilot-force cap on surface loads and tab deflections: a relief, not applied. A23.11(d) outboard fins exclude the appendix (A23.1(b)(5)); (e) special devices: `alder controls` (23.459).".to_string(),
+        "A23.11(b) pilot-force cap on surface loads and tab deflections: applied to the movable-surface loadings in `alder controls`, not to the total tail loads here. A23.11(d) outboard fins: the appendix does not apply to them (A23.1(b)(5)); `alder tail` computes 23.445. (e) special devices: `alder controls` (23.459).".to_string(),
         "Movable-surface loadings, hinge moments and control system loads (A23.11(c), A23.13): `alder controls`.".to_string(),
     ]);
 

@@ -262,6 +262,28 @@ rotation_sense = "counterclockwise"
 # probability_per_fh = 1e-6
 # time_in_condition_h = 2.0
 # occurrence_loads = [{ name = "wing root bending", limit = 100000.0, unit = "N m" }]
+# strength_ratio = 1.2             # 25.302(d)(2): below 1.25 must be indicated
+# qj_dispatch = 1e-4               # 25.302(e): combined Qj when dispatched in this condition
+# [[system_operative_loads]]       # 25.302(b): limit loads with the systems working
+# name = "wing root bending"
+# limit = 120000.0
+# unit = "N m"
+
+# Compressibility (23.321(c), 25.321(b)), your data at ascending Mach numbers (contract 0.38).
+# Speeds are limited by speeds.mc and speeds.md at altitude.
+# [compressibility]
+# mach = [0.0, 0.4, 0.6]
+# cl_alpha_per_rad = [5.0, 5.45, 6.25]
+# cl_max_clean = [1.5, 1.4, 1.2]
+# cl_max_neg = [0.9, 0.85, 0.75]   # optional
+# cm_ac = [-0.05, -0.055, -0.065]  # optional, wing section
+# ac_frac = [0.25, 0.25, 0.26]     # optional, wing aerodynamic centre, fraction of chord
+# Aeroelastic redistribution (23.301(c), 25.301(c)): wing stiffness about the elastic axis.
+# [wing_stiffness]
+# eta = [0.0, 0.5, 1.0]
+# ei_nm2 = [4.0e6, 2.0e6, 4.0e5]
+# gj_nm2 = [3.0e6, 1.5e6, 3.0e5]
+# Thrust balance (25.321(d)): give max_continuous_thrust_n on each [[propulsion]] engine.
 
 # Landing gear (`alder ground`): [gear] kind = "tricycle" and one [[gear.legs]] per leg.
 # [gear]

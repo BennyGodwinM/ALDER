@@ -295,6 +295,9 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
         .map(crate::pitch::governing)
         .unwrap_or_default();
 
+    let corrected = c.compressibility.is_some()
+        || c.wing_stiffness.is_some()
+        || crate::flight_effects::thrust_balance(c);
     if let Some(ht) = htail {
         let (x_t, _) = x_ac_horizontal(ht);
         let ar_t = ht.span_m * ht.span_m / ht.area_m2;
@@ -387,6 +390,20 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
                         1.0,
                         flap_bal(1.0),
                         sgn * dl,
+                    );
+                }
+            }
+            // Balancing loads of the wing cases that carry compressibility, deflection or thrust effects
+            // (23.301(c), 23.321(c), 23.421(a)); the rows above are rigid, incompressible and thrust-free.
+            if corrected {
+                for k in wing.cases.iter().filter(|k| k.condition == cond.name) {
+                    push(
+                        &format!("balancing {} (wing case)", k.point),
+                        &k.clause,
+                        k.v_eas_ms,
+                        k.n,
+                        k.tail_load_n,
+                        0.0,
                     );
                 }
             }

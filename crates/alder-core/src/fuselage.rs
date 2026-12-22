@@ -609,6 +609,16 @@ fn compute_rules(
                 });
             }
         }
+        if wc.fuselage_couple_nm != 0.0 {
+            loads.push(Load {
+                name: "thrust, drag and body moment".into(),
+                kind: "thrust",
+                x_m: wing_x_root,
+                force_n: 0.0,
+                couple_nm: wc.fuselage_couple_nm,
+                roll_nm: 0.0,
+            });
+        }
         // At least the 1 g weight, so that a zero load factor case is not measured against nothing.
         let reference = (wc.n.abs().max(1.0) * cond.mass_kg * G0).max(1.0);
         let case = make_case(

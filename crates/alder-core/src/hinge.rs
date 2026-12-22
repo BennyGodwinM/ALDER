@@ -191,19 +191,19 @@ fn row(s: &ControlSystem) -> &'static str {
     }
 }
 
-struct Effort {
+pub(crate) struct Effort {
     /// Table maximum and minimum pilot force, N.
     f_max: f64,
     f_min: f64,
     /// Surface moment per newton of pilot force including boost.
     gear: Option<f64>,
     /// Limit on the surface load (397), N m.
-    airload_limit: Option<f64>,
+    pub(crate) airload_limit: Option<f64>,
     /// Limit on the system load (395), N m.
     system_cap: Option<f64>,
 }
 
-fn effort(s: &ControlSystem, part25: bool, pilot: &[PilotForce]) -> Effort {
+pub(crate) fn effort(s: &ControlSystem, part25: bool, pilot: &[PilotForce]) -> Effort {
     let p = pilot.iter().find(|p| p.control == row(s));
     let f_max = p.and_then(|p| p.max_n).unwrap_or(0.0);
     let f_min = p.and_then(|p| p.min_n).unwrap_or(0.0);

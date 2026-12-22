@@ -417,6 +417,8 @@ fn residual_strength_runs_on_cs_and_cs25_cites_appendix_k() {
                     unit: "N m".into(),
                 }],
                 continuation_loads: vec![],
+                qj_dispatch: None,
+                strength_ratio: None,
             }];
         }
         let vn = alder_core::vn::compute(&c).unwrap();

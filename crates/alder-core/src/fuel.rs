@@ -11,8 +11,12 @@
 //! Wing fuel is every fuel item spread along the wing (`spanwise`) or placed off the centreline
 //! within the wing semi-span.
 //!
-//! Not computed: the 85 % turbulence intensities of 25.343(b)(1)(ii), and the fatigue and flutter
-//! requirements of 23.343(c)(2)-(3) and 25.343(b)(2)-(3).
+//! 25.343(b)(1)(ii) also asks for the gust and turbulence conditions of 25.341 at 85 %: they are the
+//! discrete gust of `alder gust` and the continuous turbulence of `alder turbulence` run for the
+//! zero-wing-fuel airplane, with every increment scaled by 0.85 (both are linear in the gust speed).
+//!
+//! Not computed, because they are not load calculations: the fatigue evaluation and the flutter,
+//! deformation and vibration requirements of 23.343(c)(2)-(3) and 25.343(b)(2)-(3).
 
 use crate::atmosphere::RHO0;
 use crate::contract::{Category, CertBasis, Contract, Issue, MassGroup, SurfaceKind};
@@ -27,6 +31,21 @@ pub const PART25_MANEUVER_N: f64 = 2.25;
 /// 23.343(c)(1)(ii) and 25.343(b)(1)(ii): fraction of the gust velocities.
 pub const GUST_FRACTION: f64 = 0.85;
 
+/// A 25.341 increment over 1 g with zero wing fuel, already at 85 %.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReserveIncrement {
+    /// "25.341(a) rigid", "25.341(a) dynamic" or "25.341(b) continuous turbulence".
+    pub method: &'static str,
+    pub condition: String,
+    /// "B", "C", "CD" or "D".
+    pub point: String,
+    pub v_eas_ms: f64,
+    pub quantity: String,
+    pub unit: String,
+    /// Positive and negative (the models are linear).
+    pub increment: f64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReserveResult {
     pub part: &'static str,
@@ -38,6 +57,10 @@ pub struct ReserveResult {
     /// The V-n points at the reduced load factors (zero wing fuel).
     pub vn: VnResult,
     pub wing: WingLoads,
+    /// Part 25: the 25.341 gust and turbulence increments at 85 %.
+    pub increments: Vec<ReserveIncrement>,
+    /// Largest fuselage shear (N) and bending moment (N m) of the zero-wing-fuel flight cases.
+    pub fuselage_max: Option<(f64, f64)>,
     pub not_computed: Vec<String>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
@@ -165,24 +188,40 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
             "Reduce the reserve fuel.",
         ));
     }
-    let mut not_computed = if part25 {
-        vec![
-            "25.343(b)(1)(ii) continuous turbulence at 85 % of the 25.341(b)(3) intensities"
-                .to_string(),
-            "25.343(b)(2)-(3) fatigue and flutter with zero fuel".to_string(),
-        ]
+    let mut not_computed = vec![if part25 {
+        "25.343(b)(2)-(3): fatigue evaluation, flutter, deformation and vibration with zero fuel (not load calculations)".to_string()
     } else {
-        vec!["23.343(c)(2)-(3) fatigue and flutter with zero fuel in the wing".to_string()]
+        "23.343(c)(2)-(3): fatigue evaluation, flutter, deformation and vibration with zero fuel in the wing (not load calculations)".to_string()
+    }];
+    let increments = if part25 {
+        turbulence_increments(&dry, &mut not_computed)
+    } else {
+        Vec::new()
     };
-    if c.fuselage.is_some() {
-        not_computed.push("fuselage and tail loads of the zero-wing-fuel cases".to_string());
-    }
+    let fuselage_max = match &dry.fuselage {
+        Some(_) => match crate::fuselage::compute(&dry, &wing, None) {
+            Ok(f) => Some(f.cases.iter().fold((0.0_f64, 0.0_f64), |(v, m), k| {
+                (v.max(k.max_shear_n.abs()), m.max(k.max_bending_nm.abs()))
+            })),
+            Err(e) => {
+                not_computed.push(format!(
+                    "fuselage loads of the zero-wing-fuel cases: {}",
+                    e.first().map_or("", |i| i.message.as_str())
+                ));
+                None
+            }
+        },
+        None => None,
+    };
+    not_computed.push(
+        "tail manoeuvre and gust loads of the zero-wing-fuel airplane (the balancing tail loads are with the cases)".to_string(),
+    );
     let q_note = format!(
         "Stall-line points use sea-level density {RHO0} kg/m3 and CL max clean; g = {G0} m/s2."
     );
     let assumptions = vec![
         if part25 {
-            format!("Zero wing fuel: positive manoeuvre points at n = {PART25_MANEUVER_N}; gust load factor increments at {GUST_FRACTION} of the preliminary rigid estimate (not 25.341).")
+            format!("Zero wing fuel: positive manoeuvre points at n = {PART25_MANEUVER_N}; the V-n gust points of the cases at {GUST_FRACTION} of the preliminary rigid estimate, and separately the 25.341(a) gust and 25.341(b) turbulence increments of `alder gust` and `alder turbulence` at {GUST_FRACTION} (their modelling limits apply).")
         } else {
             format!("Zero wing fuel: manoeuvre load factors at {PART23_MANEUVER_FRACTION} and gust increments at {GUST_FRACTION} of the values of 23.337 and 23.333(c).")
         },
@@ -197,10 +236,92 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
         wing_fuel_kg,
         vn,
         wing,
+        increments,
+        fuselage_max,
         not_computed,
         assumptions,
         issues,
     })
+}
+
+/// The 25.341(a) and (b) increments of the airplane `dry`, at 85 %.
+fn turbulence_increments(dry: &Contract, not_computed: &mut Vec<String>) -> Vec<ReserveIncrement> {
+    let mut out = Vec::new();
+    let mut push = |method: &'static str,
+                    condition: &str,
+                    point: &str,
+                    v: f64,
+                    quantity: &str,
+                    unit: &str,
+                    value: f64| {
+        out.push(ReserveIncrement {
+            method,
+            condition: condition.to_string(),
+            point: point.to_string(),
+            v_eas_ms: v,
+            quantity: quantity.to_string(),
+            unit: unit.to_string(),
+            increment: GUST_FRACTION * value,
+        });
+    };
+    let why = |e: Vec<Issue>| {
+        e.first()
+            .map_or(String::new(), |i| format!("{}: {}", i.path, i.message))
+    };
+    match crate::gust25::compute(dry) {
+        Ok(g) => {
+            for k in &g.rows {
+                push(
+                    "25.341(a) rigid",
+                    &k.condition,
+                    &k.label,
+                    k.v_eas_ms,
+                    "load factor",
+                    "-",
+                    k.response.dn,
+                );
+            }
+            for d in &g.dynamic {
+                for ch in &d.channels {
+                    push(
+                        "25.341(a) dynamic",
+                        &d.condition,
+                        &d.label,
+                        d.v_eas_ms,
+                        ch.flexible.name,
+                        ch.flexible.unit,
+                        ch.flexible.peak(),
+                    );
+                }
+            }
+        }
+        Err(e) => not_computed.push(format!(
+            "25.343(b)(1)(ii) discrete gust at 85 %: {}",
+            why(e)
+        )),
+    }
+    match crate::turbulence::compute(dry, false, true) {
+        Ok(t) => {
+            for row in &t.rows {
+                for ch in &row.channels {
+                    push(
+                        "25.341(b) continuous turbulence",
+                        &row.condition,
+                        &row.label,
+                        row.v_eas_ms,
+                        ch.name,
+                        ch.unit,
+                        ch.limit_increment,
+                    );
+                }
+            }
+        }
+        Err(e) => not_computed.push(format!(
+            "25.343(b)(1)(ii) continuous turbulence at 85 %: {}",
+            why(e)
+        )),
+    }
+    out
 }
 
 pub fn to_json(r: &ReserveResult) -> String {
@@ -212,6 +333,11 @@ pub fn to_json(r: &ReserveResult) -> String {
             "clause": k.clause, "v_eas_ms": k.v_eas_ms, "n": k.n, "mass_kg": k.mass_kg,
             "tail_load_n": k.tail_load_n, "root_shear_n": k.root.shear_n,
             "root_bending_nm": k.root.bending_nm, "root_torsion_nm": k.root.torsion_nm})).collect::<Vec<_>>(),
+        "increments_25_341_at_85_percent": r.increments.iter().map(|k| json!({"method": k.method,
+            "condition": k.condition, "point": k.point, "v_eas_ms": k.v_eas_ms,
+            "quantity": k.quantity, "unit": k.unit, "increment": k.increment})).collect::<Vec<_>>(),
+        "fuselage_max_shear_n": r.fuselage_max.map(|f| f.0),
+        "fuselage_max_bending_nm": r.fuselage_max.map(|f| f.1),
         "not_computed": r.not_computed, "assumptions": r.assumptions,
         "issues": r.issues.iter().map(|i| json!({
             "severity": if i.severity == crate::contract::Severity::Error {"error"} else {"warning"},

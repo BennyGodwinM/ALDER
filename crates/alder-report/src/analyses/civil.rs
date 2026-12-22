@@ -137,6 +137,7 @@ pub fn controls(r: &ControlLoads) -> Analysis {
                 "Force N",
                 "Hinge N.m",
                 "Pieces",
+                "A23.11(b) factor",
             ],
             x.cases
                 .iter()
@@ -150,6 +151,8 @@ pub fn controls(r: &ControlLoads) -> Analysis {
                         num(k.force_n, 0),
                         force(k.hinge_moment_nm),
                         k.pieces.to_string(),
+                        k.pilot_limit_factor
+                            .map_or_else(|| "-".into(), |f| num(f, 3)),
                     ]
                 })
                 .collect(),
@@ -1306,7 +1309,7 @@ pub fn residual(r: &ResidualLoads) -> Analysis {
         "Residual-strength load sets",
         "14 CFR 23.571 to 23.573, 25.571(b), (e) and 25.302",
     );
-    a.verification = "Read from page images (23.571-23.573 and 25.571 of the 1 Jan 2017 edition; 25.302 from Federal Register 89 FR 68732-68733); not an independent validation of the results".into();
+    a.verification = "Read from page images (23.571-23.573 and 25.571 of the 1 Jan 2017 edition; 25.302 from Federal Register 89 FR 68732-68734); not an independent validation of the results".into();
     a.notes = notes(&r.issues);
     a.notes
         .push("Loads only: the strength showing is your analysis or test.".into());
@@ -1355,6 +1358,22 @@ pub fn residual(r: &ResidualLoads) -> Analysis {
             .collect(),
     );
     a.table(
+        "loads with the systems working (25.302(b))",
+        &["Load", "Unit", "Limit", "FS", "Ultimate"],
+        r.operative_loads
+            .iter()
+            .map(|l| {
+                vec![
+                    l.name.clone(),
+                    l.unit.clone(),
+                    num(l.limit, 0),
+                    num(l.factor_of_safety, 3),
+                    num(l.ultimate, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
         "system failure conditions, factors of safety (25.302)",
         &[
             "Condition",
@@ -1363,6 +1382,7 @@ pub fn residual(r: &ResidualLoads) -> Analysis {
             "FS occurrence",
             "Qj",
             "FS continuation",
+            "Indicate (d)(2)",
         ],
         r.failures
             .iter()
@@ -1379,6 +1399,9 @@ pub fn residual(r: &ResidualLoads) -> Analysis {
                     opt(f.fs_occurrence, 3),
                     f.qj.map_or_else(|| "-".into(), |q| format!("{q:.2e}")),
                     opt(f.fs_continuation, 3),
+                    f.indication_required
+                        .map_or("-", |x| if x { "yes" } else { "no" })
+                        .into(),
                 ]
             })
             .collect(),
@@ -2450,6 +2473,39 @@ pub fn reserve_fuel(r: &ReserveResult) -> Analysis {
                     num(k.root.shear_n, 0),
                     num(k.root.bending_nm, 0),
                     num(k.root.torsion_nm, 0),
+                ]
+            })
+            .collect(),
+    );
+    if let Some((v, m)) = r.fuselage_max {
+        a.notes.push(format!(
+            "Fuselage, largest of these cases: shear {} N, bending {} N.m.",
+            num(v, 0),
+            num(m, 0)
+        ));
+    }
+    a.table(
+        "25.341 increments over 1 g with zero wing fuel at 85 % (25.343(b)(1)(ii))",
+        &[
+            "Method",
+            "Condition",
+            "Point",
+            "V EAS m/s",
+            "Quantity",
+            "Increment",
+            "Unit",
+        ],
+        r.increments
+            .iter()
+            .map(|k| {
+                vec![
+                    k.method.into(),
+                    k.condition.clone(),
+                    k.point.clone(),
+                    num(k.v_eas_ms, 1),
+                    k.quantity.clone(),
+                    num(k.increment, 3),
+                    k.unit.clone(),
                 ]
             })
             .collect(),

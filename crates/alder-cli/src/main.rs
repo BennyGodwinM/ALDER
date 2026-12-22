@@ -33,6 +33,7 @@ mod mil_hoist;
 mod mil_multivariate;
 mod mil_test;
 mod mil_translate;
+mod ultimate;
 mod wb;
 
 const USAGE: &str = "Usage:
@@ -216,11 +217,11 @@ fn civil_pitch_cmd(args: &[String]) -> i32 {
         println!("\nnote: {a}");
     }
     if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::pitch::to_json(&p)) {
+        if let Err(e) = save(&out, alder_core::pitch::to_json(&p)) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     0
 }
@@ -610,11 +611,11 @@ fn civil_yaw_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         let text = serde_json::to_string_pretty(&json).expect("json");
-        if let Err(e) = std::fs::write(&out, text) {
+        if let Err(e) = save(&out, text) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     0
 }
@@ -1409,7 +1410,7 @@ fn jssg_cmd(args: &[String]) -> i32 {
     if let Some(out) = json {
         match serde_json::to_string_pretty(&r) {
             Ok(t) => {
-                if let Err(e) = std::fs::write(&out, t) {
+                if let Err(e) = save(&out, t) {
                     error_line!("Error: could not write '{out}': {e}. Check the folder exists.");
                     return 1;
                 }
@@ -1905,11 +1906,11 @@ fn vn_cmd(args: &[String]) -> i32 {
         }
     }
     if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::vn::to_json(&result)) {
+        if let Err(e) = save(&out, alder_core::vn::to_json(&result)) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     i32::from(errors > 0)
 }
@@ -2007,7 +2008,7 @@ fn import_cmd(args: &[String]) -> i32 {
             Ok(c) if draft.gaps.is_empty() => (c.to_toml_string(), Some(c)),
             _ => (draft.to_toml_string(), None),
         };
-        std::fs::write(&out, format!("{header}{text}"))
+        save(&out, format!("{header}{text}"))
             .map_err(|e| format!("cannot write '{out}': {e}. Choose a writable path."))?;
         for n in &draft.notes {
             println!("note: {n}");
@@ -2409,7 +2410,7 @@ fn import_modes(args: &[String]) -> i32 {
         modes::add_to_contract(&mut base, entry);
         let c = alder_core::import::into_contract(&base)
             .map_err(|e| format!("result is not a contract: {e}"))?;
-        std::fs::write(&out, c.to_toml_string())
+        save(&out, c.to_toml_string())
             .map_err(|e| format!("cannot write '{out}': {e}. Choose a writable path."))?;
         for n in &notes {
             println!("note: {n}");
@@ -2460,7 +2461,7 @@ fn import_orion(args: &[String], name: &str) -> i32 {
         let draft = orion::import(&ex, &base).map_err(|e| e.to_string())?;
         let c = alder_core::import::into_contract(&draft.table)
             .map_err(|e| format!("result is not a contract: {e}"))?;
-        std::fs::write(&out, c.to_toml_string())
+        save(&out, c.to_toml_string())
             .map_err(|e| format!("cannot write '{out}': {e}. Choose a writable path."))?;
         for n in &draft.notes {
             println!("note: {n}");
@@ -2555,11 +2556,11 @@ fn flaps_cmd(args: &[String]) -> i32 {
         }
     }
     if let Some(out) = json_out {
-        if let Err(err) = std::fs::write(&out, alder_core::flaps::to_json(&r)) {
+        if let Err(err) = save(&out, alder_core::flaps::to_json(&r)) {
             error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -2705,6 +2706,21 @@ fn fuel_cmd(args: &[String]) -> i32 {
             k.clause
         );
     }
+    if let Some((v, m)) = r.fuselage_max {
+        println!("\nfuselage, largest of these cases: shear {v:.0} N, bending {m:.0} N m");
+    }
+    if !r.increments.is_empty() {
+        println!(
+            "\n25.341 increments over 1 g with zero wing fuel, at 85 % (25.343(b)(1)(ii)), limit"
+        );
+        println!("  method                          condition            point  V_EAS  quantity                       increment  unit");
+        for k in &r.increments {
+            println!(
+                "  {:<31} {:<20} {:<5} {:>6.1}  {:<28} {:>11.3}  {}",
+                k.method, k.condition, k.point, k.v_eas_ms, k.quantity, k.increment, k.unit
+            );
+        }
+    }
     println!("\nNot computed:");
     for n in &r.not_computed {
         println!("  {n}");
@@ -2763,11 +2779,11 @@ fn turbulence_lateral_cmd(
         println!("note: {a}");
     }
     if let Some(out) = json_out {
-        if let Err(err) = std::fs::write(&out, alder_core::gustlat::to_json(&r)) {
+        if let Err(err) = save(&out, alder_core::gustlat::to_json(&r)) {
             error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -2907,11 +2923,11 @@ fn turbulence_cmd(args: &[String]) -> i32 {
         println!("note: {a}");
     }
     if let Some(out) = json_out {
-        if let Err(err) = std::fs::write(&out, alder_core::turbulence::to_json(&r)) {
+        if let Err(err) = save(&out, alder_core::turbulence::to_json(&r)) {
             error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -3021,11 +3037,11 @@ fn gust_lateral_cmd(
         println!("note: {a}");
     }
     if let Some(out) = json_out {
-        if let Err(err) = std::fs::write(&out, alder_core::gustlat::to_json(&r)) {
+        if let Err(err) = save(&out, alder_core::gustlat::to_json(&r)) {
             error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -3192,11 +3208,11 @@ fn gust_cmd(args: &[String]) -> i32 {
         println!("note: {a}");
     }
     if let Some(out) = json_out {
-        if let Err(err) = std::fs::write(&out, alder_core::gust25::to_json(&r)) {
+        if let Err(err) = save(&out, alder_core::gust25::to_json(&r)) {
             error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -3502,11 +3518,11 @@ fn roll_cmd(args: &[String]) -> i32 {
             }
             text = serde_json::to_string_pretty(&v).expect("json");
         }
-        if let Err(err) = std::fs::write(&out, text) {
+        if let Err(err) = save(&out, text) {
             error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -3663,11 +3679,11 @@ fn engine_cmd(args: &[String]) -> i32 {
         }
     }
     if let Some(out) = json_out {
-        if let Err(err) = std::fs::write(&out, alder_core::engine::to_json(&e)) {
+        if let Err(err) = save(&out, alder_core::engine::to_json(&e)) {
             error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -3822,11 +3838,11 @@ fn ground_cmd(args: &[String]) -> i32 {
         println!("  - {a}");
     }
     if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::ground::to_json(&g)) {
+        if let Err(e) = save(&out, alder_core::ground::to_json(&g)) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -4104,11 +4120,11 @@ fn water_cmd(args: &[String]) -> i32 {
         println!("  {a}");
     }
     if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::water::to_json(&r)) {
+        if let Err(e) = save(&out, alder_core::water::to_json(&r)) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -4229,11 +4245,11 @@ fn tail_cmd(args: &[String]) -> i32 {
         println!("\nAssumption: {a}");
     }
     if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::tail::to_json(&t)) {
+        if let Err(e) = save(&out, alder_core::tail::to_json(&t)) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -4630,11 +4646,11 @@ fn controls_cmd(args: &[String]) -> i32 {
         println!("  - {n}");
     }
     if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::controls::to_json(&r)) {
+        if let Err(e) = save(&out, alder_core::controls::to_json(&r)) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -4885,11 +4901,11 @@ fn fuselage_cmd(args: &[String]) -> i32 {
     }
     print_cabin(&f.cabin);
     if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::fuselage::to_json(&f)) {
+        if let Err(e) = save(&out, alder_core::fuselage::to_json(&f)) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     if errors > 0 {
         1
@@ -5054,12 +5070,21 @@ fn residual_cmd(args: &[String]) -> i32 {
             );
         }
     }
+    if !r.operative_loads.is_empty() {
+        println!("\n  Systems fully operative (25.302(b))");
+        for l in &r.operative_loads {
+            println!(
+                "    {:<28} limit {:>12.0}  x{:.3} ultimate {:>12.0} {}",
+                l.name, l.limit, l.factor_of_safety, l.ultimate, l.unit
+            );
+        }
+    }
     if !r.failures.is_empty() {
         println!("\n  System failure conditions (25.302)");
         for f in &r.failures {
             let n = |x: Option<f64>| x.map_or("-".to_string(), |x| format!("{x:.3}"));
             println!(
-                "    {:<28} {}FS occurrence {}  Qj {}  FS continuation {}",
+                "    {:<28} {}FS occurrence {}  Qj {}  FS continuation {}{}",
                 f.condition,
                 if f.applies {
                     ""
@@ -5068,7 +5093,12 @@ fn residual_cmd(args: &[String]) -> i32 {
                 },
                 n(f.fs_occurrence),
                 f.qj.map_or("-".to_string(), |q| format!("{q:.2e}")),
-                n(f.fs_continuation)
+                n(f.fs_continuation),
+                match f.indication_required {
+                    Some(true) => "  must be indicated to the flight crew (25.302(d)(2))",
+                    Some(false) => "  factor left 1.25 or more: no indication required",
+                    None => "",
+                }
             );
         }
         for l in &r.failure_loads {
@@ -5118,44 +5148,63 @@ fn contract_and_json(
     Ok((contract, json_out))
 }
 
-/// Runs a command that reports limit loads of a civil regulation and states the factor of safety of
-/// 23.303 / 25.303 with its output, on screen and in the `--json` file.
+/// Runs a command that reports limit loads of a civil regulation, states the factor of safety of
+/// x.303 and lists the ultimate values of those loads; `--json` carries both.
 fn limit_load_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
-    let code = run(args);
-    if code != 0 {
-        return code;
-    }
-    let Some(contract) = args.first().and_then(|p| load_contract(p).ok()) else {
-        return code;
-    };
     use alder_core::contract::CertBasis;
-    let (basis, rule) = match contract.aircraft.cert_basis {
-        CertBasis::Far23 | CertBasis::Cs23 => ("Part 23", "23.303"),
-        CertBasis::Far25 | CertBasis::Cs25 => ("Part 25", "25.303"),
-        _ => return code,
+    let civil = args
+        .first()
+        .filter(|_| MIL_CLASS.get().is_none())
+        .and_then(|p| load_contract(p).ok())
+        .and_then(|c| match c.aircraft.cert_basis {
+            CertBasis::Far23 | CertBasis::Cs23 => Some((c, "Part 23", "23.303")),
+            CertBasis::Far25 | CertBasis::Cs25 => Some((c, "Part 25", "25.303")),
+            _ => None,
+        });
+    let Some((contract, basis, rule)) = civil else {
+        return run(args);
     };
-    let factor = alder_core::contract::factor_of_safety(&contract);
-    println!("\nFactor of safety ({rule}, {basis}): ultimate = limit x {factor} for the limit loads above; values marked ultimate already include their factor.");
-    let Some(out) = args
+    let out = args
         .iter()
         .position(|a| a == "--json")
         .and_then(|i| args.get(i + 1))
-    else {
+        .cloned();
+    // Without --json the command's result is still needed for the ultimate values.
+    let code = match &out {
+        Some(_) => run(args),
+        None => {
+            let mut with_json = args.to_vec();
+            with_json.extend(["--json".to_string(), CAPTURE.to_string()]);
+            run(&with_json)
+        }
+    };
+    let captured = CAPTURED.with(|c| c.borrow_mut().take());
+    if code != 0 {
+        return code;
+    }
+    let factor = alder_core::contract::factor_of_safety(&contract);
+    let result = captured
+        .or_else(|| out.as_ref().and_then(|o| std::fs::read_to_string(o).ok()))
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let rows = result.as_ref().map(ultimate::extremes).unwrap_or_default();
+    ultimate::print(&rows, factor, rule);
+    println!("\nFactor of safety ({rule}, {basis}): ultimate = limit x {factor} for the limit loads above; values marked ultimate already include their factor.");
+    let (Some(out), Some(mut v)) = (out, result) else {
         return code;
     };
-    let annotated = std::fs::read_to_string(out)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|mut v| {
-            v.as_object_mut()?.insert(
-                "factor_of_safety".to_string(),
-                serde_json::json!({"factor": factor, "clause": cited(rule.to_string()),
-                    "applies_to": "limit loads; values named ultimate already include their factor"}),
-            );
-            serde_json::to_string_pretty(&v).ok()
-        });
-    if let Some(text) = annotated {
-        if let Err(e) = std::fs::write(out, text) {
+    if let Some(map) = v.as_object_mut() {
+        map.insert(
+            "factor_of_safety".to_string(),
+            serde_json::json!({"factor": factor, "clause": cited(rule.to_string()),
+                "applies_to": "limit loads; values named ultimate already include their factor"}),
+        );
+        map.insert(
+            "ultimate_loads".to_string(),
+            ultimate::to_json(&rows, factor),
+        );
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&v) {
+        if let Err(e) = save(&out, text) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
@@ -5163,13 +5212,36 @@ fn limit_load_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
     code
 }
 
+/// The `--json` path that keeps a command's result in memory.
+const CAPTURE: &str = "\0ultimate";
+
+thread_local! {
+    static CAPTURED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `std::fs::write`, except to [`CAPTURE`].
+fn save(out: &str, text: impl AsRef<str>) -> std::io::Result<()> {
+    if out == CAPTURE {
+        CAPTURED.with(|c| *c.borrow_mut() = Some(text.as_ref().to_string()));
+        return Ok(());
+    }
+    std::fs::write(out, text.as_ref())
+}
+
+/// Says which file a command wrote.
+fn wrote(out: &str) {
+    if out != CAPTURE {
+        println!("wrote {out}");
+    }
+}
+
 fn write_json(out: Option<String>, json: impl Fn() -> String) -> i32 {
     if let Some(out) = out {
-        if let Err(e) = std::fs::write(&out, json()) {
+        if let Err(e) = save(&out, json()) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     0
 }
@@ -5539,11 +5611,11 @@ fn loads_cmd(args: &[String]) -> i32 {
         }
     }
     if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::wing::to_json(&w)) {
+        if let Err(e) = save(&out, alder_core::wing::to_json(&w)) {
             error_line!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
-        println!("wrote {out}");
+        wrote(&out);
     }
     i32::from(errors > 0)
 }
@@ -5594,7 +5666,7 @@ pub fn run_cli() {
         Some("pitch") => std::process::exit(limit_load_cmd(&args[1..], pitch_cmd)),
         Some("oei") => std::process::exit(oei_cmd(&args[1..])),
         Some("spin") => std::process::exit(spin_cmd(&args[1..])),
-        Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
+        Some("yaw") => std::process::exit(limit_load_cmd(&args[1..], yaw_cmd)),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-crack") => std::process::exit(mil_crack::run(&args[1..])),
         Some("mil-translate") => std::process::exit(mil_translate::run(&args[1..])),

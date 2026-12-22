@@ -293,7 +293,7 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.369" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.571" | "23.572" | "23.573" => (CFR23, "PDF pp. 64-66 (printed 240-242)"),
         "25.571" => (CFR25, "PDF pp. 67-68 (printed 450-451)"),
-        "25.302" => (FR302, "pp. 68732-68733, including Figures 1 and 2"),
+        "25.302" => (FR302, "pp. 68732-68734, including Figures 1 and 2"),
         "23.391" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.393" | "23.395" | "23.397" => (CFR23, "PDF p. 48 (printed 224)"),
         "23.399" | "23.405" | "23.407" | "23.409" | "23.415" => (CFR23, "PDF p. 49 (printed 225)"),
