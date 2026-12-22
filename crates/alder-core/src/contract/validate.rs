@@ -811,6 +811,107 @@ fn check_water(v: &mut V, c: &Contract, w: &Water) {
     }
 }
 
+/// Ranges of the gear dynamic data (spin-up, rough ground, wheel distribution, overhung masses).
+fn validate_gear_dynamics(c: &Contract, v: &mut V) {
+    let Some(g) = &c.gear else { return };
+    let non_negative = |v: &mut V, path: String, x: Option<f64>| {
+        if x.is_some_and(|x| !(x.is_finite() && x >= 0.0)) {
+            v.err(
+                &path,
+                "must be zero or positive",
+                "Give a value of 0 or more.",
+            );
+        }
+    };
+    for (i, l) in g.legs.iter().enumerate() {
+        let Some(d) = &l.dynamics else { continue };
+        let at = |f: &str| format!("gear.legs[{i}].dynamics.{f}");
+        for (field, x, unit) in [
+            ("wheel_inertia_kgm2", d.wheel_inertia_kgm2, "kg m2"),
+            ("rolling_radius_m", d.rolling_radius_m, "m"),
+            ("time_to_peak_load_s", d.time_to_peak_load_s, "s"),
+            ("fore_aft_frequency_hz", d.fore_aft_frequency_hz, "Hz"),
+            ("tire_stiffness_npm", d.tire_stiffness_npm, "N/m"),
+            ("strut_stiffness_npm", d.strut_stiffness_npm, "N/m"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&at(field), x, unit);
+            }
+        }
+        non_negative(v, at("prerotation_speed_ms"), d.prerotation_speed_ms);
+        non_negative(v, at("strut_damping_nspm"), d.strut_damping_nspm);
+        non_negative(v, at("wheel_spacing_m"), d.wheel_spacing_m);
+        non_negative(
+            v,
+            at("tire_diameter_differential_m"),
+            d.tire_diameter_differential_m,
+        );
+        if d.truck_pair_fraction
+            .is_some_and(|f| !(f > 0.0 && f <= 1.0))
+        {
+            v.err(
+                at("truck_pair_fraction"),
+                "must be above 0 and not above 1",
+                "Give the largest share of the unit load on one axle pair.",
+            );
+        }
+    }
+    let Some(d) = &g.dynamics else { return };
+    if d.friction_coefficient
+        .is_some_and(|m| !(m > 0.0 && m <= 1.0))
+    {
+        v.err(
+            "gear.dynamics.friction_coefficient",
+            "must be above 0 and not above 1",
+            "25.473(e): it need not be more than 0.8.",
+        );
+    }
+    for (i, h) in d.landing_altitudes_m.iter().enumerate() {
+        if !(-500.0..=6000.0).contains(h) {
+            v.err(
+                format!("gear.dynamics.landing_altitudes_m[{i}]"),
+                "must be an airport altitude between -500 and 6000 m",
+                "Give the pressure altitude of the airport in metres.",
+            );
+        }
+    }
+    non_negative(v, "gear.dynamics.tailwind_ms".into(), d.tailwind_ms);
+    let p = &d.runway_profile_m;
+    let profile_ok = p.iter().all(|q| q[0].is_finite() && q[1].is_finite())
+        && p.windows(2).all(|w| w[1][0] > w[0][0]);
+    if !p.is_empty() && !(p.len() >= 2 && profile_ok) {
+        v.err(
+            "gear.dynamics.runway_profile_m",
+            "needs at least two [distance, height] points with increasing distance",
+            "Give the surveyed profile in metres.",
+        );
+    }
+    for (i, s) in d.roll_speeds_ms.iter().enumerate() {
+        v.pos(&format!("gear.dynamics.roll_speeds_ms[{i}]"), *s, "m/s");
+    }
+    if let Some(n) = d.taxi_load_factor {
+        if !(n.is_finite() && n >= 1.0) {
+            v.err(
+                "gear.dynamics.taxi_load_factor",
+                "must be 1.0 or more (ground reaction over weight)",
+                "Give the total vertical load factor, not the increment.",
+            );
+        }
+    }
+    for (i, m) in d.overhung_masses.iter().enumerate() {
+        let at = |f: &str| format!("gear.dynamics.overhung_masses[{i}].{f}");
+        v.pos(&at("mass_kg"), m.mass_kg, "kg");
+        v.pos(&at("vertical_frequency_hz"), m.vertical_frequency_hz, "Hz");
+        if !(m.damping_ratio >= 0.0 && m.damping_ratio < 1.0) {
+            v.err(
+                at("damping_ratio"),
+                "must be 0 or more and below 1",
+                "Give the fraction of critical damping, for example 0.02.",
+            );
+        }
+    }
+}
+
 pub fn validate(c: &Contract) -> Vec<Issue> {
     let mut issues = validate_rules(c);
     if c.aircraft.cert_basis.is_easa() {
@@ -1443,6 +1544,7 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+    validate_gear_dynamics(c, &mut v);
     for (i, p) in c.propulsion.iter().enumerate() {
         v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
         v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");

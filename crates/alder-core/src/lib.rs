@@ -16,6 +16,7 @@ pub mod flaps;
 pub mod fuel;
 pub mod fusebox;
 pub mod fuselage;
+pub mod gear_dyn;
 pub mod ground;
 pub mod ground23;
 pub mod ground25;
