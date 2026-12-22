@@ -7,8 +7,8 @@ use crate::{
 use alder_core::milspec_gust as g;
 use std::fmt::Write;
 
-pub fn run(args: &[String]) -> i32 {
-    let (args, lim) = extract_limits(args);
+pub fn run(all_args: &[String]) -> i32 {
+    let (args, lim) = extract_limits(all_args);
     let mut inp = g::Input {
         altitudes_m: Vec::new(),
         mcrit: None,
@@ -100,6 +100,24 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
+    let envelope: Vec<(f64, f64, f64)> = inp
+        .altitudes_m
+        .iter()
+        .map(|&h| {
+            let ft = h / 0.3048;
+            (h, g::design_envelope_fps(ft), g::scale_of_turbulence_ft(ft))
+        })
+        .collect();
+    let notes = [
+        "Kw, lift slopes (Helmbold for the tails unless given), downwash and the clean wing slope at VLF are inputs or estimates; give --mcrit, --htail-slope, --vtail-slope, --downwash and --extended-slope from your aerodynamic data.",
+        "A of `alder turbulence` uses L = 2500 ft, so it matches 3.5.2.2 above 2500 ft only. Not computed: 3.5.2.1 rational probability analysis (needs publication SEG TDR 67-28 and mission profiles) and 3.5.2.4 low level contour operations (SEG-TR-65-04).",
+    ]
+    .map(String::from);
+    if crate::collect::active() {
+        let a = alder_report::analyses::mil_gust(class.name(), &rows, &envelope, &notes);
+        crate::collect::push(crate::with_inputs(a, all_args));
+        return 0;
+    }
     let opt = |x: Option<f64>| x.map_or(String::new(), |x| format!("{x:.0}"));
     let mut t = String::from("clause,loading,speed,altitude_m,v_eas_ms,ude_fps,mach,kw,n_up,n_down,htail_balance_n,htail_gust_n,vtail_gust_n\n");
     for r in &rows {
@@ -134,15 +152,11 @@ pub fn run(args: &[String]) -> i32 {
     }
     println!("\n3.5.2.2 design envelope at VH: limit increment = (Yd/A) x A, A from a dynamic analysis with the von Karman spectrum of 3.5.2.3");
     println!("altitude_m,yd_over_a_fps_tas,scale_l_ft");
-    for h in &inp.altitudes_m {
-        let ft = h / 0.3048;
-        println!(
-            "{h:.0},{:.1},{:.0}",
-            g::design_envelope_fps(ft),
-            g::scale_of_turbulence_ft(ft)
-        );
+    for (h, yd_over_a, scale) in envelope {
+        println!("{h:.0},{yd_over_a:.1},{scale:.0}");
     }
-    eprintln!("note: Kw, lift slopes (Helmbold for the tails unless given), downwash and the clean wing slope at VLF are inputs or estimates; give --mcrit, --htail-slope, --vtail-slope, --downwash and --extended-slope from your aerodynamic data.");
-    eprintln!("note: A of `alder turbulence` uses L = 2500 ft, so it matches 3.5.2.2 above 2500 ft only. Not computed: 3.5.2.1 rational probability analysis (needs publication SEG TDR 67-28 and mission profiles) and 3.5.2.4 low level contour operations (SEG-TR-65-04).");
+    for n in &notes {
+        eprintln!("note: {n}");
+    }
     0
 }

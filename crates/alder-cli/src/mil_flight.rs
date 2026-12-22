@@ -5,6 +5,7 @@ use crate::{
 };
 use alder_core::contract::{CertBasis, SurfaceKind};
 use alder_core::milspec_flight as f;
+use alder_report::analyses::MilFlight;
 use std::collections::BTreeMap;
 
 const FLAGS: [&str; 13] = [
@@ -23,8 +24,15 @@ const FLAGS: [&str; 13] = [
     "--dsf-x-m",
 ];
 
-pub fn run(args: &[String]) -> i32 {
-    let (args, lim) = extract_limits(args);
+/// Report why there is no result, on stderr and to `alder report`.
+fn fail(e: &str) -> i32 {
+    crate::collect::message(e);
+    eprintln!("Error: {e}");
+    1
+}
+
+pub fn run(all_args: &[String]) -> i32 {
+    let (args, lim) = extract_limits(all_args);
     let mut path = None;
     let mut v: BTreeMap<&str, f64> = BTreeMap::new();
     let mut it = args.iter();
@@ -76,12 +84,9 @@ pub fn run(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    println!("MIL-A-8861B(AS) general flight clauses, limit (Navy version)");
+    let mut r = MilFlight::default();
     if pressure {
-        println!("\n3.1.7 limit pressure differential, Pa (safety valve setting plus tolerance):");
-        for (what, p) in f::pressurization(v["--relief-pa"], v["--valve-tol-pa"]) {
-            println!("  {p:>10.0}  {what}");
-        }
+        r.pressure = f::pressurization(v["--relief-pa"], v["--valve-tol-pa"]).to_vec();
     }
     if tab {
         // q at the limit speed VL (= VD), sea-level density with the equivalent speed.
@@ -90,40 +95,25 @@ pub fn run(args: &[String]) -> i32 {
             * v["--tab-area-m2"]
             * v["--tab-cn-delta"]
             * v["--tab-deflection-deg"].to_radians().abs();
-        println!("\n3.1.12 tab load at VL {:.1} m/s EAS, surfaces neutral, fixed surface at zero incidence: +- {load:.0} N per tab (your CN-delta, per radian of tab deflection)", contract.speeds.vd_eas_ms);
+        r.tab = Some((contract.speeds.vd_eas_ms, load));
     }
-    if MIL_CLASS.get().is_some() {
+    let preset = MIL_CLASS.get().is_some();
+    let no_points = "3.1.13 symmetrical cases need --mil-class (V-n points).";
+    let same_x = "apply the same x to the pitch manoeuvre tail loads of `alder pitch` (0.5 where the point is a stall or buffet point).";
+    if preset {
         if contract.aircraft.cert_basis != CertBasis::None {
-            eprintln!("Error: the MIL V-n points of 3.1.13 need cert_basis = \"none\" in the contract; drop --mil-class for the other clauses.");
-            return 1;
+            return fail("the MIL V-n points of 3.1.13 need cert_basis = \"none\" in the contract; drop --mil-class for the other clauses.");
         }
-        let r = compute_vn(&contract, &lim, path)
+        let vn_wing = compute_vn(&contract, &lim, path)
             .and_then(|vn| alder_core::wing::compute(&contract, &vn).map(|w| (vn, w)));
-        let (vn, wing) = match r {
+        let (vn, wing) = match vn_wing {
             Ok(x) => x,
             Err(issues) => {
                 print_issues(&issues);
                 return 1;
             }
         };
-        println!("\n3.1.13 unsymmetrical horizontal tail: balancing loads, (1 + x) one side and (1 - x) the other (mirror too)");
-        println!("loading,point,v_eas_ms,n,x,total_n,heavy_side_n,light_side_n");
-        for r in f::unsymmetrical_tail(&contract, &vn, &wing) {
-            println!(
-                "\"{}\",{},{:.1},{:.2},{},{:.0},{:.0},{:.0}",
-                r.condition,
-                r.point,
-                r.v_eas_ms,
-                r.n,
-                r.x,
-                r.total_n,
-                r.heavy_side_n,
-                r.light_side_n
-            );
-        }
-        eprintln!("note: apply the same x to the pitch manoeuvre tail loads of `alder pitch` (0.5 where the point is a stall or buffet point).");
-    } else {
-        eprintln!("note: 3.1.13 symmetrical cases need --mil-class (V-n points).");
+        r.tail = f::unsymmetrical_tail(&contract, &vn, &wing);
     }
     if slip {
         let Some(ht) = contract
@@ -131,8 +121,7 @@ pub fn run(args: &[String]) -> i32 {
             .iter()
             .find(|s| s.kind == SurfaceKind::Htail)
         else {
-            eprintln!("Error: no horizontal tail. Add it to [[surfaces]] with kind \"htail\".");
-            return 1;
+            return fail("no horizontal tail. Add it to [[surfaces]] with kind \"htail\".");
         };
         let q = 0.5 * alder_core::atmosphere::RHO0 * v["--speed-ms"].powi(2);
         let dihedral = v
@@ -152,21 +141,63 @@ pub fn run(args: &[String]) -> i32 {
             dihedral,
             fig,
         );
-        println!("\n3.1.13 horizontal tail rolling moment in sideslip {} deg at {} m/s EAS: {:.0} N m (+3B/C), {:.0} N m (-3B/C); the printed sign is +-, take the larger magnitude", v["--sideslip-deg"], v["--speed-ms"], m[0], m[1]);
+        r.sideslip = Some((v["--sideslip-deg"], v["--speed-ms"], m));
     }
     if dsf {
-        let r = match f::direct_side_force(&contract, v["--dsf-n"], v["--dsf-x-m"]) {
-            Ok(r) => r,
+        r.side_force = match f::direct_side_force(&contract, v["--dsf-n"], v["--dsf-x-m"]) {
+            Ok(s) => s,
             Err(e) => {
                 print_issues(&[e]);
                 return 1;
             }
         };
+    }
+    if crate::collect::active() {
+        r.notes
+            .push(if preset { same_x } else { no_points }.to_string());
+        let a = alder_report::analyses::mil_flight(&r);
+        crate::collect::push(crate::with_inputs(a, all_args));
+        return 0;
+    }
+    println!("MIL-A-8861B(AS) general flight clauses, limit (Navy version)");
+    if pressure {
+        println!("\n3.1.7 limit pressure differential, Pa (safety valve setting plus tolerance):");
+        for (what, p) in &r.pressure {
+            println!("  {p:>10.0}  {what}");
+        }
+    }
+    if let Some((vd, load)) = r.tab {
+        println!("\n3.1.12 tab load at VL {vd:.1} m/s EAS, surfaces neutral, fixed surface at zero incidence: +- {load:.0} N per tab (your CN-delta, per radian of tab deflection)");
+    }
+    if preset {
+        println!("\n3.1.13 unsymmetrical horizontal tail: balancing loads, (1 + x) one side and (1 - x) the other (mirror too)");
+        println!("loading,point,v_eas_ms,n,x,total_n,heavy_side_n,light_side_n");
+        for r in &r.tail {
+            println!(
+                "\"{}\",{},{:.1},{:.2},{},{:.0},{:.0},{:.0}",
+                r.condition,
+                r.point,
+                r.v_eas_ms,
+                r.n,
+                r.x,
+                r.total_n,
+                r.heavy_side_n,
+                r.light_side_n
+            );
+        }
+        eprintln!("note: {same_x}");
+    } else {
+        eprintln!("note: {no_points}");
+    }
+    if let Some((beta, speed, m)) = r.sideslip {
+        println!("\n3.1.13 horizontal tail rolling moment in sideslip {beta} deg at {speed} m/s EAS: {:.0} N m (+3B/C), {:.0} N m (-3B/C); the printed sign is +-, take the larger magnitude", m[0], m[1]);
+    }
+    if dsf {
         println!("\n3.3.3.8 direct side force control (abrupt, side load factor not above {}), at all speeds to VH:", f::NY_MAX);
         println!(
             "loading,force_n,limited,ny_at_application,yaw_accel_rad_s2,balancing_fin_n,ny_balanced"
         );
-        for s in r {
+        for s in &r.side_force {
             println!(
                 "\"{}\",{:.0},{},{:.2},{:.3},{:.0},{:.2}",
                 s.condition,

@@ -7,9 +7,11 @@
 
 mod civil;
 mod military;
+mod military2;
 
 pub use civil::*;
 pub use military::*;
+pub use military2::*;
 
 use crate::results::{Analysis, AnalysisGroup};
 use alder_core::contract::Issue;

@@ -360,6 +360,102 @@ fn commands() -> Vec<Command> {
             "MIL-A-8870C(AS) and MIL-A-8866C(AS)",
         ),
         c(
+            "mil-deck",
+            crate::mil8863::deck,
+            Flags,
+            Military,
+            "Allowable deck reactions",
+            "MIL-A-8863C(AS) 3.10.1.1 and 3.11.3.6",
+        ),
+        c(
+            "mil-ski",
+            crate::mil8863::ski,
+            Flags,
+            Military,
+            "Ski load distribution",
+            "MIL-A-8863C(AS) 3.14.4",
+        ),
+        c(
+            "mil-barricade",
+            crate::mil8863::barricade,
+            Flags,
+            Military,
+            "Barricade strap loads",
+            "MIL-A-8863C(AS) 3.11.3.10",
+        ),
+        c(
+            "mil-drop",
+            crate::mil8863::drop_test,
+            C,
+            Military,
+            "Drop test conditions",
+            "MIL-A-8863C(AS) 3.11.3.2",
+        ),
+        c(
+            "mil-retract",
+            crate::mil8863::retract,
+            Flags,
+            Military,
+            "Retraction and braking in air",
+            "MIL-A-8863C(AS) 3.14.1.2 and 3.14.1.3",
+        ),
+        c(
+            "mil-hook",
+            crate::mil8863::hook,
+            Flags,
+            Military,
+            "Arresting hook sudden extension",
+            "MIL-A-8863C(AS) 3.14.2",
+        ),
+        c(
+            "mil-bumper",
+            crate::mil8863::bumper,
+            C,
+            Military,
+            "Tail bumper over-rotation",
+            "MIL-A-8863C(AS) 3.14.5.2",
+        ),
+        c(
+            "mil-cg",
+            crate::mil_cg::run,
+            C,
+            Military,
+            "Design centre of gravity positions",
+            "MIL-A-8861B(AS) 3.1.2 and MIL-A-8863C(AS) 3.2",
+        ),
+        c(
+            "mil-flight",
+            crate::mil_flight::run,
+            C,
+            Military,
+            "General flight clauses",
+            "MIL-A-8861B(AS) 3.1.7, 3.1.12, 3.1.13 and 3.3.3.8",
+        ),
+        c(
+            "mil-gust",
+            crate::mil_gust::run,
+            C,
+            Military,
+            "Gust loads",
+            "MIL-A-8861B(AS) 3.5",
+        ),
+        c(
+            "mil-hoist",
+            crate::mil_hoist::run,
+            C,
+            Military,
+            "Emergency hoisting",
+            "MIL-A-8863C(AS) 3.13.3.2",
+        ),
+        c(
+            "mil-multivariate",
+            crate::mil_multivariate::run,
+            Flags,
+            Military,
+            "Multivariate landing impact conditions",
+            "MIL-A-8863C(AS) 3.11.3.1",
+        ),
+        c(
             "jssg",
             crate::jssg_cmd,
             File,
@@ -595,8 +691,10 @@ fn resolve_files(
         } else {
             i == 0 && cmd.takes == Takes::File
         };
-        let is_file =
-            positional || after("--exceedance") || after("--sequence") || after("--results");
+        let is_file = positional
+            || ["--exceedance", "--sequence", "--results", "--stores"]
+                .iter()
+                .any(|f| after(f));
         if !is_file {
             continue;
         }

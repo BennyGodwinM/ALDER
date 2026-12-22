@@ -77,10 +77,13 @@ $ alder report my_aircraft.toml --analyses analyses.toml --out report
 
 `command` is any of `yaw`, `pitch`, `oei`, `spin`, `mil-translate`, `mil-crack`, `mil-exposure`, `mil-sonic`, `mil-divergence`, `mil-stores`, `mil-ground`, `mil-gear`, `mil-field`,
 `mil-supplement`, `mil-landing`, `mil-spectrum`, `mil-flutter`, `mil-balance`, `mil-check`, `jssg`,
+`mil-general`, `mil-misc`, `mil-test`, `mil-deck`, `mil-ski`, `mil-barricade`, `mil-drop`, `mil-retract`, `mil-hook`,
+`mil-bumper`, `mil-cg`, `mil-flight`, `mil-gust`, `mil-hoist`, `mil-multivariate`,
 or one of the Part 23 and 25 commands with other flags. `args` are the command's own flags; leave out
 the contract path. A file named in `args` (the `jssg` program, the `mil-flutter` envelope, the
 `mil-crack` case and spectrum, the other input files, the `--exceedance`, `--sequence` and `--results` tables) is found relative to the
-analyses file. Flags that write files (`--json`, `--svg`, `--sequence-csv`, `--csv`)
+analyses file (so is the `mil-cg --stores` file). A `mil-multivariate` set of more than 200 cases is
+summarised, not listed. Flags that write files (`--json`, `--svg`, `--sequence-csv`, `--csv`)
 are refused. A command that cannot compute appears as "Not computed" with
 its reason and is listed under Open items. `examples/mil/report_analyses_SYNTHETIC.toml` exercises
 most of them.
