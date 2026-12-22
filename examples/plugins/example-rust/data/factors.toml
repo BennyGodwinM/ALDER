@@ -1,0 +1,13 @@
+[[factor]]
+id = "ultimate"
+value = 1.5
+applies_to = "all"
+clause = "5.1"
+cite = "EX-STR-003 rev A, section 5.1 (fictional)"
+
+[[factor]]
+id = "fitting"
+value = 1.2
+applies_to = "fittings"
+clause = "5.1"
+cite = "EX-STR-003 rev A, section 5.1 (fictional)"
