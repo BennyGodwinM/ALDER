@@ -4,6 +4,7 @@
 //! listed as unavailable with the reason.
 
 use crate::service::Ctx;
+use crate::state;
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use alder_core::manifest::RunManifest;
 use alder_core::{fuselage, tail, vn, wing};
@@ -16,8 +17,10 @@ static LAST: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Paths written by the last export (the Traceability screen hashes them).
 pub fn last_files() -> Vec<PathBuf> {
-    LAST.lock().map(|l| l.clone()).unwrap_or_default()
+    state::load(LAST_FILE).unwrap_or_else(|| LAST.lock().map(|l| l.clone()).unwrap_or_default())
 }
+
+const LAST_FILE: &str = "last-export.json";
 
 pub struct Reply {
     pub status: u16,
@@ -249,7 +252,7 @@ fn status(ctx: &Ctx) -> Value {
                 .iter()
                 .map(|(i, l)| json!({"id": i, "label": l, "verified": matches!(*i, "nastran" | "calculix" | "csv")}))
                 .collect::<Vec<_>>());
-            let last = LAST.lock().map(|l| l.clone()).unwrap_or_default();
+            let last = last_files();
             v["last"] = json!(last
                 .iter()
                 .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -309,6 +312,7 @@ fn remember(paths: &[PathBuf]) {
         l.clear();
         l.extend(paths.iter().cloned());
     }
+    state::save(LAST_FILE, &paths);
 }
 
 fn generate(ctx: &Ctx, v: &Value) -> Result<Value, String> {
@@ -412,7 +416,7 @@ pub fn get(ctx: &Ctx, url: &str) -> Reply {
         return json_reply(200, status(ctx));
     }
     if let Some(name) = url.strip_prefix("/api/report/file/") {
-        let last = LAST.lock().map(|l| l.clone()).unwrap_or_default();
+        let last = last_files();
         let hit = last
             .iter()
             .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == name));

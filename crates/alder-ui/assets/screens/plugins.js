@@ -21,7 +21,6 @@ async function load() {
     $("main").replaceChildren(el("div", {class: "banner e", role: "alert"}, "Could not load plugins: " + e.message + " Reload the page, or restart 'alder ui'."));
     return;
   }
-  $("proj").textContent = S.project ? "· " + S.project : "· no project open";
   $("st-count").textContent = S.plugins.length + " plugin" + (S.plugins.length === 1 ? "" : "s") + " installed";
   $("st-contract").textContent = "Contract " + S.contract_version;
   if (!selected || !S.plugins.some(p => key(p) === selected)) selected = S.plugins[0] ? key(S.plugins[0]) : null;
