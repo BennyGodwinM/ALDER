@@ -24,7 +24,7 @@ const srv = createServer((q, r) => {
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://localhost:${srv.address().port}/app/`;
-const ROUTES = ["overview", "project", "import", "vn", "cases", "margins", "spanwise", "gust", "mil", "report", "trace", "plugins"];
+const ROUTES = ["overview", "project", "import", "weight", "vn", "cases", "margins", "spanwise", "gust", "mil", "report", "trace", "plugins"];
 const matrix = [
   ["chromium-desktop", chromium, { viewport: { width: 1440, height: 900 } }, false],
   ["webkit-desktop", webkit, { viewport: { width: 1440, height: 900 } }, false],
@@ -93,6 +93,12 @@ for (const [name, type, opts, ipad] of matrix) {
       return [before, changed, u.status, await mtow()];
     });
     if (!(undo[1] === undo[0] + 100 && undo[2] === 200 && undo[3] === undo[0])) fail(`${name}: undo in the project editor gave ${JSON.stringify(undo)}`);
+    // A manoeuvre scope computes in the browser: Rolling on the Part 23 example.
+    await page.goto(base + "#/cases/roll");
+    await page.waitForSelector("#main .cases-tbl tbody tr", { timeout: 30000 })
+      .then(async () => { if (!(await page.locator("#main").innerText()).includes("23.349")) fail(`${name}: rolling scope shows no 23.349 cases`); })
+      .catch(() => fail(`${name}: rolling scope computed no rows`));
+    await shot("cases-roll");
     // The project survives a reload (kept in the browser).
     await page.reload();
     await page.waitForSelector("#proj", { timeout: 30000 });

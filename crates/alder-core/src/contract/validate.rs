@@ -364,7 +364,7 @@ fn validate_controls(c: &Contract, v: &mut V) {
                 }
             }
         }
-        let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+        let part25 = c.aircraft.cert_basis.is_part25();
         if part25 && s.hinge_moment_factor.is_some_and(|x| x < 1.25) {
             v.err(
                 format!("{p}.hinge_moment_factor"),
@@ -572,6 +572,14 @@ fn check_water(v: &mut V, c: &Contract, w: &Water) {
 }
 
 pub fn validate(c: &Contract) -> Vec<Issue> {
+    let mut issues = validate_rules(c);
+    if c.aircraft.cert_basis.is_easa() {
+        crate::basis::Cite::cite(&mut issues);
+    }
+    issues
+}
+
+fn validate_rules(c: &Contract) -> Vec<Issue> {
     let mut v = V(Vec::new());
 
     if major(&c.schema_version) != major(super::SCHEMA_VERSION) {
@@ -665,6 +673,16 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             "is required when a certification basis is set",
             "Name the amendment, e.g. \"Amdt 23-64\"; clause numbers differ between amendments.",
         );
+    }
+    if c.aircraft.cert_basis == CertBasis::Cs23 {
+        let a = c.aircraft.cert_amendment.as_deref().unwrap_or("").trim();
+        if !a.is_empty() && crate::basis::cs23_route(a).is_none() {
+            v.err(
+                "aircraft.cert_amendment",
+                format!("\"{a}\" is not a CS-23 amendment"),
+                "Give the CS-23 amendment: \"Amdt 4\" (prescriptive), \"Amdt 5\" or \"Amdt 6\" (performance based).",
+            );
+        }
     }
 
     // Surfaces.
@@ -774,6 +792,15 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             );
         }
     }
+    if let Some(vmc) = s.vmc_eas_ms {
+        if !(vmc > 0.0 && vmc < s.vc_eas_ms) {
+            v.err(
+                "speeds.vmc_eas_ms",
+                "must be positive and below vc",
+                "Check units (m/s) and the value.",
+            );
+        }
+    }
     if !s.design_altitude_m.is_finite() || !(-500.0..=20_000.0).contains(&s.design_altitude_m) {
         v.err(
             "speeds.design_altitude_m",
@@ -858,6 +885,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
         for (path, d) in [
             ("rudder.deflection_va_deg", r.deflection_va_deg),
             ("rudder.deflection_vc_deg", r.deflection_vc_deg),
+            ("rudder.deflection_200lb_va_deg", r.deflection_200lb_va_deg),
         ] {
             if let Some(d) = d {
                 if !(d > 0.0 && d <= r.max_deflection_deg) {
@@ -867,6 +895,15 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                         "Give the pilot-force-limited deflection in degrees, not above rudder.max_deflection_deg.",
                     );
                 }
+            }
+        }
+        if let Some(y) = r.max_attainable_yaw_deg {
+            if !(y > 0.0 && y <= 15.0) {
+                v.err(
+                    "rudder.max_attainable_yaw_deg",
+                    "must be positive and at most 15 degrees (23.441(c))",
+                    "Give the justified yaw angle in degrees, or leave it out.",
+                );
             }
         }
         if let Some(z) = r.yaw_damping_ratio {
@@ -1106,7 +1143,8 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             );
         }
     }
-    if c.mass.conditions.is_empty() {
+    weight_balance(c, &mut v);
+    if c.mass.conditions.is_empty() && c.mass.loadings.is_empty() && c.mass.envelope.is_none() {
         v.warn("mass.conditions", "none given", "Stage-1 cases need at least MTOW with forward and aft CG; generate them in ALDER or add them.");
     }
 
@@ -1168,6 +1206,13 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     for (i, p) in c.propulsion.iter().enumerate() {
         v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
         v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");
+        if p.propeller_blades.is_some_and(|n| n < 2) {
+            v.err(
+                format!("propulsion[{i}].propeller_blades"),
+                "a propeller has at least two blades",
+                "Give the number of blades, 2 or more.",
+            );
+        }
         if let Some(x) = p.prop_polar_inertia_kgm2 {
             v.pos(
                 &format!("propulsion[{i}].prop_polar_inertia_kgm2"),
@@ -1214,7 +1259,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             );
         }
         // Part 25 turbine engines: torque (25.361), failure (25.362) and gyroscopic (25.371) data.
-        if c.aircraft.cert_basis == CertBasis::Far25 && p.kind.is_turbine() {
+        if c.aircraft.cert_basis.is_part25() && p.kind.is_turbine() {
             let mut need = vec![
                 (
                     "sudden_stop_torque_nm",
@@ -1262,7 +1307,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
         // 23.371 gyroscopic loads need the propeller inertia, the speed and the sense of rotation.
-        if c.aircraft.cert_basis == CertBasis::Far23 && p.kind.drives_propeller() {
+        if c.aircraft.cert_basis.is_part23() && p.kind.drives_propeller() {
             for (field, missing, effect) in [
                 (
                     "prop_polar_inertia_kgm2",
@@ -1741,6 +1786,185 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     let mut out = v.0;
     out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.path.cmp(&b.path)));
     out
+}
+
+/// Lengthwise items, declared loadings and the weight and CG envelope.
+fn weight_balance(c: &Contract, v: &mut V) {
+    for (i, m) in c.mass.items.iter().enumerate() {
+        let Some(l) = &m.lengthwise else { continue };
+        let p = format!("mass.items[{i}].lengthwise");
+        if m.spanwise.is_some() {
+            v.err(
+                p.clone(),
+                "an item cannot be both spanwise and lengthwise",
+                "Keep one of them; split the item if it is both.",
+            );
+        }
+        if m.position_m[1].abs() > 1e-9 {
+            v.err(
+                p.clone(),
+                "a lengthwise item must be on the centreline (y = 0)",
+                "Set the y position to 0.",
+            );
+        }
+        let len = l.x_end_m - l.x_start_m;
+        if !(l.x_start_m.is_finite() && l.x_end_m.is_finite() && len > 0.0) {
+            v.err(
+                p,
+                "needs finite x_start_m < x_end_m",
+                "Give the stations the item runs between.",
+            );
+        } else {
+            let at = (m.position_m[0] - l.x_start_m) / len;
+            if !(1.0 / 3.0 - 1e-6..=2.0 / 3.0 + 1e-6).contains(&at) {
+                v.err(
+                    p,
+                    format!(
+                        "position x {} m is not in the middle third of {} to {} m",
+                        m.position_m[0], l.x_start_m, l.x_end_m
+                    ),
+                    "Narrow or move the range, or split the item into two.",
+                );
+            }
+        }
+    }
+
+    let mut names = HashSet::new();
+    for (i, l) in c.mass.loadings.iter().enumerate() {
+        let p = format!("mass.loadings[{i}]");
+        let lower = l.name.to_lowercase();
+        if l.name.trim().is_empty() || !names.insert(l.name.clone()) {
+            v.err(
+                format!("{p}.name"),
+                "is empty or used twice",
+                "Give every loading its own name.",
+            );
+        }
+        if ["full load", "no ", "forward limit ", "aft limit "]
+            .iter()
+            .any(|r| lower == r.trim_end() || (r.ends_with(' ') && lower.starts_with(r)))
+        {
+            v.err(
+                format!("{p}.name"),
+                format!("'{}' is a name ALDER gives its own conditions", l.name),
+                "Choose a name that does not start with 'no', 'forward limit' or 'aft limit' and is not 'full load'.",
+            );
+        }
+        let mut listed = HashSet::new();
+        for (k, f) in l.fill.iter().enumerate() {
+            let q = format!("{p}.fill[{k}]");
+            let hits: Vec<_> = c.mass.items.iter().filter(|m| m.name == f.item).collect();
+            if hits.len() != 1 {
+                v.err(
+                    format!("{q}.item"),
+                    format!("'{}' names {} mass items", f.item, hits.len()),
+                    "Use the name of exactly one entry in [[mass.items]].",
+                );
+                continue;
+            }
+            if !listed.insert(f.item.clone()) {
+                v.err(format!("{q}.item"), "listed twice", "List each item once.");
+            }
+            if !hits[0].variable {
+                v.err(
+                    format!("{q}.item"),
+                    format!("'{}' is not variable, so it is always carried", f.item),
+                    "Set variable = true on the item, or remove it from the loading.",
+                );
+            }
+            if f.fraction.is_some() && f.mass_kg.is_some() {
+                v.err(
+                    q.clone(),
+                    "give fraction or mass_kg, not both",
+                    "Remove one.",
+                );
+            }
+            if f.fraction.is_some_and(|x| !(0.0..=1.0).contains(&x)) {
+                v.err(
+                    format!("{q}.fraction"),
+                    "must be 0 to 1",
+                    "It is the share of the item carried.",
+                );
+            }
+            if f.mass_kg
+                .is_some_and(|x| !(0.0..=hits[0].mass_kg * 1.0001).contains(&x))
+            {
+                v.err(
+                    format!("{q}.mass_kg"),
+                    format!("must be 0 to the item mass of {} kg", hits[0].mass_kg),
+                    "Raise the item mass to the most it can carry.",
+                );
+            }
+        }
+    }
+
+    let Some(e) = &c.mass.envelope else { return };
+    let max = e.max_mass_kg.unwrap_or(c.aircraft.mtow_kg);
+    v.pos("mass.envelope.min_mass_kg", e.min_mass_kg, "kg");
+    if !(e.min_mass_kg < max && max <= c.aircraft.mtow_kg * 1.001) {
+        v.err(
+            "mass.envelope",
+            format!(
+                "needs min_mass_kg < max_mass_kg <= mtow_kg, got {} and {max}",
+                e.min_mass_kg
+            ),
+            "Fix the masses; max_mass_kg defaults to MTOW.",
+        );
+    }
+    let has_wing = crate::loading::wing_mac(c).is_some();
+    let mut ok = true;
+    for (side, pts) in [("forward", &e.forward), ("aft", &e.aft)] {
+        let p = format!("mass.envelope.{side}");
+        if pts.is_empty() {
+            v.err(
+                p.clone(),
+                "no limit points",
+                "Give at least one { mass_kg, x_m } or { mass_kg, pct_mac }.",
+            );
+            ok = false;
+        }
+        if pts.windows(2).any(|w| w[1].mass_kg <= w[0].mass_kg) {
+            v.err(
+                p.clone(),
+                "masses must increase from point to point",
+                "Order the points by mass.",
+            );
+            ok = false;
+        }
+        for (k, q) in pts.iter().enumerate() {
+            let value = q.x_m.xor(q.pct_mac);
+            if !(q.mass_kg.is_finite() && value.is_some_and(f64::is_finite)) {
+                v.err(
+                    format!("{p}[{k}]"),
+                    "needs a mass and exactly one of x_m and pct_mac",
+                    "Give the limit in metres or in percent MAC.",
+                );
+                ok = false;
+            } else if q.pct_mac.is_some() && !has_wing {
+                v.err(
+                    format!("{p}[{k}].pct_mac"),
+                    "percent MAC needs a wing surface",
+                    "Add the wing or give x_m.",
+                );
+                ok = false;
+            }
+        }
+    }
+    if ok {
+        if let Some(lim) = crate::loading::limits(c) {
+            if lim
+                .corner_masses(None)
+                .iter()
+                .any(|&m| lim.at(m).0 > lim.at(m).1)
+            {
+                v.err(
+                    "mass.envelope",
+                    "the forward limit lies aft of the aft limit",
+                    "Check the two lists are not swapped.",
+                );
+            }
+        }
+    }
 }
 
 /// Sections of a wing or tail box.

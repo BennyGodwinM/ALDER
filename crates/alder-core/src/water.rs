@@ -23,7 +23,7 @@
 use crate::contract::{
     BottomStation, CertBasis, Contract, Issue, Severity, Water, WaterArrangement,
 };
-use crate::loading::{conditions, Condition};
+use crate::loading::{full_load_first, Condition};
 use crate::units::*;
 
 const LB_PER_KG: f64 = 2.204_622_621_848_776;
@@ -357,13 +357,14 @@ fn pitch_radius(
         return Ok(k);
     }
     let i: f64 = full
-        .item_indices
+        .items
         .iter()
-        .map(|&n| {
+        .map(|&(n, mass_kg)| {
             let it = &c.mass.items[n];
             let dx = it.position_m[0] - full.cg_m[0];
             let dz = it.position_m[2] - full.cg_m[2];
-            it.mass_kg * (dx * dx + dz * dz) + it.inertia_kgm2.map_or(0.0, |v| v[1])
+            mass_kg * (dx * dx + dz * dz)
+                + it.inertia_kgm2.map_or(0.0, |v| v[1]) * full.fraction(c, n)
         })
         .sum();
     let k = (i / full.mass_kg).sqrt();
@@ -388,19 +389,40 @@ fn pitch_radius(
 
 /// Compute the water loads of `[water]`.
 pub fn compute(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis == CertBasis::Cs25 {
+        return Err(error(
+            "aircraft.cert_basis",
+            "CS-25 has no water load requirements, so none are computed",
+            "Agree a special condition with EASA, or use cert_basis = \"far25\" for the FAA water rules.",
+        ));
+    }
     let mut issues = Vec::new();
     let mut assumptions = Vec::new();
     let part: &'static str = match c.aircraft.cert_basis {
         CertBasis::Far25 | CertBasis::Cs25 => "25",
         _ => "23",
     };
-    if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) {
+    if !matches!(
+        c.aircraft.cert_basis,
+        CertBasis::Far23 | CertBasis::Far25 | CertBasis::Cs23
+    ) {
         issues.push(issue(
             Severity::Warning,
             "aircraft.cert_basis",
             format!("is not far23 or far25; the water loads follow 14 CFR Part {part} (2017 text)"),
             "Confirm that these rules are acceptable for your basis.",
         ));
+    }
+    if c.aircraft.cert_basis == CertBasis::Cs23 {
+        assumptions.push(
+            "23.527(a)(2): VS0 is squared as in (a)(1); the CS-23 Amendment 4 print of the bow and \
+             stern formula has no exponent."
+                .into(),
+        );
     }
     let Some(w) = &c.water else {
         return Err(error(
@@ -423,7 +445,7 @@ pub fn compute(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
             "Give speeds.vs0_eas_ms.",
         ));
     };
-    let derived = conditions(c);
+    let derived = full_load_first(c);
     let Some(full) = derived.first() else {
         return Err(error("mass", "no mass items", "Add [[mass.items]]."));
     };
@@ -709,7 +731,9 @@ pub fn compute(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
                             None,
                         ),
                     ];
-                    let printed = if part == "25" { 3.25 } else { 0.025 };
+                    // The 2017 print of 23.535(d) has 0.025; 25.535(d) and CS 23.535(d) print 3.25.
+                    let far23_print = part == "23" && c.aircraft.cert_basis != CertBasis::Cs23;
+                    let printed = if far23_print { 0.025 } else { 3.25 };
                     issues.push(issue(
                         Severity::Warning,
                         "water.aux_float",
@@ -848,3 +872,12 @@ pub fn to_json(r: &WaterLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    LandingCase { clause, label }
+    Takeoff { clause }
+    FloatCase { clause, label }
+    FloatLoads { cases }
+    WaterLoads { landing, takeoff, aux_float, not_computed, assumptions, issues }
+}
+crate::cs_result!(WaterLoads);

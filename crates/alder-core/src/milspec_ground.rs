@@ -20,13 +20,14 @@
 //! * 3.13.2 jacking at the landing gear (Table III, 3-point attitude): 1.35 F vertical, 0.4 F longitudinal and 0.4 F lateral, `F` the static
 //!   vertical reaction. 3.13.3.1 normal hoisting: 2.0 W vertical.
 //!
-//! Not computed: 3.12.5 frozen ski and 3.12.6 steering (maximum steering torque is not in the contract), 3.13.3.2 emergency
-//! hoisting, jacking at jack points other than the gear (no jack points in the contract), 3.13.4 securing, 3.9 field roughness,
-//! 3.10 and 3.11 take-off and landing (3.11.3.1 is `alder mil-landing`), 3.14 supplemental loads. Positive drag is aft-acting.
+//! Not computed here: 3.12.5 frozen ski and 3.12.6 steering (`alder mil-gear`), 3.13.3.2 emergency hoisting, jacking at
+//! jack points other than the gear (no jack points in the contract), 3.13.4 securing, 3.9 field roughness (`mil-field`),
+//! 3.10 and 3.11 take-off and landing and 3.14 supplemental loads (the other `alder mil-*` commands). Positive drag is
+//! aft-acting.
 
 use crate::contract::{Contract, GearType, Issue, Severity};
 use crate::ground::{GroundCase, LegLoad};
-use crate::loading::conditions;
+use crate::loading::full_load_first;
 use crate::units::G0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,7 +110,7 @@ pub fn compute(c: &Contract, landing_kg: Option<f64>) -> Result<MilGround, Vec<I
             "Add [gear] with kind and one [[gear.legs]] entry per leg (name, position_m, stroke_m).",
         )]);
     };
-    let cond = conditions(c).into_iter().next().ok_or_else(|| {
+    let cond = full_load_first(c).into_iter().next().ok_or_else(|| {
         vec![issue(
             Severity::Error,
             "mass",
@@ -432,7 +433,7 @@ pub fn compute(c: &Contract, landing_kg: Option<f64>) -> Result<MilGround, Vec<I
         vertical_n: 2.0 * w,
         note: "level attitude, vertical component 2.0 W".into(),
     });
-    assumptions.push("Not computed: 3.12.5 frozen ski, 3.12.6 steering (needs the maximum steering torque), 3.13.3.2 emergency hoisting, jacking at points other than the landing gear, 3.13.4, 3.9 to 3.11 and 3.14. Add those from your program data.".into());
+    assumptions.push("Not in this command: 3.12.5 and 3.12.6 (mil-gear), 3.9 to 3.11 and 3.14 (the other mil-* commands). Not computed: 3.13.3.2 emergency hoisting, jacking at points other than the landing gear, 3.13.4. Add those from your program data.".into());
     Ok(MilGround {
         weight_max_n: w,
         weight_landing_n: wl,

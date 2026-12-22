@@ -173,6 +173,8 @@ pub struct PluginUse {
     pub checks: Vec<(String, String, Option<bool>, String)>,
     /// Source text of the plugin's checks, to see which factors they use.
     pub check_exprs: Vec<String>,
+    /// Compute modules run for this use.
+    pub compute: Vec<alder_core::manifest::PluginComputeRecord>,
 }
 
 /// Parameter values for this run: defaults, then project overrides (range-checked).
@@ -255,6 +257,7 @@ pub fn vn_limits(
     let mut env = inputs(c);
     params(&pl, r, &mut env)?;
     crate::validate::insert_factors(&pl, &mut env);
+    let mut compute_runs = Vec::new();
     if !pl.compute.is_empty() {
         let m = &pl.manifest.as_ref().expect("validated").plugin;
         if !crate::approve::Approvals::load().is_approved(&m.id, &m.version, &pl.sha256) {
@@ -269,7 +272,7 @@ pub fn vn_limits(
                 "Review the plugin, then approve it with 'alder plugin approve <plugin folder>' or in 'alder ui'.",
             )]);
         }
-        crate::validate::insert_compute(&pl, &mut env).map_err(|m| {
+        compute_runs = crate::validate::insert_compute(&pl, &mut env).map_err(|m| {
             vec![err(
                 format!("plugins[{}].compute", r.id),
                 m,
@@ -362,6 +365,7 @@ pub fn vn_limits(
             factors: pl.factors.clone(),
             checks,
             check_exprs: pl.checks.iter().map(|c| c.expr.clone()).collect(),
+            compute: compute_runs,
         },
     ))
 }
@@ -377,6 +381,7 @@ impl PluginUse {
             .collect();
         alder_core::manifest::PluginRecord {
             id: self.id.clone(),
+            compute: self.compute.clone(),
             version: self.version.clone(),
             sha256: self.sha256.clone(),
             standard: self.standard.clone(),

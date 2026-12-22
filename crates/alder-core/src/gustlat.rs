@@ -586,7 +586,7 @@ fn fin_mass_per_strip(
     let eta: Vec<f64> = (0..n).map(|k| (k as f64 + 0.5) / n as f64).collect();
     let mut out = vec![0.0; n];
     let mut any = false;
-    for &i in &cond.item_indices {
+    for &(i, mass) in &cond.items {
         let it = &c.mass.items[i];
         let Some(sp) = &it.spanwise else { continue };
         if sp.surface != fin.name {
@@ -600,7 +600,7 @@ fn fin_mass_per_strip(
         }
         let tot: f64 = ks.iter().map(|&k| fd.chord(eta[k])).sum();
         for &k in &ks {
-            out[k] += it.mass_kg * fd.chord(eta[k]) / tot;
+            out[k] += mass * fd.chord(eta[k]) / tot;
         }
         any = true;
     }
@@ -609,15 +609,15 @@ fn fin_mass_per_strip(
 
 /// Roll inertia about the CG of a condition from the mass items (kg m2).
 fn ixx_from_items(c: &Contract, cond: &Condition) -> f64 {
-    cond.item_indices
+    cond.items
         .iter()
-        .map(|&i| {
+        .map(|&(i, mass)| {
             let it = &c.mass.items[i];
             let (dy, dz) = (
                 it.position_m[1] - cond.cg_m[1],
                 it.position_m[2] - cond.cg_m[2],
             );
-            it.mass_kg * (dy * dy + dz * dz) + it.inertia_kgm2.map_or(0.0, |o| o[0])
+            mass * (dy * dy + dz * dz) + it.inertia_kgm2.map_or(0.0, |o| o[0] * cond.fraction(c, i))
         })
         .sum()
 }
@@ -646,17 +646,29 @@ fn lat_modes<'a>(
 }
 
 pub fn compute(c: &Contract) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, true, false, false, false)
 }
 
 /// As [`compute`] with quasi-steady lift and no gust delay as the primary result.
 pub fn compute_quasi_steady(c: &Contract) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_quasi_steady_rules(c))
+}
+
+fn compute_quasi_steady_rules(c: &Contract) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, false, false, false, false)
 }
 
 /// As [`compute`] (or the quasi-steady run) and with the multi-axis combination of the wing root loads of
 /// 25.341(c) added, which needs the vertical gust analysis of the same wing as well.
 pub fn compute_multi_axis(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_multi_axis_rules(c, unsteady))
+}
+
+fn compute_multi_axis_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, unsteady, true, false, false)
 }
 
@@ -664,6 +676,10 @@ pub fn compute_multi_axis(c: &Contract, unsteady: bool) -> Result<LatResult, Vec
 /// the same von Karman spectrum and `U_sigma` as the vertical analysis of [`crate::turbulence`]. The
 /// discrete lateral gust rows are not computed in this mode.
 pub fn compute_turbulence(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_turbulence_rules(c, unsteady))
+}
+
+fn compute_turbulence_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, unsteady, false, true, false)
 }
 
@@ -672,6 +688,10 @@ pub fn compute_turbulence(c: &Contract, unsteady: bool) -> Result<LatResult, Vec
 /// start, and the combined load is `max_t sqrt(P_V^2 + P_L^2)` (the peak over gust angle at each instant), taken at the
 /// gradient distance, altitude and instant that give the largest value.
 pub fn compute_round_clock(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_round_clock_rules(c, unsteady))
+}
+
+fn compute_round_clock_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, unsteady, false, false, true)
 }
 
@@ -852,7 +872,7 @@ fn compute_with(
             span_m: wing.span_m,
             taper: wing.taper,
         };
-        let wing_mass = crate::gust25::wing_mass_per_strip(c, &cond.item_indices, wing, &pf);
+        let wing_mass = crate::gust25::wing_mass_per_strip(c, &cond.items, wing, &pf);
         if wing_mass.is_none() && !warned_wing_mass {
             warned_wing_mass = true;
             issues.push(warn(
@@ -1246,6 +1266,15 @@ pub fn to_json(r: &LatResult) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    LatRow { label, modes_source }
+    MultiAxisRow { label }
+    LatTurbRow { label, modes_source }
+    RoundClockRow { label }
+    LatResult { round_clock, turbulence, multi_axis, clause_set, rows, assumptions, issues }
+}
+crate::cs_result!(LatResult);
 
 #[cfg(test)]
 mod tests {

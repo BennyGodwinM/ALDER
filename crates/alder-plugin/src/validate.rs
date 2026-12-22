@@ -11,6 +11,7 @@ use crate::expr::{self, Env, Scope, Ty, Val};
 use crate::load::Plugin;
 use crate::units::{parse_unit, Dim};
 use crate::PLUGIN_API;
+use alder_core::manifest::PluginComputeRecord;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Aircraft inputs an expression may use, with their units. Values come from the contract.
@@ -657,7 +658,8 @@ fn run_test(
 /// Run each compute module on the inputs in `env` and add its outputs as
 /// `compute_<id>_<output>` (SI base values). The caller decides whether the user has approved
 /// the modules; this function only runs them, inside the sandbox.
-pub fn insert_compute(pl: &Plugin, env: &mut Env) -> Result<(), String> {
+pub fn insert_compute(pl: &Plugin, env: &mut Env) -> Result<Vec<PluginComputeRecord>, String> {
+    let mut runs = Vec::new();
     for (d, wasm) in &pl.compute {
         let mut ins = BTreeMap::new();
         for i in &d.inputs {
@@ -674,14 +676,27 @@ pub fn insert_compute(pl: &Plugin, env: &mut Env) -> Result<(), String> {
             }
         }
         let out = compute::run(d, wasm, &ins).map_err(|e| format!("compute '{}': {e}", d.id))?;
+        let mut outputs = Vec::new();
         for o in &d.outputs {
-            let (_, dim) = parse_unit(&o.unit)?;
+            let (scale, dim) = parse_unit(&o.unit)?;
             if let Some(x) = out.get(&o.id) {
                 env.insert(compute_name(&d.id, &o.id), Val::Num(*x, dim));
+                outputs.push((o.id.clone(), *x / scale, o.unit.clone()));
             }
         }
+        runs.push(PluginComputeRecord {
+            id: d.id.clone(),
+            module: d.module.clone(),
+            clause: d.clause.clone(),
+            cite: d.cite.clone(),
+            inputs: ins
+                .iter()
+                .map(|(n, x)| (n.clone(), *x, String::new()))
+                .collect(),
+            outputs,
+        });
     }
-    Ok(())
+    Ok(runs)
 }
 
 /// Make the plugin's factors visible to expressions as `factor_<id>`.

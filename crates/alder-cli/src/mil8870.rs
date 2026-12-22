@@ -2,6 +2,7 @@
 
 use crate::usage_error;
 use alder_core::milspec_divergence as dv;
+use alder_core::milspec_flutter::OUTSIDE;
 use alder_core::milspec_stores as st;
 use alder_core::milspec_vibro as vb;
 
@@ -34,13 +35,18 @@ fn input_path<'a>(args: &'a [String], command: &str) -> &'a str {
     }
 }
 
+/// The flags of a flags-only run, for the report's record of inputs.
+fn pairs(args: &[String]) -> Vec<(String, String)> {
+    args.chunks(2)
+        .filter_map(|c| Some((c.first()?.clone(), c.get(1)?.clone())))
+        .collect()
+}
+
 fn fail(e: &str) -> i32 {
+    crate::collect::message(e);
     eprintln!("Error: {e}");
     1
 }
-
-/// What no `mil-*` flutter or vibration command does, and why.
-const OUTSIDE: &str = "outside ALDER (it is a workflow tool, not a solver): the flutter solution itself (needs unsteady compressible aerodynamics and measured or computed modes), transonic aeroelasticity (3.2.1.5, needs transonic CFD or wind tunnel), panel flutter (3.2.1.4, needs local supersonic flow and panel in-plane stress; see AFFDL TR-67-140), whirl flutter (3.2.1.7, needs rotor and mount dynamics) and aeroservoelastic analysis (3.1.1.1, needs the flight control laws; alder mil-check compares margins you computed).";
 
 pub fn exposure_cmd(args: &[String]) -> i32 {
     let (mut hours, mut cats, mut jbd, mut flight) = (None, None, None, vec![]);
@@ -52,12 +58,7 @@ pub fn exposure_cmd(args: &[String]) -> i32 {
             "--flight-hours" => hours = Some(number::<f64>(f, v)),
             "--catapults" => cats = Some(number::<u32>(f, v)),
             "--jbd" => jbd = Some(number::<u32>(f, v)),
-            _ => match v.rsplit_once('=') {
-                Some((name, h)) if !name.is_empty() => {
-                    flight.push((name.to_string(), number::<f64>(f, h)))
-                }
-                _ => usage_error("--condition needs <name>=<service-life hours>"),
-            },
+            _ => flight.push(vb::parse_condition(v).unwrap_or_else(|e| usage_error(&e))),
         }
     }
     let (Some(flight_hours), Some(catapult_launches)) = (hours, cats) else {
@@ -72,6 +73,13 @@ pub fn exposure_cmd(args: &[String]) -> i32 {
         Ok(e) => e,
         Err(e) => return fail(&e),
     };
+    if crate::collect::active() {
+        let warning = vb::flight_time_warning(service, &e);
+        let mut a = alder_report::analyses::mil_exposure(&e, flight.len(), warning.as_deref());
+        a.inputs = pairs(args);
+        crate::collect::push(a);
+        return 0;
+    }
     println!("MIL-A-8870C(AS) 3.1.2.1 vibroacoustic exposure time (Navy version); 3.1.2.2b scatter factor 2 for demonstration");
     println!("\n  condition       clause     service h   demonstrate h   basis");
     for x in &e {
@@ -85,12 +93,12 @@ pub fn exposure_cmd(args: &[String]) -> i32 {
         );
     }
     if flight.is_empty() {
-        eprintln!("warning: no flight conditions given. 3.1.2.1 also needs the exposure of the service usage and mission profiles up to VL/ML: add --condition <name>=<hours>.");
+        eprintln!("warning: {}", vb::NO_FLIGHT_WARNING);
     }
     if let Some(w) = vb::flight_time_warning(service, &e) {
         eprintln!("warning: {w}");
     }
-    eprintln!("note: ground-run and hush-house time is pro rata of flight hours; without --jbd one wait behind the JBD is counted per catapult launch (both ALDER choices). The times of different conditions are not added, their noise levels differ.");
+    eprintln!("note: {}", vb::EXPOSURE_NOTE);
     0
 }
 
@@ -104,7 +112,15 @@ pub fn sonic_cmd(args: &[String]) -> i32 {
         Ok(x) => x,
         Err(e) => return fail(&e),
     };
-    println!("ESTIMATE: sonic fatigue of panel '{}' (MIL-A-8870C(AS) 4.2.2.4, Navy version). Miles single-mode response and Rayleigh-peak Miner sum are ALDER's method, not prescribed by the specification (it refers to AFFDL TR-74-112).", input.panel.name);
+    if crate::collect::active() {
+        crate::collect::push(alder_report::analyses::mil_sonic(&input, &r));
+        return 0;
+    }
+    println!(
+        "ESTIMATE: sonic fatigue of panel '{}' {}",
+        input.panel.name,
+        vb::SONIC_METHOD
+    );
     println!(
         "fn = {} Hz, damping ratio = {:.4}, pressure factor {} (3.1.2.2a), scatter factor {} on exposure (3.1.2.2b)",
         input.panel.natural_frequency_hz,
@@ -148,7 +164,7 @@ pub fn sonic_cmd(args: &[String]) -> i32 {
     for w in &r.warnings {
         eprintln!("warning: {w}");
     }
-    eprintln!("note: one mode, linear response, flat spectrum near fn. Not included: other modes, mean stress, temperature, in-plane loads and combined environments (4.2.2.4.1d), nonlinear panel stiffening. Levels and S-N data are yours; qualify by test (4.3.7).");
+    eprintln!("note: {}", vb::SONIC_NOTE);
     i32::from(r.pass() != Some(true))
 }
 
@@ -162,6 +178,10 @@ pub fn divergence_cmd(args: &[String]) -> i32 {
         Ok(x) => x,
         Err(e) => return fail(&e),
     };
+    if crate::collect::active() {
+        crate::collect::push(alder_report::analyses::mil_divergence(&input, &r));
+        return 0;
+    }
     println!("ESTIMATE: torsional divergence of '{}' by strip theory (MIL-A-8870C(AS) 3.1.1a and 4.2.1.2, Navy version; method is ALDER's choice)", input.name);
     println!(
         "lift-curve slope used {:.3} /rad{}",
@@ -193,7 +213,7 @@ pub fn divergence_cmd(args: &[String]) -> i32 {
             "FAIL (ESTIMATE)"
         }
     );
-    eprintln!("note: rigid root, torsion only, no tip loss (use a lift slope that reflects finite span), no stores or pylons (4.2.1.2a and b), no heating (4.2.1.2f), no credit for aft sweep. Surfaces, leading edges and doors named in 4.2.1.2 each need their own run or analysis.");
+    eprintln!("note: {}", dv::NOTE);
     eprintln!("note: {OUTSIDE}");
     i32::from(!r.pass)
 }
@@ -226,25 +246,20 @@ pub fn stores_cmd(args: &[String]) -> i32 {
         Err(e) => return fail(&e),
     };
     let v = input.limit_speed_with_stores_eas_mps;
+    if crate::collect::active() {
+        crate::collect::push(alder_report::analyses::mil_stores(v, &e, &status));
+        return 0;
+    }
     println!("MIL-A-8870C(AS) 3.2.1.2 store carriage configurations (Navy version): VL with stores {v:.1} m/s EAS, required flutter speed {:.1} m/s (15 %), damping g >= {}", (1.0 + st::MARGIN) * v, st::MIN_DAMPING);
-    println!("\nconfig_id,status,mass_kg,lateral_moment_kgm,tags,loading");
+    print!("\n{}", st::listing_csv(&e.configurations, &status));
     let mut n = [0usize; 4];
-    for (c, s) in e.configurations.iter().zip(&status) {
-        let (k, word) = match s {
-            st::Status::Pass => (0, "PASS"),
-            st::Status::Fail => (1, "FAIL"),
-            st::Status::Incomplete => (2, "INCOMPLETE"),
-            st::Status::Untested => (3, "UNTESTED"),
-        };
-        n[k] += 1;
-        println!(
-            "{},{word},{:.1},{:.1},{},\"{}\"",
-            c.id,
-            c.mass_kg,
-            c.lateral_moment_kgm,
-            c.tags.join(" "),
-            c.description.replace('"', "\"\"")
-        );
+    for s in &status {
+        n[match s {
+            st::Status::Pass => 0,
+            st::Status::Fail => 1,
+            st::Status::Incomplete => 2,
+            st::Status::Untested => 3,
+        }] += 1;
     }
     println!(
         "\n{} configurations: {} pass, {} fail, {} incomplete (speed or damping missing), {} untested",
@@ -257,7 +272,7 @@ pub fn stores_cmd(args: &[String]) -> i32 {
     for m in &e.not_covered {
         println!("not covered: {m}");
     }
-    eprintln!("note: a flutter speed is the lowest of your analysis (or the highest speed searched without flutter). Only the equivalent-airspeed ratio is checked here; check constant Mach and constant altitude over the with-stores envelope with alder mil-flutter. Also required and not checked: failure of pylon, rack and store supports (3.2.1.3c), external fuel sequencing (3.2.1.2.1), mass-property variations (4.2.1.1.1.1).");
+    eprintln!("note: {}", st::NOTE);
     eprintln!("note: {OUTSIDE}");
     i32::from(n[1] > 0)
 }

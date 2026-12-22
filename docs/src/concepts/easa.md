@@ -1,0 +1,66 @@
+# EASA CS-23 and CS-25
+
+Set `cert_basis = "cs25"` or `"cs23"` and name the amendment. Every command that computes loads for
+`far25` or `far23` then computes them for the CS basis, and the clauses in the output, the reports
+and the app are CS paragraph numbers. CS and 14 CFR share their paragraph numbers, so the method
+is the same unless the table below says otherwise.
+
+```toml
+[aircraft]
+cert_basis = "cs23"
+cert_amendment = "CS-23 Amdt 4"
+```
+
+## Which text is used
+
+| Basis and amendment | How ALDER computes it |
+| --- | --- |
+| `cs25` | CS-25 Amendment 28. Other amendments are computed the same way, with a warning. |
+| `cs23`, Amdt 4 or earlier | The prescriptive CS-23 paragraphs, compared with Amendment 4. Earlier amendments get a warning. |
+| `cs23`, Amdt 5 or 6 | Performance based (CS 23.2000 onwards). Loads follow the **AMC2** route of AMC & GM Issue 5, which accepts the CS-23 Amendment 4 paragraphs as means of compliance. It applies up to 19 passenger seats and 8,618 kg. |
+
+AMC1 of the performance-based CS-23 is ASTM F3116 and related standards. ALDER does not have their
+text, so it does not compute that route. A company that owns the standards can add their
+requirements with a [plugin](../plugins/design.md).
+
+An amendment that is not a CS-23 one (for example `"Amdt 23-64"`, which is 14 CFR) is an error.
+
+## Differences applied
+
+| Item | 14 CFR | CS |
+| --- | --- | --- |
+| Gust load factor, Part 23 (23.341, 23.425, 23.443) | US-unit formula with 498 | SI formula, equal to a divisor of 498.54 (increments 0.11 % smaller) |
+| Pilot forces, 23.397(b) | pounds, scaled above 5,000 lb | printed newtons, scaled above 2,268 kg to 5,670 kg (8,618 kg commuter) |
+| Secondary control forces, 25.405 | 133 in-lb and ((1 + R)/3) x 50 lb | printed 15 Nm and ((25.4 + R)/76.2) x 222 N, 222 to 667 N |
+| Tie-down wind, 23.415(c) | 65 knots | 120 km/h |
+| Appendix A weight limit | 6,000 lb | 2,722 kg |
+| Pressure factor, 25.365(d) | 1.33, or 1.67 above 45,000 ft | 1.33 |
+| Rudder control reversal, 25.353 (`alder yaw`) | powered rudder surfaces only (Amdt 25-147) | every rudder; the loads are **ultimate** |
+| Side-stick pilot forces, 25.397(d) | not in the rule | added to `alder controls` |
+| Landing gear over rough ground, AMC 25.491 | not in the rule | the discrete 1.7 times static load and the 0.9, drag and side cases built on it |
+| Gyroscopic couples, AMC 23.371 | as computed | doubled for a two-blade propeller (`propeller_blades`) |
+| Hinge loads on dihedral tails, AMC 23.393(b) | K of 23.393 | K = 12 sqrt(4 - 3/(1 + tan² v)) on non-vertical surfaces with more than 10° dihedral |
+| Water loads, 23.521 to 23.537 | as printed | same numbers; the auxiliary float side coefficient 0.25 is used and the printed 3.25 reported beside it |
+| Residual strength, 23.571 to 23.573, 25.571 | as printed | same factors; 25.571(e) names bird impact only |
+| System failures, 25.302 | 25.302 figures | CS-25 Appendix K25.2, same figures |
+| Applicability, 23.1 | not checked | warns above 5,670 kg (normal, utility, aerobatic) or 8,618 kg (commuter), and when a commuter is not a propeller twin |
+
+## What CS asks for that ALDER does not compute
+
+Water loads: CS-25 has no water load requirements, so `alder water` computes nothing on `cs25`.
+
+These are stated as warnings in the results they affect:
+
+- CS 25.302 and Appendix K factors on the flight, ground and fuselage load sets (`alder residual` applies them to the failure loads you give).
+- CS 25.335(b)(1)(ii), dive speed with a high speed protection function.
+- CS 25.349(a), the extra rolling conditions for electronic flight controls.
+- AMC 23.405, the secondary control loads.
+- AMC 25.491, the dynamic bump and runway profile analysis (only the discrete load cases are computed).
+- AMC 25.341, gust gradients longer than 350 ft for large chords.
+- AMC 25.509, towbarless towing.
+- AMC 23.341(b), the gust factor of canard and tandem-wing airplanes.
+- AMC 23.347(b), the aerobatic snap-roll conditions.
+- The T-tail rolling moment from asymmetric and lateral gust flow.
+
+The CS pages behind each equation were read as rendered images; reports name the document and
+page. This checks the transcription, not the results, which have no independent validation.

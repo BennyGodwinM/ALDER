@@ -7,6 +7,9 @@ use alder_core::contract::{CertBasis, Contract, Severity};
 use alder_core::vn_user::UserLimits;
 use serde_json::{json, Value};
 
+#[path = "maneuvers.rs"]
+mod maneuvers;
+
 fn issues_json(i: &[alder_core::contract::Issue]) -> Vec<Value> {
     i.iter()
         .map(|x| {
@@ -35,7 +38,7 @@ fn staged(basis: CertBasis) -> Vec<Value> {
         ),
         ("Fuselage loads", "alder fuselage", "Fuselage"),
     ];
-    if basis == CertBasis::Far25 {
+    if basis.is_part25() {
         v.push(("Dynamic gust (25.341)", "alder gust", "Wing and fuselage"));
     }
     v.into_iter()
@@ -117,6 +120,12 @@ pub fn cases(ctx: &Ctx, query: &str) -> Result<Value, String> {
         Contract::from_toml_str(&text)
     };
     let mut c = parsed.map_err(|e| format!("{e}. Fix the file and reload."))?;
+    // The manoeuvre scopes have their own inputs and V-n (MIL class, no user limits).
+    if let Some(scope) = query_get(query, "scope") {
+        if maneuvers::SCOPES.contains(&scope.as_str()) {
+            return Ok(maneuvers::run(&c, path, &scope, query));
+        }
+    }
     let bad = alder_core::contract::validate(&c);
     if bad.iter().any(|i| i.severity == Severity::Error) {
         return Ok(json!({"state": "invalid", "issues": issues_json(&bad)}));

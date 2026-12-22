@@ -139,6 +139,7 @@ fn apu_gets_the_25_361_b_cases() {
         rpm: None,
         flap_area_in_slipstream_m2: None,
         prop_polar_inertia_kgm2: None,
+        propeller_blades: None,
         max_continuous_rpm: None,
         rotation_sense: None,
         max_accelerating_torque_nm: Some(900.0),

@@ -4,6 +4,7 @@
 //! traceable structural loads. It is not a solver. The data contract lives in `contract` (M0).
 
 pub mod atmosphere;
+pub mod basis;
 pub mod boxjoint;
 pub mod cabin;
 pub mod cancel;
@@ -24,18 +25,26 @@ pub mod import;
 pub mod jssg;
 pub mod loading;
 pub mod manifest;
+pub mod massprops;
 pub mod milspec;
+pub mod milspec_barricade;
+pub mod milspec_bumper;
 pub mod milspec_check;
 pub mod milspec_crack;
+pub mod milspec_deck;
 pub mod milspec_divergence;
+pub mod milspec_drop;
 pub mod milspec_fatigue;
 pub mod milspec_field;
 pub mod milspec_flutter;
 pub mod milspec_gear;
 pub mod milspec_ground;
+pub mod milspec_hook;
 pub mod milspec_landing;
 pub mod milspec_oei;
 pub mod milspec_pitch;
+pub mod milspec_retract;
+pub mod milspec_ski;
 pub mod milspec_spin;
 pub mod milspec_stores;
 pub mod milspec_supp;
@@ -59,6 +68,7 @@ pub mod vn_user;
 pub mod water;
 pub mod wing;
 pub mod wingbox;
+pub mod yaw;
 
 /// The crate version, single source of truth for the CLI and the run manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

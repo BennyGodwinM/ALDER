@@ -26,9 +26,9 @@
 //!
 //! Axes: x aft, y right, z up. Vertical is positive up, drag positive aft, side positive +y.
 
-use crate::contract::{CertBasis, Contract, Gear, GearLeg, GearType, Issue, Severity};
+use crate::contract::{Contract, Gear, GearLeg, GearType, Issue, Severity};
 use crate::ground23::{Ctx, Special, TieDownLoad};
-use crate::loading::{conditions, Condition};
+use crate::loading::{full_load_first, Condition};
 use crate::units::*;
 
 const LB_PER_KG: f64 = 2.204_622_621_848_776;
@@ -113,15 +113,16 @@ impl Computed {
 pub(crate) fn inertia(c: &Contract, cond: &Condition) -> [f64; 3] {
     let (iyy, izz) = crate::tail::inertias(c, cond);
     let ixx: f64 = cond
-        .item_indices
+        .items
         .iter()
-        .map(|&i| {
+        .map(|&(i, mass_kg)| {
             let it = &c.mass.items[i];
             let (dy, dz) = (
                 it.position_m[1] - cond.cg_m[1],
                 it.position_m[2] - cond.cg_m[2],
             );
-            it.mass_kg * (dy * dy + dz * dz) + it.inertia_kgm2.map_or(0.0, |o| o[0])
+            mass_kg * (dy * dy + dz * dz)
+                + it.inertia_kgm2.map_or(0.0, |o| o[0]) * cond.fraction(c, i)
         })
         .sum();
     let d = c.directional.as_ref();
@@ -377,7 +378,7 @@ pub struct GroundLoads {
     pub weight_n: f64,
     pub descent_velocity_ms: f64,
     pub n_inertia: f64,
-    pub n_inertia_basis: &'static str,
+    pub n_inertia_basis: String,
     pub lift_fraction: f64,
     pub k: f64,
     pub cases: Vec<GroundCase>,
@@ -409,15 +410,19 @@ pub fn k_factor(w_lb: f64) -> f64 {
 }
 
 pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLoads, Vec<Issue>> {
-    if c.aircraft.cert_basis == CertBasis::Far25 {
+    crate::basis::finish(c, compute_rules(c, n_inertia_override))
+}
+
+fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis.is_part25() {
         return crate::ground25::compute(c, n_inertia_override);
     }
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    if !c.aircraft.cert_basis.is_part23() {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "ground loads are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\".",
+            "Use cert_basis = \"far23\" or \"cs23\".",
         )]);
     }
     let Some(gear) = &c.gear else {
@@ -428,7 +433,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "Add [gear] with kind and one [[gear.legs]] entry per leg (name, position_m, stroke_m).",
         )]);
     };
-    let conds = conditions(c);
+    let conds = full_load_first(c);
     let Some(full) = conds.first() else {
         return Err(vec![issue(
             Severity::Error,
@@ -611,7 +616,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
         weight_n: w,
         descent_velocity_ms: v,
         n_inertia: n,
-        n_inertia_basis: basis,
+        n_inertia_basis: basis.into(),
         lift_fraction: lift,
         k,
         cases,
@@ -625,11 +630,10 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
 /// 23.473(b), (c): the lowest design landing weight a small reduction may use.
 fn check_design_landing_mass(c: &Contract, full: &Condition, mlw: f64, issues: &mut Vec<Issue>) {
     let fuel: f64 = full
-        .item_indices
+        .items
         .iter()
-        .map(|&i| &c.mass.items[i])
-        .filter(|i| i.group == crate::contract::MassGroup::Fuel)
-        .map(|i| i.mass_kg)
+        .filter(|(i, _)| c.mass.items[*i].group == crate::contract::MassGroup::Fuel)
+        .map(|(_, mass_kg)| mass_kg)
         .sum();
     let mtow = c.aircraft.mtow_kg;
     let lowest = (0.95 * mtow).min(mtow - 0.25 * fuel);
@@ -830,7 +834,7 @@ pub fn to_json(g: &GroundLoads) -> String {
         "lift_fraction": g.lift_fraction, "k": g.k,
         "assumptions": g.assumptions,
         "tie_down": g.tie_down.iter().map(|t| json!({
-            "surface": t.surface, "position": t.position, "k": t.k, "clause": "23.415(c)",
+            "surface": t.surface, "position": t.position, "k": t.k, "clause": t.clause,
             "hinge_moment_nm": t.hinge_moment_nm, "system_moment_nm": t.system_moment_nm,
             "pieces": t.pieces})).collect::<Vec<_>>(),
         "issues": g.issues.iter().map(|i| json!({
@@ -847,6 +851,13 @@ pub fn to_json(g: &GroundLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    GroundCase { label, clause }
+    TieDownLoad { position, clause }
+    GroundLoads { cases, tie_down, n_inertia_basis, assumptions, issues }
+}
+crate::cs_result!(GroundLoads);
 
 #[cfg(test)]
 mod tests {

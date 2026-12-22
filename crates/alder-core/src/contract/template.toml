@@ -81,6 +81,17 @@ cl_alpha_per_rad = 5.0
 # cl_delta_per_rad = -0.3               # optional
 # Give [longitudinal] iyy_kgm2 as well; otherwise the pitch inertia is summed from the mass items.
 
+# Rudder data (23.441, 25.351, 25.353; `alder tail`, `alder yaw`).
+# [rudder]
+# max_deflection_deg = 30.0
+# deflection_va_deg = 30.0      # at the limit pilot force at VA (far23 200 lb, far25 300 lb)
+# deflection_vc_deg = 15.0      # at VC and VD (far23 133 lb, far25 200 lb)
+# cl_delta_per_rad = 1.2
+# sideslip_per_deflection = 0.3
+# yaw_damping_ratio = 0.1
+# powered = true                # far25 only, for 25.353; with deflection_200lb_va_deg
+# max_attainable_yaw_deg = 12.0 # far23 only, justified under 23.441(c)
+
 # One [[mass.items]] per item: group, mass_kg, position_m; variable = true for fuel/payload.
 [[mass.items]]
 name = "wing structure"
@@ -126,6 +137,20 @@ mass_kg = 560.0
 position_m = [1.8, 0.0, 0.3]
 variable = true
 
+# Detailed weight and balance (`alder wb`), all optional (contract 0.30):
+# [[mass.loadings]] names what is carried; variable items not listed are empty.
+# [[mass.loadings]]
+# name = "ferry"
+# fill = [{ item = "fuel" }, { item = "payload", fraction = 0.2 }]
+#
+# The weight and CG envelope; give each point in x_m or pct_mac. ALDER adds load cases at the limits.
+# [mass.envelope]
+# min_mass_kg = 1300.0
+# forward = [{ mass_kg = 1300.0, pct_mac = 10.0 }, { mass_kg = 2000.0, pct_mac = 18.0 }]
+# aft = [{ mass_kg = 2000.0, pct_mac = 32.0 }]
+#
+# An item spread along the fuselage takes `lengthwise = { x_start_m = 0.0, x_end_m = 6.0 }`.
+
 # Named loading conditions: total mass and CG. Add forward-CG and aft-CG cases.
 [[mass.conditions]]
 name = "mtow"
@@ -140,6 +165,7 @@ mass_kg = 190.0
 power_w = 190000.0
 # 23.371 gyroscopic loads (contract 0.7): propeller polar inertia, maximum continuous rpm, sense seen from behind.
 prop_polar_inertia_kgm2 = 4.2
+# propeller_blades = 2
 max_continuous_rpm = 2575.0
 rotation_sense = "clockwise"
 # Optional engine mount data (contract 0.27):
@@ -156,6 +182,7 @@ position_m = [-0.6, 2.2, 0.0]
 mass_kg = 190.0
 power_w = 190000.0
 prop_polar_inertia_kgm2 = 4.2
+# propeller_blades = 2
 max_continuous_rpm = 2575.0
 rotation_sense = "counterclockwise"
 

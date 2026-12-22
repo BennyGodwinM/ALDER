@@ -18,13 +18,14 @@
 //!   single wheel. Needs `wheels = 2` on the leg. "Wheel loads ... applied to each wheel separately" is read as the reduced unit load
 //!   on one wheel (the other being flat); stated in the output.
 //!
-//! Not computed: 3.8 servicing variations, 3.9 and 3.10.2 field roughness, 3.11.3.2 drop-test geometry, 3.11.3.3/3.11.3.4 engagement,
-//! 3.11.3.6 deck reactions (Figures 3 to 7), 3.11.3.7 obstructions, 3.11.3.8 roll-out, 3.11.3.10 barricade, 3.12.5 frozen ski,
-//! 3.14.1.2/3 retraction and braking in air, 3.14.2 hook dynamics, 3.14.4 skis, 3.14.5 tail bumpers, 3.14.6 occupant load factor.
+//! Not computed in this module: 3.9 and 3.10.2 field roughness, 3.11.3.7 and 3.11.3.8 (`alder mil-field`); 3.8, 3.11.3.3,
+//! 3.14.5.1 and 3.14.6 (`alder mil-supplement`); 3.11.3.2 (`mil-drop`), 3.10.1.1 and 3.11.3.6 deck reactions
+//! (`mil-deck`), 3.11.3.10 barricade (`mil-barricade`), 3.14.1.2 and 3.14.1.3 (`mil-retract`), 3.14.2 hook sudden
+//! extension (`mil-hook`), 3.14.4 skis (`mil-ski`), 3.14.5.2 (`mil-bumper`). Hook impact and bounce cannot be computed.
 
 use crate::contract::{Contract, GearType, Issue, Severity};
 use crate::ground::{GroundCase, LegLoad};
-use crate::loading::conditions;
+use crate::loading::full_load_first;
 use crate::milspec_ground::HandlingLoad;
 use crate::units::G0;
 
@@ -107,7 +108,7 @@ fn leg(name: &str, v: f64, d: f64, s: f64) -> LegLoad {
 pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
     let base = crate::milspec_ground::compute(c, None)?;
     let gear = c.gear.as_ref().expect("checked by milspec_ground");
-    let cond = conditions(c).into_iter().next().expect("checked");
+    let cond = full_load_first(c).into_iter().next().expect("checked");
     let cgx = cond.cg_m[0];
     let w = cond.mass_kg * G0;
     let (aux, mains): (Vec<_>, Vec<_>) = match gear.kind {
@@ -360,7 +361,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
                 ),
             });
         }
-        assumptions.push("3.14.5.3: quasi-static equilibrium with the bumper and the (braked) main wheels on the deck, friction 0.95 at the mains, the airplane inclined 5 degrees either way, nose gear unloaded, thrust and pitch inertia neglected. The 5 kn speed only sets the sign of the friction; the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered. Bumper drag is 0.4 for a skid or pad (`--bumper-skid`), none for a wheel. 3.14.5.1 (landing) uses the 3.11 vertical load with 0.2 side, 3.14.5.2 over-rotation needs pitch dynamics: neither computed.".into());
+        assumptions.push("3.14.5.3: quasi-static equilibrium with the bumper and the (braked) main wheels on the deck, friction 0.95 at the mains, the airplane inclined 5 degrees either way, nose gear unloaded, thrust and pitch inertia neglected. The 5 kn speed only sets the sign of the friction; the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered. Bumper drag is 0.4 for a skid or pad (`--bumper-skid`), none for a wheel. 3.14.5.1 (landing) is `alder mil-supplement`, 3.14.5.2 over-rotation is `alder mil-bumper`.".into());
     }
     if inp.bumper_pos_m.is_none() {
         assumptions.push("3.14.5.3 tail bumper tipback needs --bumper-x-m and --bumper-z-m (contact point); not computed.".into());
@@ -452,7 +453,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
                 .into(),
         );
     }
-    assumptions.push("Not computed: 3.8, 3.11.3.2, 3.11.3.3 (free-flight engagement), 3.11.3.6 deck reactions, 3.11.3.10 barricade, 3.14.1.2 to 3.14.2, 3.14.4 ski load distribution, 3.14.5.1 and 3.14.5.2, 3.14.6 (field roughness is `alder mil-field`).".into());
+    assumptions.push("Not in this command: 3.8, 3.11.3.3, 3.14.5.1, 3.14.6 (mil-supplement), 3.11.3.2 (mil-drop), deck reactions (mil-deck), 3.11.3.10 (mil-barricade), 3.14.1.2 and 3.14.1.3 (mil-retract), 3.14.2 hook (mil-hook), 3.14.4 (mil-ski), 3.14.5.2 (mil-bumper), field roughness (mil-field). Hook impact and bounce cannot be computed.".into());
     Ok(MilGear {
         cases,
         handling,

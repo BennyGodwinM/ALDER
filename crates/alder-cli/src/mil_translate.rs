@@ -39,7 +39,7 @@ pub fn run(args: &[String]) -> i32 {
     let Some(path) = path else {
         usage_error("mil-translate needs a contract file")
     };
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("mil-translate needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };
     let contract = match load_contract(path) {
@@ -52,12 +52,7 @@ pub fn run(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let basic = MIL_BASIC_KG.get().copied().unwrap_or(f64::MAX);
-    let lim = move |mass: f64| {
-        let l = alder_core::milspec::limits_at_mass(class, basic, mass);
-        (l.n_pos, l.n_neg)
-    };
-    let r = match m::compute(&contract, &ctl, &lim) {
+    let r = match m::compute_mil(&contract, &ctl, class, MIL_BASIC_KG.get()) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -65,6 +60,29 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     print_issues(&r.issues);
+    if crate::collect::active() {
+        let mut a = alder_report::analyses::mil_translate(&r);
+        a.inputs
+            .push(("--mil-class".into(), format!("{class:?}").to_uppercase()));
+        if let Some(b) = MIL_BASIC_KG.get() {
+            a.inputs.push(("--mil-basic-kg".into(), format!("{b} kg")));
+        }
+        for (name, v, unit) in [
+            ("--dlc-dcl", ctl.dlc_dcl_up, ""),
+            ("--dlc-dcl-down", ctl.dlc_dcl_down, ""),
+            ("--dlc-x-m", ctl.dlc_x_m, " m"),
+            ("--tvc-n", ctl.tvc_up_n, " N"),
+            ("--tvc-down-n", ctl.tvc_down_n, " N"),
+            ("--tvc-x-m", ctl.tvc_x_m, " m"),
+            ("--ramp-s", Some(ctl.ramp_s), " s"),
+        ] {
+            if let Some(v) = v {
+                a.inputs.push((name.into(), format!("{v}{unit}")));
+            }
+        }
+        crate::collect::push(a);
+        return 0;
+    }
     println!("MIL-A-8861B(AS) 3.2.2.2 vertical translation manoeuvre (ESTIMATE: heave only, pitch held by the tail, ramp control)");
     println!("\n  condition                    speed  V m/s  control       DLC N      TVC N    tail N  moment Nm  dn instant  dn ramp  n peak  n design  note");
     for k in &r.cases {

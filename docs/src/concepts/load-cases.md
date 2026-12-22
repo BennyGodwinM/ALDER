@@ -26,7 +26,7 @@ Amdt 23-48 (the 1 January 2017 edition), not against extracted text.
 
 ### Conditions
 
-ALDER builds loading conditions from `[[mass.items]]`: the full load, then every combination of
+Declared loadings and weight and CG envelope limit cases ([Weight and balance](../weight-balance.md)) are load cases too. ALDER builds loading conditions from `[[mass.items]]`: the full load, then every combination of
 the variable groups (fuel, payload, ...) removed. The envelope is computed for each, because the
 gust load factor rises as weight falls and the stall boundary moves with weight
 (23.321(b)(2)-(3), 23.343(a)).
@@ -273,7 +273,7 @@ fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 374
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The
   envelope is the same shape, but ALDER warns when the contract names a later amendment: confirm
   your accepted means of compliance.
-- CS-23 and CS-25 bases are refused with a message; flaps (23.345) are not included.
+- CS-23 and CS-25 bases are computed; see [EASA CS-23 and CS-25](easa.md) for what differs.
 - CN max is taken equal to CL max; the gust slope `a` is the whole-aircraft lift-curve slope.
 
 ## Wing root shear, bending and torque
@@ -330,11 +330,46 @@ and carry a warning; they are not a 25.341 result.
 | Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d) |
 | Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
 | Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude | 23.443(a), (c) |
+| Commuter: the same formula at VB (66 ft/s) and VF (25 ft/s), at the critical altitude (VB reduced to 38 ft/s at 50,000 ft) | 23.443(b) |
+| Yawing manoeuvres with `[rudder]` (see below) | 23.441 |
+| Outboard fins above and below the horizontal surface: the largest fin loading per unit area, 100 % on one side and 80 % on the other | 23.445(b) |
 
 Tail lift-curve slopes (Helmbold), the wing downwash factor and the pitch and yaw inertias (from the
-mass items, point masses unless an item gives its own inertia) are estimates and are flagged. The rudder and yaw
-manoeuvres (23.441) and fins (23.445) are reported as not modelled. A case whose data is missing is reported
-as not computed.
+mass items, point masses unless an item gives its own inertia) are estimates and are flagged. A case whose data is
+missing is reported as not computed. Not modelled: 23.445(a), (c), (d), the induced loads and end-plate effects of
+outboard fins.
+
+## Yawing manoeuvres: 23.441
+
+The side force is `q S (a_d d - a b)` for rudder deflection `d` and sideslip `b`, with the fin lift slope `a`
+(`rudder.cl_alpha_per_rad` or Helmbold), no yawing velocity, both directions.
+
+| Case | Sideslip `b` | Speeds | Clause |
+| --- | --- | --- | --- |
+| Sudden rudder | 0 | VA | 23.441(a)(1) |
+| Overswing, rudder held | your `k d (1 + exp(-pi z / sqrt(1 - z^2)))` when `yaw_damping_ratio` is given, else 1.5 x 15 deg = 22.5 deg | VA | 23.441(a)(2) |
+| Rudder neutral | 15 deg, or your `max_attainable_yaw_deg` | VA | 23.441(a)(3), (c) |
+| Commuter: steady sideslip with full rudder | `k d` | VA, VC, VD | 23.441(b)(1) |
+| Commuter: rudder suddenly to neutral | `k d`, `d = 0` | VA, VC, VD | 23.441(b)(2) |
+
+`d` is the stop or your limit-force value: `deflection_va_deg` (200 lb at VA) and `deflection_vc_deg` (133 lb at VC and
+VD). The printed (a)(2) refers its "1.5 times" to the static sideslip angle of (a)(3), so without a damping ratio the
+overswing angle is 22.5 deg. Sources: printed Part 23 pp. 227-229.
+
+## Rudder control reversal: 25.353
+
+    alder yaw aircraft.toml [--json out.json]
+
+For `far25` with `rudder.powered = true`, and for `cs25` with any rudder (CS 25.353 has no powered-surface limit). **The loads are ultimate**: they are listed apart from the limit cases of
+`alder tail`, and are not to be multiplied by 1.5. 25.353 (Amdt 25-147, 2022) is later than the 2017 printed edition
+ALDER otherwise checks against; its text was read from the eCFR XML only.
+
+A 200 lb pilot force gives the rudder deflection (`deflection_200lb_va_deg` at VMC and VA, `deflection_vc_deg` at VC,
+otherwise the stop). Conditions: (a) sudden full rudder; (b), (c), (d) a full reversal at each successive overswing
+sideslip; (e) return to neutral at the last overswing. The overswing sideslips come from a second-order response with
+`yaw_damping_ratio`, each swing starting at the previous peak; without the ratio the case is not computed. Speeds:
+VMC (`speeds.vmc_eas_ms`, if given), VA, VC. Not modelled: flaps and slats en route; the inertia reaction of the
+airplane to the fin load.
 
 ## Pitch manoeuvres: 23.423(a) and 25.331(c)
 
@@ -654,8 +689,8 @@ inertia. Spanwise `spanwise` items are shared equally by both wings.
 unsymmetrical loading (100 % of the half-tail load on one side, 80 % on the other, for the largest up and down load of each
 condition) and a vertical-tail lateral gust. The lateral gust is a preliminary rigid quasi-static estimate: the Part 23
 formula of 23.443(c) with Ude = Uref (VC) and Uref/2 (VD) from 25.341(a)(5). It is not the dynamic analysis of 25.341 (see `alder gust --lateral`
-for that). The yaw manoeuvre of 25.351 needs `[rudder]`, described below. With `[pitch_control]` the 25.331(c) pitch
-manoeuvres above are included.
+for that). The yaw manoeuvre of 25.351 needs `[rudder]`, described below. The rudder reversal of 25.353 is in `alder yaw`. With `[pitch_control]`
+the 25.331(c) pitch manoeuvres above are included.
 
 ## Part 25 ground loads
 
@@ -816,8 +851,8 @@ full-load mass; the landing design gross weight is `--landing-kg`, else `aircraf
 - **3.13.2 and 3.13.3.1** jacking at the landing gear (1.35 F vertical, 0.4 F longitudinal and lateral) and normal hoisting (2.0 W).
 
 Where the clause gives no vertical factor (3.12.1.3, 3.12.1.4, 3.12.3) ALDER uses 1.0 at the maximum design gross weight. Not
-computed: 3.12.5 frozen ski, 3.12.6 steering (needs the maximum steering torque), 3.13.3.2 emergency hoisting, jacking at other
-points, and 3.9 to 3.11 and 3.14 (3.11.3.1 sinking speed is `alder mil-landing`).
+in this command: 3.12.5 frozen ski and 3.12.6 steering (`alder mil-gear`) and 3.9 to 3.11 and 3.14 (the other `alder mil-*`
+commands). Not computed: 3.13.3.2 emergency hoisting, jacking at other points and 3.13.4 securing.
 
 ### MIL-A-8863C(AS) drift, arrested, catapult and flat-tire cases
 
@@ -837,7 +872,7 @@ ALDER takes and returns newtons). Further cases, each needing data the specifica
 - **3.14.5.3 tail bumper tipback** (`--bumper-x-m`, `--bumper-z-m`, `--bumper-skid`): rolling backwards, braked, friction 0.95 at the mains, the airplane inclined 5 degrees either way, bumper and mains on the deck, quasi-static (the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered). Bumper drag 0.4 for a skid or pad, plus the 3.14.5 side load of 0.2 times the vertical.
 - **3.12.5 frozen ski** (`--thrust-cold-n`, thrust per engine at -60 F): each leg alternately fixed in the three-point attitude, thrust of the engines on the opposite side taken as the fixed ski's drag (the other skis are assumed to give none), with the yaw moment and the side couple needed to react it. The ski torque and the distribution of the side reaction are not computed.
 
-Not computed here: servicing variations (3.8), drop-test geometry, free-flight engagement (3.11.3.3), deck-reaction figures, the barricade, hook dynamics, ski load distribution (3.14.4, Figures 11 and 12 give shapes but the text that pairs them with loads is not legible enough to use), tail bumper landing and over-rotation (3.14.5.1/.2) and the occupant load factor. Field roughness is `alder mil-field`.
+Not in this command: 3.8, 3.11.3.3, 3.14.5.1 and 3.14.6 (`alder mil-supplement`), field roughness (`alder mil-field`), and the drop-test, deck-reaction, barricade, retraction, hook, ski and over-rotation commands [below](#mil-a-8863cas-deck-reactions-ski-barricade-drop-test-retraction-hook-and-tail-bumper).
 
 ### MIL-A-8863C(AS) field roughness and obstructions
 
@@ -868,9 +903,93 @@ Small clauses that need only numbers from your program: **3.8** the eight combin
 **3.11.3.3** free-flight engagement for type (a) carrier landings: the mean sinking speed, V_TD = 1.05 V_PA, V_E = V_TD - 20 kn,
 lift 1.0 W and 1.3 W (no obstruction run-over at 1.3 W) and the Table I note (c) pitching velocity
 `g/(1.69 V_TD) (L/W - 1)` (V_TD in knots, read from the page image); **3.11.3.10** barricade, the yaw moment of your drag
-component at 0, 5 and 10 ft off-centre (the straps, gear position and Figures 8/9 are not modelled); **3.14.5.1** tail bumper
+component at 0, 5 and 10 ft off-centre (gear position and strap slipping are not modelled; the Figure 9 strap loads are
+`alder mil-barricade`); **3.14.5.1** tail bumper
 landing load (your 3.11 vertical load, drag 0.4 for a skid, side 0.2); and **3.14.6** a check of your seat load factor
 against 20. Values you supply are labelled user-supplied in the output.
+
+### MIL-A-8863C(AS) deck reactions, ski, barricade, drop test, retraction, hook and tail bumper
+
+Navy version, clauses, formulas and figures read from the page images. All inputs are SI; values the specification leaves
+to your program are flags, and a missing one is named in the error or warning.
+
+#### Allowable deck reactions: `alder mil-deck`
+
+    alder mil-deck --area carrier --rated-load-n 94747 --tire-pa 2757903 --rated-tire-pa 2482113 [--dual-spacing-m 0.3556] [--load-n main=800000]...
+
+`catapult` uses Figures 2 and 3 (3.10.1.1, CB), `carrier` Figures 5 and 3 and `amphibious` (LPH-2 and LPD-1 classes)
+Figures 6 and 7 (3.11.3.6). The figures give `C = K P/p` with `K = sqrt(0.7 p/r + 0.3)` (`P` rated tire load in lb, `p`
+operating and `r` rated pressure in psi); a dual-wheel unit's allowable is the single-wheel value divided by `Ke` for the
+wheel spacing. Each `--load-n` (the largest vertical load of one gear unit from your catapult or landing analysis; ALDER
+does not compute it) is checked, with exit code 1 if one exceeds the allowable.
+
+The values are **digitised**: Figures 2, 5 and 6 are nomograms without a printed equation, so ALDER holds the pixel rows of
+their tick marks, interpolates `C` logarithmically and `F` linearly between ticks, and refuses values outside the drawn
+scales. Against the printed worked examples (`C = 55`): 176.8 kips for 176.5, 176.9 for 177, 52.5 for 52.5; `Ke` at 14 in
+0.930 for 0.925 and at 16 in (Figure 7) 0.647 for 0.65. Reading precision is about 0.3 kips and 0.005 in `Ke`.
+
+#### Ski load distribution (3.14.4): `alder mil-ski`
+
+    alder mil-ski --length-m 3 --width-m 0.5 --vertical-n 40000 [--drag-n 10000] [--side-n 8000] [--pivot-m 1.4] [--treadwise-ratio 2]
+
+For each of the seven lengthwise shapes A to G of Figure 11 (triangles, uniform, half-length triangles, double and single
+triangle): the line load at the quarter points, peak pressure, resultant position and moment about the pivot (default
+mid-length). `x` is from the left end of the figure, which does not say which end is forward; the mirrored shapes cover
+both. **Discrepancy:** Figure 12 draws the treadwise distribution as `2P` to `P`, while 3.14.4(b) says that for rolled
+landings it shall be 3 to 1 (and refers the other treadwise distributions to Figure 11, which is lengthwise). ALDER uses 3
+to 1, the more severe, unless you pass `--treadwise-ratio 2`.
+
+#### Barricade strap loads (3.11.3.10, Figure 9): `alder mil-barricade`
+
+    alder mil-barricade --drag-n 1e6 --sweep-deg 35 --span-m 13 --inboard-m 1.2 [--straps-per-side 4]
+
+Straps every 4 ft along the leading edge, each loaded `Ps` normal to it, so that the aft components sum to your ultimate
+drag force: `Ps = D / (2 N cos(sweep))`. **ALDER assumptions:** equal sharing, all the drag on the wing straps, straps in
+the wing plane, first strap at `--inboard-m`, centred engagement. Slipping, bunching and cut straps depend on the wing
+design: `--straps-per-side` changes the number that carry. The off-centre yaw moment is in `alder mil-supplement`.
+
+#### Drop test conditions (3.11.3.2): `alder mil-drop`
+
+    alder mil-drop aircraft.toml --type cb-a --vpa-kn 130 --cl-max-pa 1.8 --cl-alpha-pa 5 --alpha0-pa-deg -4
+
+The matrix of three-point and tail-down attitudes, roll 0 and 2 degrees and the minimum, mean and maximum Table I touchdown
+speeds, at lift = weight and the maximum (design) sinking speed, with the energy each leg absorbs. The three-point pitch
+comes from the `[gear]` contact points (taken as struts extended and tires undeflected, or `--three-point-deg`); the
+tail-down pitch is the angle of attack at 0.9 CL max from your trimmed power-approach lift curve (`--alpha-tail-down-deg`,
+or the linear curve flags). Energy is `0.5 m Vv^2`, shared statically (three-point) or by the mains (tail-down); pitch
+coupling and roll asymmetry are not computed. `--reduced-sigma` applies Table I note (b) to flared landings.
+
+#### Retraction and braking in air (3.14.1.2, 3.14.1.3): `alder mil-retract`
+
+    alder mil-retract --cda-m2 0.5 --limit-speed-ms 100 --gear-mass-kg 200 --n-max 2 --n-min 0 --accel-rad-s2 3 --cg-radius-m 0.8 --rate-rad-s 0.4 --vs-ms 55 --rolling-radius-m 0.4 --wheel-inertia-kgm2 3 --wheels 2 --brake-torque-nm 20000 [--mode-hz 15]
+
+Per leg: aerodynamic drag at the limit speed (`q CdA`), inertia at the two limit load factors, the actuation inertia force
+and torque, the wheel gyroscopic moment at a peripheral speed of 1.3 Vs, and for braking in air the torque reaction,
+stopping time and energy. Cases with missing inputs are listed by flag. The loads act in all gear positions; their
+directions through the retraction geometry are yours. The brake torque is applied **instantaneously**, so the static
+reaction is not the peak: an undamped structure can reach twice it. `--mode-hz` gives a one-mode estimate; a dynamic
+analysis is needed for more.
+
+#### Arresting hook (3.14.2): `alder mil-hook`
+
+    alder mil-hook --inertia-kgm2 40 --mass-kg 60 --cg-radius-m 1.2 --up-deg -5 --down-deg 45 --drive-torque-nm 500 --stop-travel-deg 4 --stop-efficiency 0.6 [--stop-arm-m 0.25]
+
+The stop torque and force of the sudden extension over the deck edge by an energy balance (estimate: rigid hook, 1 g, no
+aerodynamics or airplane motion). **Not computable:** hook impact and bounce and the shock-absorber axial force. They need
+the damper characteristics of MIL-A-18717 (referenced by 3.14.2.3, not held by ALDER), a model of the hook point against
+the deck and its obstructions, and the arresting forces.
+
+#### Tail bumper over-rotation (3.14.5.2): `alder mil-bumper`
+
+    alder mil-bumper aircraft.toml --cl0 0.5 --takeoff-speed-ms 75 --bumper-x-m 15 --bumper-z-m -1.6 [--bumper-skid] [--stroke-m 0.2 --efficiency 0.5] [--cl-max 2.0] [--cm0 0] [--thrust-n T --thrust-arm-m d]
+
+**Estimate.** Needs `[pitch_control]`, a tricycle `[gear]` and take-off lift data. One rigid-body pitch equation about the
+main wheel contact, full aft stick applied instantaneously, integrated from rest at every speed step up to take-off for
+every loading condition of the contract (add `[[mass.conditions]]` down to the minimum flying weight), until bumper contact
+or the 0.9 CL max attitude. The bumper load comes from the rotational energy and the remaining moment over your stroke and
+efficiency, with 0.2 side and, for a skid, 0.4 drag. Assumptions: constant ground speed, zero wind, sea level, linear
+aerodynamics without ground effect, rigid gear, no friction. Without a tail bumper, the rows show whether the point you give
+would touch (3.14.5); landing is not covered by this command.
 
 ### MIL-A-8863C(AS) landing sinking speed
 
@@ -881,8 +1000,8 @@ image) for the landing types `cb-a`, `cb-bc`, `cb-d`, `flared`, `lbt` and `stol`
 and `P0`, and `mean + K sigma`. For skewness zero `K` is the normal deviate (3.090 for P0 = 1e-3). The flared field
 landing uses a Pearson Type III with skewness 0.5, which ALDER approximates by Wilson-Hilferty: an estimate. `P0` is
 read as a one-sided exceedance probability, which is an interpretation. Not done: the joint envelope of eight variables
-at constant joint probability PT, the drop-test geometry, and the carrier arresting cases. Use the speed in your own
-drop-test value for `alder ground --n-inertia`.
+at constant joint probability PT and the carrier arresting cases (drop-test conditions are `alder mil-drop`). Use the speed
+in your own drop-test value for `alder ground --n-inertia`.
 
 ### JSSG-2006 and how its blanks map to ALDER inputs
 

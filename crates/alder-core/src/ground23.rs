@@ -692,9 +692,10 @@ pub(crate) fn multiple_wheels(
     out
 }
 
-/// One 23.415(c) tie-down hinge moment at 65 knots.
+/// One 23.415(c) tie-down hinge moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TieDownLoad {
+    pub clause: String,
     pub surface: String,
     pub position: String,
     /// Hinge moment factor of the 23.415(b) table.
@@ -706,13 +707,20 @@ pub struct TieDownLoad {
     pub pieces: u32,
 }
 
-/// 23.415(c): control surface, system and gust lock loads tied down in a 65 knot wind, from the
+/// 23.415(c): control surface, system and gust lock loads tied down in a 65 knot wind (CS: 120 km/h), from the
 /// 23.415 hinge moment `K c S q` at that speed. Tie-down point loads are not computed.
 pub(crate) fn tie_down(c: &Contract, issues: &mut Vec<Issue>) -> Vec<TieDownLoad> {
+    // CS 23.415(c) prints the wind as 120 km/h (65 knots); 14 CFR prints 65 knots.
+    let cs = c.aircraft.cert_basis == crate::contract::CertBasis::Cs23;
+    let (v, wind) = if cs {
+        (120.0 / 3.6, "120 km/h")
+    } else {
+        (65.0 * MS_PER_KT, "65 knots")
+    };
     issues.push(issue(
         "gear",
         "23.415(c): loads at the tie-down points and their structure are not computed (they need the wind force coefficients of the airplane and the tie-down geometry)",
-        "Compute them from wind tunnel or handbook coefficients at 65 knots.",
+        format!("Compute them from wind tunnel or handbook coefficients at {wind}."),
     ));
     let rows = if c.control_surfaces.is_empty() {
         Vec::new()
@@ -735,12 +743,12 @@ pub(crate) fn tie_down(c: &Contract, issues: &mut Vec<Issue>) -> Vec<TieDownLoad
             "Add [[control_surfaces]] with area and mean chord aft of the hinge line.",
         ));
     }
-    let v = 65.0 * MS_PER_KT;
     let q = 0.5 * crate::atmosphere::RHO0 * v * v;
     rows.into_iter()
         .map(|r| {
             let h = r.hinge_moment_nm * q / r.q_pa;
             TieDownLoad {
+                clause: "23.415(c)".to_string(),
                 surface: r.surface,
                 position: r.position,
                 k: r.k,
