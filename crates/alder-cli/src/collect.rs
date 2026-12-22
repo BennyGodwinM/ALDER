@@ -3,6 +3,7 @@
 
 use alder_core::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
 use alder_core::manifest::{sha256_hex, ExtraInput};
+use alder_core::massprops;
 use alder_report::{analyses, Analysis, AnalysisGroup, Coverage};
 use std::cell::RefCell;
 use std::path::Path;
@@ -166,6 +167,38 @@ fn commands() -> Vec<Command> {
             Load,
             "Rolling and unsymmetrical loads",
             "14 CFR 23.349 or 25.349",
+        ),
+        c(
+            "highlift",
+            crate::highlift_cmd,
+            C,
+            Load,
+            "High-lift and speed-control devices",
+            "14 CFR 23.345 and 23.373 or 25.335, 25.345, 25.373 and 25.457",
+        ),
+        c(
+            "fuel",
+            crate::fuel_cmd,
+            C,
+            Load,
+            "Zero fuel in the wing (structural reserve fuel)",
+            "14 CFR 23.343(c) or 25.343(b)(1)",
+        ),
+        c(
+            "appendix-a",
+            crate::appendix_a_cmd,
+            C,
+            Load,
+            "Simplified design load criteria (Appendix A)",
+            "14 CFR Part 23, Appendix A",
+        ),
+        c(
+            "special",
+            crate::special_cmd,
+            C,
+            Load,
+            "Special configurations (canard, tandem wing, flick manoeuvre)",
+            "14 CFR 23.302, 23.341(b), 23.347(b) and 23.423",
         ),
         c(
             "gust",
@@ -424,6 +457,9 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
         .iter()
         .any(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Vtail));
     let directional = c.directional.is_some();
+    // highlift, fuel, appendix-a and special are written for the 14 CFR bases only.
+    let far23 = c.aircraft.cert_basis == CertBasis::Far23;
+    let far = far23 || c.aircraft.cert_basis == CertBasis::Far25;
     let flexible = !c.flexible.is_empty();
     vec![
         (
@@ -506,6 +542,43 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             need(
                 part && c.aileron.is_some(),
                 "needs [aileron] and cert_basis far23, far25, cs23 or cs25",
+            ),
+        ),
+        (
+            "highlift",
+            vec![],
+            need(
+                far && c.high_lift.is_some(),
+                "needs [high_lift] and cert_basis far23 or far25",
+            ),
+        ),
+        (
+            "fuel",
+            vec![],
+            need(
+                far && c.structural_reserve_fuel.is_some(),
+                "needs [structural_reserve_fuel] and cert_basis far23 (commuter) or far25",
+            ),
+        ),
+        (
+            "appendix-a",
+            vec![],
+            need(far23, "Appendix A belongs to cert_basis far23"),
+        ),
+        (
+            "special",
+            vec![],
+            need(
+                far23 && (c.forward_surface.is_some() || !c.flick_manoeuvres.is_empty()),
+                "needs [forward_surface] or [[flick_manoeuvres]] and cert_basis far23",
+            ),
+        ),
+        (
+            "yaw",
+            vec![],
+            need(
+                far25 && c.rudder.is_some(),
+                "25.353 needs [rudder] and cert_basis far25 or cs25 (list yaw --mil-class in an analyses file for the MIL cases)",
             ),
         ),
         (
@@ -610,10 +683,10 @@ fn resolve_files(
     (out, files)
 }
 
-/// Run the automatic commands and the requested ones.
 /// Commands that are not load analyses, or whose results have their own report section.
 const NOT_LOAD_ANALYSES: &[&str] = &[
     "box", "fea", "import", "loads", "new", "plugin", "report", "schema", "ui", "validate", "vn",
+    "wb",
 ];
 
 /// The command names of the usage text, in order, without repeats.
@@ -630,6 +703,7 @@ fn usage_commands(usage: &str) -> Vec<&str> {
     names
 }
 
+/// Run the automatic commands and the requested ones.
 pub fn collect(
     contract: &Contract,
     contract_path: &str,
@@ -643,6 +717,20 @@ pub fn collect(
         out.coverage.push(Coverage { command, status });
     };
     let mut found: Vec<Analysis> = Vec::new();
+    // weight and balance is built from the contract in section 4, not by running `alder wb`
+    cover(
+        "wb".into(),
+        match massprops::compute(contract) {
+            Ok(_) => "included (Section 4)".into(),
+            Err(e) => format!(
+                "not run: {}",
+                e.iter()
+                    .map(|i| format!("{}: {}", i.path, i.message))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+        },
+    );
     for (name, flags, applies) in automatic(contract) {
         let cmd = find(name);
         let shown = std::iter::once(name)
@@ -683,15 +771,20 @@ pub fn collect(
         eprintln!("Running requested analysis: alder {shown}");
         let list = run(cmd, &args).unwrap_or_else(|why| {
             eprintln!("Note: alder {shown} has no result: {why}");
-            let civil_pitch = cmd.name == "pitch" && !args.iter().any(|a| a == "--mil-class");
-            let (group, title, basis) = if civil_pitch {
-                (
+            // `pitch` and `yaw` are civil load analyses without --mil-class.
+            let civil = !args.iter().any(|a| a == "--mil-class");
+            let (group, title, basis) = match cmd.name {
+                "pitch" if civil => (
                     AnalysisGroup::Load,
                     "Pitch manoeuvres, horizontal tail loads",
                     "14 CFR 23.423(a) or 25.331(c)",
-                )
-            } else {
-                (cmd.group, cmd.title, cmd.basis)
+                ),
+                "yaw" if civil => (
+                    AnalysisGroup::Load,
+                    "Rudder control reversal (ULTIMATE loads)",
+                    "14 CFR 25.353",
+                ),
+                _ => (cmd.group, cmd.title, cmd.basis),
             };
             vec![analyses::not_computed(group, title, basis, &why)]
         });
