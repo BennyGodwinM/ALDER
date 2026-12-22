@@ -1,6 +1,8 @@
 //! 23.423(a) and 25.331(c) pitch manoeuvre time histories.
 
-use alder_core::contract::{validate, Contract, Longitudinal, PitchControl, Severity};
+use alder_core::contract::{
+    validate, Contract, Longitudinal, Mistrim, PitchControl, PitchSystemInput, Severity,
+};
 use alder_core::{pitch, tail, vn, wing};
 
 const RHO: f64 = 1.225;
@@ -19,6 +21,8 @@ fn control() -> PitchControl {
         cm_q_per_rad: -20.0,
         cl_alpha_per_rad: Some(5.5),
         cl_delta_per_rad: Some(-0.3),
+        mistrim: None,
+        system_input: None,
     }
 }
 
@@ -293,4 +297,151 @@ fn flaps_without_the_moment_coefficient_are_reported() {
     let w = wing::compute(&c, &v).unwrap();
     let t = tail::compute(&c, &v, &w).unwrap();
     assert!(t.issues.iter().any(|i| i.path == "aero.cm_ac_flaps"));
+}
+
+#[test]
+fn out_of_trim_of_25_255_moves_the_travel_left_to_the_stops() {
+    let m = Mistrim {
+        trim_rate_deg_s: Some(0.3),
+        equivalent_trim_deg: None,
+        autopilot_mistrim_deg: Some(0.5),
+        travel_nose_up_deg: Some(0.6),
+        travel_nose_down_deg: None,
+        control_per_trim_deg: 2.5,
+    };
+    // Nose-up: 3 s x 0.3 = 0.9, stopped at 0.6, above the autopilot's 0.5; nose-down: 0.9.
+    let (up, dn) = pitch::mistrim_control_deg(&m);
+    assert!(
+        (up - 1.5).abs() < 1e-12 && (dn - 2.25).abs() < 1e-12,
+        "{up} {dn}"
+    );
+
+    let base = transport();
+    let mut c = base.clone();
+    c.pitch_control.as_mut().unwrap().mistrim = Some(m);
+    assert!(validate(&c).iter().all(|i| i.severity != Severity::Error));
+    let (v, w, p) = run(&c);
+    let (_, _, p0) = run(&base);
+    // The in-trim manoeuvres are unchanged.
+    let in_trim: Vec<_> = p
+        .manoeuvres
+        .iter()
+        .filter(|x| x.trim_offset_deg == 0.0)
+        .cloned()
+        .collect();
+    assert_eq!(in_trim, p0.manoeuvres);
+    // (c)(1): the control goes from the position holding the mistrim to the stop.
+    let c1 = |off: f64| {
+        p.manoeuvres
+            .iter()
+            .find(|x| x.clause == "25.331(c)(1)" && (x.trim_offset_deg - off).abs() < 1e-9)
+            .unwrap()
+            .control_deg
+    };
+    assert!((c1(0.0) - 25.0).abs() < 1e-9);
+    assert!((c1(1.5) - 26.5).abs() < 1e-9, "{}", c1(1.5));
+    assert!((c1(-2.25) - 22.75).abs() < 1e-9);
+    // 25.331(a)(2): the elevator angles of the balanced manoeuvres shift by the same amounts.
+    let rate = pitch::rates(&c, &v)
+        .into_iter()
+        .find(|k| k.n > 1.0)
+        .unwrap();
+    let (e, (u, d)) = (
+        rate.elevator_deg.unwrap(),
+        rate.elevator_mistrim_deg.unwrap(),
+    );
+    assert!((u - (e - 1.5)).abs() < 1e-9 && (d - (e + 2.25)).abs() < 1e-9);
+    assert!(tail::compute(&c, &v, &w)
+        .unwrap()
+        .cases
+        .iter()
+        .any(|k| k.label.contains("mistrim")));
+}
+
+fn pusher(activation_n: f64) -> PitchSystemInput {
+    PitchSystemInput {
+        name: "stick pusher".into(),
+        activation_n: Some(activation_n),
+        activation_cl: None,
+        deflection_deg: 8.0,
+        rate_deg_s: None,
+        duration_s: None,
+    }
+}
+
+#[test]
+fn a_stick_pusher_enters_the_checked_manoeuvre_of_25_331_c2_iv() {
+    let base = transport();
+    let (_, _, p0) = run(&base);
+    let mut c = base.clone();
+    c.pitch_control.as_mut().unwrap().system_input = Some(pusher(1.8));
+    let (_, _, p) = run(&c);
+    let with: Vec<_> = p.manoeuvres.iter().filter(|m| m.system.is_some()).collect();
+    assert!(!with.is_empty() && with.iter().all(|m| m.clause == "25.331(c)(2)(iv)"));
+    // Above 1 g it cannot act in a nose-down manoeuvre.
+    assert!(with.iter().all(|m| m.nose_up));
+    assert_eq!(p.manoeuvres.len(), p0.manoeuvres.len() + with.len());
+    for m in &with {
+        let alone = p0
+            .manoeuvres
+            .iter()
+            .find(|k| {
+                k.clause == "25.331(c)(2)"
+                    && k.nose_up
+                    && k.condition == m.condition
+                    && k.speed == m.speed
+                    && k.altitude_m == m.altitude_m
+            })
+            .unwrap();
+        // The pilot needs at least as much input to reach n+ against the pusher.
+        assert!(m.scale >= alone.scale - 1e-9 || m.hold_s > alone.hold_s);
+        // Before it acts, the same history; a sine of amplitude d1 x scale.
+        let w = m.omega_rad_s.unwrap();
+        let acted = m
+            .history
+            .iter()
+            .position(|s| s.n >= 1.8)
+            .expect("activation");
+        let before = m.history[acted - 1];
+        let d1 = m.scale * 25.0;
+        assert!((before.control_deg - d1 * (w * before.t_s).sin().min(1.0)).abs() < 1e-6);
+        // Well after, the pilot's sine less 8 degrees.
+        let after = m.history[acted + 1];
+        assert!(
+            (after.control_deg - (d1 * (w * after.t_s).sin() - 8.0)).abs() < 1e-6,
+            "{} {}",
+            after.control_deg,
+            d1 * (w * after.t_s).sin()
+        );
+    }
+
+    // Acting at 1 g, it is in both directions from the first instant.
+    c.pitch_control.as_mut().unwrap().system_input = Some(pusher(1.0));
+    let (_, _, p1) = run(&c);
+    assert!(p1
+        .manoeuvres
+        .iter()
+        .filter(|m| m.system.is_some())
+        .all(|m| (m.history[0].control_deg + 8.0).abs() < 1e-9));
+    assert!(p1
+        .manoeuvres
+        .iter()
+        .any(|m| m.system.is_some() && !m.nose_up));
+
+    // Never reached: said, and nothing added.
+    c.pitch_control.as_mut().unwrap().system_input = Some(pusher(50.0));
+    let (_, _, p2) = run(&c);
+    assert_eq!(p2.manoeuvres, p0.manoeuvres);
+    assert!(p2
+        .issues
+        .iter()
+        .any(|i| i.message.contains("never reaches")));
+
+    // Both activation forms at once is an error.
+    let mut both = pusher(1.8);
+    both.activation_cl = Some(1.4);
+    c.pitch_control.as_mut().unwrap().system_input = Some(both);
+    assert!(validate(&c)
+        .iter()
+        .any(|i| i.severity == Severity::Error && i.path == "pitch_control.system_input"));
 }

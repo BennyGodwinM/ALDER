@@ -81,6 +81,21 @@ pub fn helmbold_slope(ar: f64) -> f64 {
     2.0 * PI * ar / (2.0 + (4.0 + ar * ar).sqrt())
 }
 
+/// 23.331(c): the sidewash factor on the sideslip angle at the fin (`directional.fin_sidewash_factor`, the
+/// same as the lateral gust of 25.341 uses); 1 when not given.
+pub(crate) fn sidewash(c: &Contract) -> f64 {
+    c.directional
+        .as_ref()
+        .and_then(|d| d.fin_sidewash_factor)
+        .unwrap_or(1.0)
+}
+
+/// The assumption line for [`sidewash`], when a factor other than 1 applies.
+pub(crate) fn sidewash_note(c: &Contract) -> Option<String> {
+    let s = sidewash(c);
+    (s != 1.0).then(|| format!("23.331(c): sidewash factor {s} on the fin's sideslip angle (directional.fin_sidewash_factor)."))
+}
+
 /// Pitch (Iyy) and yaw (Izz) inertia about the CG of a condition, kg m2, from the mass items
 /// (own inertia where given, otherwise point masses, which under-estimates).
 pub fn inertias(c: &Contract, cond: &Condition) -> (f64, f64) {
@@ -213,13 +228,29 @@ pub(crate) fn vertical_gust_cases(
 }
 
 pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
-    crate::basis::finish(c, compute_rules(c, vn, wing))
+    crate::basis::finish(c, compute_rules(c, vn, wing, 1.0))
 }
 
-fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
+/// [`compute`] with every gust velocity multiplied by `gust` (the zero-wing-fuel cases of 23.343(c)(1) and
+/// 25.343(b)(1)); the load factors are those of `vn`.
+pub(crate) fn compute_reduced(
+    c: &Contract,
+    vn: &VnResult,
+    wing: &WingLoads,
+    gust: f64,
+) -> Result<TailLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, vn, wing, gust))
+}
+
+fn compute_rules(
+    c: &Contract,
+    vn: &VnResult,
+    wing: &WingLoads,
+    gust: f64,
+) -> Result<TailLoads, Vec<Issue>> {
     if c.aircraft.cert_basis.is_part25() {
-        let mut t = crate::tail25::compute(c, vn, wing)?;
-        crate::empennage::add(c, wing, &mut t);
+        let mut t = crate::tail25::compute_reduced(c, vn, wing, gust)?;
+        crate::empennage::add(c, wing, &mut t, gust);
         t.pitch_rates = crate::pitch::rates(c, vn);
         return Ok(t);
     }
@@ -365,7 +396,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
                     |rho| {
                         gust_load_factor_us(w_psf, rho, m_to_ft(cbar_w), a_w, ms_to_kt(vf), 1.0).1
                     },
-                    |_| 25.0,
+                    |_| 25.0 * gust,
                 );
                 let dl = kg
                     * ude
@@ -431,7 +462,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
                 let (h, kg, ude) = critical_gust(
                     &alts,
                     |rho| gust_load_factor_us(w_psf, rho, m_to_ft(cbar_w), a_w, ms_to_kt(v), 1.0).1,
-                    |ft| gust_velocity_fps(base, at_50k, ft),
+                    |ft| gust * gust_velocity_fps(base, at_50k, ft),
                 );
                 let dl_lb = kg
                     * ude
@@ -480,15 +511,15 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
             sp.vd_eas_ms,
             &|ft| {
                 (
-                    gust_velocity_fps(50.0, 25.0, ft),
-                    gust_velocity_fps(25.0, 12.5, ft),
+                    gust * gust_velocity_fps(50.0, 25.0, ft),
+                    gust * gust_velocity_fps(25.0, 12.5, ft),
                 )
             },
             "23.443(a), (c)",
             &mut cases,
             &mut issues,
         );
-        crate::yaw::commuter_gusts(c, vt, vn, &conds, &mut cases, &mut issues);
+        crate::yaw::commuter_gusts(c, vt, vn, &conds, gust, &mut cases, &mut issues);
         crate::yaw::manoeuvres_23_441(c, vt, &mut cases, &mut issues, &mut assumptions);
         crate::yaw::outboard_fins(c, "23.445(b)", &mut cases, &mut issues, &mut assumptions);
         assumptions.push("Vertical gust: K is the yaw radius of gyration from the mass items, l_vt the CG to fin quarter-chord distance; fin slope uses AR = height^2/area (no fuselage end-plate effect).".to_string());
@@ -519,7 +550,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
         assumptions,
         issues,
     };
-    crate::empennage::add(c, wing, &mut t);
+    crate::empennage::add(c, wing, &mut t, gust);
     Ok(t)
 }
 
@@ -541,6 +572,7 @@ pub fn to_json(t: &TailLoads) -> String {
             "condition": k.condition, "point": k.point, "manoeuvre": k.manoeuvre, "v_eas_ms": k.v_eas_ms,
             "n": k.n, "pitch_rate_rad_s": k.pitch_rate_rad_s, "yaw_rate_rad_s": k.yaw_rate_rad_s,
             "tail_alpha_increment_deg": k.tail_alpha_deg, "elevator_increment_deg": k.elevator_deg,
+            "elevator_out_of_trim_deg": k.elevator_mistrim_deg.map(|(u, n)| [u, n]),
         })).collect::<Vec<_>>(),
     });
     serde_json::to_string_pretty(&v).expect("json")

@@ -287,7 +287,8 @@ fn compute_rules(c: &Contract) -> Result<FailureResult, Vec<Issue>> {
     }
     let a_fin = r
         .cl_alpha_per_rad
-        .unwrap_or_else(|| crate::tail::helmbold_slope(vt.span_m * vt.span_m / vt.area_m2));
+        .unwrap_or_else(|| crate::tail::helmbold_slope(vt.span_m * vt.span_m / vt.area_m2))
+        * crate::tail::sidewash(c);
     let ad = r.cl_delta_per_rad;
     let k = r.sideslip_per_deflection;
     let zeta = r.yaw_damping_ratio.unwrap_or(0.0);
@@ -425,12 +426,13 @@ fn compute_rules(c: &Contract) -> Result<FailureResult, Vec<Issue>> {
         });
         return Err(out);
     }
-    let assumptions = vec![format!(
+    let mut assumptions = vec![format!(
         "{sec} (ESTIMATE): one degree of freedom in yaw; lost thrust plus the drag you give, ramped over your decay time; yaw inertia {}; yaw damping ratio {zeta} ({}); fin slope {a_fin:.2} per rad; sideslip per rudder deflection {k} rad/rad; pilot rudder {:.1} degrees (deflection_va_deg, else the stop) held from the first maximum of the yawing velocity, not before {T_PILOT_MIN:.0} s, at every speed. A turbopropeller's drag must include a single malfunction of the drag limiting system. Disconnection loads are ultimate; the others are limit. Roll and the airplane's flight path are not modelled.",
         if c.directional.as_ref().and_then(|d| d.izz_kgm2).is_some() { "from [directional] izz_kgm2" } else { "summed from the mass items" },
         if r.yaw_damping_ratio.is_some() { "given" } else { "absent: undamped, conservative" },
         d_pilot.to_degrees()
     )];
+    assumptions.extend(crate::tail::sidewash_note(c));
     Ok(FailureResult {
         cases,
         assumptions,

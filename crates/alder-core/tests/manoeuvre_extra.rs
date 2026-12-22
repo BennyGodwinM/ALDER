@@ -277,6 +277,8 @@ fn pitch_manoeuvre_increments_close_in_the_fuselage() {
         cm_q_per_rad: -25.0,
         cl_alpha_per_rad: None,
         cl_delta_per_rad: None,
+        mistrim: None,
+        system_input: None,
     });
     for p in &mut c.propulsion {
         p.rotor_polar_inertia_kgm2 = Some(10.0);

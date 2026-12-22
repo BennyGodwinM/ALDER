@@ -509,6 +509,8 @@ fn contract_cases_report_total_tail_load() {
         cm_q_per_rad: -15.0,
         cl_alpha_per_rad: Some(5.2),
         cl_delta_per_rad: Some(-0.35),
+        mistrim: None,
+        system_input: None,
         max_deflection_nose_down_deg: None,
         deflection_va_deg: None,
         deflection_vc_deg: None,
