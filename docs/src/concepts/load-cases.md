@@ -107,9 +107,9 @@ airplane, both wings, because the strips carry the lift of both wings.
 The wing is cut into 40 strips. By default each strip has **unsteady lift** by indicial functions, which
 AC 25.341-1 (12/12/14) para 7.4.2 accepts for a two-dimensional analysis: the plunge velocity builds lift
 with the Wagner function, the gust with the Kuessner function (so the lift of a short gust builds up late,
-para 7.4.3), both as R. T. Jones' two-exponential approximations in semichords travelled (Wagner
+para 7.4.3; it starts when the leading edge meets the gust and covers its passage across the chord), both as R. T. Jones' two-exponential approximations in semichords travelled (Wagner
 `1 - 0.165 e^(-0.0455 s) - 0.335 e^(-0.3 s)`, Kuessner `1 - 0.5 e^(-0.13 s) - 0.5 e^(-s)`), plus the apparent
-mass `pi rho b^2` per unit span. The lag rates are taken at the semi mean aerodynamic chord for all strips,
+mass `pi rho b^2` per unit span. The lag rates are taken at the semi mean aerodynamic chord of the wing (of each spanwise group when the wing is split for gust penetration),
 and the functions are scaled to the whole-airplane lift-curve slope `a` spread in proportion to the chord, so
 the steady limit is the quasi-steady lift. `--quasi-steady` switches this off (then, with no elastic mode,
 the model is exactly the heave equation of the table above, a test checks this to 0.1 %). The
@@ -146,10 +146,11 @@ degrees of freedom the rule names (no moments, no engine rotational inertia, no 
 **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
 Mach number effect on the lag; AC 25.341-1 prefers a three-dimensional panel method), the model is
 wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no stability
-augmentation (25.341(a)(7)). The unsteady run does include the gust penetration delay along a swept wing: the
-strips are split into four spanwise groups, each meeting the gust after the most forward strip's quarter chord
-has met it (AC 25.341-1 para 7.4.3; the quasi-steady run applies the gust to the whole wing at once). The tail
-delay is measured from the same most forward strip. Use it to see how much the flexibility of the
+augmentation (25.341(a)(7)). The unsteady run does include the gust penetration delay: when sweep or
+taper put the strip leading edges more than 2 ms of flight apart, the strips are split into four spanwise groups,
+each meeting the gust after the most forward leading edge has met it (AC 25.341-1 para 7.4.3; the quasi-steady
+run applies the gust to the whole wing at once). The tail delay runs from the same leading edge to the tail's
+leading edge. `--round-clock` puts the vertical and lateral models on the same clock, so one gust crosses both. Use it to see how much the flexibility of the
 wing changes the loads and to check a full aeroelastic model.
 
 ### Pitch and horizontal tail: `[longitudinal]`

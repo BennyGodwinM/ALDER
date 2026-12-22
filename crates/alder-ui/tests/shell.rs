@@ -23,8 +23,8 @@ fn shell_serves_every_screen_and_api_shell() {
     std::thread::spawn(move || app.serve(server));
     let page = get(port, "/");
     for id in [
-        "welcome", "overview", "project", "import", "vn", "cases", "spanwise", "gust", "report",
-        "trace", "update", "plugins",
+        "welcome", "overview", "project", "import", "vn", "cases", "spanwise", "gust", "margins",
+        "report", "trace", "update", "plugins",
     ] {
         let rel = format!("assets/screens/{id}.js");
         assert!(page.contains(&rel), "index.html loads {rel}");
