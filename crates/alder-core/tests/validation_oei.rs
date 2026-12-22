@@ -385,9 +385,9 @@ fn dc3_flight_test_peak_sideslip() {
             cl_alpha_per_rad: Some(A_FIN),
             sideslip_per_deflection: per_deflection,
             yaw_damping_ratio: Some(0.11),
-            powered: None,
             deflection_200lb_va_deg: None,
             max_attainable_yaw_deg: None,
+            powered: None,
         });
         let r = compute(&c, &|_| (2.5, -1.0)).unwrap();
         (force(&r, "rudder neutral") / (q * FIN_AREA_M2 * A_FIN)).to_degrees()

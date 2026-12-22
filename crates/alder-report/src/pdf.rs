@@ -18,6 +18,56 @@ fn accent() -> Rgb {
     Rgb::hex(0x1f5fd6)
 }
 
+/// Column widths that share the page by the length of the longest cell, but keep every column wide
+/// enough for its longest word, so that numbers are not split over two lines where the page allows.
+fn column_widths(head: &[String], rows: &[Vec<String>], n: usize, size: f64) -> Vec<f64> {
+    let mut share = vec![0.0; n];
+    let mut need = vec![0.0f64; n];
+    for i in 0..n {
+        let mut chars = head.get(i).map_or(4, |h| h.chars().count());
+        for word in head.get(i).map_or("", String::as_str).split_whitespace() {
+            need[i] = need[i].max(text_width(word, Font::Bold, size));
+        }
+        for cell in rows.iter().filter_map(|r| r.get(i)) {
+            chars = chars.max(cell.chars().count());
+            for word in cell.split_whitespace() {
+                need[i] = need[i].max(text_width(word, Font::Regular, size));
+            }
+        }
+        share[i] = (chars as f64).clamp(5.0, 70.0).sqrt();
+        // a very long word (a hash, a path) is broken rather than given the page
+        need[i] = (need[i] + 6.5).min(90.0);
+    }
+    let total: f64 = need.iter().sum();
+    if total >= CW {
+        return need.iter().map(|w| w / total * CW).collect();
+    }
+    // columns whose share is below their need get the need; the others share what is left
+    let mut fixed = vec![false; n];
+    loop {
+        let left: f64 = CW - (0..n).filter(|&i| fixed[i]).map(|i| need[i]).sum::<f64>();
+        let free: f64 = (0..n).filter(|&i| !fixed[i]).map(|i| share[i]).sum();
+        let mut changed = false;
+        for i in 0..n {
+            if !fixed[i] && share[i] / free * left < need[i] {
+                fixed[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            return (0..n)
+                .map(|i| {
+                    if fixed[i] {
+                        need[i]
+                    } else {
+                        share[i] / free * left
+                    }
+                })
+                .collect();
+        }
+    }
+}
+
 /// Word wrap that also breaks words longer than the line (hashes, paths).
 pub fn wrap(s: &str, font: Font, size: f64, maxw: f64) -> Vec<String> {
     let mut lines = Vec::new();
@@ -137,51 +187,42 @@ impl Pb {
         let lh = 9.0;
         self.ensure(56.0);
         let cap = format!("Table {id}. {caption}");
-        let y = self.y;
-        self.page().text(
-            MX,
-            y + 8.0,
-            &fit(&cap, Font::Bold, 8.0, CW),
-            Font::Bold,
-            8.0,
-            INK,
-        );
-        self.y += 13.0;
+        for line in wrap(&cap, Font::Bold, 8.0, CW) {
+            let y = self.y;
+            self.page().text(MX, y + 8.0, &line, Font::Bold, 8.0, INK);
+            self.y += 10.0;
+        }
+        self.y += 3.0;
         let n = head.len().max(1);
-        let mut wts: Vec<f64> = (0..n)
+        let wts = column_widths(head, rows, n, size);
+        // headings wrap rather than being cut off
+        let heads: Vec<Vec<String>> = (0..n)
             .map(|i| {
-                let m = rows
-                    .iter()
-                    .filter_map(|r| r.get(i))
-                    .map(|c| c.chars().count())
-                    .chain(std::iter::once(head[i].chars().count()))
-                    .max()
-                    .unwrap_or(4) as f64;
-                m.clamp(5.0, 70.0).sqrt()
+                head.get(i)
+                    .map_or_else(Vec::new, |h| wrap(h, Font::Bold, size, wts[i] - 6.0))
             })
             .collect();
-        let tot: f64 = wts.iter().sum();
-        for w in &mut wts {
-            *w = *w / tot * CW;
-        }
+        let head_h = heads.iter().map(Vec::len).max().unwrap_or(1).max(1) as f64 * lh + 4.0;
         let draw_head = |b: &mut Pb| {
-            b.ensure(30.0);
+            b.ensure(head_h + 17.0);
             let y = b.y;
             let pg = b.page();
-            pg.rect(MX, y, CW, 13.0, Some(STRIPE), Some((RULE, 0.4)));
+            pg.rect(MX, y, CW, head_h, Some(STRIPE), Some((RULE, 0.4)));
             let mut x = MX;
-            for (i, h) in head.iter().enumerate() {
-                pg.text(
-                    x + 3.0,
-                    y + 9.5,
-                    &fit(h, Font::Bold, size, wts[i] - 6.0),
-                    Font::Bold,
-                    size,
-                    accent(),
-                );
+            for (i, h) in heads.iter().enumerate() {
+                for (k, line) in h.iter().enumerate() {
+                    pg.text(
+                        x + 3.0,
+                        y + 9.5 + k as f64 * lh,
+                        line,
+                        Font::Bold,
+                        size,
+                        accent(),
+                    );
+                }
                 x += wts[i];
             }
-            b.y += 13.0;
+            b.y += head_h;
         };
         draw_head(self);
         for row in rows {
