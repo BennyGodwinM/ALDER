@@ -222,8 +222,8 @@ fn the_pitch_model_delays_by_the_wing_to_tail_distance_over_speed() {
     let l = 15.0 + 0.25 * tail_chord - 0.75;
     let model = build(&inp);
     assert!(
-        (model.max_delay() - l / V).abs() < 1e-12,
+        (model.downwash_delay_s - l / V).abs() < 1e-12,
         "{}",
-        model.max_delay()
+        model.downwash_delay_s
     );
 }

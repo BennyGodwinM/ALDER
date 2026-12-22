@@ -194,6 +194,8 @@ pub struct Model {
     b: Vec<Vec<f64>>,
     /// Delay (s) of each gust input relative to the reference point; input 0 has none.
     delays: Vec<f64>,
+    /// Longest travel time (s) of a delayed downwash, 0 when the downwash follows the wing at once.
+    pub downwash_delay_s: f64,
     pub outputs: Vec<Output>,
     /// Natural frequencies of the elastic modes (Hz), for step selection.
     pub freqs_hz: Vec<f64>,
@@ -729,6 +731,12 @@ pub fn build_general(inp: &GenInputs) -> Model {
         a,
         b,
         delays,
+        downwash_delay_s: inp
+            .groups
+            .iter()
+            .filter_map(|g| g.extra_wash.as_ref())
+            .map(|w| w.delay_s)
+            .fold(0.0, f64::max),
         outputs,
         freqs_hz: inp
             .coords
