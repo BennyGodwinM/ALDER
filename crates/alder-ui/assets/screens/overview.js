@@ -73,7 +73,7 @@ ALDER.register("overview", {
     ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Project overview"), el("div", {class: "sub", role: "status"}, "Loading project…"));
     let d;
     try { d = await ctx.get("api/overview"); }
-    catch (e) { ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Project overview"), el("div", {class: "banner e", role: "alert"}, "Could not load the overview: " + e.message + " Reload the page, or restart 'alder ui'.")); return; }
+    catch (e) { if (ALDER.route() === "overview") ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Project overview"), el("div", {class: "banner e", role: "alert"}, "Could not load the overview: " + e.message + " Reload the page, or restart 'alder ui'.")); return; }
     if (ALDER.route() !== "overview") return;
     if (d.state === "none") {
       ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Project overview"),
