@@ -8,9 +8,18 @@
 //!
 //! ```text
 //! alpha' = q - (qbar S / (m V)) (CLa alpha + CLd d)
-//! q'     = (qbar S c / Iyy) (Cma alpha + Cmq (c / 2V) q + Cmd d)
+//! q'     = (qbar S c / Iyy) (Cma alpha + (c / 2V) (Cmq q + Cmad alpha') + Cmd d)
 //! dn     = (qbar S / (m g)) (CLa alpha + CLd d)         n = 1 + dn
 //! ```
+//!
+//! `Cmad` is `Cm_alphadot`, the pitching moment from the rate of change of angle of attack (downwash lag at the
+//! tail). It is not in `[pitch_control]`; give it to [`compute_with`] (`alder pitch --cm-alpha-dot`), zero if absent.
+//!
+//! Horizontal tail load (when the wing and horizontal tail are in `[[surfaces]]`): moment equilibrium about the CG with
+//! the wing-body lift at the wing aerodynamic centre gives the balancing load at the instantaneous `n` less
+//! `Iyy q' / (x_tail - x_ac_wing)`. The fuselage moment and the elevator's own section moment are not included.
+//!
+//! Checked against NASA CR-2144 (Boeing 747) and NACA Report 759; see `docs/src/validation/pitch.md`.
 //!
 //! Start: steady flight, trimmed (all deviations zero). `qbar` is from the equivalent airspeed at sea-level density;
 //! `c` is the wing area over span (a mean-chord estimate); `Iyy` from `[longitudinal]` or summed from the mass items.
@@ -52,6 +61,8 @@ pub struct PitchCase {
     pub pitch_rate_rad_s: f64,
     /// Pitch inertia moment `Iyy q'` as a tail-arm force (N), when the horizontal tail position gives an arm.
     pub tail_inertia_n: Option<f64>,
+    /// Largest and smallest total horizontal tail load over the manoeuvre (N, positive up): balancing plus inertia.
+    pub tail_total_n: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +91,8 @@ pub struct RecoveryCase {
     pub n_recovery: f64,
     pub pitch_accel_rad_s2: f64,
     pub tail_inertia_n: Option<f64>,
+    /// As [`PitchCase::tail_total_n`], after the reversal (no stall cap on the load factor).
+    pub tail_total_n: Option<(f64, f64)>,
 }
 
 /// 3.2.2.1 speed `V_e` at which point A (the design limit load factor) is attained, by the two clause options.
@@ -95,7 +108,38 @@ pub struct EntrySpeed {
     pub contract_va_ms: f64,
 }
 
-struct Model {
+/// Airplane data of the short-period model (SI, per radian; derivative signs as in `[pitch_control]`).
+#[derive(Clone, Copy, Debug)]
+pub struct Airframe {
+    pub area_m2: f64,
+    pub chord_m: f64,
+    pub mass_kg: f64,
+    pub iyy_kgm2: f64,
+    pub cl_alpha: f64,
+    /// Lift per radian of deflection; negative for an aft tail (positive deflection is nose up).
+    pub cl_delta: f64,
+    pub cm_alpha: f64,
+    pub cm_q: f64,
+    /// `Cm_alphadot` per radian of `alpha' c / (2 V)`; negative for an aft tail.
+    pub cm_alpha_dot: f64,
+    pub cm_delta: f64,
+}
+
+/// One instant of a short-period response: increments from the trimmed start.
+#[derive(Clone, Copy, Debug)]
+pub struct Sample {
+    pub dn: f64,
+    pub alpha_rad: f64,
+    pub q_rad_s: f64,
+    pub qdot_rad_s2: f64,
+}
+
+/// Time step of [`ShortPeriod::response`], s.
+pub const STEP_S: f64 = 0.001;
+
+/// The linear short-period model at one dynamic pressure and true airspeed.
+#[derive(Clone, Copy, Debug)]
+pub struct ShortPeriod {
     qs_mv: f64,
     qsc_i: f64,
     qs_mg: f64,
@@ -103,37 +147,68 @@ struct Model {
     cld: f64,
     cma: f64,
     cmq_c2v: f64,
+    cmad_c2v: f64,
     cmd: f64,
 }
 
-#[derive(Clone, Copy)]
-struct Resp {
-    n: f64,
-    q: f64,
-    qdot: f64,
-}
+impl ShortPeriod {
+    pub fn new(a: &Airframe, qbar_pa: f64, v_true_ms: f64) -> Self {
+        let c2v = a.chord_m / (2.0 * v_true_ms);
+        ShortPeriod {
+            qs_mv: qbar_pa * a.area_m2 / (a.mass_kg * v_true_ms),
+            qsc_i: qbar_pa * a.area_m2 * a.chord_m / a.iyy_kgm2,
+            qs_mg: qbar_pa * a.area_m2 / (a.mass_kg * G),
+            cla: a.cl_alpha,
+            cld: a.cl_delta,
+            cma: a.cm_alpha,
+            cmq_c2v: a.cm_q * c2v,
+            cmad_c2v: a.cm_alpha_dot * c2v,
+            cmd: a.cm_delta,
+        }
+    }
 
-impl Model {
     fn deriv(&self, a: f64, q: f64, d: f64) -> (f64, f64) {
         let l = self.cla * a + self.cld * d;
+        let adot = q - self.qs_mv * l;
         (
-            q - self.qs_mv * l,
-            self.qsc_i * (self.cma * a + self.cmq_c2v * q + self.cmd * d),
+            adot,
+            self.qsc_i * (self.cma * a + self.cmq_c2v * q + self.cmad_c2v * adot + self.cmd * d),
         )
     }
-    /// Response to a deflection history `d(t)`; returns the samples (dn, q, q') every step up to `t_end`.
-    fn run(&self, d: &dyn Fn(f64) -> f64, t_end: f64) -> Vec<Resp> {
-        let h = 0.001;
+
+    /// Undamped natural frequency (rad/s) and damping ratio of the controls-fixed short period. The ratio is
+    /// above 1 when the mode has split into two real roots; both are NaN for a statically unstable airplane.
+    pub fn frequency_damping(&self) -> (f64, f64) {
+        let (a11, a21) = self.deriv(1.0, 0.0, 0.0);
+        let (a12, a22) = self.deriv(0.0, 1.0, 0.0);
+        let det = a11 * a22 - a12 * a21;
+        let wn = det.sqrt();
+        (wn, -(a11 + a22) / (2.0 * wn))
+    }
+
+    /// Steady load-factor increment and angle of attack (rad) per radian of held deflection.
+    pub fn steady_per_delta(&self) -> (f64, f64) {
+        let (a11, a21) = self.deriv(1.0, 0.0, 0.0);
+        let (a12, a22) = self.deriv(0.0, 1.0, 0.0);
+        let (b1, b2) = self.deriv(0.0, 0.0, 1.0);
+        let alpha = (-b1 * a22 + b2 * a12) / (a11 * a22 - a12 * a21);
+        (self.qs_mg * (self.cla * alpha + self.cld), alpha)
+    }
+
+    /// Response from trim to a deflection history `d(t)` (rad), sampled every [`STEP_S`] up to `t_end`.
+    pub fn response(&self, d: &dyn Fn(f64) -> f64, t_end: f64) -> Vec<Sample> {
+        let h = STEP_S;
         let steps = (t_end / h).ceil() as usize;
         let (mut a, mut q) = (0.0, 0.0);
         let mut out = Vec::with_capacity(steps + 1);
         for k in 0..=steps {
             let t = k as f64 * h;
             let (da, dq) = self.deriv(a, q, d(t));
-            out.push(Resp {
-                n: self.qs_mg * (self.cla * a + self.cld * d(t)),
-                q,
-                qdot: dq,
+            out.push(Sample {
+                dn: self.qs_mg * (self.cla * a + self.cld * d(t)),
+                alpha_rad: a,
+                q_rad_s: q,
+                qdot_rad_s2: dq,
             });
             let (a1, q1) = (a, q);
             let (k1a, k1q) = (da, dq);
@@ -145,6 +220,20 @@ impl Model {
         }
         out
     }
+}
+
+/// Horizontal tail load increment (N, up) of a manoeuvre: moment equilibrium about the CG with the wing-body lift
+/// increment at its aerodynamic centre. `cg_aft_ac_m` is the CG behind that centre, `tail_arm_ac_m` the tail
+/// behind it, `dn` the load-factor increment including the tail's own lift.
+pub fn tail_load_increment_n(
+    dn: f64,
+    qdot_rad_s2: f64,
+    weight_n: f64,
+    iyy_kgm2: f64,
+    cg_aft_ac_m: f64,
+    tail_arm_ac_m: f64,
+) -> f64 {
+    (dn * weight_n * cg_aft_ac_m - iyy_kgm2 * qdot_rad_s2) / tail_arm_ac_m
 }
 
 fn trapezoid(t: f64, t1: f64, hold: f64, peak: f64, tail_to: f64) -> f64 {
@@ -160,14 +249,14 @@ fn trapezoid(t: f64, t1: f64, hold: f64, peak: f64, tail_to: f64) -> f64 {
 }
 
 /// Peak of the dn history (signed by `sign`) and the other peaks over the samples up to `upto` seconds.
-fn peaks(r: &[Resp], upto: f64, sign: f64) -> (f64, f64, f64) {
+fn peaks(r: &[Sample], upto: f64, sign: f64) -> (f64, f64, f64) {
     let m = (((upto / 0.001) as usize).min(r.len())).min(r.len());
     let m = m.max(1).min(r.len());
     let (mut n, mut q, mut qd) = (0.0_f64, 0.0_f64, 0.0_f64);
     for s in &r[..m] {
-        n = n.max(sign * s.n);
-        q = q.max(s.q.abs());
-        qd = qd.max(s.qdot.abs());
+        n = n.max(sign * s.dn);
+        q = q.max(s.q_rad_s.abs());
+        qd = qd.max(s.qdot_rad_s2.abs());
     }
     (n, q, qd)
 }
@@ -181,13 +270,24 @@ fn issue(path: &str, message: String, action: &str, sev: Severity) -> Issue {
     }
 }
 
-/// Accelerated pitch cases at VA with `n_pos`, at VC with `n_pos` and with `n_neg` (the corners of the Figure 2
-/// envelope that the preset draws), for every loading condition. `limits(mass)` gives `(n_pos, n_neg)` per condition.
+/// [`compute_with`] without `Cm_alphadot`.
 pub fn compute(
     c: &Contract,
     t1_s: f64,
     limits: &dyn Fn(f64) -> (f64, f64),
     include_c: bool,
+) -> Result<PitchResult, Vec<Issue>> {
+    compute_with(c, t1_s, limits, include_c, None)
+}
+
+/// Accelerated pitch cases at VA with `n_pos`, at VC with `n_pos` and with `n_neg` (the corners of the Figure 2
+/// envelope that the preset draws), for every loading condition. `limits(mass)` gives `(n_pos, n_neg)` per condition.
+pub fn compute_with(
+    c: &Contract,
+    t1_s: f64,
+    limits: &dyn Fn(f64) -> (f64, f64),
+    include_c: bool,
+    cm_alpha_dot: Option<f64>,
 ) -> Result<PitchResult, Vec<Issue>> {
     let err = |p: &str, m: &str, a: &str| vec![issue(p, m.into(), a, Severity::Error)];
     let Some(pc): Option<&PitchControl> = c.pitch_control.as_ref() else {
@@ -218,9 +318,52 @@ pub fn compute(
         crate::tail::helmbold_slope(wing.span_m * wing.span_m / wing.area_m2)
     });
     let cld = pc.cl_delta_per_rad.unwrap_or(0.0);
+    let cmad = cm_alpha_dot.unwrap_or_else(|| {
+        issues.push(issue(
+            "pitch_control.cm_q_per_rad",
+            "Cm_alphadot not given: taken as zero, so the pitch damping is too low".into(),
+            "Give --cm-alpha-dot (per radian of alpha' c/2V, negative for an aft tail).",
+            Severity::Warning,
+        ));
+        0.0
+    });
     let cbar = wing.area_m2 / wing.span_m;
     let stop = pc.max_deflection_deg.to_radians();
     let ht = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail);
+    // Aerodynamic centres of wing and horizontal tail, for the tail load.
+    let x_ac = ht.and_then(|_| crate::wing::wing_tail_ac_x(c));
+    if cld > 0.0 && pc.cm_delta_per_rad > 0.0 && x_ac.is_some_and(|(w, t)| t > w) {
+        issues.push(issue(
+            "pitch_control.cl_delta_per_rad",
+            "positive with an aft tail: a nose-up deflection moves the tail trailing edge up and loses lift".into(),
+            "Give it with the sign of the nose-up deflection (negative for an elevator or stabilator).",
+            Severity::Warning,
+        ));
+    }
+    let cm_ac = wing
+        .cm_ac
+        .or_else(|| wing.airfoil.as_deref().and_then(crate::wing::naca4_cm_ac))
+        .unwrap_or(0.0);
+    if x_ac.is_some() && wing.cm_ac.is_none() {
+        issues.push(issue(
+            "surfaces.wing.cm_ac",
+            format!("not given: {cm_ac:.3} is used in the balancing tail load"),
+            "Give cm_ac from wind-tunnel or section data.",
+            Severity::Warning,
+        ));
+    }
+    let frame = |mass_kg: f64, iyy: f64| Airframe {
+        area_m2: wing.area_m2,
+        chord_m: cbar,
+        mass_kg,
+        iyy_kgm2: iyy,
+        cl_alpha: cla,
+        cl_delta: cld,
+        cm_alpha: pc.cm_alpha_per_rad,
+        cm_q: pc.cm_q_per_rad,
+        cm_alpha_dot: cmad,
+        cm_delta: pc.cm_delta_per_rad,
+    };
     let mut cases = Vec::new();
     let mut recoveries = Vec::new();
     let mut entry_speeds = Vec::new();
@@ -251,17 +394,8 @@ pub fn compute(
             // (b): least speed at which the stop deflection, applied in 0.5 s and held, reaches n_pos (capped by CN_max).
             let reach = |v: f64| {
                 let qbar = 0.5 * rho * v * v;
-                let mdl = Model {
-                    qs_mv: qbar * s / (cond.mass_kg * v),
-                    qsc_i: qbar * s * cbar / iyy,
-                    qs_mg: qbar * s / (cond.mass_kg * G),
-                    cla,
-                    cld,
-                    cma: pc.cm_alpha_per_rad,
-                    cmq_c2v: pc.cm_q_per_rad * cbar / (2.0 * v),
-                    cmd: pc.cm_delta_per_rad,
-                };
-                let r = mdl.run(&|t| (t / 0.5).min(1.0) * stop, 8.0);
+                let mdl = ShortPeriod::new(&frame(cond.mass_kg, iyy), qbar, v);
+                let r = mdl.response(&|t| (t / 0.5).min(1.0) * stop, 8.0);
                 let lin = 1.0 + peaks(&r, f64::MAX, 1.0).0;
                 lin.min(qbar * s * K_BUFFET * cn / w)
             };
@@ -295,18 +429,33 @@ pub fn compute(
         ];
         for (vname, v, n_t, clause) in list {
             let qbar = 0.5 * crate::atmosphere::RHO0 * v * v;
-            let s = wing.area_m2;
-            let m = Model {
-                qs_mv: qbar * s / (cond.mass_kg * v),
-                qsc_i: qbar * s * cbar / iyy,
-                qs_mg: qbar * s / (cond.mass_kg * G),
-                cla,
-                cld,
-                cma: pc.cm_alpha_per_rad,
-                cmq_c2v: pc.cm_q_per_rad * cbar / (2.0 * v),
-                cmd: pc.cm_delta_per_rad,
-            };
+            let m = ShortPeriod::new(&frame(cond.mass_kg, iyy), qbar, v);
             let sign = (n_t - 1.0).signum();
+            // Total tail load over the samples: the histories are computed for a nose-up command and mirrored by `sign`.
+            let tail_total = |r: &[Sample]| -> Option<(f64, f64)> {
+                let (x_w, x_t) = x_ac?;
+                let arm = x_t - x_w;
+                if arm <= 0.1 {
+                    return None;
+                }
+                let trim =
+                    crate::wing::balancing_tail_load(c, cm_ac, cond.cg_m[0], cond.mass_kg, 1.0, v)?;
+                let (mut up, mut down) = (f64::MIN, f64::MAX);
+                for s in r {
+                    let l = trim
+                        + tail_load_increment_n(
+                            sign * s.dn,
+                            sign * s.qdot_rad_s2,
+                            cond.mass_kg * G,
+                            iyy,
+                            cond.cg_m[0] - x_w,
+                            arm,
+                        );
+                    up = up.max(l);
+                    down = down.min(l);
+                }
+                Some((up, down))
+            };
             let target = (n_t - 1.0).abs();
             let t_tail = 8.0;
             let a_shape: Option<(f64, f64)>;
@@ -315,7 +464,7 @@ pub fn compute(
                             delta: f64,
                             hold: f64,
                             attainable: bool,
-                            r: &[Resp],
+                            r: &[Sample],
                             upto: f64| {
                 let (n, q, qd) = peaks(r, upto, 1.0);
                 cases.push(PitchCase {
@@ -331,16 +480,17 @@ pub fn compute(
                     pitch_accel_rad_s2: qd,
                     pitch_rate_rad_s: q,
                     tail_inertia_n: tail_arm.filter(|a| *a > 0.1).map(|a| iyy * qd / a),
+                    tail_total_n: tail_total(r),
                 });
             };
             let _ = clause;
             let _ = vname;
             // (a) triangle with the deflection that just reaches the load factor.
-            let unit = m.run(&|t| trapezoid(t, t1_s, 0.0, 1.0, 0.0), 2.0 * t1_s + t_tail);
+            let unit = m.response(&|t| trapezoid(t, t1_s, 0.0, 1.0, 0.0), 2.0 * t1_s + t_tail);
             let (n_unit, _, _) = peaks(&unit, f64::MAX, 1.0);
             let d_tri = target / n_unit.max(1e-12);
             if d_tri <= stop {
-                let r = m.run(
+                let r = m.response(
                     &|t| trapezoid(t, t1_s, 0.0, d_tri, 0.0),
                     2.0 * t1_s + t_tail,
                 );
@@ -351,7 +501,7 @@ pub fn compute(
                 let mut lo = 0.0;
                 let mut hi = 20.0;
                 let run_hold = |t2: f64| {
-                    m.run(
+                    m.response(
                         &|t| trapezoid(t, t1_s, t2, stop, 0.0),
                         2.0 * t1_s + t2 + t_tail,
                     )
@@ -378,11 +528,11 @@ pub fn compute(
             // 3.2.2d: from the largest load factor of the 3.2.2a case, abrupt full opposite deflection.
             if let Some((pk, hold)) = a_shape {
                 let t_end = 2.0 * t1_s + hold + t_tail;
-                let base = m.run(&|t| trapezoid(t, t1_s, hold, pk, 0.0), t_end);
+                let base = m.response(&|t| trapezoid(t, t1_s, hold, pk, 0.0), t_end);
                 let k_pk = base
                     .iter()
                     .enumerate()
-                    .max_by(|a, b| a.1.n.partial_cmp(&b.1.n).unwrap())
+                    .max_by(|a, b| a.1.dn.partial_cmp(&b.1.dn).unwrap())
                     .map(|x| x.0)
                     .unwrap_or(0);
                 let t_pk = k_pk as f64 * 0.001;
@@ -395,10 +545,13 @@ pub fn compute(
                         d_pk + f * (-stop - d_pk)
                     }
                 };
-                let r = m.run(&rec, t_pk + 6.0);
+                let r = m.response(&rec, t_pk + 6.0);
                 let after = &r[k_pk..];
-                let dn_min = after.iter().map(|x| x.n).fold(f64::MAX, f64::min);
-                let qd = after.iter().map(|x| x.qdot.abs()).fold(0.0, f64::max);
+                let dn_min = after.iter().map(|x| x.dn).fold(f64::MAX, f64::min);
+                let qd = after
+                    .iter()
+                    .map(|x| x.qdot_rad_s2.abs())
+                    .fold(0.0, f64::max);
                 recoveries.push(RecoveryCase {
                     condition: cond.name.clone(),
                     clause: "MIL-A-8861B(AS) 3.2.2d".into(),
@@ -430,12 +583,13 @@ pub fn compute(
                     },
                     pitch_accel_rad_s2: qd,
                     tail_inertia_n: tail_arm.filter(|a| *a > 0.1).map(|a| iyy * qd / a),
+                    tail_total_n: tail_total(after),
                 });
             }
             // (b) stop deflection, least hold t3 so that the load factor is reached by the end of 2 t1 + t3.
             let n_at_end = |t3: f64| {
                 let te = 2.0 * t1_s + t3;
-                let r = m.run(&|t| trapezoid(t, t1_s, t3, stop, 0.0), te + 0.01);
+                let r = m.response(&|t| trapezoid(t, t1_s, t3, stop, 0.0), te + 0.01);
                 (peaks(&r, te, 1.0).0, r)
             };
             let (mut lo, mut hi) = (0.0, 20.0);
@@ -458,8 +612,8 @@ pub fn compute(
             if include_c {
                 let n_c = |t4: f64| {
                     let te = t1_s + t4 + 1.5 * t1_s;
-                    let r = m.run(&|t| trapezoid(t, t1_s, t4, stop, -0.5), te + 0.01);
-                    (r[(te / 0.001) as usize].n, r)
+                    let r = m.response(&|t| trapezoid(t, t1_s, t4, stop, -0.5), te + 0.01);
+                    (r[(te / 0.001) as usize].dn, r)
                 };
                 // The load factor at the end moment rises, peaks and falls with t4: take the first crossing of the target.
                 let mut prev = 0.0;
@@ -508,7 +662,7 @@ pub fn compute(
         }
     }
     let assumptions = vec![format!(
-        "MIL-A-8861B(AS) 3.2.2 (ESTIMATE): linear two-degree-of-freedom short-period model at constant speed, started from trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}); sea-level density with the equivalent speed; mean chord {cbar:.2} m (area over span); control shapes of Figure 3 with t1 = {t1_s} s (Table I); the deflection is the surface deflection (no pilot force or control system); the clause's maximum-aft-CG limit for shape (c) is not applied (every condition is run); positive and negative stops are equal; the limit pull-up and push-over corners are those the preset draws (VA and VC at n+, VC at n-). Tail force shown is Iyy q' over the tail arm: the inertia part only, to be added to the balancing load. 3.2.2d: the opposite stop is applied in 0.2 s (the clause says abrupt, no time) from the largest load factor of the 3.2.2a case; the far-end load factor (capped at K CN_max when `[aero]` is given, the linear model has no stall) and the peak pitch acceleration are shown. 3.2.2.1: V_e by (a) uses K = 1.25 (M < 0.6) and CN_max = aero.cl_max_clean; by (b) the stop applied in 0.5 s with the same stall cap. 3.2.2.2 (DLC or thrust vectoring) is in `alder mil-translate`, not here. Not modelled: 3.2.2e augmented systems.",
+        "MIL-A-8861B(AS) 3.2.2 (ESTIMATE): linear two-degree-of-freedom short-period model at constant speed, started from trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_alphadot {cmad:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}); sea-level density with the equivalent speed; mean chord {cbar:.2} m (area over span); control shapes of Figure 3 with t1 = {t1_s} s (Table I); the deflection is the surface deflection (no pilot force or control system); the clause's maximum-aft-CG limit for shape (c) is not applied (every condition is run); positive and negative stops are equal; the limit pull-up and push-over corners are those the preset draws (VA and VC at n+, VC at n-). 'Tail inertia' is Iyy q' over the tail arm from the CG, the inertia part only. 'Tail up/down' are the largest and smallest total horizontal tail load in the manoeuvre (positive up): moment equilibrium about the CG with the wing-body lift at the wing aerodynamic centre and the wing cm_ac {cm_ac:.3}, no fuselage moment, no elevator section moment, no spanwise split. Sea level only: at altitude the same equivalent speed gives less aerodynamic pitch damping. 3.2.2d: the opposite stop is applied in 0.2 s (the clause says abrupt, no time) from the largest load factor of the 3.2.2a case; the far-end load factor (capped at K CN_max when `[aero]` is given, the linear model has no stall) and the peak pitch acceleration are shown. 3.2.2.1: V_e by (a) uses K = 1.25 (M < 0.6) and CN_max = aero.cl_max_clean; by (b) the stop applied in 0.5 s with the same stall cap. 3.2.2.2 (DLC or thrust vectoring) is in `alder mil-translate`, not here. Not modelled: 3.2.2e augmented systems.",
         pc.cm_alpha_per_rad, pc.cm_q_per_rad, pc.cm_delta_per_rad
     )];
     Ok(PitchResult {
@@ -524,18 +678,20 @@ pub fn compute(
 mod tests {
     use super::*;
 
-    fn model() -> Model {
-        let (qs, m, v) = (0.5 * 1.225 * 100.0 * 100.0 * 20.0, 8000.0, 100.0);
-        Model {
-            qs_mv: qs / (m * v),
-            qsc_i: qs * 2.0 / 40000.0,
-            qs_mg: qs / (m * G),
-            cla: 5.0,
-            cld: 0.0,
-            cma: -1.0,
-            cmq_c2v: -8.0 * 2.0 / 200.0,
-            cmd: 1.2,
-        }
+    fn model() -> ShortPeriod {
+        let a = Airframe {
+            area_m2: 20.0,
+            chord_m: 2.0,
+            mass_kg: 8000.0,
+            iyy_kgm2: 40000.0,
+            cl_alpha: 5.0,
+            cl_delta: 0.0,
+            cm_alpha: -1.0,
+            cm_q: -8.0,
+            cm_alpha_dot: -3.0,
+            cm_delta: 1.2,
+        };
+        ShortPeriod::new(&a, 0.5 * 1.225 * 100.0 * 100.0, 100.0)
     }
 
     #[test]
@@ -543,19 +699,20 @@ mod tests {
         // Constant deflection: dn = qS/(m g) CLa alpha_ss.
         let m = model();
         let d = 0.02;
-        let r = m.run(&|_| d, 12.0);
+        let r = m.response(&|_| d, 12.0);
         // Steady pull-up: q = qs_mv L, so the damping moment enters the balance.
+        assert!((m.steady_per_delta().0 * d - r.last().unwrap().dn).abs() < 2e-4);
         let a_ss = -m.cmd * d / (m.cma + m.cmq_c2v * m.qs_mv * m.cla);
         let ss = m.qs_mg * m.cla * a_ss;
-        let last = r.last().unwrap().n;
+        let last = r.last().unwrap().dn;
         assert!((last - ss).abs() / ss < 2e-3, "{last} vs {ss}");
     }
 
     #[test]
     fn response_is_linear_in_the_deflection() {
         let m = model();
-        let a = m.run(&|t| trapezoid(t, 0.4, 0.0, 0.01, 0.0), 4.0);
-        let b = m.run(&|t| trapezoid(t, 0.4, 0.0, 0.03, 0.0), 4.0);
+        let a = m.response(&|t| trapezoid(t, 0.4, 0.0, 0.01, 0.0), 4.0);
+        let b = m.response(&|t| trapezoid(t, 0.4, 0.0, 0.03, 0.0), 4.0);
         let pa = peaks(&a, f64::MAX, 1.0).0;
         let pb = peaks(&b, f64::MAX, 1.0).0;
         assert!((pb / pa - 3.0).abs() < 1e-9);
