@@ -28,6 +28,27 @@ pub const FEW_SAMPLES_DB: f64 = 3.5;
 /// The four specific conditions of 3.1.2.1, in clause order.
 pub const PRESCRIBED: [&str; 4] = ["catapult", "jbd", "ground-run", "hush-house"];
 
+/// Warning when no flight condition is given to `alder mil-exposure`.
+pub const NO_FLIGHT_WARNING: &str = "no flight conditions given. 3.1.2.1 also needs the exposure of the service usage and mission profiles up to VL/ML: add --condition <name>=<hours>.";
+/// ALDER's choices in the exposure times.
+pub const EXPOSURE_NOTE: &str = "ground-run and hush-house time is pro rata of flight hours; without --jbd one wait behind the JBD is counted per catapult launch (both ALDER choices). The times of different conditions are not added, their noise levels differ.";
+/// Heading of every sonic fatigue result, after the panel name.
+pub const SONIC_METHOD: &str = "(MIL-A-8870C(AS) 4.2.2.4, Navy version). Miles single-mode response and Rayleigh-peak Miner sum are ALDER's method, not prescribed by the specification (it refers to AFFDL TR-74-112).";
+/// What the sonic fatigue estimate leaves out.
+pub const SONIC_NOTE: &str = "one mode, linear response, flat spectrum near fn. Not included: other modes, mean stress, temperature, in-plane loads and combined environments (4.2.2.4.1d), nonlinear panel stiffening. Levels and S-N data are yours; qualify by test (4.3.7).";
+
+/// One `<name>=<service-life hours>` flight condition.
+pub fn parse_condition(v: &str) -> Result<(String, f64), String> {
+    let (name, hours) = v
+        .rsplit_once('=')
+        .filter(|(name, _)| !name.is_empty())
+        .ok_or("--condition needs <name>=<service-life hours>")?;
+    let hours = hours
+        .parse()
+        .map_err(|_| format!("--condition needs a number, not '{hours}'"))?;
+    Ok((name.to_string(), hours))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Service {
     pub flight_hours: f64,

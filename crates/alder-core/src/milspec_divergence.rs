@@ -16,6 +16,8 @@ use serde::Deserialize;
 pub const MARGIN: f64 = 0.15;
 /// Prandtl-Glauert is not used at or above this Mach number.
 pub const MAX_PG_MACH: f64 = 0.8;
+/// What the strip estimate leaves out.
+pub const NOTE: &str = "rigid root, torsion only, no tip loss (use a lift slope that reflects finite span), no stores or pylons (4.2.1.2a and b), no heating (4.2.1.2f), no credit for aft sweep. Surfaces, leading edges and doors named in 4.2.1.2 each need their own run or analysis.";
 const ELEMENTS: usize = 2000;
 
 #[derive(Clone, Copy, Debug, Deserialize)]

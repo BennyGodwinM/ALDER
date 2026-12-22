@@ -20,6 +20,8 @@ pub const MARGIN: f64 = 0.15;
 pub const MIN_DAMPING: f64 = 0.03;
 pub const DEFAULT_LIMIT: usize = 5_000;
 pub const HARD_LIMIT: usize = 100_000;
+/// What the check of your flutter results leaves out.
+pub const NOTE: &str = "a flutter speed is the lowest of your analysis (or the highest speed searched without flutter). Only the equivalent-airspeed ratio is checked here; check constant Mach and constant altitude over the with-stores envelope with alder mil-flutter. Also required and not checked: failure of pylon, rack and store supports (3.2.1.3c), external fuel sequencing (3.2.1.2.1), mass-property variations (4.2.1.1.1.1).";
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -585,6 +587,34 @@ pub enum Status {
     /// One of speed and damping given, and it passes.
     Incomplete,
     Untested,
+}
+
+impl Status {
+    pub fn word(self) -> &'static str {
+        match self {
+            Status::Pass => "PASS",
+            Status::Fail => "FAIL",
+            Status::Incomplete => "INCOMPLETE",
+            Status::Untested => "UNTESTED",
+        }
+    }
+}
+
+/// The listing of `alder mil-stores`: a header and one CSV line per configuration.
+pub fn listing_csv(configurations: &[Configuration], status: &[Status]) -> String {
+    let mut s = String::from("config_id,status,mass_kg,lateral_moment_kgm,tags,loading\n");
+    for (c, st) in configurations.iter().zip(status) {
+        s.push_str(&format!(
+            "{},{},{:.1},{:.1},{},\"{}\"\n",
+            c.id,
+            st.word(),
+            c.mass_kg,
+            c.lateral_moment_kgm,
+            c.tags.join(" "),
+            c.description.replace('"', "\"\"")
+        ));
+    }
+    s
 }
 
 /// Parse `config_id, flutter_eas_mps, damping_g`; blank or `-` cells are skipped.
