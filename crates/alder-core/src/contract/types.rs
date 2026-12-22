@@ -658,6 +658,30 @@ pub struct Propulsor {
     /// prescribes (maximum rotating speed appropriate to the condition).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_rotor_rpm: Option<f64>,
+    /// Factor on the mean torque (`power_w` and `rpm`) that gives the limit torque of 23.361(a) for an
+    /// engine whose factor 23.361(c) does not print (electric motors). The designer's value; ALDER has no default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_torque_factor: Option<f64>,
+    /// Largest in-plane (normal) force of the propeller, N, with the engine at maximum continuous rpm, for the
+    /// aerodynamic loads of 23.371(a) (from the propeller manufacturer or a propeller analysis).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prop_normal_force_n: Option<f64>,
+    /// Most critical transient dynamic loads of 25.362(a) from the dynamic analysis of blade, shaft, bearing
+    /// or support failure and bird strike, all six components at the engine CG.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failure_loads: Vec<TransientLoad>,
+}
+
+/// One ultimate transient load set of 14 CFR 25.362(a) at the engine CG, without the 1 g flight load.
+/// Body axes x aft, y right, z up.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TransientLoad {
+    pub name: String,
+    /// Force on the mount [x, y, z], N.
+    pub force_n: [f64; 3],
+    /// Moment on the mount [x, y, z] about the engine CG, N m.
+    pub moment_nm: [f64; 3],
 }
 
 /// Direction a propeller turns as seen from behind the airplane looking forward (the pilot's view).

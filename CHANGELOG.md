@@ -30,6 +30,12 @@ under **Unreleased**.
 - Gust & turbulence screen (`alder ui` and the browser version): runs `alder gust` and `alder turbulence` (vertical and lateral, discrete and continuous, unsteady or quasi-steady, correlated loads, multi-axis and round-the-clock) on demand with elapsed time and a Stop button, via the new `GET /api/gust`. The browser version has the example "Transport with flexible modes"; browser timings are in the screen docs. Also fixes screens opened from the Welcome screen being clipped at the top when their content is taller than the window.
 - Browser version: gust and turbulence runs happen in their own Web Worker (`web/gust-worker.js`), so Stop really cancels the computation and the rest of the app keeps answering while a long analysis runs.
 - Docs: `docs/contracts/REQUIREMENTS.md` refreshed (2026-12-21): priorities re-ordered by the current milestone (P1 = M2), browser build added as AL-20, gust, MIL and mode-import statuses brought up to PR 178, contract 0.20 to 0.22 flagged for publishing.
+- Engine mounts (contract 0.23, additive): `alder engine` gives the 23.361(b) turbine stoppage and acceleration torques, electric motor torque from your `limit_torque_factor`, the loads carried into the wing or fuselage (23.361(a), 25.361(a)(1), 23.363/25.363), 25.362 six-component transients from `failure_loads` (x1.0 and x1.25 with 1 g), thrust and `prop_normal_force_n` with the 23.371(a) conditions, and the commuter negative and lateral gust cases of 23.371(c).
+
+### Fixed
+- 23.361(a)(3): the turboprop propeller-malfunction torque now includes the 1.25 factor of 23.361(c)(1) (2.0 x mean torque, was 1.6 x: 20 % low).
+- 25.362(b)(2): the 1.25 factor for adjacent airframe now multiplies the 1 g load too, not only the torque.
+- `alder fuselage` no longer says 25.351 is not modelled.
 
 ## [0.1.0] - 2026-12-20
 - `alder mil-spectrum`: MIL-A-8866C(AS) fatigue usage spectrum per service life (read from the page images, printed pp. 2-8): Table I sinking-speed distribution (non-flared and flared, drift-landing rows marked), Table II runway-roughness load factors, 3.7 per-event counts (taxi braking/turning/pivot, catapult, arrestment, sudden extension, gear cycles), 3.8 pressurization, each with the 4-life analysis and 2-life test multiples; a user-supplied maneuver exceedance table (3.5) converted to occurrences per band (loaded at the upper edge) and a seeded random flight-by-flight sequence CSV; 3.6 check of 4 percent of life at VH sea level. A usage spectrum only, no fatigue life.

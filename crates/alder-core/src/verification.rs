@@ -100,10 +100,15 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.331" | "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
     };
+    // Sections read again from the page images on 2026-12-22.
+    let checked = match first_section(clause) {
+        Some("23.361" | "23.371" | "25.361" | "25.362") => "2026-12-22",
+        _ => DATE,
+    };
     Some(Verification {
         document,
         pages,
-        checked: DATE,
+        checked,
     })
 }
 
