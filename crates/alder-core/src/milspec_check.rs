@@ -140,6 +140,66 @@ pub fn fatigue_lives(service_life: f64, analysis_life: f64, test_life: f64) -> [
     ]
 }
 
+/// Printed with every result: the values are the user's own.
+pub const NOTE: &str = "ALDER computed none of these values. It only compares what you supply with the Navy (AS) version limits. Check the limits against your program specification.";
+
+/// The numbers to check; each group is checked when it is complete.
+#[derive(Clone, Debug, Default)]
+pub struct CheckInput {
+    pub vl: Option<f64>,
+    pub vflutter: Option<f64>,
+    pub g: Option<f64>,
+    pub gain_db: Option<f64>,
+    pub phase_deg: Option<f64>,
+    pub surface: Option<Freeplay>,
+    pub freeplay_deg: Option<f64>,
+    pub service_life: Option<f64>,
+    pub analysis_life: Option<f64>,
+    pub test_life: Option<f64>,
+}
+
+fn pair(a: (&str, Option<f64>), b: (&str, Option<f64>)) -> Result<Option<(f64, f64)>, String> {
+    match (a.1, b.1) {
+        (Some(x), Some(y)) => Ok(Some((x, y))),
+        (None, None) => Ok(None),
+        _ => Err(format!("{} and {} go together", a.0, b.0)),
+    }
+}
+
+/// Run every check the input allows. Errors name the command-line flags.
+pub fn run(i: &CheckInput) -> Result<Vec<Check>, String> {
+    let mut checks = Vec::new();
+    if let Some((vf, vl)) = pair(("--vflutter", i.vflutter), ("--vl", i.vl))? {
+        checks.push(airspeed_margin(vf, vl));
+    }
+    if let Some(g) = i.g {
+        checks.push(damping(g));
+    }
+    if let Some((g, p)) = pair(("--gain-db", i.gain_db), ("--phase-deg", i.phase_deg))? {
+        checks.extend(servo_margins(g, p));
+    }
+    if let Some(kind) = i.surface {
+        let d = i.freeplay_deg.ok_or("--surface needs --freeplay-deg")?;
+        checks.push(freeplay(kind, d));
+    }
+    match (i.service_life, i.analysis_life, i.test_life) {
+        (Some(l), Some(a), Some(t)) => {
+            if l <= 0.0 {
+                return Err("--service-life must be positive".into());
+            }
+            checks.extend(fatigue_lives(l, a, t));
+        }
+        (Some(_), _, _) => {
+            return Err("--service-life needs --analysis-life and --test-life".into())
+        }
+        _ => {}
+    }
+    if checks.is_empty() {
+        return Err("give at least one item to check".into());
+    }
+    Ok(checks)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -386,6 +386,150 @@ pub fn gust_check(fraction_at_vh_sl: f64) -> (bool, String) {
     )
 }
 
+/// Everything `alder mil-spectrum` takes; the exceedance table is given as file contents.
+#[derive(Clone, Debug, Default)]
+pub struct SpectrumInput {
+    pub usage: Usage,
+    /// Sinking speed from MIL-A-8863C Table I instead of `vv_fps` and `sigma_fps`.
+    pub landing_type: Option<LandingType>,
+    pub vpa_kn: Option<f64>,
+    /// Exceedance CSV text and the name used in its error messages.
+    pub exceedance: Option<(String, String)>,
+    pub life_hours: Option<f64>,
+    /// Also deal the maneuver occurrences into a flight-by-flight sequence.
+    pub sequence: bool,
+    pub flight_hours: Option<f64>,
+    pub seed: Option<f64>,
+    pub vh_fraction: Option<f64>,
+}
+
+/// Why a spectrum run failed: a missing flag or a bad count (exit code 2) or bad data (exit code 1).
+#[derive(Clone, Debug, PartialEq)]
+pub enum SpectrumError {
+    Input(String),
+    /// The usage counts or sinking speeds are not usable.
+    Usage(String),
+    Data(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sequence {
+    pub flights: usize,
+    pub seed: u64,
+    pub csv: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spectrum {
+    pub rows: Vec<Row>,
+    pub notes: Vec<String>,
+    pub bands: Vec<Band>,
+    pub life_hours: Option<f64>,
+    pub sequence: Option<Sequence>,
+    /// 3.6 check: pass and the text.
+    pub gust: Option<(bool, String)>,
+}
+
+/// Two numbers per line (load factor, exceedances per 1000 flight hours); `#` comments, blank
+/// lines and header lines that start with a letter are skipped.
+pub fn parse_exceedance(text: &str, name: &str) -> Result<Vec<(f64, f64)>, String> {
+    let mut pts = vec![];
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty()
+            || line.starts_with('#')
+            || line.chars().next().is_some_and(|c| c.is_alphabetic())
+        {
+            continue;
+        }
+        let v: Vec<f64> = line
+            .split([',', ' ', '\t'])
+            .filter(|x| !x.is_empty())
+            .filter_map(|x| x.parse().ok())
+            .collect();
+        if v.len() != 2 {
+            return Err(format!("line {} of {name} needs two numbers: load factor and exceedances per 1000 flight hours.", i + 1));
+        }
+        pts.push((v[0], v[1]));
+    }
+    Ok(pts)
+}
+
+/// The flight-by-flight sequence as `flight,event,nz` CSV.
+pub fn sequence_csv(seq: &[Vec<f64>]) -> String {
+    let mut csv = String::from("flight,event,nz\n");
+    for (i, fl) in seq.iter().enumerate() {
+        for (j, n) in fl.iter().enumerate() {
+            csv.push_str(&format!("{},{},{}\n", i + 1, j + 1, n));
+        }
+    }
+    csv
+}
+
+/// The `--json` record.
+pub fn spectrum_json(s: &Spectrum) -> String {
+    let j = serde_json::json!({
+        "rows": s.rows.iter().map(|r| serde_json::json!({"clause": r.clause, "event": r.event, "level": r.level, "cycles_per_life": r.cycles, "note": r.note})).collect::<Vec<_>>(),
+        "maneuver_bands": s.bands.iter().map(|b| serde_json::json!({"lower": b.lower, "upper": b.upper, "occurrences_per_life": b.occurrences})).collect::<Vec<_>>(),
+        "notes": s.notes,
+    });
+    serde_json::to_string_pretty(&j).unwrap_or_default()
+}
+
+/// Most events a flight sequence may hold, so a mistyped life cannot exhaust memory.
+const MAX_EVENTS: f64 = 5e6;
+
+/// Build the spectrum. Messages name the command-line flags.
+pub fn spectrum(i: &SpectrumInput) -> Result<Spectrum, SpectrumError> {
+    use SpectrumError::{Data, Input, Usage};
+    let mut usage = i.usage.clone();
+    if let Some(t) = i.landing_type {
+        let vpa = i
+            .vpa_kn
+            .ok_or_else(|| Input("--type needs --vpa-kn".into()))?;
+        let (m, s) = sink_from_type(t, vpa);
+        usage.vv_fps = Some(m);
+        usage.sigma_fps = Some(s);
+    }
+    let (rows, notes) = ground_spectrum(&usage).map_err(Usage)?;
+    let mut out = Spectrum {
+        rows,
+        notes,
+        bands: vec![],
+        life_hours: None,
+        sequence: None,
+        gust: i.vh_fraction.map(gust_check),
+    };
+    if let Some((name, text)) = &i.exceedance {
+        let hours = i.life_hours.filter(|h| *h > 0.0).ok_or_else(|| {
+            Input("--exceedance needs --life-hours (service life in flight hours)".into())
+        })?;
+        let pts = parse_exceedance(text, name).map_err(Data)?;
+        out.bands = exceedance_to_bands(&pts, hours).map_err(Data)?;
+        out.life_hours = Some(hours);
+        if i.sequence {
+            let fh = i.flight_hours.filter(|h| *h > 0.0).ok_or_else(|| {
+                Input("--sequence-csv needs --flight-hours (mean flight length)".into())
+            })?;
+            let seed = i.seed.map_or(1, |v| v as u64);
+            let flights = (hours / fh).round();
+            let events: f64 = out.bands.iter().map(|b| b.occurrences.round()).sum();
+            if flights > MAX_EVENTS || events > MAX_EVENTS {
+                return Err(Data(format!(
+                    "the flight sequence would hold {flights} flights and {events} events; the limit is {MAX_EVENTS}. Check --life-hours, --flight-hours and the exceedance table."
+                )));
+            }
+            let flights = flights as usize;
+            out.sequence = Some(Sequence {
+                flights,
+                seed,
+                csv: sequence_csv(&flight_sequence(&out.bands, flights, seed)),
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// Sigma and mean from MIL-A-8863C Table I for a landing type (convenience for the CLI).
 pub fn sink_from_type(t: LandingType, vpa_kn: f64) -> (f64, f64) {
     let s = sink_speed(t, 1.05 * vpa_kn);
