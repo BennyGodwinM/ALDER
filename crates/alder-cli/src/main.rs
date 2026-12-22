@@ -1241,6 +1241,8 @@ fn load_contract(path: &str) -> Result<Contract, String> {
 
 fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
     collect::issues(issues);
+    // `alder report` keeps them: nothing from a command reaches its stdout.
+    let quiet = collect::active();
     let mut errors = 0;
     for i in issues {
         let tag = if i.severity == Severity::Error {
@@ -1249,7 +1251,9 @@ fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
         } else {
             "warning"
         };
-        println!("{tag}: {}: {} -> {}", i.path, i.message, i.action);
+        if !quiet {
+            println!("{tag}: {}: {} -> {}", i.path, i.message, i.action);
+        }
     }
     errors
 }
@@ -2094,6 +2098,13 @@ fn flaps_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        let far25 = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
+        for a in alder_report::analyses::flaps(&r, far25) {
+            collect::push(a);
+        }
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
         println!("Flaps-extended conditions, 25.345 (VF is the given value; see the 25.335(e) checks above)");
@@ -2154,6 +2165,10 @@ fn turbulence_lateral_cmd(
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::turbulence_lateral(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("{}", r.clause_set);
     println!("Lateral continuous turbulence, 25.341(b): von Karman spectrum, sway, yaw and roll model ({}); P = P_1g +/- U_sigma A_bar", if r.unsteady { "indicial unsteady lift, gust delay" } else { "quasi-steady lift" });
@@ -2249,6 +2264,14 @@ fn turbulence_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::turbulence(
+            &r,
+            !quasi_steady,
+            correlated,
+        ));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("{}", r.clause_set);
     println!(
@@ -2359,6 +2382,10 @@ fn gust_lateral_cmd(
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::gust_lateral(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("{}", r.clause_set);
     println!(
@@ -2507,6 +2534,10 @@ fn gust_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::gust(&r, quasi_steady, correlated));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("{}", r.clause_set);
     println!(
@@ -2689,6 +2720,69 @@ fn roll_cmd(args: &[String]) -> i32 {
             }
         }
     };
+    let mil_roll = MIL_CLASS.get().map(|mc| alder_core::rolling::MilRoll {
+        max_roll_rate_rad_s: 270.0_f64.to_radians(),
+        include_neg_one: matches!(
+            mc,
+            alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
+        ),
+    });
+    let far25_roll = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
+    let manoeuvres = ((far25_roll
+        || (mil_roll.is_some()
+            && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None))
+        && contract.aileron.is_some())
+    .then(|| match (far25_roll, mil_roll) {
+        (false, Some(o)) => alder_core::rolling::mil_manoeuvres(&contract, &w, o),
+        _ => alder_core::rolling::manoeuvres(&contract, &w),
+    });
+    let torsion =
+        aileron.map(|(e0, e1, d)| alder_core::rolling::aileron_increment(&contract, &w, e0, e1, d));
+    if collect::active() {
+        let mut found = Vec::new();
+        if !mil_only {
+            found.push(alder_report::analyses::rolling(&r, far25_roll));
+        }
+        match &manoeuvres {
+            Some(Ok(m)) => found.push(alder_report::analyses::roll_manoeuvres(m, !far25_roll)),
+            Some(Err(issues)) => {
+                print_issues(issues);
+                return 1;
+            }
+            None => {}
+        }
+        match (&torsion, aileron) {
+            (Some(Ok(a)), Some((e0, e1, d))) => {
+                found.push(alder_report::analyses::aileron_torsion(a, e0, e1, d))
+            }
+            (Some(Err(issues)), _) => {
+                print_issues(issues);
+                return 1;
+            }
+            _ => {}
+        }
+        if found.is_empty() {
+            found.push(alder_report::analyses::not_computed(
+                alder_report::AnalysisGroup::Military,
+                "MIL rolling manoeuvres",
+                "MIL-A-8861B(AS) 3.3.1",
+                "The contract has no [aileron] data.",
+            ));
+        }
+        // `--mil-class` only shapes a "none" certification basis.
+        let none = contract.aircraft.cert_basis == alder_core::contract::CertBasis::None;
+        for mut x in found {
+            if let Some(mc) = MIL_CLASS.get().filter(|_| none) {
+                let class = format!("{mc:?}").to_uppercase();
+                x.inputs.push(("--mil-class".into(), class));
+            }
+            if let Some(kg) = MIL_BASIC_KG.get().filter(|_| none) {
+                x.inputs.push(("--mil-basic-kg".into(), format!("{kg} kg")));
+            }
+            collect::push(x);
+        }
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     if !mil_only {
         println!(
@@ -2715,23 +2809,7 @@ fn roll_cmd(args: &[String]) -> i32 {
         }
     }
     let mut man_json = None;
-    let mil_roll = MIL_CLASS.get().map(|mc| alder_core::rolling::MilRoll {
-        max_roll_rate_rad_s: 270.0_f64.to_radians(),
-        include_neg_one: matches!(
-            mc,
-            alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
-        ),
-    });
-    let far25_roll = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
-    if (far25_roll
-        || (mil_roll.is_some()
-            && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None))
-        && contract.aileron.is_some()
-    {
-        let res = match (far25_roll, mil_roll) {
-            (false, Some(o)) => alder_core::rolling::mil_manoeuvres(&contract, &w, o),
-            _ => alder_core::rolling::manoeuvres(&contract, &w),
-        };
+    if let Some(res) = manoeuvres {
         match res {
             Ok(m) => {
                 if far25_roll {
@@ -2765,8 +2843,8 @@ fn roll_cmd(args: &[String]) -> i32 {
         }
     }
     let mut ail_json = None;
-    if let Some((e0, e1, d)) = aileron {
-        match alder_core::rolling::aileron_increment(&contract, &w, e0, e1, d) {
+    if let (Some((e0, e1, d)), Some(res)) = (aileron, torsion) {
+        match res {
             Ok(a) => {
                 println!("\n  23.349(b) aileron torsion increment (dCm = -0.01 delta, delta = {d} deg, span {e0}..{e1} of the semi-span)");
                 for k in &a {
@@ -2859,6 +2937,13 @@ fn engine_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        let far25 = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
+        for a in alder_report::analyses::engine(&e, far25, cylinders) {
+            collect::push(a);
+        }
+        return 0;
+    }
     let errors = print_issues(&e.issues);
     println!(
         "Engine mount loads, limit unless the case says ULTIMATE (condition A n = {:.3})",
@@ -2951,6 +3036,14 @@ fn ground_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::ground(
+            &g,
+            contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25,
+            n_inertia,
+        ));
+        return 0;
+    }
     let errors = print_issues(&g.issues);
     let (part, k_text) = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
         ("25.473", "aft drag 25 % of vertical".to_string())
@@ -3034,6 +3127,13 @@ fn tail_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::tail(
+            &t,
+            contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25,
+        ));
+        return 0;
+    }
     let errors = print_issues(&t.issues);
     println!("Tail loads, limit (ultimate = limit x factor, 23.303)");
     println!("\n  case                                         V m/s      n  balancing N  increment N     total N  clause");
