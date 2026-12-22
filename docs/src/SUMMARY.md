@@ -6,6 +6,7 @@
 - [Concepts](concepts/index.md)
   - [Data contract](concepts/data-contract.md)
   - [Load cases and clause citations](concepts/load-cases.md)
+  - [EASA CS-23 and CS-25](concepts/easa.md)
   - [Water loads](concepts/water-loads.md)
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [The ALDER app](ui.md)

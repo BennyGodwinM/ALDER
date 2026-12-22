@@ -63,6 +63,10 @@ fn gust(
 }
 
 pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     let mut errs = Vec::new();
     if c.aircraft.category != Category::Transport {
         errs.push(err(
@@ -120,6 +124,12 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
             "Run the discrete-gust and continuous-turbulence analysis of 25.341 on the flexible model before certification. `alder gust` gives the 1-cosine gust with Fg on a rigid airplane (still not a compliance method).",
         ),
     ];
+    issues.extend(crate::basis::cs25_warning(
+        c,
+        "speeds.vd_eas_ms",
+        "with a high speed protection function, CS 25.335(b)(1)(ii) sets VD from the greater of two protected upsets; neither is computed",
+        "Take VD from the flight mechanics analysis.",
+    ));
     let (n1, n_neg) = crate::speeds::lower_factors(c, n1, -1.0, &mut issues);
     crate::speeds::part25_dive_margin(c, &mut issues);
     let vs1_design = crate::speeds::stall_speed_clean(c.aircraft.mtow_kg, s_m2, aero.cl_max_clean);
