@@ -221,7 +221,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
         "Tail lift-curve slopes use the Helmbold formula from the aspect ratio (estimated, 23.425(d) and 23.443(c) 'a').".to_string(),
         "Downwash factor 1 - de/da with de/da = 2 a_wing / (pi AR_wing) (estimated).".to_string(),
         "Pitch and yaw inertia come from the mass items about the CG, point masses unless an item gives its own inertia (an under-estimate otherwise).".to_string(),
-        "Tail gusts use Ude of 23.333(c) (VC 50 ft/s, VD 25 ft/s, reducing above 20,000 ft) at the critical altitude between sea level and the highest contract altitude (the alleviation factor grows with altitude). The flaps-extended gusts of 23.425(a)(2) are at sea level, as in `alder flaps`.".to_string(),
+        "Tail gusts use Ude of 23.333(c) (VC 50 ft/s, VD 25 ft/s, reducing above 20,000 ft) at the critical altitude between sea level and the highest contract altitude (the alleviation factor grows with altitude). This includes the 25 ft/s flaps-extended gusts of 23.425(a)(2) (the wing flap envelope of `alder flaps` is at sea level).".to_string(),
     ];
     let wing_s = c
         .surfaces
@@ -332,21 +332,29 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
                     );
                 }
                 let w_psf = cond.mass_kg * G0 / wing_s.area_m2 / PA_PER_PSF;
-                let rho = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
-                let (_, kg, _) =
-                    gust_load_factor_us(w_psf, rho, m_to_ft(cbar_w), a_w, ms_to_kt(vf), 25.0);
+                let (h, kg, ude) = critical_gust(
+                    &alts,
+                    |rho| {
+                        gust_load_factor_us(w_psf, rho, m_to_ft(cbar_w), a_w, ms_to_kt(vf), 1.0).1
+                    },
+                    |_| 25.0,
+                );
                 let dl = kg
-                    * 25.0
+                    * ude
                     * ms_to_kt(vf)
                     * a_t
                     * (ht.area_m2 / (M_PER_FT * M_PER_FT))
                     * one_minus_de
                     / 498.0
                     * 4.448_221_615_260_5;
+                let clause = format!(
+                    "23.425(a)(2), (c), 23.345(a)(2), gust at {:.0} ft",
+                    m_to_ft(h)
+                );
                 for (sgn, tag) in [(1.0, "up"), (-1.0, "down")] {
                     push(
                         &format!("flaps {tag}-gust VF"),
-                        "23.425(a)(2), (c), 23.345(a)(2)",
+                        &clause,
                         vf,
                         1.0,
                         flap_bal(1.0),
