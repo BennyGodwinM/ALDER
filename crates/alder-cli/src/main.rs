@@ -21,14 +21,14 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
-  alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
+  alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, modal strip model)
   alder gust <contract.toml|.json> [--quasi-steady] [--correlated] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
-  alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
+  alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>] [--cm-alpha-dot <per rad>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
   alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
   alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
@@ -89,7 +89,17 @@ macro_rules! println {
 /// `alder mil-check`: compare flutter, freeplay and fatigue numbers with MIL-A-8870C(AS) and
 /// MIL-A-8866C(AS) limits. ALDER computes none of them.
 fn pitch_cmd(args: &[String]) -> i32 {
-    let (args, _) = extract_limits(args);
+    let (mut args, _) = extract_limits(args);
+    let mut cm_alpha_dot = None;
+    if let Some(k) = args.iter().position(|a| a == "--cm-alpha-dot") {
+        let v = args
+            .get(k + 1)
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|x| x.is_finite())
+            .unwrap_or_else(|| usage_error("--cm-alpha-dot needs a number (per radian)"));
+        cm_alpha_dot = Some(v);
+        args.drain(k..k + 2);
+    }
     let Some(path) = args.first() else {
         usage_error("pitch needs a contract file")
     };
@@ -115,7 +125,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
         let l = alder_core::milspec::limits_at_mass(class, basic, m);
         (l.n_pos, l.n_neg)
     };
-    let r = match alder_core::milspec_pitch::compute(&contract, t1, &lim, true) {
+    let r = match alder_core::milspec_pitch::compute_with(&contract, t1, &lim, true, cm_alpha_dot) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -123,11 +133,12 @@ fn pitch_cmd(args: &[String]) -> i32 {
         }
     };
     print_issues(&r.issues);
+    let force = |x: Option<f64>| x.map_or_else(|| "-".into(), |x| format!("{x:.0}"));
     println!("MIL-A-8861B(AS) 3.2.2 accelerated pitch manoeuvres (ESTIMATE: linear short-period model, designer's derivatives)");
-    println!("\n  case                                         V m/s  n target  shape                 d deg  hold s  n peak  q' rad/s2  tail inertia N  reached");
+    println!("\n  case                                         V m/s  n target  shape                 d deg  hold s  n peak  q' rad/s2  tail inertia N  tail up N  tail down N  reached");
     for k in &r.cases {
         println!(
-            "  {:<44} {:>5.1} {:>8.2}  {:<20} {:>7.2} {:>7.2} {:>7.2} {:>10.2} {:>15} {:>8}",
+            "  {:<44} {:>5.1} {:>8.2}  {:<20} {:>7.2} {:>7.2} {:>7.2} {:>10.2} {:>15} {:>10} {:>12} {:>8}",
             k.condition,
             k.v_eas_ms,
             k.n_target,
@@ -139,24 +150,26 @@ fn pitch_cmd(args: &[String]) -> i32 {
             k.tail_inertia_n
                 .map(|x| format!("{x:.0}"))
                 .unwrap_or_else(|| "-".into()),
+            force(k.tail_total_n.map(|x| x.0)),
+            force(k.tail_total_n.map(|x| x.1)),
             if k.attainable { "yes" } else { "NO (stops)" }
         );
     }
     if !r.recoveries.is_empty() {
         println!("\n3.2.2d recovery: abrupt opposite stop from the largest load factor of the 3.2.2a case");
-        println!("  case                                         V m/s  n target  reversal s  n at far end  q' rad/s2  tail inertia N");
+        println!("  case                                         V m/s  n target  reversal s  n at far end  q' rad/s2  tail inertia N  tail up N  tail down N");
         for k in &r.recoveries {
             println!(
-                "  {:<44} {:>5.1} {:>8.2} {:>11.2} {:>13.2} {:>10.2} {:>15}",
+                "  {:<44} {:>5.1} {:>8.2} {:>11.2} {:>13.2} {:>10.2} {:>15} {:>10} {:>12}",
                 k.condition,
                 k.v_eas_ms,
                 k.n_target,
                 k.reversal_s,
                 k.n_recovery,
                 k.pitch_accel_rad_s2,
-                k.tail_inertia_n
-                    .map(|x| format!("{x:.0}"))
-                    .unwrap_or_else(|| "-".into())
+                force(k.tail_inertia_n),
+                force(k.tail_total_n.map(|x| x.0)),
+                force(k.tail_total_n.map(|x| x.1))
             );
         }
     }
@@ -399,45 +412,24 @@ fn mil_check_cmd(args: &[String]) -> i32 {
                 .unwrap_or_else(|| usage_error(&format!("{flag} needs a number")))
         })
     };
-    let pair = |a: &str, b: &str| match (num(a), num(b)) {
-        (Some(x), Some(y)) => Some((x, y)),
-        (None, None) => None,
-        _ => usage_error(&format!("{a} and {b} go together")),
-    };
-    let mut checks = Vec::new();
-    if let Some((vf, vl)) = pair("--vflutter", "--vl") {
-        checks.push(mc::airspeed_margin(vf, vl));
-    }
-    if let Some(g) = num("--g") {
-        checks.push(mc::damping(g));
-    }
-    if let Some((g, p)) = pair("--gain-db", "--phase-deg") {
-        checks.extend(mc::servo_margins(g, p));
-    }
-    if let Some(i) = args.iter().position(|a| a == "--surface") {
-        let kind = args
-            .get(i + 1)
+    let surface = args.iter().position(|a| a == "--surface").map(|i| {
+        args.get(i + 1)
             .and_then(|v| mc::Freeplay::parse(v))
-            .unwrap_or_else(|| usage_error("--surface needs a surface kind, see usage"));
-        let d =
-            num("--freeplay-deg").unwrap_or_else(|| usage_error("--surface needs --freeplay-deg"));
-        checks.push(mc::freeplay(kind, d));
-    }
-    if let (Some(l), Some(a), Some(t)) = (
-        num("--service-life"),
-        num("--analysis-life"),
-        num("--test-life"),
-    ) {
-        if l <= 0.0 {
-            usage_error("--service-life must be positive");
-        }
-        checks.extend(mc::fatigue_lives(l, a, t));
-    } else if num("--service-life").is_some() {
-        usage_error("--service-life needs --analysis-life and --test-life");
-    }
-    if checks.is_empty() {
-        usage_error("give at least one item to check");
-    }
+            .unwrap_or_else(|| usage_error("--surface needs a surface kind, see usage"))
+    });
+    let input = mc::CheckInput {
+        vl: num("--vl"),
+        vflutter: num("--vflutter"),
+        g: num("--g"),
+        gain_db: num("--gain-db"),
+        phase_deg: num("--phase-deg"),
+        surface,
+        freeplay_deg: num("--freeplay-deg"),
+        service_life: num("--service-life"),
+        analysis_life: num("--analysis-life"),
+        test_life: num("--test-life"),
+    };
+    let checks = mc::run(&input).unwrap_or_else(|e| usage_error(&e));
     let mut failed = 0;
     for c in &checks {
         println!(
@@ -450,7 +442,7 @@ fn mil_check_cmd(args: &[String]) -> i32 {
         );
         failed += usize::from(!c.pass);
     }
-    eprintln!("note: ALDER computed none of these values. It only compares what you supply with the Navy (AS) version limits. Check the limits against your program specification.");
+    eprintln!("note: {}", mc::NOTE);
     i32::from(failed > 0)
 }
 
@@ -519,13 +511,6 @@ fn mil_field_cmd(args: &[String]) -> i32 {
         println!("\n  ESTIMATE (quarter-car, your stiffness values): worst case per leg and case");
         println!("  clause                 case                                          leg          V m/s  L m   H m  skew  static N    peak N  peak/static  stroke m  note");
         for x in &r.responses {
-            let mut note = String::new();
-            if x.liftoff {
-                note.push_str("tire lifts off; ");
-            }
-            if x.over_stroke {
-                note.push_str("exceeds stroke");
-            }
             let fin = |v: f64, w: usize, d: usize| {
                 if v.is_finite() {
                     format!("{v:>w$.d$}")
@@ -544,9 +529,9 @@ fn mil_field_cmd(args: &[String]) -> i32 {
                 x.skew_deg,
                 x.static_n,
                 x.peak_tire_n,
-                x.peak_tire_n / x.static_n,
+                x.ratio(),
                 x.peak_stroke_m,
-                note
+                x.note()
             );
         }
     }
@@ -585,22 +570,28 @@ fn mil_supplement_cmd(args: &[String]) -> i32 {
             usage_error(&format!("unknown argument '{a}'"));
         }
     }
+    let r = m::run(&m::SuppInput {
+        strut_pa: get("--strut-pa"),
+        oil: get("--oil"),
+        tire_pa: get("--tire-pa"),
+        vpa_kn: get("--vpa-kn"),
+        barricade_drag_n: get("--barricade-drag-n"),
+        bumper_landing_n: get("--bumper-landing-n"),
+        bumper_skid: args.iter().any(|a| a == "--bumper-skid"),
+        seat_g: get("--seat-g"),
+    })
+    .unwrap_or_else(|e| usage_error(&e));
     println!("MIL-A-8863C(AS) supplemental cases (Navy version)");
-    match (get("--strut-pa"), get("--oil"), get("--tire-pa")) {
-        (Some(p), Some(o), Some(t)) => {
-            println!("\n  3.8 servicing variations (your recommended values, all 8 combinations; attainability of +15 % oil and temperature effects not checked)");
-            for s in m::servicing_matrix(p, o, t) {
-                println!(
-                    "  strut {:>12.0} Pa   oil {:>10.4}   tire {:>12.0} Pa   [{}]",
-                    s.strut_pressure_pa, s.oil_volume, s.tire_pressure_pa, s.label
-                );
-            }
+    if !r.servicing.is_empty() {
+        println!("\n  3.8 servicing variations (your recommended values, all 8 combinations; attainability of +15 % oil and temperature effects not checked)");
+        for s in &r.servicing {
+            println!(
+                "  strut {:>12.0} Pa   oil {:>10.4}   tire {:>12.0} Pa   [{}]",
+                s.strut_pressure_pa, s.oil_volume, s.tire_pressure_pa, s.label
+            );
         }
-        (None, None, None) => {}
-        _ => usage_error("--strut-pa, --oil and --tire-pa go together"),
     }
-    if let Some(v) = get("--vpa-kn") {
-        let f = m::free_flight(v);
+    if let Some(f) = &r.free_flight {
         println!(
             "\n  3.11.3.3 free-flight engagement (type (a) carrier landing): mean sinking speed {:.2} ft/s (sigma {:.2}), V_TD {:.1} kn, V_E {:.1} kn",
             f.mean_sink_fps, f.sigma_fps, f.touchdown_kn, f.engaging_kn
@@ -621,29 +612,27 @@ fn mil_supplement_cmd(args: &[String]) -> i32 {
             eprintln!("note: {n}");
         }
     }
-    if let Some(d) = get("--barricade-drag-n") {
+    if let Some(d) = r.barricade_drag_n {
         println!("\n  3.11.3.10 barricade engagement: drag {d:.0} N (user-supplied, from your detail specification) in the plane of the straps");
-        for b in m::barricade(d) {
+        for b in &r.barricade {
             println!(
                 "  offset {:+.3} m   yaw moment about the centreline axis {:+.0} N m",
                 b.offset_m, b.yaw_moment_nm
             );
         }
-        eprintln!("note: 3.11.3.10: gear on the deck and alternately just clear of it with struts extended, strap slipping and the directions of Figures 8 and 9 are not modelled; the yaw moment is drag times the offset only.");
+        eprintln!("note: {}", m::BARRICADE_NOTE);
     }
-    if let Some(v) = get("--bumper-landing-n") {
-        let (n, d, s) = m::bumper_landing(v, args.iter().any(|a| a == "--bumper-skid"));
+    if let Some((n, d, s)) = r.bumper {
         println!(
             "\n  3.14.5.1 tail bumper landing: vertical {n:.0} N, drag {d:.0} N, side {s:.0} N"
         );
-        eprintln!("note: 3.14.5.1: the vertical load is yours, from the 3.11 tail-down landing; 0.2 side load per 3.14.5, drag 0.4 only for a skid or pad. 3.14.5.2 over-rotation needs pitch dynamics and is not computed.");
+        eprintln!("note: {}", m::BUMPER_NOTE);
     }
     let mut failed = false;
-    if let Some(g) = get("--seat-g") {
-        let margin = m::occupant_margin(g);
+    if let Some((g, margin)) = r.occupant {
         println!("\n  3.14.6 occupant peak vertical load factor {g:.1} (limit 20): margin {margin:.1}  {}", if margin >= 0.0 { "OK" } else { "EXCEEDS" });
         failed = margin < 0.0;
-        eprintln!("note: 3.14.6: ALDER only compares the value you supply (from your seat/structure analysis) with 20.");
+        eprintln!("note: {}", m::OCCUPANT_NOTE);
     }
     i32::from(failed)
 }
@@ -688,12 +677,9 @@ fn mil_gear_cmd(args: &[String]) -> i32 {
         }
         i += 2;
     }
-    inp.hook_pos_m = hook_z.map(|z| [0.0, z]);
-    inp.bumper_pos_m = match (bump_x, bump_z) {
-        (Some(x), Some(z)) => Some([x, z]),
-        (None, None) => None,
-        _ => usage_error("--bumper-x-m and --bumper-z-m go together"),
-    };
+    if let Err(e) = inp.set_points(hook_z, bump_x, bump_z) {
+        usage_error(&e);
+    }
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
@@ -811,7 +797,7 @@ fn mil_flutter_cmd(args: &[String]) -> i32 {
             _ => usage_error("--aeroacoustic-pa and --vibro-hours need numbers"),
         }
     }
-    eprintln!("note: equivalent airspeed uses the standard atmosphere, Ve = M a sqrt(rho/rho0). ALDER does not compute flutter; the flutter columns are your own results.");
+    eprintln!("note: {}", f::NOTE);
     i32::from(fail)
 }
 
@@ -869,136 +855,100 @@ fn mil_spectrum_cmd(args: &[String]) -> i32 {
         Some("flared") => true,
         Some(_) => usage_error("--kind needs flared or non-flared"),
     };
-    let mut vv = num("--vv-fps");
-    let mut sg = num("--sigma-fps");
-    if let Some(t) = get("--type") {
-        let t = alder_core::milspec_landing::LandingType::parse(t)
-            .unwrap_or_else(|| usage_error("--type needs cb-a, cb-bc, cb-d, flared, lbt or stol"));
-        let vpa = num("--vpa-kn").unwrap_or_else(|| usage_error("--type needs --vpa-kn"));
-        let (m, s) = f::sink_from_type(t, vpa);
-        vv = Some(m);
-        sg = Some(s);
-    }
-    let usage = f::Usage {
-        landings: num("--landings").unwrap_or(0.0),
-        flared,
-        vv_fps: vv,
-        sigma_fps: sg,
-        taxi_runs: num("--taxi-runs").unwrap_or(0.0),
-        catapults: num("--catapults").unwrap_or(0.0),
-        arrestments: num("--arrestments").unwrap_or(0.0),
-        touch_and_go: num("--touch-and-go").unwrap_or(0.0),
-        ground_air_ground: num("--gag-cycles").unwrap_or(0.0),
-        large_transport: args.iter().any(|a| a == "--transport"),
+    let (vv, sg) = (num("--vv-fps"), num("--sigma-fps"));
+    let landing_type = get("--type").map(|t| {
+        alder_core::milspec_landing::LandingType::parse(t)
+            .unwrap_or_else(|| usage_error("--type needs cb-a, cb-bc, cb-d, flared, lbt or stol"))
+    });
+    let mut inp = f::SpectrumInput {
+        usage: f::Usage {
+            landings: num("--landings").unwrap_or(0.0),
+            flared,
+            vv_fps: vv,
+            sigma_fps: sg,
+            taxi_runs: num("--taxi-runs").unwrap_or(0.0),
+            catapults: num("--catapults").unwrap_or(0.0),
+            arrestments: num("--arrestments").unwrap_or(0.0),
+            touch_and_go: num("--touch-and-go").unwrap_or(0.0),
+            ground_air_ground: num("--gag-cycles").unwrap_or(0.0),
+            large_transport: args.iter().any(|a| a == "--transport"),
+        },
+        landing_type,
+        vpa_kn: num("--vpa-kn"),
+        ..Default::default()
     };
-    let (rows, notes) = match f::ground_spectrum(&usage) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("Error: {e}");
-            return 2;
-        }
-    };
-    println!("MIL-A-8866C(AS) usage spectrum per service life (Navy version); analysis runs 4 lives, test 2 lives (3.3.2)");
-    println!("\n  clause            event                                                        level                                             cycles/life    x4 (analysis)   x2 (test)  note");
-    for r in &rows {
-        let (a, t) = f::scatter_lives(r.cycles);
-        println!(
-            "  {:<17} {:<60} {:<50}{:>11.2}{:>16.2}{:>12.2}  {}",
-            r.clause, r.event, r.level, r.cycles, a, t, r.note
-        );
-    }
-    let mut bands_out = vec![];
-    let mut status = 0;
     if let Some(path) = get("--exceedance") {
-        let hours = num("--life-hours").filter(|h| *h > 0.0).unwrap_or_else(|| {
+        inp.life_hours = num("--life-hours");
+        if inp.life_hours.is_none_or(|h| h <= 0.0) {
             usage_error("--exceedance needs --life-hours (service life in flight hours)")
-        });
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
+        }
+        match std::fs::read_to_string(path) {
+            Ok(t) => inp.exceedance = Some((format!("'{path}'"), t)),
             Err(e) => {
                 eprintln!("Error: could not read '{path}': {e}. Check the path.");
                 return 1;
             }
-        };
-        let mut pts = vec![];
-        for (i, line) in text.lines().enumerate() {
-            let line = line.trim();
-            if line.is_empty()
-                || line.starts_with('#')
-                || line.chars().next().is_some_and(|c| c.is_alphabetic())
-            {
-                continue;
-            }
-            let v: Vec<f64> = line
-                .split([',', ' ', '\t'])
-                .filter(|x| !x.is_empty())
-                .filter_map(|x| x.parse().ok())
-                .collect();
-            if v.len() != 2 {
-                eprintln!("Error: line {} of '{path}' needs two numbers: load factor and exceedances per 1000 flight hours.", i + 1);
-                return 1;
-            }
-            pts.push((v[0], v[1]));
         }
-        match f::exceedance_to_bands(&pts, hours) {
-            Ok(b) => {
-                println!("\n  3.5 maneuver spectrum from your exceedance table ({hours} flight hours per life; bands loaded at the UPPER edge, an ALDER choice)");
-                println!("  nz from   nz to (load level)   occurrences/life");
-                for x in &b {
-                    println!(
-                        "  {:>7.2}   {:>7.2}             {:>12.2}",
-                        x.lower, x.upper, x.occurrences
-                    );
-                }
-                if let Some(out) = get("--sequence-csv") {
-                    let fh = num("--flight-hours")
-                        .filter(|h| *h > 0.0)
-                        .unwrap_or_else(|| {
-                            usage_error("--sequence-csv needs --flight-hours (mean flight length)")
-                        });
-                    let seed = num("--seed").map_or(1, |v| v as u64);
-                    let flights = (hours / fh).round() as usize;
-                    let seq = f::flight_sequence(&b, flights, seed);
-                    let mut csv = String::from("flight,event,nz\n");
-                    for (i, fl) in seq.iter().enumerate() {
-                        for (j, n) in fl.iter().enumerate() {
-                            csv.push_str(&format!("{},{},{}\n", i + 1, j + 1, n));
-                        }
-                    }
-                    if let Err(e) = std::fs::write(out, csv) {
-                        eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
-                        return 1;
-                    }
-                    eprintln!("note: {flights} flights dealt at random with seed {seed} written to {out}; the dealing is an ALDER choice (3.3.1 asks for random order consistent with flight-by-flight operation).");
-                }
-                bands_out = b;
-            }
-            Err(e) => {
-                eprintln!("Error: {e}");
-                return 1;
-            }
+        if get("--sequence-csv").is_some() {
+            inp.sequence = true;
+            inp.flight_hours = num("--flight-hours");
+            inp.seed = num("--seed");
         }
     }
-    if let Some(fr) = num("--vh-fraction") {
-        let (ok, msg) = f::gust_check(fr);
+    inp.vh_fraction = num("--vh-fraction");
+    let r = match f::spectrum(&inp) {
+        Ok(r) => r,
+        Err(f::SpectrumError::Input(e)) => usage_error(&e),
+        Err(f::SpectrumError::Usage(e)) => {
+            eprintln!("Error: {e}");
+            return 2;
+        }
+        Err(f::SpectrumError::Data(e)) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    println!("MIL-A-8866C(AS) usage spectrum per service life (Navy version); analysis runs 4 lives, test 2 lives (3.3.2)");
+    println!("\n  clause            event                                                        level                                             cycles/life    x4 (analysis)   x2 (test)  note");
+    for x in &r.rows {
+        let (a, t) = f::scatter_lives(x.cycles);
+        println!(
+            "  {:<17} {:<60} {:<50}{:>11.2}{:>16.2}{:>12.2}  {}",
+            x.clause, x.event, x.level, x.cycles, a, t, x.note
+        );
+    }
+    if let Some(hours) = r.life_hours {
+        println!("\n  3.5 maneuver spectrum from your exceedance table ({hours} flight hours per life; bands loaded at the UPPER edge, an ALDER choice)");
+        println!("  nz from   nz to (load level)   occurrences/life");
+        for x in &r.bands {
+            println!(
+                "  {:>7.2}   {:>7.2}             {:>12.2}",
+                x.lower, x.upper, x.occurrences
+            );
+        }
+        if let (Some(q), Some(out)) = (&r.sequence, get("--sequence-csv")) {
+            if let Err(e) = std::fs::write(out, &q.csv) {
+                eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
+                return 1;
+            }
+            eprintln!("note: {} flights dealt at random with seed {} written to {out}; the dealing is an ALDER choice (3.3.1 asks for random order consistent with flight-by-flight operation).", q.flights, q.seed);
+        }
+    }
+    let mut status = 0;
+    if let Some((ok, msg)) = &r.gust {
         println!(
             "\n  3.6 gust usage: {msg}: {}",
-            if ok { "PASS" } else { "FAIL" }
+            if *ok { "PASS" } else { "FAIL" }
         );
         if !ok {
             status = 1;
         }
     }
-    for n in &notes {
+    for n in &r.notes {
         eprintln!("note: {n}");
     }
     if let Some(out) = get("--json") {
-        let j = serde_json::json!({
-            "rows": rows.iter().map(|r| serde_json::json!({"clause": r.clause, "event": r.event, "level": r.level, "cycles_per_life": r.cycles, "note": r.note})).collect::<Vec<_>>(),
-            "maneuver_bands": bands_out.iter().map(|b| serde_json::json!({"lower": b.lower, "upper": b.upper, "occurrences_per_life": b.occurrences})).collect::<Vec<_>>(),
-            "notes": notes,
-        });
-        if let Err(e) = std::fs::write(out, serde_json::to_string_pretty(&j).unwrap_or_default()) {
+        if let Err(e) = std::fs::write(out, f::spectrum_json(&r)) {
             eprintln!("Error: could not write '{out}': {e}. Check the folder exists.");
             return 1;
         }
@@ -1163,10 +1113,12 @@ fn mil_landing_cmd(args: &[String]) -> i32 {
         .and_then(|v| v.parse().ok())
         .filter(|v: &f64| *v > 0.0)
         .unwrap_or_else(|| usage_error("--vpa-kn needs the power approach speed in knots"));
-    let s = alder_core::milspec_landing::sink_speed(t, 1.05 * vpa);
+    use alder_core::milspec_landing as l;
+    let v_td = l::touchdown_kn(vpa);
+    let s = l::sink_speed(t, v_td);
     println!(
         "MIL-A-8863C(AS) Table I (Navy version), 3.11.3.1: mean touchdown speed 1.05 VPA = {:.1} kn",
-        1.05 * vpa
+        v_td
     );
     println!(
         "sinking speed: mean {:.2} ft/s, sigma {:.2}, skewness {}, P0 {:e}",
@@ -1178,12 +1130,12 @@ fn mil_landing_cmd(args: &[String]) -> i32 {
         s.design_fps,
         s.design_fps * 0.3048,
         if s.skew != 0.0 {
-            "  [Pearson III by the Wilson-Hilferty approximation, an estimate]"
+            format!("  [{}]", l::SKEW_NOTE)
         } else {
-            ""
+            String::new()
         }
     );
-    eprintln!("note: the joint multivariate envelope, drop-test geometry and arresting cases are not computed; use this speed in your own drop-test value for `alder ground --n-inertia`.");
+    eprintln!("note: {}", l::NOTE);
     0
 }
 
@@ -3074,7 +3026,7 @@ fn controls_cmd(args: &[String]) -> i32 {
             "\nGround gust hinge moments of one piece, {}.415 (system = 1.25 x hinge moment{})",
             r.part,
             if r.part == "25" {
-                ", dynamic = a further 1.6 (25.415(e))"
+                ", dynamic = a further 1.6 or your gust_dynamic_factor (25.415(e))"
             } else {
                 ""
             }
@@ -3147,7 +3099,8 @@ fn controls_cmd(args: &[String]) -> i32 {
             );
         }
     }
-    println!("\nNot modelled:");
+    print_flight_controls(&r);
+    println!("\nNot computed or not modelled:");
     for n in &r.not_modelled {
         println!("  - {n}");
     }
@@ -3162,6 +3115,148 @@ fn controls_cmd(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+/// Flight-condition loads, control systems, tabs and secondary controls of `alder controls`.
+fn print_flight_controls(r: &alder_core::controls::ControlLoads) {
+    let f = &r.flight;
+    let p = r.part;
+    let opt = |x: Option<f64>, d: usize| x.map_or("-".to_string(), |v| format!("{v:.d$}"));
+    for w in r.pilot_forces.iter().filter(|w| w.wheel_couple) {
+        println!(
+            "Aileron critical parts: also a single tangential force of 1.25 x the couple force, maximum {} N, minimum {} N ({p}.397)",
+            opt(w.single_tangential_max_n, 0),
+            opt(w.single_tangential_min_n, 0)
+        );
+    }
+    if !f.aileron_deflections.is_empty() {
+        println!("\nAileron deflections in unsymmetrical flight (each aileron)");
+        println!("  speed  V m/s  delta deg  roll rate deg/s  clause");
+        for d in &f.aileron_deflections {
+            println!(
+                "  {:<5} {:>6.1} {:>10.2} {:>16.1}  {}",
+                d.speed,
+                d.v_eas_ms,
+                d.delta_deg,
+                d.roll_rate_rad_s.to_degrees(),
+                d.clause
+            );
+        }
+    }
+    if !f.cases.is_empty() {
+        println!("\nFlight-condition hinge moments and normal forces of one piece, {p}.391");
+        println!("  surface      V m/s  alpha  delta   hinge N m  force N  condition");
+        for k in &f.cases {
+            println!(
+                "  {:<11} {:>6.1} {:>6.1} {:>6.1} {:>11.1} {:>8}  {} (x{}) [{}]",
+                k.surface,
+                k.v_eas_ms,
+                k.alpha_deg,
+                k.delta_deg,
+                k.hinge_moment_nm,
+                opt(k.normal_force_n, 0),
+                k.condition,
+                k.pieces,
+                k.clause
+            );
+            if let Some(l) = &k.limited {
+                println!(
+                    "               pilot-limited: delta {:.1} deg, tab {:.1} deg, hinge {:.1} N m, force {} N",
+                    l.delta_deg,
+                    l.tab_deg,
+                    l.hinge_moment_nm,
+                    opt(l.normal_force_n, 0)
+                );
+            }
+            if let Some(n) = &k.limit_note {
+                println!("               note: {n}");
+            }
+        }
+    }
+    for s in &f.systems {
+        println!("\nControl system '{}' ({:?}), {}", s.name, s.kind, s.clause);
+        println!(
+            "  computed hinge moment {} N m{}",
+            opt(s.computed_nm, 1),
+            s.condition
+                .as_ref()
+                .map_or(String::new(), |c| format!(" ({c})"))
+        );
+        println!(
+            "  factor {:.2}; minimum-force floor {} N m; cap {} N m",
+            s.factor,
+            opt(s.floor_nm, 1),
+            opt(s.cap_nm, 1)
+        );
+        println!(
+            "  limit load {} N m ({}); pilot force {} N; horn force {} N",
+            opt(s.design_nm, 1),
+            s.governed_by,
+            opt(s.pilot_force_n, 0),
+            opt(s.horn_force_n, 0)
+        );
+        if let Some(d) = &s.dual {
+            println!(
+                "  dual controls: opposed {:.0} N each; same direction {:.0} N each, {:.1} N m at the surfaces",
+                d.opposed_each_n, d.same_direction_each_n, d.same_direction_moment_nm
+            );
+        }
+        if let Some(g) = &s.ground {
+            println!(
+                "  ground gust (25.415(e)-(g), {}): 1.25 H {:.1} N m x dynamic {:.2}{}; surfaces to {} {:.1} N m; stops to flight deck {} N m",
+                if g.gust_lock { "gust lock" } else { "no gust lock" },
+                g.static_nm,
+                g.dynamic_factor,
+                g.stop_impact_factor
+                    .map_or(String::new(), |x| format!(" x stop impact {x:.2}")),
+                if g.gust_lock { "locks" } else { "stops" },
+                g.surface_side_nm,
+                opt(g.cockpit_side_nm, 1)
+            );
+        }
+    }
+    if !f.tabs.is_empty() {
+        println!("\nTab loads of one piece, {p}.409");
+        println!("  tab          V m/s  deg   force N  hinge N m  condition");
+        for t in &f.tabs {
+            println!(
+                "  {:<11} {:>6.1} {:>4.1} {:>9.0} {:>10}  {} (x{}, {:?})",
+                t.tab,
+                t.v_eas_ms,
+                t.tab_deg,
+                t.normal_force_n,
+                opt(t.hinge_moment_nm, 1),
+                t.condition,
+                t.pieces,
+                t.function
+            );
+        }
+    }
+    if !f.secondary.is_empty() {
+        println!("\nSecondary controls, {p}.405");
+        for x in &f.secondary {
+            println!(
+                "  {:<16} force {} N  torque {} N m  ({})",
+                x.name,
+                opt(x.force_n, 0),
+                opt(x.torque_nm, 2),
+                x.basis
+            );
+        }
+    }
+    if !f.special.is_empty() {
+        println!("\nSpecial devices from test data, {p}.459");
+        for d in &f.special {
+            println!(
+                "  {:<16} force {:.0} N  hinge {} N m  {} (source: {})",
+                d.name,
+                d.force_n,
+                opt(d.hinge_moment_nm, 1),
+                d.condition,
+                d.source
+            );
+        }
     }
 }
 

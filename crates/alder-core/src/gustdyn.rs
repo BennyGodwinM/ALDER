@@ -96,7 +96,8 @@ pub fn shape_at(eta_tab: &[f64], phi_tab: &[f64], n: usize) -> Vec<f64> {
 /// Rigid pitch and the horizontal tail added to the symmetric model. The wing strips and the tail strips see
 /// the pitch angle `theta` (nose up) as an angle of attack and the pitch rate as a vertical velocity at their
 /// distance behind the CG; the tail sees the gust later than the wing (the time to fly the distance between
-/// them) reduced by the downwash `d(epsilon)/d(alpha)` of the wing, which is quasi-steady (no downwash lag).
+/// them) reduced by the downwash `d(epsilon)/d(alpha)` of the wing. With indicial lift and
+/// [`DynInputs::downwash_lag`] the downwash of the wing's own motion reaches the tail one travel time later.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PitchTail {
     pub iyy_kgm2: f64,
@@ -193,6 +194,8 @@ pub struct Model {
     b: Vec<Vec<f64>>,
     /// Delay (s) of each gust input relative to the reference point; input 0 has none.
     delays: Vec<f64>,
+    /// Longest travel time (s) of a delayed downwash, 0 when the downwash follows the wing at once.
+    pub downwash_delay_s: f64,
     pub outputs: Vec<Output>,
     /// Natural frequencies of the elastic modes (Hz), for step selection.
     pub freqs_hz: Vec<f64>,
@@ -728,6 +731,12 @@ pub fn build_general(inp: &GenInputs) -> Model {
         a,
         b,
         delays,
+        downwash_delay_s: inp
+            .groups
+            .iter()
+            .filter_map(|g| g.extra_wash.as_ref())
+            .map(|w| w.delay_s)
+            .fold(0.0, f64::max),
         outputs,
         freqs_hz: inp
             .coords

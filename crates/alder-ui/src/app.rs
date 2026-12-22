@@ -13,6 +13,8 @@ mod gust_api;
 mod import_api;
 #[path = "api/margins.rs"]
 mod margins_api;
+#[path = "api/mil.rs"]
+mod mil_api;
 #[path = "api/project.rs"]
 mod project_api;
 #[path = "api/spanwise.rs"]
@@ -220,6 +222,11 @@ impl App {
                 400,
             );
         }
+        if get && url.starts_with("/api/mil/") {
+            if let Some(r) = mil_api::get(self.ctx().contract.as_deref(), url) {
+                return result_reply(r, 400);
+            }
+        }
         if get && url == "/api/vn" {
             return result_reply(api_vn::vn(&self.ctx(), query), 400);
         }
@@ -256,8 +263,12 @@ impl App {
                 json!({"error": "Missing or wrong session token. Reload the page."}),
             );
         }
-        // Stop and the update routes must not wait behind a slow change to the project.
-        let _serial = if url.starts_with("/api/update/") || url == "/api/stop" {
+        // Stop, the update routes and the MIL tools (read only) must not wait behind a slow change
+        // to the project.
+        let _serial = if url.starts_with("/api/update/")
+            || url.starts_with("/api/mil/")
+            || url == "/api/stop"
+        {
             None
         } else {
             Some(self.serial.lock().unwrap_or_else(|e| e.into_inner()))
@@ -288,6 +299,9 @@ impl App {
                 let scope = Scope::parse(&s(&v, "scope")?).ok_or("bad request: unknown scope")?;
                 let dir = service::install(&self.ctx(), &s(&v, "token")?, scope)?;
                 Ok(json!({"installed": dir}))
+            }
+            u if u.starts_with("/api/mil/") => {
+                mil_api::post(self.ctx().contract.as_deref(), u, body)
             }
             u if u.starts_with("/api/import/") => {
                 import_api::handle(&self.ctx(), u, body, file_name)

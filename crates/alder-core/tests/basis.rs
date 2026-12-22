@@ -203,3 +203,49 @@ fn cs25_pressure_factor_is_always_1_33() {
     c.aircraft.cert_basis = CertBasis::Far25;
     assert_eq!(fuselage(&c).pressure_factor, 1.67);
 }
+
+#[test]
+fn flight_control_loads_cite_cs_and_use_the_printed_secondary_values() {
+    use alder_core::contract::{
+        ControlKind, ControlSystem, PilotControl, SecondaryControl, SecondaryDevice,
+    };
+    let system = ControlSystem {
+        name: "pitch".into(),
+        kind: ControlKind::Elevator,
+        pilot_control: PilotControl::Stick,
+        gearing_m: Some(0.3),
+        boost_ratio: None,
+        autopilot_hinge_moment_nm: None,
+        power_hinge_moment_nm: None,
+        dual: true,
+        reliable_hinge_data: false,
+        hinge_moment_factor: None,
+        horn_arm_m: None,
+        gust_lock: false,
+        gust_dynamic_factor: None,
+        stop_impact_factor: None,
+    };
+    let secondary = |name: &str, device, radius_m| SecondaryControl {
+        name: name.into(),
+        device,
+        radius_m,
+        force_n: None,
+        torque_nm: None,
+    };
+    let mut c = contract(FAR25, CertBasis::Cs25, "Amdt 28");
+    c.control_systems.push(system.clone());
+    c.secondary_controls = vec![
+        secondary("flap lever", SecondaryDevice::Lever, Some(0.127)),
+        secondary("trim knob", SecondaryDevice::Twist, None),
+    ];
+    let r = alder_core::controls::compute(&c).unwrap();
+    assert_cites_cs("controls cs25", &r);
+    // (25.4 + 127)/76.2 x 222 N, and the printed 15 Nm.
+    assert!((r.flight.secondary[0].force_n.unwrap() - 444.0).abs() < 1e-9);
+    assert_eq!(r.flight.secondary[1].torque_nm, Some(15.0));
+
+    let mut c = contract(FAR23, CertBasis::Cs23, "Amdt 4");
+    c.control_systems.push(system);
+    let r = alder_core::controls::compute(&c).unwrap();
+    assert_cites_cs("controls cs23", &r);
+}

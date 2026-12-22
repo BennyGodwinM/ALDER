@@ -31,6 +31,7 @@ An amendment that is not a CS-23 one (for example `"Amdt 23-64"`, which is 14 CF
 | --- | --- | --- |
 | Gust load factor, Part 23 (23.341, 23.425, 23.443) | US-unit formula with 498 | SI formula, equal to a divisor of 498.54 (increments 0.11 % smaller) |
 | Pilot forces, 23.397(b) | pounds, scaled above 5,000 lb | printed newtons, scaled above 2,268 kg to 5,670 kg (8,618 kg commuter) |
+| Secondary control forces, 25.405 | 133 in-lb and ((1 + R)/3) x 50 lb | printed 15 Nm and ((25.4 + R)/76.2) x 222 N, 222 to 667 N |
 | Appendix A weight limit | 6,000 lb | 2,722 kg |
 | Pressure factor, 25.365(d) | 1.33, or 1.67 above 45,000 ft | 1.33 |
 | Applicability, 23.1 | not checked | warns above 5,670 kg (normal, utility, aerobatic) or 8,618 kg (commuter), and when a commuter is not a propeller twin |

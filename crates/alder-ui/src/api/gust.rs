@@ -53,7 +53,7 @@ pub fn gust(contract_path: Option<&Path>, query: &str) -> Result<Value, String> 
     }
     if !c.aircraft.cert_basis.is_part25() {
         return Err(format!(
-            "25.341 applies to cert_basis = \"far25\" and this project is not. Set cert_basis = \"far25\" on the Project screen{}.",
+            "25.341 applies to cert_basis = \"far25\" or \"cs25\" and this project is not. Set it on the Project screen{}.",
             if kind == "gust" { " (discrete gust)" } else { " (continuous turbulence)" }
         ));
     }

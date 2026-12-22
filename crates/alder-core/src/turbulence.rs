@@ -16,9 +16,10 @@
 //!
 //! The frequency response comes from the state-space model (rigid heave plus the elastic modes of
 //! `[[flexible]]`) at `omega = Omega V` with `V` the true airspeed, and is integrated by the
-//! trapezoid rule on a logarithmic grid refined around each elastic frequency. The model is
-//! quasi-steady and wing-only, so this is not a 25.341(b) means of compliance (no unsteady
-//! aerodynamics, no tail or pitch, no lateral turbulence here (see [`crate::gustlat::compute_turbulence`]), no system non-linearities (b)(4)/(5)).
+//! trapezoid rule on a logarithmic grid refined around each elastic frequency. The model is that of
+//! `alder gust` (indicial or quasi-steady strip lift; pitch and tail only with `[longitudinal]`), so this is
+//! not a 25.341(b) means of compliance (two-dimensional lift functions, no lateral turbulence here (see
+//! [`crate::gustlat::compute_turbulence`]), no system non-linearities (b)(4)/(5)).
 //! The correlated (equiprobable) load set of AC 25.341-1 (12/12/14) para 6.3.2.3 is also given:
 //! `rho_ij = integral Phi Re[h_i h_j*] dOmega / (A_i A_j)` and `P_Lj = P_1g +/- U_sigma rho_ij A_j`.
 //! The speeds are VB, VC, VD and the point halfway between VC and VD (`CD`), where
@@ -31,7 +32,7 @@ use crate::units::*;
 use crate::vn::warn;
 use std::f64::consts::PI;
 
-pub const CLAUSE_SET: &str = "14 CFR 25.341(b) (14 CFR edition of 1 Jan 2017): continuous turbulence, von Karman spectrum, on a quasi-steady wing-only modal model; not a full 25.341 compliance method";
+pub const CLAUSE_SET: &str = "14 CFR 25.341(b) (14 CFR edition of 1 Jan 2017): continuous turbulence, von Karman spectrum, on a modal strip model (indicial lift unless quasi-steady is asked for); not a full 25.341 compliance method";
 
 /// Scale of turbulence `L` (ft), 25.341(b)(2).
 pub const L_FT: f64 = 2500.0;
@@ -187,9 +188,14 @@ fn compute_rules(
     let mut issues = g.issues.clone();
     // The rigid-heave warning of gust25 does not apply here; keep the data warnings only.
     issues.retain(|i| i.path != "gust");
+    let model_note = if c.longitudinal.is_some() {
+        "modal strip model (wing, plus rigid pitch and horizontal tail from [longitudinal])"
+    } else {
+        "wing-only modal model (no tail or rigid pitch without [longitudinal])"
+    };
     issues.push(warn(
         "turbulence",
-        "wing-only modal model with two-dimensional indicial (or, with --quasi-steady, quasi-steady) lift: three-dimensional unsteady aerodynamics, the tail, rigid pitch, fuselage flexibility, lateral turbulence and system non-linearities (25.341(b)(4), (5)) are not modelled, so this is not a 25.341(b) means of compliance",
+        format!("{model_note} with two-dimensional indicial (or, with --quasi-steady, quasi-steady) lift: three-dimensional unsteady aerodynamics, fuselage flexibility, lateral turbulence and system non-linearities (25.341(b)(4), (5)) are not modelled, so this is not a 25.341(b) means of compliance"),
         "Run the continuous turbulence analysis of 25.341(b) with the full aeroelastic model before certification; use these values to size and to check that model.",
     ));
     let discrete = if with_discrete {
@@ -289,7 +295,7 @@ pub fn to_json(r: &TurbResult) -> String {
         "rows": r.rows.iter().map(|w| json!({
             "condition": w.condition, "mass_kg": w.mass_kg, "point": w.label,
             "v_eas_ms": w.v_eas_ms, "modes_source": w.source,
-            "clause": "25.341(b), quasi-steady wing-only modal model",
+            "clause": "25.341(b), modal strip model",
             "channels": w.channels.iter().zip(w.discrete_limit_increment.iter()).map(|(ch, d)| json!({
                 "quantity": ch.name, "unit": ch.unit, "altitude_m": ch.altitude_m, "fg": ch.fg,
                 "u_sigma_fps_tas": ch.u_sigma_fps, "a_bar_per_fps": ch.a_bar,

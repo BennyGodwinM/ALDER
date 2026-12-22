@@ -20,8 +20,12 @@
 //! `spanwise` range along the fin, and the aerodynamic torque about the elastic axis, plus the
 //! lateral load factor at the CG.
 //!
-//! NOT modelled: roll and the roll-yaw coupling (Dutch roll with the fin above the roll axis), fuselage
-//! and fin flexibility, rudder deflection and stability augmentation, three-dimensional unsteady aerodynamics,
+//! With a wing the model also has roll: the dihedral effect, roll damping and the antisymmetric wing modes
+//! (see [`build_model`]).
+//!
+//! NOT modelled: the wing's own yawing moments due to roll and yaw rate and rolling moment due to yaw rate,
+//! gravity (no spiral mode), products of inertia, fuselage flexibility, rudder deflection and stability
+//! augmentation, three-dimensional unsteady aerodynamics,
 //! the tail's sidewash lag, the fin torque due to the apparent mass and the centre of pressure shift of unsteady
 //! lift, and the combined vertical and lateral (round-the-clock) gust. The result is a preliminary
 //! dynamic analysis, not a means of compliance with 25.341(a).
@@ -90,7 +94,8 @@ pub struct WingLat {
     pub root_le_x_m: f64,
     /// x of the wing aerodynamic centre (m), for the gust arrival time.
     pub x_ac_m: f64,
-    /// Whole-airplane lift-curve slope per radian, spread over the strips.
+    /// Whole-airplane (symmetric) lift-curve slope per radian. The wing strips use it reduced by
+    /// [`antisymmetric_lift_factor`], because all their loading here is antisymmetric.
     pub a_per_rad: f64,
     /// Effective dihedral angle for the lateral gust (rad).
     pub dihedral_eff_rad: f64,
@@ -98,6 +103,23 @@ pub struct WingLat {
     pub mass_per_strip_kg: Option<Vec<f64>>,
     /// Antisymmetric elastic modes, shape at the wing strips.
     pub modes: Vec<gustdyn::ModeData>,
+}
+
+/// Ratio of the lift-curve slope of an antisymmetric (rolling) load to that of the symmetric load on the
+/// same wing, `(A + 2 cos L) / (A + 4 cos L)`, with `A` the aspect ratio and `L` the quarter-chord sweep.
+///
+/// Lifting-line theory adapted to swept wings (Toll and Queijo, NACA TN 1581, 1948): the symmetric slope is
+/// `A a0 cos L / (A + 2 cos L)` (eq. 6, p. 9) and the slope in roll, where the induced angle goes with the
+/// aspect ratio of one wing panel, `A a0 cos L / (A + 4 cos L)` (p. 16; eq. 27, p. 17).
+pub fn antisymmetric_lift_factor(planform: &gustdyn::Planform, sweep_le_rad: f64) -> f64 {
+    let (a, l) = (
+        planform.span_m * planform.span_m / planform.area_m2,
+        planform.taper,
+    );
+    let c = (sweep_le_rad.tan() - (1.0 - l) / (a * (1.0 + l)))
+        .atan()
+        .cos();
+    (a + 2.0 * c) / (a + 4.0 * c)
 }
 
 /// Geometry and aerodynamics of the vertical tail and body for one loading condition.
@@ -321,7 +343,7 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
         wing_group = Some(groups.len());
         x_groups.push(wing_leading_edge_x(wg));
         groups.push(GenGroup {
-            a_per_rad: wg.a_per_rad,
+            a_per_rad: wg.a_per_rad * antisymmetric_lift_factor(pf, wg.sweep_le_rad),
             gust_gain: -g,
             delay_s: 0.0,
             unsteady,
@@ -771,6 +793,7 @@ fn compute_with(
         None
     };
     let mut warned_mass = false;
+    let mut warned_body = false;
     let mut warned_izz = false;
     let mut warned_ixx = false;
     let mut warned_wing_mass = false;
@@ -813,8 +836,20 @@ fn compute_with(
                 "Give the fin structure a `spanwise` range on the vertical tail.",
             ));
         }
+        if dir.body_side_force_per_rad.is_none()
+            && dir.body_cn_beta_per_rad.is_some_and(|x| x != 0.0)
+            && !warned_body
+        {
+            warned_body = true;
+            issues.push(warn(
+                "directional.body_cn_beta_per_rad",
+                "given without body_side_force_per_rad: the body yaw moment is not applied",
+                "Give directional.body_side_force_per_rad as well.",
+            ));
+        }
         let body = match (dir.body_side_force_per_rad, dir.body_cn_beta_per_rad) {
-            (Some(cy), Some(cn)) if cy > 0.0 => Some((cy, s_ref, (cn * b_wing / cy).max(0.0))),
+            // a negative (stabilising) yaw moment puts the force aft of the CG
+            (Some(cy), Some(cn)) if cy > 0.0 => Some((cy, s_ref, cn * b_wing / cy)),
             (Some(cy), None) => Some((cy, s_ref, 0.0)),
             _ => None,
         };
@@ -1114,7 +1149,7 @@ fn compute_with(
     issues.extend(errors);
     assumptions.push("Gradient distance scanned from 30 to 350 ft for each load quantity (5 ft steps, then 1 ft around the maximum); evaluated at sea level, the design altitude and Zmo. The gust is lateral, the response is the increment over level flight (no steady lateral load); the opposite gust gives the mirror image.".into());
     assumptions.push(format!(
-        "Model: sway, yaw and roll of the airplane (Ixz neglected) with the antisymmetric wing and fin modes of `[[flexible]]` (`symmetry = \"antisymmetric\"`) when given, the vertical tail in {FIN_STRIPS} strips over its height and the wing in 40 strips with the dihedral effect (a lateral relative flow gives the wing a vertical one of the effective dihedral times it) with the whole-fin lift-curve slope spread in proportion to chord, constant speed. Unsteady lift (default) is the indicial Wagner and Kuessner lag of AC 25.341-1 para 7.4.2 as Jones' approximations ({:.3}/{:.4} and {:.3}/{:.4}, {:.2}/{:.2} and {:.2}/{:.2}) with the lag rates at the fin semi mean aerodynamic chord and the apparent mass, and the gust arrives at the fin, measured between the leading edges of the mean chords, after it passes the most forward lifting surface (AC 25.341-1 para 7.4.3).",
+        "Model: sway, yaw and roll of the airplane (Ixz neglected) with the antisymmetric wing and fin modes of `[[flexible]]` (`symmetry = \"antisymmetric\"`) when given, the vertical tail in {FIN_STRIPS} strips over its height and the wing in 40 strips with the dihedral effect (a lateral relative flow gives the wing a vertical one of the effective dihedral times it), each surface's lift-curve slope spread in proportion to chord (the wing's reduced by (A + 2 cos L)/(A + 4 cos L) for its antisymmetric loading, lifting-line theory of NACA TN 1581), constant speed. Unsteady lift (default) is the indicial Wagner and Kuessner lag of AC 25.341-1 para 7.4.2 as Jones' approximations ({:.3}/{:.4} and {:.3}/{:.4}, {:.2}/{:.2} and {:.2}/{:.2}) with the lag rates at the fin semi mean aerodynamic chord and the apparent mass, and the gust arrives at the fin, measured between the leading edges of the mean chords, after it passes the most forward lifting surface (AC 25.341-1 para 7.4.3).",
         WAGNER[0].0, WAGNER[0].1, WAGNER[1].0, WAGNER[1].1, KUESSNER[0].0, KUESSNER[0].1, KUESSNER[1].0, KUESSNER[1].1
     ));
     assumptions.push("Fin loads: net side force and bending moment about the fin root of the lift and the inertia of the `spanwise` fin items; torque is the aerodynamic side force of each strip about the elastic axis, summed (no sweep coupling and no apparent-mass or centre-of-pressure shift of unsteady lift). The yaw inertia and the fin and body aerodynamic factors come from `directional` where given.".into());
@@ -1161,7 +1196,7 @@ fn compute_with(
         assumptions.push(format!("Multi-axis gust, 25.341(c) and AC 25.341-1 para 6.2.4.2: the separately tuned vertical and lateral limit increments of the wing root loads (the vertical one from `alder gust`'s model of the same wing, rigid or with the symmetric modes) are combined as 0.85 sqrt(L_V^2 + L_L^2) and added to the 1 g load. Each is taken at its own governing altitude and gradient, as the AC allows. 25.341(c) applies to the engine mounts, pylons and wing supporting structure of airplanes with wing-mounted engines; {}. The vertical gust of 25.341(a) is analysed separately and may govern, because 0.85 sqrt(L_V^2 + L_L^2) can be smaller than L_V. The round-the-clock gust of para 6.2.3 (a single gust at any angle, with the same gradient and start for both components) is computed by `--round-clock`. Nacelle: the `nacelle_force` row is the engine inertia force at the nacelle centre of gravity (engine mass times the vertical or lateral acceleration there: heave, the symmetric wing modes at its span station and the pitch or yaw lever arm) for the wing-mounted engine farthest from the centreline; 25.341(c) asks for all six degrees of freedom, only these two forces are given here, with a rigid pylon and no engine rotational inertia or roll lever arm.", if wing_engines { "this contract has engines off the centreline" } else { "no engine is more than 1 m off the centreline in this contract, so the combination is shown for information" }));
     }
     if turb {
-        assumptions.push("Continuous lateral turbulence, 25.341(b): A_bar = sqrt(integral |H|^2 Phi dOmega) of the lateral model (frozen turbulence, the fin and wing gust inputs delayed as for the discrete gust) with the von Karman spectrum, L = 2500 ft, and U_sigma = U_sigma_ref Fg of 25.341(b)(3) (the same as for vertical turbulence; the spectrum and intensity are those the rule gives, with no separate transverse form), half at VD, 0.75 at the point CD halfway between VC and VD. Evaluated at sea level, the design altitude and Zmo; the largest limit increment governs. Positive and negative loads are equal (linear model). The gust rows above (tuned discrete gust) are not part of this mode. Not independently verified; not a means of compliance.".into());
+        assumptions.push("Continuous lateral turbulence, 25.341(b): A_bar = sqrt(integral |H|^2 Phi dOmega) of the lateral model (frozen turbulence, the fin and wing gust inputs delayed as for the discrete gust) with the von Karman spectrum, L = 2500 ft, and U_sigma = U_sigma_ref Fg of 25.341(b)(3) (the same as for vertical turbulence; the spectrum is the von Karman transverse one), half at VD, 0.75 at the point CD halfway between VC and VD. Evaluated at sea level, the design altitude and Zmo; the largest limit increment governs. Positive and negative loads are equal (linear model). The gust rows above (tuned discrete gust) are not part of this mode. Not independently verified; not a means of compliance.".into());
     }
     if round {
         assumptions.push("Round-the-clock gust, 25.341(a) and AC 25.341-1 para 6.2.3: one gust of the design velocity at any angle in the plane normal to the flight path; its vertical and lateral components have the same gradient distance and start. The vertical component acts on the symmetric model of `alder gust` (rigid or with the symmetric modes) and the lateral one on this model, the load being the sum, so the combined wing root load is max over time of sqrt(P_V(t)^2 + P_L(t)^2), which is the peak over gust angle at each instant (the models are linear and separate; the coupling of the two is not modelled). It is taken at the gradient distance, altitude and instant that give the largest value, so it is never below the separately tuned vertical or lateral peak at that H. Not independently verified; not a means of compliance.".into());
@@ -1448,7 +1483,7 @@ mod tests {
         let gam = wg.dihedral_eff_rad;
         let (kf, kw) = (
             0.5 * rho * v * ap.fin.a_per_rad,
-            0.5 * rho * v * wg.a_per_rad,
+            0.5 * rho * v * wg.a_per_rad * antisymmetric_lift_factor(&wg.planform, wg.sweep_le_rad),
         );
         let (cf, cw) = (4.0, 55.0 / 26.0);
         let (wf, ww) = (5.0 / FIN_STRIPS as f64, 26.0 / gustdyn::STRIPS as f64);

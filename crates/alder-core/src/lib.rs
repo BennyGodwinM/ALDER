@@ -16,6 +16,7 @@ pub mod ground25;
 pub mod gust25;
 pub mod gustdyn;
 pub mod gustlat;
+pub mod hinge;
 pub mod import;
 pub mod jssg;
 pub mod loading;

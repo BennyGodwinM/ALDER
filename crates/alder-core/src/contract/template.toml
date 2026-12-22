@@ -60,6 +60,7 @@ va_eas_ms = 63.0
 vc_eas_ms = 90.0
 vd_eas_ms = 125.0
 design_altitude_m = 3000.0
+# vh_eas_ms = 85.0   # VH; only for the "0.9 VH" relief of VC min in Appendix A of Part 23
 
 # cl_alpha_per_rad is per RADIAN. Optional sectional distributions: [[aero.sectional]].
 [aero]
@@ -148,3 +149,54 @@ covers = "all"
 tool = "hand-written synthetic example"
 tool_version = "0"
 basis = "estimated"
+
+# Control surfaces and control systems (`alder controls`, 14 CFR 23.391-23.459, 25.391-25.415).
+# All of it is optional; what is missing is listed as not computed.
+# [[control_surfaces]]
+# name = "elevator"
+# kind = "elevator"            # aileron | elevator | rudder | flap | tab
+# parent = "htail"
+# area_m2 = 0.55               # ONE piece, aft of the hinge line
+# mean_chord_m = 0.30
+# count = 2
+# mass_kg = 3.5
+# [control_surfaces.hinge]     # H = (ch0 + ch_alpha a + ch_delta d) q S c, TE down positive
+# ch_alpha_per_rad = -0.10
+# ch_delta_per_rad = -0.60
+# cn_alpha_per_rad = 3.0       # optional pair: normal force N = (cn0 + cn_alpha a + cn_delta d) q S
+# cn_delta_per_rad = 2.0
+# [control_surfaces.hinge.trim_tab]   # 23.407, 25.407
+# ch_delta_per_rad = -0.20
+# max_deflection_deg = 10.0
+# [[control_surfaces.conditions]]     # your trim / manoeuvre / gust results (ailerons also get
+# name = "pull-up at VA"              # the 23.455 deflections from [aileron])
+# v_eas_ms = 63.0
+# alpha_deg = 5.0
+# delta_deg = 15.0
+#
+# [[control_surfaces]]         # a tab (23.409, 25.409)
+# name = "elevator trim tab"
+# kind = "tab"
+# parent = "htail"
+# area_m2 = 0.05
+# mean_chord_m = 0.08
+# [control_surfaces.tab]
+# function = "trim"            # trim | balance | servo (the last two: primary, deflection_ratio)
+# cn_delta_per_rad = 2.0
+# ch_delta_per_rad = -0.5
+# max_deflection_deg = 10.0
+#
+# [[control_systems]]          # one per aileron, elevator, rudder (23.395-23.399, 25.395-25.415)
+# name = "pitch"
+# kind = "elevator"
+# pilot_control = "stick"      # stick | wheel | pedals
+# gearing_m = 0.20             # total surface hinge moment (N m) per newton of pilot force
+# dual = true
+# gust_lock = true
+#
+# [[secondary_controls]]       # 23.405, 25.405
+# name = "flap lever"
+# device = "lever"             # lever | twist | push_pull
+# radius_m = 0.25              # Part 25 formula; Part 23 needs force_n
+# force_n = 250.0
+
