@@ -21,14 +21,14 @@ const USAGE: &str = "Usage:
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
-  alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, quasi-steady modal model)
+  alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, modal strip model)
   alder gust <contract.toml|.json> [--quasi-steady] [--correlated] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
-  alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
+  alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>] [--cm-alpha-dot <per rad>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
   alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
   alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
@@ -67,7 +67,17 @@ const USAGE: &str = "Usage:
 /// `alder mil-check`: compare flutter, freeplay and fatigue numbers with MIL-A-8870C(AS) and
 /// MIL-A-8866C(AS) limits. ALDER computes none of them.
 fn pitch_cmd(args: &[String]) -> i32 {
-    let (args, _) = extract_limits(args);
+    let (mut args, _) = extract_limits(args);
+    let mut cm_alpha_dot = None;
+    if let Some(k) = args.iter().position(|a| a == "--cm-alpha-dot") {
+        let v = args
+            .get(k + 1)
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|x| x.is_finite())
+            .unwrap_or_else(|| usage_error("--cm-alpha-dot needs a number (per radian)"));
+        cm_alpha_dot = Some(v);
+        args.drain(k..k + 2);
+    }
     let Some(path) = args.first() else {
         usage_error("pitch needs a contract file")
     };
@@ -93,7 +103,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
         let l = alder_core::milspec::limits_at_mass(class, basic, m);
         (l.n_pos, l.n_neg)
     };
-    let r = match alder_core::milspec_pitch::compute(&contract, t1, &lim, true) {
+    let r = match alder_core::milspec_pitch::compute_with(&contract, t1, &lim, true, cm_alpha_dot) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -101,11 +111,12 @@ fn pitch_cmd(args: &[String]) -> i32 {
         }
     };
     print_issues(&r.issues);
+    let force = |x: Option<f64>| x.map_or_else(|| "-".into(), |x| format!("{x:.0}"));
     println!("MIL-A-8861B(AS) 3.2.2 accelerated pitch manoeuvres (ESTIMATE: linear short-period model, designer's derivatives)");
-    println!("\n  case                                         V m/s  n target  shape                 d deg  hold s  n peak  q' rad/s2  tail inertia N  reached");
+    println!("\n  case                                         V m/s  n target  shape                 d deg  hold s  n peak  q' rad/s2  tail inertia N  tail up N  tail down N  reached");
     for k in &r.cases {
         println!(
-            "  {:<44} {:>5.1} {:>8.2}  {:<20} {:>7.2} {:>7.2} {:>7.2} {:>10.2} {:>15} {:>8}",
+            "  {:<44} {:>5.1} {:>8.2}  {:<20} {:>7.2} {:>7.2} {:>7.2} {:>10.2} {:>15} {:>10} {:>12} {:>8}",
             k.condition,
             k.v_eas_ms,
             k.n_target,
@@ -117,24 +128,26 @@ fn pitch_cmd(args: &[String]) -> i32 {
             k.tail_inertia_n
                 .map(|x| format!("{x:.0}"))
                 .unwrap_or_else(|| "-".into()),
+            force(k.tail_total_n.map(|x| x.0)),
+            force(k.tail_total_n.map(|x| x.1)),
             if k.attainable { "yes" } else { "NO (stops)" }
         );
     }
     if !r.recoveries.is_empty() {
         println!("\n3.2.2d recovery: abrupt opposite stop from the largest load factor of the 3.2.2a case");
-        println!("  case                                         V m/s  n target  reversal s  n at far end  q' rad/s2  tail inertia N");
+        println!("  case                                         V m/s  n target  reversal s  n at far end  q' rad/s2  tail inertia N  tail up N  tail down N");
         for k in &r.recoveries {
             println!(
-                "  {:<44} {:>5.1} {:>8.2} {:>11.2} {:>13.2} {:>10.2} {:>15}",
+                "  {:<44} {:>5.1} {:>8.2} {:>11.2} {:>13.2} {:>10.2} {:>15} {:>10} {:>12}",
                 k.condition,
                 k.v_eas_ms,
                 k.n_target,
                 k.reversal_s,
                 k.n_recovery,
                 k.pitch_accel_rad_s2,
-                k.tail_inertia_n
-                    .map(|x| format!("{x:.0}"))
-                    .unwrap_or_else(|| "-".into())
+                force(k.tail_inertia_n),
+                force(k.tail_total_n.map(|x| x.0)),
+                force(k.tail_total_n.map(|x| x.1))
             );
         }
     }
