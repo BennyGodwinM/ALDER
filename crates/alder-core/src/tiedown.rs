@@ -1,4 +1,5 @@
-//! Tie-down point loads in a 65 knot horizontal wind, 14 CFR 23.415(c) and 25.519(c).
+//! Tie-down point loads in a 65 knot horizontal wind, 14 CFR 23.415(c) and 25.519(c)
+//! (CS 23.415(c) prints 120 km/h).
 //!
 //! The rules give the wind speed and ask for every direction; they give no aerodynamic coefficients
 //! and no load distribution. Both are yours or ALDER's assumption:
@@ -11,12 +12,14 @@
 //!   stiffness, much softer than the wheels. More ropes than three make the split depend on that
 //!   stiffness assumption.
 
-use crate::contract::{Contract, Issue, Severity, TieDownPoint};
+use crate::contract::{CertBasis, Contract, Issue, Severity, TieDownPoint};
 use crate::loading::conditions;
 use crate::units::{G0, MS_PER_KT};
 
 /// The wind speed of 23.415(c) and 25.519(c).
-pub const WIND_KT: f64 = 65.0;
+const WIND_KT: f64 = 65.0;
+/// CS 23.415(c) prints the wind as 120 km/h (65 knots).
+const CS23_WIND_KMH: f64 = 120.0;
 /// Wheel stiffness over rope stiffness.
 const WHEEL_STIFFNESS: f64 = 1000.0;
 
@@ -48,7 +51,10 @@ pub struct TiePoint {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TieDownResult {
-    pub clause: &'static str,
+    pub clause: String,
+    /// The wind speed as the rule prints it.
+    pub wind: &'static str,
+    pub wind_ms: f64,
     pub q_pa: f64,
     pub cases: Vec<TieCase>,
     pub points: Vec<TiePoint>,
@@ -187,7 +193,12 @@ pub(crate) fn compute(
         ));
         return None;
     };
-    let q = 0.5 * crate::atmosphere::RHO0 * (WIND_KT * MS_PER_KT).powi(2);
+    let (wind_ms, wind) = if c.aircraft.cert_basis == CertBasis::Cs23 {
+        (CS23_WIND_KMH / 3.6, "120 km/h")
+    } else {
+        (WIND_KT * MS_PER_KT, "65 knot")
+    };
+    let q = 0.5 * crate::atmosphere::RHO0 * wind_ms.powi(2);
     let mut az: Vec<f64> = t
         .wind
         .iter()
@@ -289,12 +300,14 @@ pub(crate) fn compute(
         })
         .collect();
     Some(TieDownResult {
-        clause,
+        clause: clause.to_string(),
+        wind,
+        wind_ms,
         q_pa: q,
         cases,
         points,
         assumptions: vec![
-            format!("{clause}: {WIND_KT:.0} knot horizontal wind, sea-level density (q = {q:.0} Pa); wind force and moment from your coefficients."),
+            format!("{clause}: {wind} horizontal wind, sea-level density (q = {q:.0} Pa); wind force and moment from your coefficients."),
             "Rigid airplane; wheels react vertically in compression only (no friction, no chocks); ropes pull only, all with the same stiffness, much softer than the wheels.".to_string(),
             "Every loading condition, at most the declared tie-down weight; only the listed azimuths. Limit loads.".to_string(),
         ],
@@ -305,7 +318,7 @@ impl TieDownResult {
     pub fn to_json(&self) -> serde_json::Value {
         use serde_json::json;
         json!({
-            "clause": self.clause, "wind_kt": WIND_KT, "q_pa": self.q_pa,
+            "clause": self.clause, "wind_kt": self.wind_ms / MS_PER_KT, "q_pa": self.q_pa,
             "assumptions": self.assumptions,
             "points": self.points.iter().map(|p| json!({"name": p.name, "tension_n": p.tension_n,
                 "force_n": p.force_n, "azimuth_deg": p.azimuth_deg, "condition": p.condition})).collect::<Vec<_>>(),
@@ -349,4 +362,10 @@ mod tests {
         v.push(Support::new([0.0; 3], [0.0, 0.0, -1.0], 1.0, 1.0));
         assert!(equilibrium(&v, [0.0, 30.0, -100.0, 0.0, 0.0, 0.0]).is_none());
     }
+}
+
+crate::cite_fields! {
+    TieCase { condition }
+    TiePoint { condition }
+    TieDownResult { clause, cases, points, assumptions }
 }

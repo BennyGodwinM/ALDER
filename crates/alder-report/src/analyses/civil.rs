@@ -369,7 +369,7 @@ fn flight_controls(a: &mut Analysis, r: &ControlLoads) {
                     x.clause.clone(),
                     opt(x.force_n, 0),
                     opt(x.torque_nm, 2),
-                    x.basis.into(),
+                    x.basis.clone(),
                 ]
             })
             .collect(),
@@ -757,7 +757,10 @@ pub fn ground(g: &GroundLoads, part25: bool, n_inertia_given: Option<f64>) -> An
     );
     if let Some(t) = &g.tie_points {
         a.table(
-            "tie-down point loads in a 65 knot wind: rope tension and its force on the fitting",
+            &format!(
+                "tie-down point loads in a {} wind: rope tension and its force on the fitting",
+                t.wind
+            ),
             &[
                 "Point",
                 "Clause",
@@ -771,7 +774,7 @@ pub fn ground(g: &GroundLoads, part25: bool, n_inertia_given: Option<f64>) -> An
             t.points
                 .iter()
                 .map(|p| {
-                    let mut row = vec![p.name.clone(), t.clause.into(), num(p.tension_n, 0)];
+                    let mut row = vec![p.name.clone(), t.clause.clone(), num(p.tension_n, 0)];
                     row.extend(p.force_n.iter().map(|v| num(*v, 0)));
                     row.extend([num(p.azimuth_deg, 0), p.condition.clone()]);
                     row

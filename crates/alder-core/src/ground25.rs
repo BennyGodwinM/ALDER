@@ -52,7 +52,7 @@
 //!
 //! Gear leg positions are taken as the ground contact points; the CG height above them is `E`.
 
-use crate::contract::{CertBasis, Contract, Gear, GearLeg, Issue, Severity, SurfaceKind};
+use crate::contract::{Contract, Gear, GearLeg, Issue, Severity, SurfaceKind};
 use crate::ground::{
     dedup_issues, envelope, inertia, layout, Computed, GearPoints, GroundCase, GroundLoads, Layout,
     LegLoad, ASSUMED_EFFICIENCY,
@@ -95,12 +95,16 @@ pub fn unequal_wheel_loads(
 }
 
 pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLoads, Vec<Issue>> {
-    if c.aircraft.cert_basis != CertBasis::Far25 {
+    crate::basis::finish(c, compute_rules(c, n_inertia_override))
+}
+
+fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLoads, Vec<Issue>> {
+    if !c.aircraft.cert_basis.is_part25() {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
-            "Part 25 ground loads need cert_basis = \"far25\"",
-            "Use cert_basis = \"far25\".",
+            "Part 25 ground loads need cert_basis = \"far25\" or \"cs25\"",
+            "Use cert_basis = \"far25\" or \"cs25\".",
         )]);
     }
     let Some(gear) = &c.gear else {
@@ -327,11 +331,17 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "25.473(a)(3): the 6 fps factor is the energy estimate, not above the 10 fps factor (n = {n_takeoff:.2}); there is no drop-test value for it."
         ));
     }
+    issues.extend(crate::basis::cs25_warning(
+        c,
+        "gear",
+        "towbarless towing loads on the nose gear (AMC 25.509) are not computed",
+        "Assess towbarless towing if it is to be approved.",
+    ));
     Ok(GroundLoads {
         weight_n: full.mass_kg * G0,
         descent_velocity_ms: v,
         n_inertia: n,
-        n_inertia_basis: basis,
+        n_inertia_basis: basis.into(),
         lift_fraction: lift,
         k: 0.25,
         cases,

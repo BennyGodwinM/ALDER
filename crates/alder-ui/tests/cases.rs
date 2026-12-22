@@ -436,3 +436,28 @@ fn manoeuvre_scopes_name_what_is_missing() {
     );
     assert!(d["field_errors"]["basic_kg"].is_string(), "{d}");
 }
+
+#[test]
+fn cs25_manoeuvre_scopes_cite_cs_paragraphs() {
+    let text = std::fs::read_to_string(example("transport_far25.toml"))
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"cs25\"");
+    let text: String = text
+        .lines()
+        .map(|l| {
+            if l.starts_with("cert_amendment") {
+                "cert_amendment = \"Amdt 28\"\n".to_string()
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect();
+    let path = std::env::temp_dir().join(format!("alder-ui-cs25-{}.toml", std::process::id()));
+    std::fs::write(&path, text).unwrap();
+    let d = api_q(Some(path.clone()), "?scope=flaps");
+    std::fs::remove_file(&path).ok();
+    assert_eq!(d["state"], "ok", "{d}");
+    let all = d.to_string();
+    assert!(all.contains("CS 25.345"), "{all}");
+    assert_eq!(all, alder_core::basis::cs_text(&all), "uncited paragraph");
+}

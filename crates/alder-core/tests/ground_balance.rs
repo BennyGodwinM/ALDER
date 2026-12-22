@@ -462,4 +462,24 @@ fn part_23_tie_down_and_airframe() {
     let json: serde_json::Value = serde_json::from_str(&alder_core::ground::to_json(&g)).unwrap();
     assert!(json["airframe"]["wing_envelope"].as_array().unwrap().len() > 100);
     assert!(json["tie_down_points"]["points"].as_array().unwrap().len() == 5);
+
+    // CS 23.415(c) prints 120 km/h: q = 0.5 x 1.225 x (120 / 3.6)^2 = 680.6 Pa, and the
+    // airframe and tie-down results cite CS paragraphs.
+    let cs = s
+        .replace("cert_basis = \"far23\"", "cert_basis = \"cs23\"")
+        .replace(
+            "cert_amendment = \"",
+            "cert_amendment = \"CS-23 Amdt 4\" # ",
+        );
+    let g = run(&Contract::from_toml_str(&format!("{cs}\n{tie}")).unwrap());
+    let t = g.tie_points.as_ref().unwrap();
+    assert_eq!((t.clause.as_str(), t.wind), ("CS 23.415(c)", "120 km/h"));
+    assert!((t.q_pa - 680.6).abs() < 0.5, "{}", t.q_pa);
+    let a = g.airframe.as_ref().unwrap();
+    assert!(
+        a.local_only.iter().any(|c| c == "CS 23.507"),
+        "{:?}",
+        a.local_only
+    );
+    assert!(a.cases.iter().all(|c| c.clause.starts_with("CS ")));
 }

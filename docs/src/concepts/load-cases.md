@@ -273,7 +273,7 @@ fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 374
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The
   envelope is the same shape, but ALDER warns when the contract names a later amendment: confirm
   your accepted means of compliance.
-- CS-23 and CS-25 bases are refused with a message; flaps (23.345) are not included.
+- CS-23 and CS-25 bases are computed; see [EASA CS-23 and CS-25](easa.md) for what differs.
 - CN max is taken equal to CL max; the gust slope `a` is the whole-aircraft lift-curve slope.
 
 ## Wing root shear, bending and torque
@@ -804,7 +804,7 @@ semi-span.
 Give `[gear.tie_down]` (contract 0.31): the force and moment coefficients of the parked airplane at each wind
 azimuth (`reference_area_m2`, `reference_length_m`, `moment_reference_m`, `[[gear.tie_down.wind]]`), and each
 tie-down fitting with the ground anchor of its rope (`[[gear.tie_down.points]]`). ALDER applies a 65 knot
-horizontal wind at sea-level density and solves the rigid airplane on its wheels and ropes, for every loading
+(CS 23.415(c): 120 km/h) horizontal wind at sea-level density and solves the rigid airplane on its wheels and ropes, for every loading
 condition up to `max_mass_kg`. Its assumptions: wheels react vertically in compression only (no friction, no
 chocks), so the ropes hold all the side and drag load; ropes pull only, along their own lines, all with the same
 stiffness, much softer than the wheels. The solution is linear in the displacement, so a rope in the plane of

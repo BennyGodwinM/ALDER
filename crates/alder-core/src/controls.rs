@@ -30,8 +30,7 @@
 
 use crate::atmosphere::RHO0;
 use crate::contract::{
-    Category, CertBasis, Contract, ControlKind, ControlSurface, Issue, Severity, Surface,
-    SurfaceKind,
+    Category, Contract, ControlKind, ControlSurface, Issue, Severity, Surface, SurfaceKind,
 };
 use crate::hinge::FlightLoads;
 use crate::units::*;
@@ -182,6 +181,46 @@ pub fn part23_force_factor(weight_lb: f64, commuter: bool) -> (f64, bool) {
     )
 }
 
+/// CS 23.397(b) footnote 1: the factor on the maximum forces above 2,268 kg, linear to 1.18 at
+/// 5,670 kg (1.35 at 8,618 kg for commuters). The flag is true beyond the end mass.
+pub fn cs23_force_factor(mass_kg: f64, commuter: bool) -> (f64, bool) {
+    let (end_kg, f_end) = if commuter {
+        (8618.0, 1.35)
+    } else {
+        (5670.0, 1.18)
+    };
+    if mass_kg <= 2268.0 {
+        (1.0, false)
+    } else if mass_kg >= end_kg {
+        (f_end, mass_kg > end_kg)
+    } else {
+        (
+            1.0 + (f_end - 1.0) * (mass_kg - 2268.0) / (end_kg - 2268.0),
+            false,
+        )
+    }
+}
+
+/// Limit pilot forces as CS 23.397(b) prints them, in newton (they are the 14 CFR pound values
+/// rounded).
+pub fn cs23_pilot_forces(factor: f64) -> Vec<PilotForce> {
+    let mut rows = pilot_forces(false, factor);
+    let cs = [
+        (Some(298.0), Some(178.0)),
+        (Some(222.0), Some(178.0)),
+        (Some(743.0), Some(445.0)),
+        (Some(890.0), Some(445.0)),
+        (None, Some(445.0)),
+        (Some(890.0), Some(667.0)),
+    ];
+    for (row, (max, min)) in rows.iter_mut().zip(cs) {
+        row.max_n = max.map(|f| f * factor);
+        row.min_n = min;
+        row.dual_max_n = row.max_n.map(|f| 0.75 * f);
+    }
+    rows
+}
+
 /// Limit pilot forces, 23.397(b) (`part25 = false`) or 25.397(c), in newton. Wheel rows are couple
 /// forces (see [`PilotForce::wheel_couple`]); `factor` scales the Part 23 maxima.
 pub fn pilot_forces(part25: bool, factor: f64) -> Vec<PilotForce> {
@@ -289,17 +328,27 @@ fn parent<'a>(c: &'a Contract, cs: &ControlSurface) -> Option<&'a Surface> {
 }
 
 pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
-    if c.aircraft.cert_basis != CertBasis::Far23 && !part25 {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
+    let part25 = c.aircraft.cert_basis.is_part25();
+    if !c.aircraft.cert_basis.is_part23() && !part25 {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "control surface loads are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
     let part = if part25 { "25" } else { "23" };
     let mut issues = Vec::new();
+    issues.extend(crate::basis::cs25_warning(
+        c,
+        "control_surfaces",
+        "CS 25.397(d) side-stick pilot forces are not computed; the forces listed are the stick, wheel and pedal ones of CS 25.397(c)",
+        "For a side-stick aeroplane apply CS 25.397(d): 890 N pitch and 445 N roll to the stops.",
+    ));
     let (appendix_a, appendix_a_note) = if part25 {
         (None, None)
     } else {
@@ -311,8 +360,24 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
     // Pilot forces and the Part 23 weight scaling.
     let w_lb = c.aircraft.mtow_kg / KG_PER_LB;
     let commuter = c.aircraft.category == Category::Commuter;
+    let cs23 = c.aircraft.cert_basis == crate::contract::CertBasis::Cs23;
     let factor = if part25 {
         1.0
+    } else if cs23 {
+        let (f, beyond) = cs23_force_factor(c.aircraft.mtow_kg, commuter);
+        if beyond {
+            issues.push(issue(
+                Severity::Warning,
+                "aircraft.mtow_kg",
+                format!(
+                    "the design weight {:.0} kg is beyond the {} kg at which footnote 1 to 23.397(b) ends",
+                    c.aircraft.mtow_kg,
+                    if commuter { "8618" } else { "5670" }
+                ),
+                "The end factor is held; check the pilot forces with the certifying authority.",
+            ));
+        }
+        f
     } else {
         let (f, beyond) = part23_force_factor(w_lb, commuter);
         if beyond {
@@ -328,7 +393,11 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         }
         f
     };
-    let pilot = pilot_forces(part25, factor);
+    let pilot = if cs23 {
+        cs23_pilot_forces(factor)
+    } else {
+        pilot_forces(part25, factor)
+    };
 
     // Ground gust.
     let mut ground_gust = Vec::new();
@@ -458,8 +527,9 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         );
     }
     assumptions.push(format!(
-        "Control system limit load = 1.25 x the computed hinge moment ({}); a factor as low as 1.0 is allowed with accurate flight-test hinge-moment data (23.395(b)) and is not applied.",
-        if part25 { "25.395(a), 25.415(d)" } else { "23.395" }
+        "Control system limit load = 1.25 x the computed hinge moment ({}).{}",
+        if part25 { "25.395(a), 25.415(d)" } else { "23.395" },
+        if part25 { "" } else { " A factor as low as 1.0 is allowed with accurate flight-test hinge-moment data (23.395(b)) and is not applied." }
     ));
 
     Ok(ControlLoads {
@@ -484,7 +554,13 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
 /// most 10 percent of the wing area. Returns the reasons it does not apply (empty when it does).
 pub fn appendix_a_misfits(c: &Contract) -> Vec<String> {
     let mut why = Vec::new();
-    if c.aircraft.mtow_kg / KG_PER_LB > 6000.0 {
+    // CS-23 A23.1 prints the limit as 2,722 kg (6,000 lb).
+    let too_heavy = if c.aircraft.cert_basis == crate::contract::CertBasis::Cs23 {
+        c.aircraft.mtow_kg > 2722.0
+    } else {
+        c.aircraft.mtow_kg / KG_PER_LB > 6000.0
+    };
+    if too_heavy {
         why.push(format!(
             "maximum weight {:.0} lb exceeds 6,000 lb",
             c.aircraft.mtow_kg / KG_PER_LB
@@ -842,3 +918,13 @@ pub fn to_json(r: &ControlLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    GroundGustCase { clause, position }
+    HingeParallelLoad { clause }
+    PilotForce { control, clause }
+    SurfaceLoading { clause, case }
+    AppendixA { cases }
+    ControlLoads { ground_gust, hinge_parallel, pilot_forces, appendix_a, appendix_a_note, flight, assumptions, not_modelled, issues }
+}
+crate::cs_result!(ControlLoads);

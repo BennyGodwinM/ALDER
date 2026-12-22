@@ -364,7 +364,7 @@ fn validate_controls(c: &Contract, v: &mut V) {
                 }
             }
         }
-        let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+        let part25 = c.aircraft.cert_basis.is_part25();
         if part25 && s.hinge_moment_factor.is_some_and(|x| x < 1.25) {
             v.err(
                 format!("{p}.hinge_moment_factor"),
@@ -572,6 +572,14 @@ fn check_water(v: &mut V, c: &Contract, w: &Water) {
 }
 
 pub fn validate(c: &Contract) -> Vec<Issue> {
+    let mut issues = validate_rules(c);
+    if c.aircraft.cert_basis.is_easa() {
+        crate::basis::Cite::cite(&mut issues);
+    }
+    issues
+}
+
+fn validate_rules(c: &Contract) -> Vec<Issue> {
     let mut v = V(Vec::new());
 
     if major(&c.schema_version) != major(super::SCHEMA_VERSION) {
@@ -677,6 +685,16 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             "is required when a certification basis is set",
             "Name the amendment, e.g. \"Amdt 23-64\"; clause numbers differ between amendments.",
         );
+    }
+    if c.aircraft.cert_basis == CertBasis::Cs23 {
+        let a = c.aircraft.cert_amendment.as_deref().unwrap_or("").trim();
+        if !a.is_empty() && crate::basis::cs23_route(a).is_none() {
+            v.err(
+                "aircraft.cert_amendment",
+                format!("\"{a}\" is not a CS-23 amendment"),
+                "Give the CS-23 amendment: \"Amdt 4\" (prescriptive), \"Amdt 5\" or \"Amdt 6\" (performance based).",
+            );
+        }
     }
 
     // Surfaces.
@@ -1306,7 +1324,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             );
         }
         // Part 25 turbine engines: torque (25.361), failure (25.362) and gyroscopic (25.371) data.
-        if c.aircraft.cert_basis == CertBasis::Far25 && p.kind.is_turbine() {
+        if c.aircraft.cert_basis.is_part25() && p.kind.is_turbine() {
             let mut need = vec![
                 (
                     "sudden_stop_torque_nm",
@@ -1354,7 +1372,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
         // 23.371 gyroscopic loads need the propeller inertia, the speed and the sense of rotation.
-        if c.aircraft.cert_basis == CertBasis::Far23 && p.kind.drives_propeller() {
+        if c.aircraft.cert_basis.is_part23() && p.kind.drives_propeller() {
             for (field, missing, effect) in [
                 (
                     "prop_polar_inertia_kgm2",

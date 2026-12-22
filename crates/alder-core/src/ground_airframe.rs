@@ -817,3 +817,9 @@ mod tests {
         assert!((a[1] - 1.0).abs() < 1e-12 && (a[2] - 1.0).abs() < 1e-12);
     }
 }
+
+crate::cite_fields! {
+    Range { max_case, min_case }
+    AirframeCase { label, condition, clause }
+    AirframeLoads { cases, wing, fuselage, local_only, assumptions, issues }
+}

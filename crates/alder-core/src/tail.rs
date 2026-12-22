@@ -22,10 +22,10 @@
 //! Estimates that are not in the regulation are listed in `assumptions` and as warnings.
 
 use crate::atmosphere::isa;
-use crate::contract::{CertBasis, Contract, Issue, Severity, Surface, SurfaceKind};
+use crate::contract::{Contract, Issue, Severity, Surface, SurfaceKind};
 use crate::loading::{conditions, Condition};
 use crate::units::*;
-use crate::vn::{gust_altitudes, gust_load_factor_us, gust_velocity_fps, VnResult};
+use crate::vn::{gust_altitudes, gust_divisor, gust_load_factor_us, gust_velocity_fps, VnResult};
 use crate::wing::{balancing_tail_load, WingLoads};
 use std::f64::consts::PI;
 
@@ -178,7 +178,7 @@ pub(crate) fn vertical_gust_cases(
                     u.1
                 }
             });
-            let l_lb = k * ude * ms_to_kt(v) * a_v * s_ft2 / 498.0;
+            let l_lb = k * ude * ms_to_kt(v) * a_v * s_ft2 / gust_divisor(c.aircraft.cert_basis);
             let l_n = l_lb * 4.448_221_615_260_5;
             for (sgn, tag) in [(1.0, "right"), (-1.0, "left")] {
                 cases.push(TailCase {
@@ -200,15 +200,19 @@ pub(crate) fn vertical_gust_cases(
 }
 
 pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
-    if c.aircraft.cert_basis == CertBasis::Far25 {
+    crate::basis::finish(c, compute_rules(c, vn, wing))
+}
+
+fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis.is_part25() {
         return crate::tail25::compute(c, vn, wing);
     }
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    if !c.aircraft.cert_basis.is_part23() {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "tail loads are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
     let mut issues = vec![issue(
@@ -412,7 +416,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
                     * a_t
                     * (ht.area_m2 / (M_PER_FT * M_PER_FT))
                     * one_minus_de
-                    / 498.0;
+                    / gust_divisor(c.aircraft.cert_basis);
                 let dl = dl_lb * 4.448_221_615_260_5;
                 let clause = format!("23.425(a), (d), gust at {:.0} ft", m_to_ft(h));
                 for (sgn, tag) in [(1.0, "up"), (-1.0, "down")] {
@@ -508,6 +512,12 @@ pub fn to_json(t: &TailLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    TailCase { label, condition, clause }
+    TailLoads { cases, assumptions, issues }
+}
+crate::cs_result!(TailLoads);
 
 #[cfg(test)]
 mod tests {

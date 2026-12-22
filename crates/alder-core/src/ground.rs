@@ -26,7 +26,7 @@
 //!
 //! Axes: x aft, y right, z up. Vertical is positive up, drag positive aft, side positive +y.
 
-use crate::contract::{CertBasis, Contract, Gear, GearAttach, GearLeg, GearType, Issue, Severity};
+use crate::contract::{Contract, Gear, GearAttach, GearLeg, GearType, Issue, Severity};
 use crate::ground23::{Ctx, Special, TieDownLoad};
 use crate::loading::{full_load_first, Condition};
 use crate::units::*;
@@ -416,7 +416,7 @@ pub struct GroundLoads {
     pub weight_n: f64,
     pub descent_velocity_ms: f64,
     pub n_inertia: f64,
-    pub n_inertia_basis: &'static str,
+    pub n_inertia_basis: String,
     pub lift_fraction: f64,
     pub k: f64,
     pub cases: Vec<GroundCase>,
@@ -452,15 +452,19 @@ pub fn k_factor(w_lb: f64) -> f64 {
 }
 
 pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLoads, Vec<Issue>> {
-    if c.aircraft.cert_basis == CertBasis::Far25 {
+    crate::basis::finish(c, compute_rules(c, n_inertia_override))
+}
+
+fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis.is_part25() {
         return crate::ground25::compute(c, n_inertia_override);
     }
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    if !c.aircraft.cert_basis.is_part23() {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "ground loads are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\".",
+            "Use cert_basis = \"far23\" or \"cs23\".",
         )]);
     }
     let Some(gear) = &c.gear else {
@@ -662,7 +666,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
         weight_n: w,
         descent_velocity_ms: v,
         n_inertia: n,
-        n_inertia_basis: basis,
+        n_inertia_basis: basis.into(),
         lift_fraction: lift,
         k,
         cases,
@@ -882,7 +886,7 @@ pub fn to_json(g: &GroundLoads) -> String {
         "lift_fraction": g.lift_fraction, "k": g.k,
         "assumptions": g.assumptions,
         "tie_down": g.tie_down.iter().map(|t| json!({
-            "surface": t.surface, "position": t.position, "k": t.k, "clause": "23.415(c)",
+            "surface": t.surface, "position": t.position, "k": t.k, "clause": t.clause,
             "hinge_moment_nm": t.hinge_moment_nm, "system_moment_nm": t.system_moment_nm,
             "pieces": t.pieces})).collect::<Vec<_>>(),
         "issues": g.issues.iter().map(|i| json!({
@@ -902,6 +906,13 @@ pub fn to_json(g: &GroundLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    GroundCase { label, clause }
+    TieDownLoad { position, clause }
+    GroundLoads { cases, tie_down, tie_points, airframe, n_inertia_basis, assumptions, issues }
+}
+crate::cs_result!(GroundLoads);
 
 #[cfg(test)]
 mod tests {

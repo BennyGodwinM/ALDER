@@ -1,6 +1,6 @@
 //! Horizontal tail loads, 14 CFR Part 25 (1 Jan 2017 edition, printed page 437, PDF p. 54).
 //!
-//! * 25.331(a) (25.421 to 25.425 were removed by Amdt 25-86 and are absent from the printed 2017 text): balancing load in the
+//! * 25.331(b) (25.421 to 25.425 were removed by Amdt 25-86 and are absent from the printed 2017 text): balancing load in the
 //!   symmetric manoeuvre and gust conditions, taken from the wing-load cases (moment balance about the CG, no pitching acceleration).
 //! * 25.427(b): unsymmetrical loading: 100 % of the maximum loading from the symmetrical manoeuvre
 //!   conditions of 25.331 and the vertical gust conditions of 25.341(a) on the surface on one side of the plane of
@@ -30,6 +30,10 @@ use crate::vn::VnResult;
 use crate::wing::WingLoads;
 
 pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, vn, wing))
+}
+
+fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
     let Some(ht) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail) else {
         return Err(vec![Issue {
             severity: Severity::Error,
@@ -44,7 +48,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
             label: format!("{} balancing", wc.label),
             surface: ht.name.clone(),
             condition: wc.condition.clone(),
-            clause: "25.331(a)".into(),
+            clause: "25.331(b)".into(),
             v_eas_ms: wc.v_eas_ms,
             n: wc.n,
             balancing_n: wc.tail_load_n,
