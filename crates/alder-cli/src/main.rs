@@ -4,9 +4,9 @@
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use alder_core::manifest::RunManifest;
 
-mod wb;
 mod mil_crack;
 mod mil_translate;
+mod wb;
 
 const USAGE: &str = "Usage:
   alder --version
