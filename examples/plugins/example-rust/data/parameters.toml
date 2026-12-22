@@ -1,0 +1,23 @@
+[[parameter]]
+id = "n_pos"
+unit = "1"
+default = 4.4
+range = [3.8, 6.0]
+clause = "4.1"
+cite = "EX-STR-003 rev A, section 4.1, Table 1 (fictional)"
+
+[[parameter]]
+id = "n_neg"
+unit = "1"
+default = -1.76
+range = [-3.0, -1.5]
+clause = "4.1"
+cite = "EX-STR-003 rev A, section 4.1, Table 1 (fictional)"
+
+[[parameter]]
+id = "ude_vc"
+unit = "ft/s"
+default = 50.0
+range = [50.0, 66.0]
+clause = "4.2"
+cite = "EX-STR-003 rev A, section 4.2 (fictional)"
