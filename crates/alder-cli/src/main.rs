@@ -3630,7 +3630,12 @@ fn tail_cmd(args: &[String]) -> i32 {
         return 0;
     }
     let errors = print_issues(&t.issues);
-    println!("Tail loads, limit (ultimate = limit x factor, 23.303)");
+    let factor_clause = if contract.aircraft.cert_basis.is_part25() {
+        "25.303"
+    } else {
+        "23.303"
+    };
+    println!("Tail loads, limit (ultimate = limit x factor, {factor_clause})");
     println!("\n  case                                         V m/s      n  balancing N  increment N     total N  clause");
     for k in &t.cases {
         println!(

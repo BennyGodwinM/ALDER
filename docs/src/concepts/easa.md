@@ -35,6 +35,11 @@ An amendment that is not a CS-23 one (for example `"Amdt 23-64"`, which is 14 CF
 | Tie-down wind, 23.415(c) | 65 knots | 120 km/h |
 | Appendix A weight limit | 6,000 lb | 2,722 kg |
 | Pressure factor, 25.365(d) | 1.33, or 1.67 above 45,000 ft | 1.33 |
+| Rudder control reversal, 25.353 (`alder yaw`) | powered rudder surfaces only (Amdt 25-147) | every rudder; the loads are **ultimate** |
+| Side-stick pilot forces, 25.397(d) | not in the rule | added to `alder controls` |
+| Landing gear over rough ground, AMC 25.491 | not in the rule | the discrete 1.7 times static load and the 0.9, drag and side cases built on it |
+| Gyroscopic couples, AMC 23.371 | as computed | doubled for a two-blade propeller (`propeller_blades`) |
+| Hinge loads on dihedral tails, AMC 23.393(b) | K of 23.393 | K = 12 sqrt(4 - 3/(1 + tan² v)) on non-vertical surfaces with more than 10° dihedral |
 | Applicability, 23.1 | not checked | warns above 5,670 kg (normal, utility, aerobatic) or 8,618 kg (commuter), and when a commuter is not a propeller twin |
 
 ## What CS asks for that ALDER does not compute
@@ -47,12 +52,13 @@ These are stated as warnings in the results they affect:
 - CS 25.302 and Appendix K, safety factors for system failures.
 - CS 25.335(b)(1)(ii), dive speed with a high speed protection function.
 - CS 25.349(a), the extra rolling conditions for electronic flight controls.
-- CS 25.397(d), side-stick pilot forces.
+- AMC 23.405, the secondary control loads.
+- AMC 25.491, the dynamic bump and runway profile analysis (only the discrete load cases are computed).
 - AMC 25.341, gust gradients longer than 350 ft for large chords.
 - AMC 25.509, towbarless towing.
-
-CS 25.353 (rudder control reversal) and the discrete ground load cases of AMC 25.491 are not
-computed yet either.
+- AMC 23.341(b), the gust factor of canard and tandem-wing airplanes.
+- AMC 23.347(b), the aerobatic snap-roll conditions.
+- The T-tail rolling moment from asymmetric and lateral gust flow.
 
 The CS pages behind each equation were read as rendered images; reports name the document and
 page. This checks the transcription, not the results, which have no independent validation.

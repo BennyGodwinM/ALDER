@@ -371,6 +371,14 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     let vd_min = kt_to_ms(vd_min_kt);
 
     let mut issues = Vec::new();
+    if c.surfaces.iter().any(|s| s.kind == SurfaceKind::Canard) {
+        issues.extend(crate::basis::cs23_warning(
+            c,
+            "surfaces",
+            "AMC 23.341(b): the gust alleviation factor of 23.341 is not conservative enough for a canard or tandem wing; ALDER applies it unchanged",
+            "Consider Kg = 1.2 or a rational gust analysis.",
+        ));
+    }
     if c.aircraft.cert_basis == CertBasis::Far23 {
         issues.push(warn(
             "aircraft.cert_amendment",
