@@ -521,8 +521,8 @@ inertia. Spanwise `spanwise` items are shared equally by both wings.
 (25.331(a); sections 25.421 to 25.425 were removed from Part 25 and are absent from the printed 2017 text), the 25.427(b)
 unsymmetrical loading (100 % of the half-tail load on one side, 80 % on the other, for the largest up and down load of each
 condition) and a vertical-tail lateral gust. The lateral gust is a preliminary rigid quasi-static estimate: the Part 23
-formula of 23.443(c) with Ude = Uref (VC) and Uref/2 (VD) from 25.341(a)(5). It is not the dynamic analysis of 25.341, and the
-yaw manoeuvre of 25.351 is not modelled.
+formula of 23.443(c) with Ude = Uref (VC) and Uref/2 (VD) from 25.341(a)(5). It is not the dynamic analysis of 25.341 (see `alder gust --lateral`
+for that). The yaw manoeuvre of 25.351 needs `[rudder]`, described below.
 
 ## Part 25 ground loads
 
