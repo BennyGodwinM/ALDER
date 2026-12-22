@@ -1,9 +1,10 @@
 name: FEA solvers
-# Runs the exported decks in open-source solvers (MYSTRAN, CalculiX). Optional: not a required check.
+# Runs the exported decks in open-source solvers (MYSTRAN, CalculiX) and reads the ANSYS deck with Ansys's own
+# PyMAPDL library (no ANSYS licence). Optional: not a required check.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ["crates/alder-fea/**", "scripts/verify_*.py", ".github/workflows/fea-solvers.yml"]
+    paths: ["crates/alder-fea/**", "scripts/verify_*.py", "scripts/check_reactions.py", ".github/workflows/fea-solvers.yml"]
   workflow_dispatch:
 jobs:
   solvers:
@@ -20,6 +21,11 @@ jobs:
           pip download mystran==18.0.0.1 --no-deps -d wheel
           unzip -q wheel/*.whl && chmod +x mystran/_data/bin/mystran
           echo "MYSTRAN=$RUNNER_TEMP/mys/mystran/_data/bin/mystran" >> "$GITHUB_ENV"
+      - name: Install PyMAPDL (Ansys's Python library, MIT; no solver, no licence)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pyansys"
+          "$RUNNER_TEMP/pyansys/bin/pip" install -q ansys-mapdl-core==0.74.1
+          echo "PYANSYS=$RUNNER_TEMP/pyansys/bin/python" >> "$GITHUB_ENV"
       - run: cargo build --locked -p alder-cli
       - name: Generate decks and solve
         run: |
@@ -27,13 +33,33 @@ jobs:
           A=target/debug/alder
           X=examples/light_twin_far23.toml
           $A loads $X --json "$RUNNER_TEMP/loads.json" > /dev/null
+          F=nastran,calculix,abaqus,ansys,csv
           for part in wing htail; do
-            $A fea $X --out "$RUNNER_TEMP/$part" --part $part --format nastran,calculix,abaqus --check-model > /dev/null
+            $A fea $X --out "$RUNNER_TEMP/$part" --part $part --format $F --check-model > /dev/null
+            $A fea $X --out "$RUNNER_TEMP/$part-include" --part $part --format ansys,csv > /dev/null
           done
-          $A fea examples/transport_far25.toml --out "$RUNNER_TEMP/fus" --part fuselage --format nastran --check-model > /dev/null
+          $A fea examples/transport_far25.toml --out "$RUNNER_TEMP/fus" --part fuselage --format $F --check-model > /dev/null
           python3 scripts/verify_mystran.py "$RUNNER_TEMP/wing/alder_fea_nastran.bdf" "$RUNNER_TEMP/loads.json" --mystran "$MYSTRAN"
           python3 scripts/verify_mystran.py "$RUNNER_TEMP/htail/alder_fea_nastran.bdf" --mystran "$MYSTRAN"
           python3 scripts/verify_mystran.py "$RUNNER_TEMP/fus/alder_fea_nastran.bdf" --mystran "$MYSTRAN"
           python3 scripts/verify_calculix.py "$RUNNER_TEMP/wing/alder_fea_calculix.inp"
           python3 scripts/verify_calculix.py "$RUNNER_TEMP/wing/alder_fea_calculix.inp" --nlgeom
           python3 scripts/verify_calculix.py "$RUNNER_TEMP/wing/alder_fea_abaqus.inp"
+          python3 scripts/verify_calculix.py "$RUNNER_TEMP/htail/alder_fea_abaqus.inp" --reactions-only
+          python3 scripts/verify_calculix.py "$RUNNER_TEMP/fus/alder_fea_abaqus.inp" --reactions-only
+      - name: Read the ANSYS decks with PyMAPDL
+        run: |
+          set -e
+          T="$RUNNER_TEMP"
+          "$PYANSYS" -I scripts/verify_ansys.py "$T/wing/alder_fea_ansys.mac" "$T/wing/alder_fea_loads.csv" --loads "$T/loads.json" --selftest
+          "$PYANSYS" -I scripts/verify_ansys.py "$T/wing-include/alder_fea_ansys.mac" "$T/wing-include/alder_fea_loads.csv" --loads "$T/loads.json"
+          for d in htail htail-include fus; do
+            "$PYANSYS" -I scripts/verify_ansys.py "$T/$d/alder_fea_ansys.mac" "$T/$d/alder_fea_loads.csv"
+          done
+      - name: Self-test the reaction checker for licensed users (synthetic results)
+        run: |
+          set -e
+          for part in wing htail fus; do
+            python3 scripts/check_reactions.py "$RUNNER_TEMP/$part/alder_fea_abaqus.inp" --selftest
+            python3 scripts/check_reactions.py "$RUNNER_TEMP/$part/alder_fea_ansys.mac" --selftest
+          done

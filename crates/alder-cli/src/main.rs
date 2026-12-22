@@ -43,8 +43,8 @@ const USAGE: &str = "Usage:
   alder ground <contract.toml|.json> [--n-inertia <n>] [--json <out.json>]
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
   alder import avides <export.toml|.json> -o <contract.toml> [options]
-  alder import modes <run.f06> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--mass-scale F] [--generalised-mass M (OP2)] [--max-modes N] [--fmax HZ] [--damping Z]
-                 (Nastran F06 normal modes -> [[flexible]] for alder gust/turbulence)
+  alder import modes <run.f06|.pch|.op2> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--mass-scale F] [--generalised-mass M (OP2, punch)] [--max-modes N] [--fmax HZ] [--damping Z]
+                 (Nastran normal modes -> [[flexible]] for alder gust/turbulence)
   alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
                  (alder import stokesfoam is a deprecated alias: ORION was called StokesFOAM)
   alder import mass <items.csv> --into <contract.toml> -o <out.toml> [--append]   (mass item list -> [[mass.items]])
@@ -1902,11 +1902,20 @@ fn import_modes(args: &[String]) -> i32 {
             })?;
             println!("note: an OP2 holds no generalised mass; using {gen_mass} kg (--generalised-mass), correct only for mass-normalised shapes.");
             modes::parse_op2(&b, gen_mass).map_err(|e| e.to_string())?
+        } else if [".pch", ".punch"]
+            .iter()
+            .any(|x| file.to_ascii_lowercase().ends_with(x))
+        {
+            o.source = format!("Nastran punch {fname}");
+            println!("note: a punch file holds no generalised mass; using {gen_mass} kg (--generalised-mass), correct only for mass-normalised shapes.");
+            modes::parse_punch(&rd(&file)?, gen_mass).map_err(|e| e.to_string())?
         } else {
             o.source = format!("Nastran F06 {fname}");
             modes::parse_f06(&rd(&file)?).map_err(|e| e.to_string())?
         };
-        let map = modes::parse_node_map(&rd(&nodes)?).map_err(|e| e.to_string())?;
+        let node_text = rd(&nodes)?;
+        let map = modes::parse_node_map(&node_text).map_err(|e| e.to_string())?;
+        o.mirror = modes::parse_mirror_pairs(&node_text).map_err(|e| e.to_string())?;
         let (entry, notes) = modes::flexible_table(&ms, &map, &o).map_err(|e| e.to_string())?;
         let mut base = alder_core::import::read_table(&rd(&into)?, into.ends_with(".json"))
             .map_err(|e| format!("'{into}': {e}"))?;
