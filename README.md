@@ -30,7 +30,7 @@ basis, estimates wing box margins, exports FEA load files (Nastran, OptiStruct, 
 ANSYS, CSV) and writes the technical report. `main` also has the app running in the browser, a gust
 screen and more gust and MIL cases, not yet in a release. CS-23 and CS-25 are **not** implemented.
 Work is under way on M2 onward, including a clause-by-clause audit of Part 23 and Part 25 Subpart C
-(M4). The milestone table below is regenerated from the GitHub milestones and issues; the table under
+(M4). The chart below is built from the GitHub milestones and issues; the table under
 "Features and load cases" says what is implemented, verified or planned.
 
 <p align="center"><a href="https://bennygodwinm.github.io/ALDER/roadmap/"><img src="https://bennygodwinm.github.io/ALDER/roadmap/status.svg" alt="ALDER progress by milestone, with planned end dates. The roadmap page has the details." width="840"></a></p>
