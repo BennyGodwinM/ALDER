@@ -286,3 +286,17 @@ fn pitch_manoeuvres_run_on_cs_and_join_the_tail_cases() {
         assert!(t.cases.iter().any(|k| k.clause.starts_with(clause)));
     }
 }
+
+#[test]
+fn rudder_reversal_runs_on_cs25_and_cites_it() {
+    let mut c = contract(FAR25, CertBasis::Cs25, "Amdt 28");
+    let r = c
+        .rudder
+        .as_mut()
+        .expect("the transport example has [rudder]");
+    r.powered = Some(true);
+    r.yaw_damping_ratio = Some(0.2);
+    let t = alder_core::yaw::rudder_reversal(&c).unwrap();
+    assert_cites_cs("rudder reversal", &t);
+    assert!(t.cases.iter().all(|k| k.clause.starts_with("CS 25.353(")));
+}

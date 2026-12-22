@@ -10,6 +10,13 @@ pub struct ToolVersion {
     pub version: String,
 }
 
+/// A file or argument the run read besides the contract.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ExtraInput {
+    pub name: String,
+    pub sha256: String,
+}
+
 /// A plugin whose requirements a run used. Plugin content is declared by its author and is not
 /// verified by ALDER.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -30,6 +37,23 @@ pub struct PluginRecord {
     /// Checks the plugin declares, with their result in this run.
     #[serde(default)]
     pub checks: Vec<PluginCheckRecord>,
+    /// WebAssembly compute modules the run executed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compute: Vec<PluginComputeRecord>,
+}
+
+/// One run of a plugin's WebAssembly compute module. The plugin hash covers the module bytes.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PluginComputeRecord {
+    pub id: String,
+    /// Path of the module inside the plugin folder.
+    pub module: String,
+    pub clause: String,
+    pub cite: String,
+    /// (name, value in SI base units, unit)
+    pub inputs: Vec<(String, f64, String)>,
+    /// (output id, value in the declared unit, unit)
+    pub outputs: Vec<(String, f64, String)>,
 }
 
 /// A factor a plugin declares. Declared by the plugin author, not verified by ALDER.
@@ -76,6 +100,9 @@ pub struct RunManifest {
     pub schema_version: String,
     /// SHA-256 (hex) of the exact input bytes.
     pub inputs_sha256: String,
+    /// Other input files of the run (analyses file, envelope tables, program records).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_inputs: Vec<ExtraInput>,
     pub tools: Vec<ToolVersion>,
     #[serde(default)]
     pub plugins: Vec<PluginRecord>,
@@ -94,6 +121,7 @@ impl RunManifest {
             alder_version: crate::VERSION.to_string(),
             schema_version: schema_version.to_string(),
             inputs_sha256: sha256_hex(input_bytes),
+            extra_inputs: Vec::new(),
             tools: Vec::new(),
             plugins: Vec::new(),
             results: Vec::new(),
