@@ -85,18 +85,18 @@ pub fn helmbold_slope(ar: f64) -> f64 {
 /// (own inertia where given, otherwise point masses, which under-estimates).
 pub fn inertias(c: &Contract, cond: &Condition) -> (f64, f64) {
     let (mut iyy, mut izz) = (0.0, 0.0);
-    for &i in &cond.item_indices {
+    for &(i, mass) in &cond.items {
         let it = &c.mass.items[i];
         let d = [
             it.position_m[0] - cond.cg_m[0],
             it.position_m[1] - cond.cg_m[1],
             it.position_m[2] - cond.cg_m[2],
         ];
-        iyy += it.mass_kg * (d[0] * d[0] + d[2] * d[2]);
-        izz += it.mass_kg * (d[0] * d[0] + d[1] * d[1]);
+        iyy += mass * (d[0] * d[0] + d[2] * d[2]);
+        izz += mass * (d[0] * d[0] + d[1] * d[1]);
         if let Some(own) = it.inertia_kgm2 {
-            iyy += own[1];
-            izz += own[2];
+            iyy += own[1] * cond.fraction(c, i);
+            izz += own[2] * cond.fraction(c, i);
         }
     }
     (iyy, izz)

@@ -210,6 +210,8 @@ fn a_one_sided_mass_relieves_only_its_own_wing_by_n_m_g() {
         inertia_kgm2: None,
         variable: false,
         spanwise: None,
+        lengthwise: None,
+        burn_order: None,
     });
     let v = vn::compute(&c).unwrap();
     let w = compute(&c, &v).unwrap();

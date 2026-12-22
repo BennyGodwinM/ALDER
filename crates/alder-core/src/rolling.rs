@@ -259,10 +259,10 @@ pub fn roll_inertia(c: &Contract, cond: &crate::loading::Condition) -> Option<Ro
     let cr = 2.0 * ws.area_m2 / (ws.span_m * (1.0 + ws.taper));
     let chord = |y: f64| cr * (1.0 - (1.0 - ws.taper) * y / semi);
     let (mut ixx, mut right, mut left) = (0.0, SideMoments::default(), SideMoments::default());
-    for &i in &cond.item_indices {
+    for &(i, mass) in &cond.items {
         let it = &c.mass.items[i];
         let dz = it.position_m[2] - cond.cg_m[2];
-        ixx += it.mass_kg * dz * dz + it.inertia_kgm2.map_or(0.0, |v| v[0]);
+        ixx += mass * dz * dz + it.inertia_kgm2.map_or(0.0, |v| v[0]) * cond.fraction(c, i);
         match &it.spanwise {
             Some(sw) if sw.surface == ws.name => {
                 let (y0, y1) = (sw.eta_start * semi, sw.eta_end * semi);
@@ -275,20 +275,20 @@ pub fn roll_inertia(c: &Contract, cond: &crate::loading::Condition) -> Option<Ro
                     g += chord(y) * y * y;
                 }
                 if w > 0.0 {
-                    ixx += it.mass_kg * g / w;
+                    ixx += mass * g / w;
                     for side in [&mut right, &mut left] {
-                        side.first += 0.5 * it.mass_kg * f / w;
-                        side.second += 0.5 * it.mass_kg * g / w;
+                        side.first += 0.5 * mass * f / w;
+                        side.second += 0.5 * mass * g / w;
                     }
                 }
             }
             other => {
                 let y = it.position_m[1];
-                ixx += it.mass_kg * y * y;
+                ixx += mass * y * y;
                 if other.is_none() && y.abs() > 1e-9 && y.abs() <= semi {
                     let side = if y > 0.0 { &mut right } else { &mut left };
-                    side.first += it.mass_kg * y.abs();
-                    side.second += it.mass_kg * y * y;
+                    side.first += mass * y.abs();
+                    side.second += mass * y * y;
                 }
             }
         }
@@ -403,7 +403,7 @@ pub fn roll_accelerations(
             .propulsion
             .iter()
             .map(|p| (p.name.clone(), p.position_m[1]))
-            .chain(cond.item_indices.iter().filter_map(|&k| {
+            .chain(cond.items.iter().filter_map(|&(k, _)| {
                 let it = &c.mass.items[k];
                 it.spanwise
                     .is_none()

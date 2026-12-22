@@ -82,13 +82,20 @@ pub fn markdown(r: &Report) -> String {
     o
 }
 
+/// A table cell. Only cells with a very long word (a hash, a path) may break inside a word, so
+/// narrow columns never split numbers.
+fn td(x: &str) -> String {
+    let long = x.split_whitespace().any(|w| w.chars().count() > 24);
+    format!("<td{}>{}</td>", if long { " class=w" } else { "" }, esc(x))
+}
+
 pub fn html(r: &Report) -> String {
     let c = &r.cover;
     let mut o = format!(
         "<!doctype html><meta charset='utf-8'><title>{}</title><style>\
 body{{font:14px/1.5 Inter,Helvetica,Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 14px;color:#11151b}}\
 h1{{color:#1f5fd6;font-size:28px;margin:6px 0}}h2{{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#1f5fd6;border-bottom:1px solid #d8dee7;margin:28px 0 8px;padding-bottom:3px}}h3{{font-size:14px;margin:16px 0 4px}}\
-table{{border-collapse:collapse;margin:6px 0 14px;font-size:12px;width:100%}}th{{background:#eef3fc;color:#1f5fd6;text-align:left}}td,th{{border:1px solid #d8dee7;padding:3px 6px;vertical-align:top;overflow-wrap:anywhere}}td:first-child{{min-width:4.5ch}}\
+table{{border-collapse:collapse;margin:6px 0 14px;font-size:12px;width:100%}}th{{background:#eef3fc;color:#1f5fd6;text-align:left}}td,th{{border:1px solid #d8dee7;padding:3px 6px;vertical-align:top;overflow-wrap:break-word}}td.w{{overflow-wrap:anywhere}}\
 .cap{{font-size:12px;color:#56606e;margin:10px 0 2px}}.pend{{background:#fff8eb;border:1px dashed #b45309;padding:8px;color:#7a4a05;font-size:13px}}\
 pre{{background:#eef3fc;border:1px solid #d8dee7;padding:8px;overflow:auto;font-size:11px}}.m{{color:#56606e}}svg{{max-width:100%;height:auto}}</style>\n",
         esc(&c.title)
@@ -101,7 +108,7 @@ pre{{background:#eef3fc;border:1px solid #d8dee7;padding:8px;overflow:auto;font-
         esc(&c.subtitle)
     ));
     for (k, v) in &c.fields {
-        o.push_str(&format!("<tr><th>{}</th><td>{}</td></tr>", esc(k), esc(v)));
+        o.push_str(&format!("<tr><th>{}</th>{}</tr>", esc(k), td(v)));
     }
     o.push_str(&format!(
         "</table><h2>Report documentation page</h2><p><b>Abstract.</b> {}</p><p><b>Subject terms.</b> {}</p><h2>Contents</h2><ul>",
@@ -146,7 +153,7 @@ pre{{background:#eef3fc;border:1px solid #d8dee7;padding:8px;overflow:auto;font-
                 for row in rows {
                     o.push_str("<tr>");
                     for x in row {
-                        o.push_str(&format!("<td>{}</td>", esc(x)));
+                        o.push_str(&td(x));
                     }
                     o.push_str("</tr>");
                 }
