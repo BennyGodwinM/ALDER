@@ -10,6 +10,7 @@ pub mod engine;
 pub mod flaps;
 pub mod fuselage;
 pub mod ground;
+pub mod ground23;
 pub mod ground25;
 pub mod gust25;
 pub mod gustdyn;

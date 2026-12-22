@@ -35,6 +35,7 @@ under **Unreleased**.
 - `alder import modes` reads Nastran punch files (`.pch`), checked on a real MYSTRAN 18.0 SOL 103 run.
 - `alder import modes` can split a full-airplane model into symmetric and antisymmetric modes: give the left-side grid as a third column of the node map.
 - Contract 0.23 (additive): `gear.legs[].axle_height_m`. `alder ground` runs every loading condition of the mass items, gives each case's application points and moment about the CG, and for Part 25 adds the 6 ft/s landing cases at take-off weight (design landing weight from `aircraft.max_landing_mass_kg`), the 1.0 ramp-weight braked roll, the 45 degree tail-wheel reaction of 25.481(b)(2) and turning in both directions.
+- Contract 0.24 (additive) and the Part 23 ground handling cases of `alder ground`: design landing weight (23.473(b)), Appendix C inclined-reaction geometry, side load in both senses (also 25.485), braked roll in both level attitudes with a brake torque limit (23.493), tail wheel and bumper (23.497), steering torque (23.499(d), (e)), skiplane (23.505), jacking (23.507), towing (23.509), pivoting, dual wheels and deflated tire (23.511), tie-down hinge moments (23.415(c)), and load factors and angular accelerations for every case (23.471).
 
 ### Fixed
 - `alder import modes`: the guidance on `--mass-scale` was wrong. ALDER needs the generalised mass of the whole airplane, so a full-airplane model keeps 1 (not 0.5) and a half model takes 2. If you imported with `--mass-scale 0.5`, import again.

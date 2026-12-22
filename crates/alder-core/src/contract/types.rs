@@ -712,6 +712,27 @@ pub struct GearLeg {
     /// acting at the axle; without it they act at the ground contact point and the result says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axle_height_m: Option<f64>,
+    /// Limit brake torque of the braked wheels of this leg together (N m). With `axle_height_m` (the
+    /// rolling radius) it caps the braking drag of 23.493(c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_brake_torque_nm: Option<f64>,
+    /// Tail wheel on a swivel: distance the wheel trails behind the swivel axis (m), for the 90 degree
+    /// position of 23.497(b)(1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swivel_trail_m: Option<f64>,
+    /// Tail wheel with a lock, steering device or shimmy damper: the trailing position of 23.497(b)(2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail_wheel_lock: Option<bool>,
+    /// Full steering torque of a power-steered nose wheel (N m), 23.499(d).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steering_torque_nm: Option<f64>,
+    /// Largest torque a torque limiter in the steering allows (N m), 23.499(d).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steering_torque_limit_nm: Option<f64>,
+    /// Nose wheel linked mechanically to the rudder pedals: steering torque per unit pedal force
+    /// (N m per N, that is a length in m), 23.499(e).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedal_steering_ratio_m: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -720,6 +741,40 @@ pub struct Gear {
     pub kind: GearType,
     #[serde(default)]
     pub legs: Vec<GearLeg>,
+    /// The airplane operates on skis: the 23.505 condition is added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skiplane: Option<bool>,
+    /// Where the 23.505 side force acts, near the tail assembly (m). Absent: the horizontal tail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ski_side_force_point_m: Option<[f64; 3]>,
+    /// Tail bumper or energy absorber and the design load established for it (23.497(c)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail_bumper: Option<TailBumper>,
+    /// Jacking points on primary flight structure, for the level-attitude case of 23.507.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jack_points: Vec<GearPoint>,
+    /// Towing fittings that are not on the landing gear, 23.509(b).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tow_points: Vec<GearPoint>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GearPoint {
+    pub name: String,
+    pub position_m: [f64; 3],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TailBumper {
+    pub position_m: [f64; 3],
+    /// Designer's limit load on the bumper (N): vertical positive up, drag positive aft, side +y.
+    pub vertical_n: f64,
+    #[serde(default)]
+    pub drag_n: f64,
+    #[serde(default)]
+    pub side_n: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]

@@ -339,23 +339,44 @@ set is listed, and the set of another condition is added, with `, condition <nam
 raises a leg load above the sets already listed. A condition whose CG is outside the wheelbase is skipped
 with a warning. The cases need a nose or tail wheel arrangement (23.477): `gear.kind = "retractable"` is
 read from the leg positions (and says so); bicycle, skid and no gear are refused as not computed.
-The result also gives, for each case, the load application points and the moment of the leg loads about
-the CG.
 
 | Item | Clause |
 | --- | --- |
 | Descent velocity `4.4 (W/S)^(1/4)` ft/s, between 7 and 10 | 23.473(d) |
 | Wing lift up to 2/3 W; ground reaction factor `n - L/W`; inertia factor at least 2.67, reaction factor at least 2.0 | 23.473(e), (g) |
-| Level, nose-wheel-clear and tail-down landing: vertical `n W`, fore-aft `K n W` (K 0.25 to 0.33 with weight), shares by wheelbase | 23.479, 23.481, Appendix C |
+| Design landing weight `aircraft.max_landing_mass_kg` for the level, tail-down and one-wheel landings (a warning below 95 % of the maximum, or the maximum less 25 % of the fuel); everything else at the condition mass | 23.473(a)-(c) |
+| Level, nose-wheel-clear and tail-down landing: vertical `(n - L) W`, fore-aft `K n W` (K 0.25 to 0.33 with weight). With inclined reactions on three wheels the shares are `a'/d'` and `b'/d'`, arms measured normal to the reactions | 23.479, 23.481, Appendix C |
 | One-wheel landing | 23.483 |
-| Side load: 1.33 vertical, 0.83 W side (0.5 W inboard on one side, 0.33 W outboard on the other) | 23.485 |
-| Braked roll: 1.33 vertical, drag 0.8 x vertical | 23.493 |
-| Nose wheel: vertical 2.25 x static, aft drag 0.8, forward 0.4, side 0.7 | 23.499(a)-(c) |
+| Side load: 1.33 vertical, 0.83 W side (0.5 W inboard on one side, 0.33 W outboard on the other), both senses | 23.485 |
+| Braked roll: 1.33 vertical, drag 0.8 x vertical on the main wheels; nose-wheel airplanes with three wheels down (in pitch equilibrium) and with the nose wheel just clear; drag not above `max_brake_torque_nm / axle_height_m` | 23.493 |
+| Tail wheel: tail-down reaction up and aft at 45 degrees; side load equal to the static load, swivelled 90 degrees (`swivel_trail_m`) and trailing (`tail_wheel_lock`); tail bumper with the designer's load (`[gear.tail_bumper]`) | 23.497 |
+| Nose wheel: vertical 2.25 x static, aft drag 0.8, forward 0.4, side 0.7 (both senses) | 23.499(a)-(c) |
+| Steering torque: 1.33 x `steering_torque_nm` (not above `steering_torque_limit_nm`) with 1.33 x static; or `pedal_steering_ratio_m` x the 23.397(b) maximum rudder force (200 lb, raised with weight) | 23.499(d), (e) |
+| Skiplane (`gear.skiplane`): 0.036 W side force near the tail, one main ski frozen; factor of safety 1 | 23.505 |
+| Jacking: 1.35 x static alone and with 0.4 x static aft, forward and to each side, on the gear and on `[[gear.jack_points]]` | 23.507 |
+| Towing: 0.225 W at each main gear (loads 1-4), 0.3 W and 0.15 W at the nose or tail wheel (loads 5-12), and at `[[gear.tow_points]]` | 23.509 |
+| Pivoting about each main gear, n = 1, friction 0.8 | 23.511(a) |
+| Dual wheels (`wheels = 2`) 60/40; a deflated tire with 60 % of the landing loads, and 60 % drag and side with 100 % vertical of the side and braked-roll loads | 23.511(b), (c) |
+| Tied down in a 65 knot wind: control surface, system (x 1.25) and gust lock hinge moments `K c S q` for `[[control_surfaces]]` | 23.415(c) |
+
+**Balance (23.471).** Each case gives the application points, the moment of the loads about the CG, the
+load factors (external loads over weight) and the angular accelerations (moment over the inertia of that
+condition: `[directional]` and `[longitudinal]` values when given, else the mass items; products of
+inertia neglected). Conditions on a single wheel or point list only that load. Axle loads (landings,
+23.497(a), 23.499(a)-(b)) act at `axle_height_m` above the ground contact point when it is given.
+
+**ALDER's readings.** 23.511(a) prints only n = 1 and friction 0.8, so the force split is that used for
+25.503. For 23.509(c) the reaction at the loaded wheel equals the applied horizontal load up to its
+vertical reaction and airplane inertia takes the rest. Jacks on the airframe share the weight as on equally
+stiff jacks (exact for three). The all-wheel braked roll has an unbraked nose wheel.
+
+**Not computed.** Loads at the tie-down points (they need wind force coefficients and the tie-down
+geometry), Appendix D spin-up and spring-back, 23.479(d) tip-tank dynamics and the distribution of the
+loads along the wing and fuselage. Steering, skiplane, tail bumper and airframe jack point cases are
+reported as not computed when their data is absent.
 
 The limit inertia load factor comes from a drop test (23.723). Without one, ALDER uses an energy
-estimate (assumed efficiency 0.7 and the main leg stroke), flags it, and `--n-inertia` replaces it. Tail wheel
-loads (23.497), steering, Appendix D spin-up and spring-back, tip-tank dynamics and unbalanced moments
-are not modelled; the design landing weight is taken as the condition mass.
+estimate (assumed efficiency 0.7 and the main leg stroke), flags it, and `--n-inertia` replaces it.
 
 ## Engine mount loads (14 CFR Part 23)
 

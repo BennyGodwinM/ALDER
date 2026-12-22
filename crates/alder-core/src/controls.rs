@@ -433,7 +433,7 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         not_modelled.push("25.415(e)-(g): control system flexibility (the 1.6 factor is listed but not applied automatically), control stops and locks, impact loads".to_string());
     } else {
         not_modelled.push(
-            "23.415(c): tie-down condition (65 knot wind with the airplane tied down)".to_string(),
+            "23.415(c): tie-down (65 knot wind) is listed by `alder ground`, not here; tie-down point loads are not computed".to_string(),
         );
     }
     assumptions.push(format!(

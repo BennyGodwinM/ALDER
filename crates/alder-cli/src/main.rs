@@ -2897,12 +2897,40 @@ fn ground_cmd(args: &[String]) -> i32 {
             );
         }
     }
-    println!("\n  ground loads about the CG (x aft, y right, z up)\n  case                                              Mx N m      My N m      Mz N m");
+    println!("\n  balance about the CG (23.471, 25.471): x aft, y right, z up; load factors are external loads over weight; positive angular acceleration is right wing up, nose up, nose left\n  {:<60} {:>11} {:>11} {:>11} {:>6} {:>6} {:>6} {:>8} {:>8} {:>8}", "case", "Mx N m", "My N m", "Mz N m", "nx", "ny", "nz", "ax", "ay", "az rad/s2");
     for (k, b) in g.cases.iter().zip(&g.balance) {
+        let (n, a) = (b.load_factor, b.angular_accel_rad_s2);
         println!(
-            "  {:<46} {:>10.0}  {:>10.0}  {:>10.0}",
-            k.label, b.moment_nm[0], b.moment_nm[1], b.moment_nm[2]
+            "  {:<60} {:>11.0} {:>11.0} {:>11.0} {:>6.2} {:>6.2} {:>6.2} {:>8.2} {:>8.2} {:>8.2}",
+            k.label,
+            b.moment_nm[0],
+            b.moment_nm[1],
+            b.moment_nm[2],
+            n[0],
+            n[1],
+            n[2],
+            a[0],
+            a[1],
+            a[2]
         );
+        for (leg, t) in &b.leg_torques_nm {
+            println!(
+                "  {:<60} torque on {leg}: {t:.0} N m about the vertical",
+                ""
+            );
+        }
+    }
+    if !g.tie_down.is_empty() {
+        println!(
+            "\n  tie-down in a 65 knot wind, 23.415(c)\n  {:<20} {:<52} {:>6} {:>14} {:>14} {:>7}",
+            "surface", "position", "K", "hinge N m", "system N m", "pieces"
+        );
+        for t in &g.tie_down {
+            println!(
+                "  {:<20} {:<52} {:>6.2} {:>14.1} {:>14.1} {:>7}",
+                t.surface, t.position, t.k, t.hinge_moment_nm, t.system_moment_nm, t.pieces
+            );
+        }
     }
     println!("\n  assumptions:");
     for a in &g.assumptions {
