@@ -441,6 +441,80 @@ fn quantity(name: &str, unit: &str) -> String {
     format!("{name} ({unit})")
 }
 
+/// One load of a run with a speed-control device extended (25.373(a)).
+struct DeviceLoad<'a> {
+    device: &'a str,
+    condition: &'a str,
+    point: &'a str,
+    v_eas_ms: f64,
+    quantity: &'static str,
+    unit: &'static str,
+    increment: f64,
+    one_g: Option<f64>,
+}
+
+fn device_table<'a>(
+    a: &mut Analysis,
+    title: &str,
+    clause: &str,
+    rows: impl Iterator<Item = DeviceLoad<'a>>,
+) {
+    let rows: Vec<Vec<String>> = rows
+        .map(|r| {
+            let total = |sign: f64| {
+                r.one_g
+                    .map_or_else(|| "-".into(), |p| sci(p + sign * r.increment))
+            };
+            vec![
+                r.device.to_string(),
+                r.condition.to_string(),
+                r.point.to_string(),
+                clause.to_string(),
+                num(r.v_eas_ms, 1),
+                quantity(r.quantity, r.unit),
+                sci(r.increment),
+                r.one_g.map_or_else(|| "-".into(), sci),
+                total(1.0),
+                total(-1.0),
+            ]
+        })
+        .collect();
+    if rows.is_empty() {
+        return;
+    }
+    a.table(
+        title,
+        &[
+            "Device",
+            "Condition",
+            "Point",
+            "Clause",
+            "V EAS m/s",
+            "Quantity",
+            "Limit increment",
+            "1 g",
+            "1 g + increment",
+            "1 g - increment",
+        ],
+        rows,
+    );
+}
+
+fn lateral_turbulence_devices(r: &LatResult) -> impl Iterator<Item = DeviceLoad<'_>> {
+    r.turbulence_devices.iter().flat_map(|d| {
+        d.row.channels.iter().map(move |c| DeviceLoad {
+            device: &d.device,
+            condition: &d.row.condition,
+            point: &d.row.label,
+            v_eas_ms: d.row.v_eas_ms,
+            quantity: c.name,
+            unit: c.unit,
+            increment: c.limit_increment,
+            one_g: d.one_g.of(c.name),
+        })
+    })
+}
+
 /// `alder tail`.
 pub fn tail(t: &TailLoads, part25: bool) -> Analysis {
     let mut a = load(
@@ -1958,6 +2032,23 @@ pub fn gust(r: &GustResult, quasi_steady: bool, correlated: bool) -> Analysis {
             })
             .collect(),
     );
+    device_table(
+        &mut a,
+        "speed-control device extended, dynamic discrete gust",
+        "25.373(a), 25.341(a)",
+        r.devices.iter().flat_map(|d| {
+            d.row.channels.iter().map(move |c| DeviceLoad {
+                device: &d.device,
+                condition: &d.row.condition,
+                point: &d.row.label,
+                v_eas_ms: d.row.v_eas_ms,
+                quantity: c.flexible.name,
+                unit: c.flexible.unit,
+                increment: c.flexible.peak(),
+                one_g: d.one_g.of(c.flexible.name),
+            })
+        }),
+    );
     a.assumptions = r.assumptions.clone();
     if r.dynamic.is_empty() {
         if correlated {
@@ -2204,6 +2295,23 @@ pub fn gust_lateral(r: &LatResult) -> Analysis {
             })
             .collect(),
     );
+    device_table(
+        &mut a,
+        "speed-control device extended, lateral discrete gust",
+        "25.373(a), 25.341(a)",
+        r.devices.iter().flat_map(|d| {
+            d.row.channels.iter().map(move |c| DeviceLoad {
+                device: &d.device,
+                condition: &d.row.condition,
+                point: &d.row.label,
+                v_eas_ms: d.row.v_eas_ms,
+                quantity: c.result.name,
+                unit: c.result.unit,
+                increment: c.result.peak(),
+                one_g: d.one_g.of(c.result.name),
+            })
+        }),
+    );
     a.assumptions = r.assumptions.clone();
     a
 }
@@ -2362,6 +2470,23 @@ pub fn turbulence(r: &TurbResult, unsteady: bool, correlated: bool) -> Analysis 
                 .collect(),
         );
     }
+    device_table(
+        &mut a,
+        "speed-control device extended, continuous turbulence",
+        "25.373(a), 25.341(b)",
+        r.devices.iter().flat_map(|d| {
+            d.row.channels.iter().map(move |c| DeviceLoad {
+                device: &d.device,
+                condition: &d.row.condition,
+                point: &d.row.label,
+                v_eas_ms: d.row.v_eas_ms,
+                quantity: c.name,
+                unit: c.unit,
+                increment: c.limit_increment,
+                one_g: d.one_g.of(c.name),
+            })
+        }),
+    );
     a.assumptions = r.assumptions.clone();
     a
 }
@@ -2414,6 +2539,12 @@ pub fn turbulence_lateral(r: &LatResult) -> Analysis {
                 })
             })
             .collect(),
+    );
+    device_table(
+        &mut a,
+        "speed-control device extended, lateral turbulence",
+        "25.373(a), 25.341(b)",
+        lateral_turbulence_devices(r),
     );
     a.assumptions = r.assumptions.clone();
     a

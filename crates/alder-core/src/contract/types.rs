@@ -1248,6 +1248,14 @@ pub struct SpeedDevice {
     pub delta_cl: f64,
     /// Wing-body pitching-moment coefficient about the wing aerodynamic centre with the device extended.
     pub cm_ac: f64,
+    /// Whole-airplane lift-curve slope with the device extended, per radian, for the dynamic gust and
+    /// continuous turbulence analyses (25.373(a)); absent: `aero.cl_alpha_per_rad`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_alpha_per_rad: Option<f64>,
+    /// Downwash gradient `d(epsilon)/d(alpha)` at the horizontal tail with the device extended, for the
+    /// pitch and tail model of those analyses; absent: `longitudinal.downwash_gradient` or its default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downwash_gradient: Option<f64>,
     /// Inboard end of the device as a fraction of the wing semi-span.
     pub eta_start: f64,
     /// Outboard end of the device as a fraction of the wing semi-span.
@@ -1265,7 +1273,8 @@ pub struct DeviceDirectional {
     /// As `rudder.cl_delta_per_rad`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rudder_cl_delta_per_rad: Option<f64>,
-    /// As `rudder.cl_alpha_per_rad` (the yawing manoeuvres; the gust formula keeps its own fin slope).
+    /// As `rudder.cl_alpha_per_rad` (the yawing manoeuvres and the dynamic lateral gust and turbulence;
+    /// the rigid lateral gust formula keeps its own fin slope).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fin_cl_alpha_per_rad: Option<f64>,
     /// As `rudder.sideslip_per_deflection`.

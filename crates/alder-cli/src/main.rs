@@ -2813,6 +2813,46 @@ fn fuel_cmd(args: &[String]) -> i32 {
     written.max(i32::from(errors > 0))
 }
 
+/// One load of a run with a speed-control device extended (25.373(a)), for printing.
+struct DeviceLoad<'a> {
+    device: &'a str,
+    condition: &'a str,
+    point: &'a str,
+    v_eas_ms: f64,
+    quantity: &'a str,
+    unit: &'a str,
+    increment: f64,
+    one_g: Option<f64>,
+}
+
+fn print_device_loads<'a>(title: &str, rows: impl Iterator<Item = DeviceLoad<'a>>) {
+    let mut last = (String::new(), String::new());
+    for r in rows {
+        if last.0.is_empty() {
+            println!("\n{title} with a speed-control device extended, 25.373(a) (limit loads; DD = the device's maximum speed):");
+        }
+        if (r.device, r.condition) != (last.0.as_str(), last.1.as_str()) {
+            println!("\n[{}, {}]", r.device, r.condition);
+            println!(
+                "  pt  V_EAS  quantity        increment    1 g          1 g + incr.   1 g - incr."
+            );
+            last = (r.device.to_string(), r.condition.to_string());
+        }
+        let (p, up, down) = match r.one_g {
+            Some(p) => (
+                format!("{p:.4e}"),
+                format!("{:.4e}", p + r.increment),
+                format!("{:.4e}", p - r.increment),
+            ),
+            None => ("-".into(), "-".into(), "-".into()),
+        };
+        println!(
+            "  {:<3} {:>5.1}  {:<15} {:<12.4e} {:<12} {:<13} {:<13} {}",
+            r.point, r.v_eas_ms, r.quantity, r.increment, p, up, down, r.unit
+        );
+    }
+}
+
 fn turbulence_lateral_cmd(
     contract: &alder_core::contract::Contract,
     quasi_steady: bool,
@@ -2854,6 +2894,21 @@ fn turbulence_lateral_cmd(
             );
         }
     }
+    print_device_loads(
+        "Lateral continuous turbulence",
+        r.turbulence_devices.iter().flat_map(|d| {
+            d.row.channels.iter().map(move |ch| DeviceLoad {
+                device: &d.device,
+                condition: &d.row.condition,
+                point: &d.row.label,
+                v_eas_ms: d.row.v_eas_ms,
+                quantity: ch.name,
+                unit: ch.unit,
+                increment: ch.limit_increment,
+                one_g: d.one_g.of(ch.name),
+            })
+        }),
+    );
     println!();
     for a in &r.assumptions {
         println!("note: {a}");
@@ -2998,6 +3053,21 @@ fn turbulence_cmd(args: &[String]) -> i32 {
             }
         }
     }
+    print_device_loads(
+        "Continuous turbulence",
+        r.devices.iter().flat_map(|d| {
+            d.row.channels.iter().map(move |ch| DeviceLoad {
+                device: &d.device,
+                condition: &d.row.condition,
+                point: &d.row.label,
+                v_eas_ms: d.row.v_eas_ms,
+                quantity: ch.name,
+                unit: ch.unit,
+                increment: ch.limit_increment,
+                one_g: d.one_g.of(ch.name),
+            })
+        }),
+    );
     println!();
     for a in &r.assumptions {
         println!("note: {a}");
@@ -3112,6 +3182,21 @@ fn gust_lateral_cmd(
             );
         }
     }
+    print_device_loads(
+        "Lateral discrete gust",
+        r.devices.iter().flat_map(|d| {
+            d.row.channels.iter().map(move |ch| DeviceLoad {
+                device: &d.device,
+                condition: &d.row.condition,
+                point: &d.row.label,
+                v_eas_ms: d.row.v_eas_ms,
+                quantity: ch.result.name,
+                unit: ch.result.unit,
+                increment: ch.result.peak(),
+                one_g: d.one_g.of(ch.result.name),
+            })
+        }),
+    );
     println!();
     for a in &r.assumptions {
         println!("note: {a}");
@@ -3283,6 +3368,21 @@ fn gust_cmd(args: &[String]) -> i32 {
             );
         }
     }
+    print_device_loads(
+        "Discrete gust, dynamic model",
+        r.devices.iter().flat_map(|d| {
+            d.row.channels.iter().map(move |ch| DeviceLoad {
+                device: &d.device,
+                condition: &d.row.condition,
+                point: &d.row.label,
+                v_eas_ms: d.row.v_eas_ms,
+                quantity: ch.flexible.name,
+                unit: ch.flexible.unit,
+                increment: ch.flexible.peak(),
+                one_g: d.one_g.of(ch.flexible.name),
+            })
+        }),
+    );
     println!();
     for a in &r.assumptions {
         println!("note: {a}");

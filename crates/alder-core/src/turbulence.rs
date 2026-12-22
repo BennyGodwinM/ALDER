@@ -26,7 +26,7 @@
 //! `U_sigma` is 0.75 of its value at VC.
 
 use crate::contract::{Contract, Issue};
-use crate::gust25::{compute_with_cases, DynCase};
+use crate::gust25::{compute_with_cases, DynCase, Trim1g};
 use crate::gustdyn::{self, DynInputs};
 use crate::units::*;
 use crate::vn::warn;
@@ -160,11 +160,22 @@ pub struct TurbRow {
     pub discrete_limit_increment: Vec<Option<f64>>,
 }
 
+/// Continuous turbulence with a speed-control device extended (25.373(a)).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TurbDeviceRow {
+    pub device: String,
+    /// Increments over 1 g. Points "DD" and "CDD": the device's maximum speed and halfway from VC to it.
+    pub row: TurbRow,
+    pub one_g: Trim1g,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurbResult {
     pub clause_set: String,
     pub fg_sea_level: f64,
     pub rows: Vec<TurbRow>,
+    /// Rows with each speed-control device of `[high_lift]` extended.
+    pub devices: Vec<TurbDeviceRow>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
 }
@@ -207,11 +218,33 @@ fn compute_rules(
     for case in &g.cases {
         rows.push(row_for(case, &discrete));
     }
+    let mut devices = Vec::new();
+    for d in &g.device_cases {
+        let cases: Vec<DynCase> = d.cases.iter().map(|(k, _)| k.clone()).collect();
+        let discrete = if with_discrete {
+            crate::gust25::device_rows(std::slice::from_ref(d))
+                .into_iter()
+                .map(|r| r.row)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for (case, (_, one_g)) in cases.iter().zip(&d.cases) {
+            devices.push(TurbDeviceRow {
+                device: d.device.clone(),
+                row: row_for(case, &discrete),
+                one_g: *one_g,
+            });
+        }
+    }
     let mut assumptions = vec![
         "Turbulence: 25.341(b)(2) von Karman spectrum, L = 2500 ft, A_bar = sqrt(integral |H|^2 Phi dOmega) integrated on a logarithmic grid (250 points per decade from 1e-6 to 10 rad/ft) with a dense band around each elastic frequency; Omega = omega / V with V the true airspeed.".to_string(),
         "Turbulence intensity (b)(3): U_sigma_ref 90 ft/s TAS at sea level to 79 ft/s at 24,000 ft, constant above; U_sigma = U_sigma_ref Fg from VB to VC, half at VD, linear between VC and VD (0.75 at the point CD). Fg as for the discrete gust. Evaluated at sea level, the design altitude and Zmo; the largest limit increment governs. Positive and negative loads are equal (linear model).".to_string(),
     ];
     crate::gust25::dynamic_notes(c, unsteady, &mut assumptions);
+    if !devices.is_empty() {
+        crate::gust25::device_notes(c, &mut assumptions);
+    }
     if with_discrete {
         assumptions.push("The discrete gust limit increments are those of `alder gust` (tuned gradient, same model); the larger of the two criteria governs each quantity.".into());
     }
@@ -219,6 +252,7 @@ fn compute_rules(
         clause_set: CLAUSE_SET.to_string(),
         fg_sea_level: g.fg_sea_level,
         rows,
+        devices,
         assumptions,
         issues,
     })
@@ -228,7 +262,7 @@ fn row_for(case: &DynCase, discrete: &[crate::gust25::DynRow]) -> TurbRow {
     let mut best: Vec<Option<TurbChannel>> = Vec::new();
     for alt in &case.altitudes {
         let alt_ft = m_to_ft(alt.altitude_m);
-        let u_sigma = u_sigma_ref_fps(alt_ft) * alt.fg * speed_factor(&case.label);
+        let u_sigma = u_sigma_ref_fps(alt_ft) * alt.fg * case.speed_factor;
         let flex_model = gustdyn::build(&alt.inputs);
         let rigid_in = DynInputs {
             modes: Vec::new(),
@@ -286,6 +320,18 @@ fn row_for(case: &DynCase, discrete: &[crate::gust25::DynRow]) -> TurbRow {
 pub fn to_json(r: &TurbResult) -> String {
     use crate::contract::Severity;
     use serde_json::json;
+    let channels = |w: &TurbRow| {
+        w.channels.iter().zip(w.discrete_limit_increment.iter()).map(|(ch, d)| json!({
+            "quantity": ch.name, "unit": ch.unit, "altitude_m": ch.altitude_m, "fg": ch.fg,
+            "u_sigma_fps_tas": ch.u_sigma_fps, "a_bar_per_fps": ch.a_bar,
+            "limit_increment": ch.limit_increment,
+            "rigid_a_bar_per_fps": ch.rigid_a_bar, "rigid_limit_increment": ch.rigid_limit_increment,
+            "flexibility_ratio": ch.a_bar / ch.rigid_a_bar,
+            "correlated_loads": ch.correlated,
+            "discrete_limit_increment": d,
+            "governing": d.map(|x| if x >= ch.limit_increment {"discrete gust 25.341(a)"} else {"continuous turbulence 25.341(b)"}),
+        })).collect::<Vec<_>>()
+    };
     let v = json!({
         "clause_set": r.clause_set, "fg_sea_level": r.fg_sea_level,
         "assumptions": r.assumptions,
@@ -296,16 +342,17 @@ pub fn to_json(r: &TurbResult) -> String {
             "condition": w.condition, "mass_kg": w.mass_kg, "point": w.label,
             "v_eas_ms": w.v_eas_ms, "modes_source": w.source,
             "clause": "25.341(b), modal strip model",
-            "channels": w.channels.iter().zip(w.discrete_limit_increment.iter()).map(|(ch, d)| json!({
-                "quantity": ch.name, "unit": ch.unit, "altitude_m": ch.altitude_m, "fg": ch.fg,
-                "u_sigma_fps_tas": ch.u_sigma_fps, "a_bar_per_fps": ch.a_bar,
-                "limit_increment": ch.limit_increment,
-                "rigid_a_bar_per_fps": ch.rigid_a_bar, "rigid_limit_increment": ch.rigid_limit_increment,
-                "flexibility_ratio": ch.a_bar / ch.rigid_a_bar,
-                "correlated_loads": ch.correlated,
-                "discrete_limit_increment": d,
-                "governing": d.map(|x| if x >= ch.limit_increment {"discrete gust 25.341(a)"} else {"continuous turbulence 25.341(b)"}),
-            })).collect::<Vec<_>>(),
+            "channels": channels(w),
+        })).collect::<Vec<_>>(),
+        "speed_devices": r.devices.iter().map(|d| json!({
+            "speed_device": d.device, "condition": d.row.condition, "mass_kg": d.row.mass_kg,
+            "point": d.row.label, "v_eas_ms": d.row.v_eas_ms, "modes_source": d.row.source,
+            "clause": "25.373(a), 25.341(b)",
+            "one_g": d.one_g.json(),
+            "channels": channels(&d.row).into_iter().zip(&d.row.channels).map(|(mut j, ch)| {
+                d.one_g.add_totals(&mut j, ch.name, ch.unit, ch.limit_increment);
+                j
+            }).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     });
     serde_json::to_string_pretty(&v).expect("json")
@@ -313,7 +360,8 @@ pub fn to_json(r: &TurbResult) -> String {
 
 crate::cite_fields! {
     TurbRow { label, source }
-    TurbResult { clause_set, rows, assumptions, issues }
+    TurbDeviceRow { row }
+    TurbResult { clause_set, rows, devices, assumptions, issues }
 }
 crate::cs_result!(TurbResult);
 

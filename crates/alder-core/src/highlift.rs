@@ -907,8 +907,8 @@ fn device_cases(cx: &Ctx, out: &mut HighLiftResult) -> Result<(), Vec<Issue>> {
     }
     device_fin_cases(cx, &vn, out);
     if cx.part25 {
-        out.not_computed.push(
-            "25.373(a) discrete lateral gust and continuous turbulence of 25.341 (dynamic response) with a device extended: ALDER's 25.341 model has no device aerodynamics; the lateral gust here is the rigid formula of 23.443(c)".to_string(),
+        out.assumptions.push(
+            "25.373(a): the dynamic gust and continuous turbulence loads of 25.341 with each device extended (vertical and lateral) are computed by `alder gust` and `alder turbulence` (each also with `--lateral`); the gust points here are the rigid preliminary estimate.".to_string(),
         );
     }
     Ok(())
@@ -1070,6 +1070,51 @@ fn device_fin_cases(cx: &Ctx, vn: &crate::vn::VnResult, out: &mut HighLiftResult
                 .map(|n| format!("'{}' extended: {n}", d.name)),
         );
     }
+}
+
+/// The 1 g level flight loads at `v_eas_ms` with a speed-control device extended, loading condition `k`
+/// (the steady load `P_1g` of 25.341 for the device cases of 25.373(a)).
+pub(crate) fn level_flight_trim(
+    c: &Contract,
+    device: &crate::contract::SpeedDevice,
+    k: usize,
+    v_eas_ms: f64,
+) -> Result<AirplaneCase, Vec<Issue>> {
+    let wings: Vec<_> = c
+        .surfaces
+        .iter()
+        .filter(|s| s.kind == SurfaceKind::Wing)
+        .collect();
+    let Some(wing) = wings.first() else {
+        return Err(vec![err(
+            "surfaces",
+            "no wing",
+            "Add the wing to [[surfaces]].",
+        )]);
+    };
+    let cx = Ctx {
+        c,
+        area: wings.iter().map(|w| w.area_m2).sum(),
+        span: wing.span_m,
+        taper: wing.taper,
+        wing_name: wing.name.clone(),
+        conds: conditions(c),
+        part25: true,
+    };
+    let cfg = Config {
+        item: device.name.clone(),
+        cm_ac: device.cm_ac,
+        delta_cl: device.delta_cl,
+        eta0: device.eta_start,
+        eta1: device.eta_end,
+    };
+    let p = Point {
+        label: "1g".into(),
+        clause: "25.341(b)(1)".into(),
+        v: v_eas_ms,
+        n: 1.0,
+    };
+    airplane_case(&cx, k, &cfg, &p)
 }
 
 /// Compute the high-lift and speed-control device conditions.

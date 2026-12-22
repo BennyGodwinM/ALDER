@@ -15,4 +15,6 @@ The analyses are slow (about 10 to 30 seconds on the flexible transport example)
 
 Results are grouped by loading condition and design point. The flexible results show the flexible and rigid limit increments side by side with their ratio; the largest ratio is marked. The rigid-heave closed-form table for the vertical gust follows, with the preliminary n up and n down. Warnings and the assumptions (the modes may be synthetic placeholders; the model is wing-only with 2D indicial lift; this is not a compliance method) are listed under the results, and the time the run took is shown in the summary.
 
+When the project has `[[high_lift.speed_devices]]`, every run also repeats the analysis with each device extended (25.373(a)), up to the device's maximum speed (point DD). Each device and loading condition gets its own table with the increment, the 1 g value and the two limit totals. The run takes longer, roughly once more per device. Multi-axis and round-the-clock results are for the clean airplane only.
+
 In the browser version the run takes roughly 1.4 times as long as on the desktop (Chromium, flexible transport example: vertical gust 15 s, vertical turbulence 20 s, lateral multi-axis 34 s, lateral turbulence 2 s). Keep the tab open until the result appears.

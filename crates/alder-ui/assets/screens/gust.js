@@ -74,6 +74,22 @@ function condCard(title, g, head, rowFn, rightFrom) {
 }
 function maxBy(list, f) { let b = null; for (const x of list) if (f(x) != null && (b === null || f(x) > f(b))) b = x; return b; }
 
+// Loads with each speed-control device extended (25.373(a)): increments, 1 g values and limit totals.
+function deviceCards(list) {
+  const groups = [];
+  for (const r of list || []) {
+    const title = `${r.speed_device} extended · ${r.condition}`;
+    let g = groups.find(x => x.title === title);
+    if (!g) groups.push(g = {title, mass: r.mass_kg, items: []});
+    g.items.push(r);
+  }
+  return groups.map(g => el("section", {class: "card gu-card", "aria-label": `Speed-control device: ${g.title}`},
+    el("div", {class: "gu-cond"}, `${g.title} · ${Math.round(g.mass).toLocaleString("en")} kg · 25.373(a), DD is the device's maximum speed`),
+    table(["Point", "V EAS m/s", "Quantity", "Increment", "1 g", "1 g + incr.", "1 g − incr."],
+      g.items.flatMap(p => p.channels.map(c => el("tr", {}, el("td", {}, p.point), el("td", {class: "mono gu-r"}, p.v_eas_ms.toFixed(1)), el("td", {}, c.quantity),
+        ...[c.limit_increment, c.one_g, c.limit_positive, c.limit_negative].map(v => el("td", {class: "mono gu-r"}, num(v, v == null ? "" : c.unit)))))), 3)));
+}
+
 // Each builder returns {cards: [node], kpis: [[value, label]]}.
 function vertGust(d) {
   const cards = [], kpis = [];
@@ -92,6 +108,7 @@ function vertGust(d) {
         el("td", {class: "mono gu-r"}, c.uds_fps.toFixed(1)), el("td", {class: "mono gu-r"}, num(c.limit_increment, c.unit)), el("td", {class: "mono gu-r"}, num(c.rigid_limit_increment, c.unit)),
         ratioCell(c.flexibility_ratio, hot && c.flexibility_ratio === hot))), 3));
   }
+  cards.push(...deviceCards(d.speed_devices));
   for (const g of group(d.rows)) cards.push(condCard("Rigid heave, closed form", g,
     ["Point", "V EAS m/s", "Alt m", "Uref ft/s", "Fg", "H ft", "Uds ft/s", "Δn quasi-static", "Δn", "n up", "n down", "n prelim."],
     r => [el("tr", {}, el("td", {}, r.point), ...[r.v_eas_ms.toFixed(1), r.altitude_m.toFixed(0), r.uref_fps.toFixed(1), r.fg.toFixed(3), r.critical_h_ft.toFixed(1), r.uds_fps.toFixed(2), r.dn_quasi_static.toFixed(3), r.dn.toFixed(3), r.n_up.toFixed(3), r.n_down.toFixed(3), r.n_up_preliminary.toFixed(3)].map(t => el("td", {class: "mono gu-r"}, t)))], 1));
@@ -119,6 +136,7 @@ function latGust(d) {
   if (d.round_clock && d.round_clock.length) cards.push(el("section", {class: "card gu-card", "aria-label": "Round-the-clock gust"}, el("div", {class: "gu-cond"}, "Round-the-clock gust, 25.341(a): one gust at any angle"),
     table(["Condition", "Point", "V EAS m/s", "Quantity", "H ft", "Vertical", "Lateral", "Combined", "Angle °"], d.round_clock.map(m => el("tr", {}, el("td", {}, m.condition), el("td", {}, m.point), el("td", {class: "mono gu-r"}, m.v_eas_ms.toFixed(1)), el("td", {}, m.quantity), el("td", {class: "mono gu-r"}, m.critical_h_ft.toFixed(0)),
       el("td", {class: "mono gu-r"}, num(m.vertical_peak, m.unit)), el("td", {class: "mono gu-r"}, num(m.lateral_peak, m.unit)), el("td", {class: "mono gu-r"}, num(m.combined_limit_increment, m.unit)), el("td", {class: "mono gu-r"}, m.gust_angle_deg.toFixed(1)))), 2)));
+  cards.push(...deviceCards(d.speed_devices));
   return {cards, kpis};
 }
 function turb(d) {
@@ -135,6 +153,7 @@ function turb(d) {
       el("td", {class: "mono gu-r"}, num(c.rigid_limit_increment, c.unit)), ratioCell(c.flexibility_ratio, best && c === best),
       ...(d.options.discrete ? [el("td", {class: "mono gu-r"}, num(c.discrete_limit_increment, c.unit)), el("td", {}, c.governing ? (/turbulence/.test(c.governing) ? "turbulence" : "discrete gust") : "-")] : []))), 3));
   if (d.options.correlated) cards.push(correlatedCard(d.rows.flatMap(p => p.channels.map(c => [`${p.condition} ${p.point} · ${c.quantity} at limit`, c.correlated_loads.map((v, i) => `${p.channels[i].quantity} ${num(v)}`).join(", ")]))));
+  cards.push(...deviceCards(d.speed_devices));
   return {cards, kpis};
 }
 function latTurb(d) {
@@ -142,6 +161,7 @@ function latTurb(d) {
   const cards = group(d.turbulence).map(g => condCard("Lateral continuous turbulence", g, ["Point", "V EAS m/s", "Quantity", "Alt m", "Fg", "Uσ ft/s", "Ā per ft/s", "Limit increment"],
     p => p.channels.map(c => el("tr", {}, el("td", {}, p.point), el("td", {class: "mono gu-r"}, p.v_eas_ms.toFixed(1)), el("td", {}, c.quantity), el("td", {class: "mono gu-r"}, c.altitude_m.toFixed(0)),
       el("td", {class: "mono gu-r"}, c.fg.toFixed(3)), el("td", {class: "mono gu-r"}, c.u_sigma_fps.toFixed(1)), el("td", {class: "mono gu-r"}, num(c.a_bar)), el("td", {class: "mono gu-r"}, num(c.limit_increment, c.unit)))), 3));
+  cards.push(...deviceCards(d.speed_devices_turbulence));
   return {cards, kpis};
 }
 const BUILD = {gust: {vertical: vertGust, lateral: latGust}, turbulence: {vertical: turb, lateral: latTurb}};

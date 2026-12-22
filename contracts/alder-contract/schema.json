@@ -903,7 +903,7 @@
       "description": "Fin and rudder values that change with a speed-control device extended.",
       "properties": {
         "fin_cl_alpha_per_rad": {
-          "description": "As `rudder.cl_alpha_per_rad` (the yawing manoeuvres; the gust formula keeps its own fin slope).",
+          "description": "As `rudder.cl_alpha_per_rad` (the yawing manoeuvres and the dynamic lateral gust and turbulence;\nthe rigid lateral gust formula keeps its own fin slope).",
           "format": "double",
           "type": [
             "number",
@@ -3923,6 +3923,14 @@
       "additionalProperties": false,
       "description": "One setting of a speed-control device used en route.",
       "properties": {
+        "cl_alpha_per_rad": {
+          "description": "Whole-airplane lift-curve slope with the device extended, per radian, for the dynamic gust and\ncontinuous turbulence analyses (25.373(a)); absent: `aero.cl_alpha_per_rad`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "cm_ac": {
           "description": "Wing-body pitching-moment coefficient about the wing aerodynamic centre with the device extended.",
           "format": "double",
@@ -3943,6 +3951,14 @@
             }
           ],
           "description": "Directional data with the device extended, for the yawing manoeuvres and lateral gusts of 23.373(a)\nand 25.373(a). Each value absent: the clean value of `[rudder]`."
+        },
+        "downwash_gradient": {
+          "description": "Downwash gradient `d(epsilon)/d(alpha)` at the horizontal tail with the device extended, for the\npitch and tail model of those analyses; absent: `longitudinal.downwash_gradient` or its default.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "eta_end": {
           "description": "Outboard end of the device as a fraction of the wing semi-span.",
@@ -5396,5 +5412,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.40"
+  "x-schema-version": "0.41"
 }

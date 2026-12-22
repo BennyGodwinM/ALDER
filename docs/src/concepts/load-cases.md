@@ -314,6 +314,41 @@ discrete lateral rows. Check: the fin shear `A_bar` is a fraction of, and below,
 fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 3741
 ([Validation: lateral gust](../validation/lateral.md)). The limits of the lateral gust model apply.
 
+### Speed brakes and spoilers extended: 25.373(a)
+
+25.373(a) (printed p. 434) asks for the vertical and lateral gust and turbulence conditions of 25.341(a) and (b)
+"at each setting and the maximum speed associated with that setting" of a speed-control device installed for
+en route use. When the contract has `[[high_lift.speed_devices]]` (see
+[High-lift and speed-control devices](#high-lift-and-speed-control-devices-14-cfr-23345-23373-25335e-f-25345-25373-25457)),
+`alder gust` and `alder turbulence`, each with and without `--lateral`, repeat the dynamic analysis above once per
+device setting. The clean results are unchanged and the device results follow them.
+
+| What | How |
+| --- | --- |
+| Speeds | VB and VC where below the device's design speed, then that speed (at most VD), called `DD`. Turbulence also takes the speed halfway between VC and `DD` (`CDD`) |
+| Gust velocity and turbulence intensity | Full up to VC, falling linearly to half at VD. Printed for turbulence (25.341(b)(3)(iii)); between VC and VD for the discrete gust it is ALDER's assumption |
+| 1 g load (`P_1g`) | Level flight with the device's `delta_cl` spread over its span in proportion to chord and its `cm_ac`, as in `alder highlift` |
+| Limit totals | `P_1g` plus and minus the increment, for the load factor, the wing root shear and bending and the tail load (lateral loads have no 1 g part) |
+| Device aerodynamics | Optional `cl_alpha_per_rad` and `downwash_gradient` with the device extended; `directional.fin_cl_alpha_per_rad` for the fin. Absent: the clean values, and the output says so |
+
+    [[high_lift.speed_devices]]
+    name = "speed brake full"
+    v_design_eas_ms = 150.0
+    delta_cl = -0.25
+    cm_ac = -0.08
+    eta_start = 0.3
+    eta_end = 0.65
+    cl_alpha_per_rad = 4.6     # optional, contract 0.41
+    downwash_gradient = 0.35   # optional, contract 0.41
+
+The structural modes are those of the clean airplane, the 1 g load includes every mass item while the gust increment
+has only the inertia of the `spanwise` items, and buffet and unsteady separated flow behind the device are not
+modelled. For an automatic or load-limiting device (25.373(b)) list each position with the highest speed the mechanism
+allows. A contract without `[[flexible]]` gets these rows from the rigid airplane. `--multi-axis` and `--round-clock`
+(25.341(c) and AC guidance) are not repeated with devices. These are the same models as the clean analyses, with the
+same limits, so they are **not a compliance method**. Nothing here was compared with test or flight data for a
+deployed device.
+
 ### What is not covered yet
 
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The
@@ -663,10 +698,13 @@ and, Part 25, between adjacent positions (25.457: the larger CN at the higher sp
 the centre of pressure and hinge position, actuator force from its arm, the two support reactions by statics with the
 force at the spanwise centroid of the flap. Flap weight and chordwise forces are not included.
 
+The gust points here are the rigid preliminary estimate. For Part 25 the dynamic gust and continuous turbulence
+with each device extended are in `alder gust` and `alder turbulence`
+([25.373(a)](#speed-brakes-and-spoilers-extended-25373a)).
+
 Loads of slots, slats and spoilers themselves (23.459, 25.459) are test data: `[[special_devices]]`, reported by
-`alder controls`. Not computed: turbulence with flaps or devices, the dynamic lateral gust of 25.341 with a device
-extended (ALDER's 25.341 model has no device aerodynamics), and automatic schedules other than the positions and speeds
-you list.
+`alder controls`. Not computed: turbulence with flaps extended, and automatic schedules other than the positions and
+speeds you list.
 
 **Fin loads with a device extended (23.373(a), 25.373(a)).** With a vertical tail, each speed device also gets the
 yawing manoeuvres (23.441, or 25.351 with `[rudder]`) and the lateral gusts, at speeds up to its design speed (at most
