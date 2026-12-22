@@ -1403,7 +1403,7 @@ const NOT_COMPUTED: [&str; 10] = [
     "3.1, 3.2.1, 3.2.2, 3.3.2, 3.3.3, 3.3.4.1-3.3.4.3, 3.3.4.8, 3.3.5, 4, 5, 6: procedure, design development and reporting; nothing to compute",
     "3.3.4.5, 3.7.1.4: thermal and moisture environment; needs your profiles and material data",
     "3.3.4.6, 3.3.4.9, 3.3.4.10: pressurization effects, door deflections, movable surfaces (may be run to 1.25 limit load); test observations",
-    "3.3.6.1: deformation load requirement is in MIL-A-8860, not held by ALDER",
+    "3.3.6.1: deformation load (MIL-A-8860B 3.1.4: no harmful deformation from limit loads); test observation",
     "3.3.6.6c-e and g-h: joint separation, delamination, strain redistribution, MIL-A-8866 effects, repairs; test observations",
     "3.4.2, 3.6.1, 3.6.3: overpressure and gust response, fuel tank sealing, wind tunnel tests; no values printed",
     "3.5.2 servicing variations: MIL-A-8863 sets them (see alder mil-supplement)",

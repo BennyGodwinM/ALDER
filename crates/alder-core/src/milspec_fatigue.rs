@@ -266,6 +266,13 @@ pub fn ground_spectrum(u: &Usage) -> Result<(Vec<Row>, Vec<String>), String> {
             0.1 * a,
             "10 %",
         ));
+        rows.push(row(
+            "3.7.2.1",
+            "arrested landing as a free-flight engagement (nose gear)",
+            "at each sinking speed of Table I".into(),
+            0.1 * a,
+            "one tenth of the arrested landings, counted within them, not added; drop it only if analysis shows free-flight engagement cannot occur",
+        ));
         notes.push("3.7.2.2: the hook force is applied 0, P, 0.5P, P, 0.5P, P, 0 in sequence (printed sequence).".into());
     }
     if u.touch_and_go + u.catapults > 0.0 {
