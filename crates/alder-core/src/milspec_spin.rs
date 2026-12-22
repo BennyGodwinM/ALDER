@@ -102,6 +102,13 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// Engine mounting when none is stated: wing-mounted unless every engine sits within half the fuselage
+/// width of the centreline (2 m width when there is no `[fuselage]`).
+pub fn wing_mounted(c: &Contract) -> bool {
+    let w = c.fuselage.as_ref().map(|f| f.max_width_m).unwrap_or(2.0);
+    c.propulsion.iter().any(|p| p.position_m[1].abs() > 0.5 * w)
+}
+
 pub fn compute(
     c: &Contract,
     class: MilClass,
