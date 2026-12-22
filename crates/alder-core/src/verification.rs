@@ -29,6 +29,8 @@ impl Verification {
 const CFR23: &str = "14 CFR Part 23, 1 Jan 2017 edition (govinfo PDF, Amdt 23-48 text)";
 const CFR25: &str = "14 CFR Part 25, 1 Jan 2017 edition (govinfo PDF)";
 const DATE: &str = "2026-12-13";
+const FR302: &str =
+    "14 CFR 25.302 as added by 89 FR 68732 (Federal Register, 27 Aug 2024, govinfo PDF)";
 
 /// Section number such as `23.337` from a clause string like `23.337(a)`, `14 CFR 25.333(b), 25.335(c)`.
 fn first_section(clause: &str) -> Option<&str> {
@@ -69,6 +71,11 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.361" | "23.363" | "23.365" => (CFR23, "PDF p. 46 (printed 222)"),
         "23.371" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.561" => (CFR23, "PDF p. 62 (printed 238)"),
+        "23.562" => (CFR23, "PDF pp. 63-64 (printed 239-240)"),
+        "23.369" => (CFR23, "PDF p. 47 (printed 223)"),
+        "23.571" | "23.572" | "23.573" => (CFR23, "PDF pp. 64-66 (printed 240-242)"),
+        "25.571" => (CFR25, "PDF pp. 67-68 (printed 450-451)"),
+        "25.302" => (FR302, "pp. 68732-68733, including Figures 1 and 2"),
         "23.391" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.393" | "23.395" | "23.397" => (CFR23, "PDF p. 48 (printed 224)"),
         "23.399" | "23.405" | "23.407" | "23.409" | "23.415" => (CFR23, "PDF p. 49 (printed 225)"),
@@ -102,7 +109,10 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     };
     // Sections read again from the page images on 2026-12-22.
     let checked = match first_section(clause) {
-        Some("23.361" | "23.371" | "25.361" | "25.362") => "2026-12-22",
+        Some(
+            "23.361" | "23.365" | "23.369" | "23.371" | "23.561" | "23.562" | "23.571" | "23.572"
+            | "23.573" | "25.302" | "25.361" | "25.362" | "25.365" | "25.561" | "25.571",
+        ) => "2026-12-22",
         _ => DATE,
     };
     Some(Verification {

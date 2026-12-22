@@ -246,6 +246,43 @@
         }
       ]
     },
+    "CabinPressure": {
+      "additionalProperties": false,
+      "description": "Cabin pressure data (23.365, 25.365, 23.571-23.573, 25.571).",
+      "properties": {
+        "external": {
+          "description": "External aerodynamic pressure distribution along the fuselage (23.365(b), 25.365(b)).",
+          "items": {
+            "$ref": "#/$defs/ExternalPressure"
+          },
+          "type": "array"
+        },
+        "landing_delta_p_pa": {
+          "description": "Largest differential allowed during landing (Pa), when landings are made pressurised\n(23.365(c), 25.365(c)). Zero says landings are unpressurised.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "operating_delta_p_pa": {
+          "description": "Normal operating differential pressure (Pa). Absent: `fuselage.delta_p_pa` (the relief setting,\nwhich is higher, so conservative).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "partitions": {
+          "description": "Floors, bulkheads and partitions loaded by a sudden release of pressure (23.365(e), 25.365(e), (g)).",
+          "items": {
+            "$ref": "#/$defs/Partition"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "Category": {
       "enum": [
         "ga_normal",
@@ -351,6 +388,29 @@
       ],
       "type": "object"
     },
+    "DamageTolerance": {
+      "additionalProperties": false,
+      "description": "Inputs to the residual-strength load sets.",
+      "properties": {
+        "discrete_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscreteSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Manoeuvre limits expected on the flight after discrete-source damage (25.571(e))."
+        },
+        "failure_dynamics_considered": {
+          "default": false,
+          "description": "The dynamic effects of the failure under static load are already accounted for, so the 1.15 of\n23.571(b) and 23.572(a)(2) is not applied.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Directional": {
       "additionalProperties": false,
       "description": "Directional (lateral) data for the lateral gust analysis of 25.341. Every field is optional; a missing\none is replaced by the stated default and the result says so.",
@@ -414,6 +474,25 @@
       },
       "type": "object"
     },
+    "DiscreteSource": {
+      "additionalProperties": false,
+      "description": "Loads reasonably expected after discrete-source damage, after the pilot's corrective action.",
+      "properties": {
+        "n_neg": {
+          "format": "double",
+          "type": "number"
+        },
+        "n_pos": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_pos",
+        "n_neg"
+      ],
+      "type": "object"
+    },
     "ElasticMode": {
       "additionalProperties": false,
       "description": "One symmetric elastic mode: frequency, damping, generalised mass and the vertical shape along the\nsemi-span of the surface (the same on both sides). The shape is dimensionless (displacement per\nunit modal coordinate, which is in metres) and the generalised mass is `integral phi^2 dm`, so the\ntwo must use the same scaling. Rigid-body content must be removed: `integral phi dm = 0`.",
@@ -460,6 +539,142 @@
         "generalised_mass_kg",
         "eta",
         "phi"
+      ],
+      "type": "object"
+    },
+    "EmergencyLanding": {
+      "additionalProperties": false,
+      "description": "Emergency-landing data (23.561, 23.562(d), 25.561).",
+      "properties": {
+        "complies_23_67_a1": {
+          "default": false,
+          "description": "The multiengine airplane complies with 23.67(a)(1), so 23.562(d) does not apply to it.",
+          "type": "boolean"
+        },
+        "engines_aft_of_cabin": {
+          "description": "Names of engines mounted inside the fuselage aft of the cabin (23.561(e)(1)).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "exits_23_807_d4": {
+          "default": false,
+          "description": "Certification to the emergency exit provisions of 23.807(d)(4) is requested: 6.0 g down on occupants.",
+          "type": "boolean"
+        },
+        "frequently_removed": {
+          "description": "Names of mass items subject to wear through frequent removal (25.561(c)(2): local attachments x 1.33).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fuselage_engines": {
+          "description": "Names of `[[propulsion]]` entries mounted on or in the fuselage (engines on the centreline and APUs\nare taken as such without being listed).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "turnover_contact_m": {
+          "description": "Point that touches the ground with the nose wheel strut failed (contract frame, m), for the\nturnover analysis of 23.561(d)(1).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ExternalPressure": {
+      "additionalProperties": false,
+      "description": "External skin pressure at one station, relative to ambient static pressure (negative is suction), Pa.",
+      "properties": {
+        "max_pa": {
+          "description": "Most positive value in the flight conditions.",
+          "format": "double",
+          "type": "number"
+        },
+        "min_pa": {
+          "description": "Most negative (suction) value in the flight conditions.",
+          "format": "double",
+          "type": "number"
+        },
+        "one_g_pa": {
+          "description": "Value in 1 g level flight; absent, `min_pa` is used.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_m",
+        "min_pa",
+        "max_pa"
+      ],
+      "type": "object"
+    },
+    "FailureCondition": {
+      "additionalProperties": false,
+      "description": "One system failure condition of 25.302(c).",
+      "properties": {
+        "continuation_loads": {
+          "description": "Limit loads for continuation of the flight (25.302(c)(2)(i)), from your analysis.",
+          "items": {
+            "$ref": "#/$defs/NamedLoad"
+          },
+          "type": "array"
+        },
+        "extremely_improbable": {
+          "default": false,
+          "description": "Shown to be extremely improbable.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "occurrence_loads": {
+          "description": "Limit loads at the time of occurrence (25.302(c)(1)), from your failure simulation.",
+          "items": {
+            "$ref": "#/$defs/NamedLoad"
+          },
+          "type": "array"
+        },
+        "probability_per_fh": {
+          "description": "Probability of occurrence Pj, per flight hour.",
+          "format": "double",
+          "type": "number"
+        },
+        "single_failure": {
+          "default": false,
+          "description": "The condition results from a single failure.",
+          "type": "boolean"
+        },
+        "time_in_condition_h": {
+          "description": "Average time Tj spent in the failure condition, hours (for Qj = Tj Pj).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "probability_per_fh"
       ],
       "type": "object"
     },
@@ -923,6 +1138,28 @@
       ],
       "type": "string"
     },
+    "NamedLoad": {
+      "additionalProperties": false,
+      "description": "A named load value in any unit.",
+      "properties": {
+        "limit": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "limit",
+        "unit"
+      ],
+      "type": "object"
+    },
     "Origin": {
       "oneOf": [
         {
@@ -938,6 +1175,32 @@
           "type": "string"
         }
       ]
+    },
+    "Partition": {
+      "additionalProperties": false,
+      "description": "A floor, bulkhead or partition between pressurised compartments.",
+      "properties": {
+        "area_m2": {
+          "format": "double",
+          "type": "number"
+        },
+        "delta_p_pa": {
+          "description": "Peak differential across it from your decompression (venting) analysis, Pa. Absent: the whole\ncabin differential, with no venting relief (upper bound).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "area_m2"
+      ],
+      "type": "object"
     },
     "PitchControl": {
       "additionalProperties": false,
@@ -1240,6 +1503,43 @@
         "tool",
         "tool_version",
         "basis"
+      ],
+      "type": "object"
+    },
+    "RearLiftTruss": {
+      "additionalProperties": false,
+      "description": "Rear lift truss geometry (23.369).",
+      "properties": {
+        "attach_y_m": {
+          "description": "Spanwise station of the strut's attachment to the rear spar (m from the centreline).",
+          "format": "double",
+          "type": "number"
+        },
+        "front_spar_frac": {
+          "description": "Front and rear spar positions as fractions of the local chord.",
+          "format": "double",
+          "type": "number"
+        },
+        "rear_spar_frac": {
+          "format": "double",
+          "type": "number"
+        },
+        "strut_lower_m": {
+          "description": "Lower (fuselage) end of the strut, contract frame (m).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "front_spar_frac",
+        "rear_spar_frac",
+        "attach_y_m",
+        "strut_lower_m"
       ],
       "type": "object"
     },
@@ -1837,12 +2137,34 @@
       },
       "type": "array"
     },
+    "cabin_pressure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CabinPressure"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Cabin pressure data beyond `fuselage.delta_p_pa`, for 23.365 / 25.365 and the residual-strength\npressure cases."
+    },
     "control_surfaces": {
       "description": "Movable control surfaces (ailerons, elevators, rudders, flaps, tabs) for the hinge moments and\ncontrol-system loads of `alder controls` (14 CFR 23.391-23.415 and 25.391-25.415).",
       "items": {
         "$ref": "#/$defs/ControlSurface"
       },
       "type": "array"
+    },
+    "damage_tolerance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DamageTolerance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Damage-tolerance inputs for the residual-strength load sets of 23.571-23.573 and 25.571."
     },
     "directional": {
       "anyOf": [
@@ -1854,6 +2176,24 @@
         }
       ],
       "description": "Data for the lateral (directional) gust analysis of `alder gust --lateral`: yaw inertia and the\naerodynamic factors of the vertical tail and body that the planform data do not give."
+    },
+    "emergency_landing": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EmergencyLanding"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Flags and geometry for the emergency-landing conditions of 23.561, 23.562(d) and 25.561."
+    },
+    "failure_conditions": {
+      "description": "System failure conditions of 25.302(c), from the system safety assessment.",
+      "items": {
+        "$ref": "#/$defs/FailureCondition"
+      },
+      "type": "array"
     },
     "flexible": {
       "description": "Structural modes for the dynamic gust analysis of 25.341; without them `alder gust` treats the\nairplane as rigid. One entry per loading condition (or one without `condition` for all).",
@@ -1936,6 +2276,17 @@
       },
       "type": "array"
     },
+    "rear_lift_truss": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RearLiftTruss"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Geometry of a rear lift truss (23.369)."
+    },
     "rudder": {
       "anyOf": [
         {
@@ -1991,5 +2342,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.23"
+  "x-schema-version": "0.24"
 }

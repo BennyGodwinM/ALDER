@@ -554,7 +554,7 @@ from the wing and tail loads. It reports, per case, shear and bending by station
   pitching moment), the balancing tail load, and the inertia of every mass item the wing does not carry. The force and moment
   closure is reported (about 0 % when the wing, tail and mass positions agree); the diagram is stepped because items are point masses.
 * **Pressure, 23.365(d)**: axial force (ellipse area) and hoop line load at 1.33 times the relief valve setting
-  (`fuselage.delta_p_pa`), read from the printed page. Combination with flight loads (23.365(a)) is left to the stress analysis.
+  (`fuselage.delta_p_pa`), read from the printed page. The combinations with other loads are below.
 * **Emergency landing, 23.561(b)**: ultimate forces on crew and passengers (3.0 g up, 9.0 g forward, 1.5 g side) and on
   baggage, payload and equipment (3.0, 18.0, 4.5 g), by item, plus a forward axial-force diagram. Which items sit in the
   cabin is decided by mass group; check the list.
@@ -566,11 +566,11 @@ Part 25 gets the flight cases and the lateral cases from the preliminary vertica
 
 * **Pressure, 25.365(d)**: the same axial force and hoop load at 1.33 times the relief valve setting, or 1.67 above
   45,000 ft. The contract has no maximum operating altitude, so ALDER uses the design cruise altitude and says so.
-  The sudden-release opening Ho = P As (25.365(e)(2), P = As/6240 + 0.024, at most 20 ft2) is reported; the
-  decompression case itself is not modelled.
+  The sudden-release opening Ho = P As (25.365(e)(2), P = As/6240 + 0.024, at most 20 ft2) is reported.
 * **Emergency landing, 25.561(b)(3) and (c)(2)**: ultimate inertia forces on occupants and cabin items by item: 3.0 g up,
-  9.0 g forward, 6.0 g down, 1.5 g rearward, 3.0 g sideways (4.0 g on seats, applied to occupant items). The 1.33
-  factor for frequently removed items and the dynamic conditions of 25.562 are not modelled.
+  9.0 g forward, 6.0 g down, 1.5 g rearward, 3.0 g sideways (4.0 g on seats, applied to occupant items). Fuselage-mounted
+  engines and APUs (centreline, or named in `emergency_landing.fuselage_engines`) take the same loads, and items named in
+  `emergency_landing.frequently_removed` carry 1.33 on their local attachments. The dynamic conditions of 25.562 are tests.
 
 The 25.351 yaw manoeuvre (printed pages 431-432) is computed by `alder tail` when the contract has a `[rudder]`
 section (schema 0.3): the stop deflection, optionally the deflection the 300 lb (VA) and 200 lb (VC, VD) pilot force
@@ -579,6 +579,49 @@ dutch-roll damping ratio. It gives the fin load for (a) sudden rudder displaceme
 (c) static equilibrium sideslip and (d) rudder returned to neutral, both directions, at VA, VC and VD, and
 `alder fuselage` reacts each with the airplane inertia. These are the designer's rudder and sideslip values, not ALDER's
 estimates; without `[rudder]` the report says the manoeuvre was not computed.
+
+### Pressure combinations and emergency-landing cases (contract 0.24)
+
+`alder fuselage` also gives (23.365 printed p. 222, 25.365 pp. 433-434, 23.561 p. 238, 23.562 pp. 239-240):
+
+| Case | Clause | Needs |
+| --- | --- | --- |
+| Flight-load shear and bending at each station with 0 to the relief differential, hoop range with external pressure | 23.365(a), (b) / 25.365(a), (b) | `cabin_pressure.external` (zero, with a warning, if absent) |
+| Landing differential to superpose on the ground cases | 23.365(c) / 25.365(c) | `cabin_pressure.landing_delta_p_pa` |
+| Force on each floor, bulkhead or partition after a sudden release, with 1 g; ultimate for Part 25 (25.365(f)) | 23.365(e) / 25.365(e), (g) | `cabin_pressure.partitions` |
+| 6 g down on occupants | 23.561(b)(2)(iv) | `emergency_landing.exits_23_807_d4` |
+| Wheels-up landing: 3 g down, friction 0.5 | 23.561(c) | retractable gear |
+| Turnover (9 g forward, 1 g vertical) and inverted airplane (3 g, friction 0.5) | 23.561(d) | `turnover_contact_m`; without it the inverted case is applied |
+| Engine aft of the cabin: 18 g forward plus takeoff thrust | 23.561(e)(1) | `engines_aft_of_cabin`, `thrust_n` |
+| 23.561(b) factors times (VS0 / 61 kt)^2, VS0 at most 79 kt; acrobatic upward at most 5 g | 23.562(d)(1) | `vs0_eas_ms`, `complies_23_67_a1` |
+
+ALDER has no venting model: a partition without `delta_p_pa` takes the whole relief differential plus the peak suction, an
+upper bound. It does not build fuselage shear and bending for the landing cases, and it does not do the stress combination.
+
+### Residual strength and system failures: `alder residual`
+
+Loads only; showing that the damaged structure carries them is the analysis or test. Wing root shear, bending and torsion
+and the tail loads are envelopes of the `alder loads` and `alder tail` cases; pressure loads are axial and hoop loads by station.
+
+* **Part 23** (printed pp. 240-242): the fail-safe set of 23.571(b) and 23.572(a)(2) (cases at or below VC; shear and bending
+  x 0.75 x 1.15, torsion, tail and pressure x 1.15; 1.15 is dropped with `damage_tolerance.failure_dynamics_considered`), and
+  the damage-tolerance set of 23.573(a)(3), (b) (limit flight loads as ultimate; operating differential with external pressure,
+  and 1.1 x operating differential with 1 g external pressure).
+* **Part 25** (pp. 450-451): 25.571(b)(1)-(5): flight loads up to VC as ultimate, operating differential with external pressure,
+  and 1.15 x (operating differential with 1 g external pressure). The flap, rolling, engine-failure and ground sets of (b) are
+  not tabulated; take `alder flaps`, `roll` and `ground` limit loads as ultimate. 25.571(e) uses your
+  `damage_tolerance.discrete_source` load factors to scale wing root shear and bending (approximate).
+* **25.302** (not in the 2017 edition; read from 89 FR 68732-68733, 27 August 2024): for each `[[failure_conditions]]` entry,
+  the factor of safety at occurrence (Figure 1: 1.25 at 1e-9 to 1.5 at 1e-5 and above) and for continuation of flight
+  (Figure 2: 1.0 up to Qj = 1e-5, 1.5 at 1; 1.5 if Pj exceeds 1e-3 per hour), applied to your limit loads; residual strength is
+  two thirds of the ultimate load. Interpolation is linear in log10 of the probability. 25.302(b), (d) and (e) are not computed.
+
+### Rear lift truss: `alder truss` (23.369)
+
+With a strut surface or `[rear_lift_truss]`: reversed airflow at V = 8.7 sqrt(W/S) + 8.7 kt (W/S in lb/ft2 at maximum takeoff
+weight), CL = -0.8 triangular from zero at the leading edge to a peak at the trailing edge (printed p. 223). ALDER gives the
+air load, wing root shear, bending and torsion and, with the truss geometry, the strut force (rear spar pinned at the centreline,
+lever-rule share between the spars).
 
 ## User-defined envelope (military and special requirements)
 

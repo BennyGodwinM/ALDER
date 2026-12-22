@@ -35,6 +35,7 @@ under **Unreleased**.
 - `alder import modes` reads Nastran punch files (`.pch`), checked on a real MYSTRAN 18.0 SOL 103 run.
 - `alder import modes` can split a full-airplane model into symmetric and antisymmetric modes: give the left-side grid as a third column of the node map.
 - Engine mounts (contract 0.23, additive): `alder engine` gives the 23.361(b) turbine stoppage and acceleration torques, electric motor torque from your `limit_torque_factor`, the loads carried into the wing or fuselage (23.361(a), 25.361(a)(1), 23.363/25.363), 25.362 six-component transients from `failure_loads` (x1.0 and x1.25 with 1 g), thrust and `prop_normal_force_n` with the 23.371(a) conditions, and the commuter negative and lateral gust cases of 23.371(c).
+- Cabin, emergency landing and residual strength (contract 0.24, additive): `alder fuselage` combines flight loads with the pressure range, external and landing pressure and sudden-release partition loads (23.365/25.365), and adds 23.561(b)(2)(iv), (c)-(e), the 23.562(d) stall-speed multiplier and 25.561(c)(2); new `alder residual` (23.571-23.573 and 25.571 load sets, 25.302 factors of safety) and `alder truss` (23.369 rear lift truss).
 
 ### Fixed
 - `alder import modes`: the guidance on `--mass-scale` was wrong. ALDER needs the generalised mass of the whole airplane, so a full-airplane model keeps 1 (not 0.5) and a half model takes 2. If you imported with `--mass-scale 0.5`, import again.
