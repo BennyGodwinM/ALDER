@@ -9,5 +9,6 @@ Planned windows are estimates kept in
 ## Status in the README
 
 The project README shows the same milestone progress as a table. A workflow (`README status`) rewrites
-that section hourly and after each merge to `main`, using `scripts/readme_status.py`, the same
+that section hourly and after each merge to `main` (through a pull request it checks and merges
+itself), using `scripts/readme_status.py`, the same
 milestone dates in `docs/roadmap.toml` and the same GitHub issues as this page.
