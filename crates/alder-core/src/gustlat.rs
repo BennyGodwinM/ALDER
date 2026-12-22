@@ -32,7 +32,7 @@
 
 use crate::atmosphere::isa;
 use crate::contract::{Contract, Issue, SurfaceKind};
-use crate::gust25::{fg_at, flight_profile, uds_fps};
+use crate::gust25::{fg_at, flight_profile, speed_points, uds_fps, Trim1g};
 use crate::gustdyn::{
     self, GenCoord, GenGroup, GenInputs, GenOutKind, GenOutput, GenStrip, ModeData, Model,
     Planform, KUESSNER, WAGNER,
@@ -561,6 +561,10 @@ pub struct RoundClockRow {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LatResult {
+    /// Discrete lateral gust rows with each speed-control device extended (25.373(a)).
+    pub devices: Vec<LatDeviceRow>,
+    /// Lateral turbulence rows with each speed-control device extended, only from [`compute_turbulence`].
+    pub turbulence_devices: Vec<LatTurbDeviceRow>,
     /// Round-the-clock rows, only from [`compute_round_clock`].
     pub round_clock: Vec<RoundClockRow>,
     /// Lateral continuous turbulence rows, only from [`compute_turbulence`].
@@ -573,6 +577,114 @@ pub struct LatResult {
     pub rows: Vec<LatRow>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
+}
+
+/// Lateral discrete gust with a speed-control device extended (25.373(a)).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LatDeviceRow {
+    pub device: String,
+    /// Increments over level flight. Point "DD" is the device's maximum speed.
+    pub row: LatRow,
+    /// The wing root loads in level flight with the device extended.
+    pub one_g: Trim1g,
+}
+
+/// Lateral continuous turbulence with a speed-control device extended (25.373(a)).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LatTurbDeviceRow {
+    pub device: String,
+    pub row: LatTurbRow,
+    pub one_g: Trim1g,
+}
+
+/// The airplane of the lateral model with a speed-control device extended.
+fn with_device(ap: &LatAirplane, d: &crate::contract::SpeedDevice, fin_factor: f64) -> LatAirplane {
+    let mut ap = ap.clone();
+    if let Some(a) = d.directional.and_then(|x| x.fin_cl_alpha_per_rad) {
+        ap.fin.a_per_rad = a * fin_factor;
+    }
+    if let (Some(a), Some(w)) = (d.cl_alpha_per_rad, ap.wing.as_mut()) {
+        w.a_per_rad = a;
+    }
+    ap
+}
+
+/// The altitudes and the alleviation data shared by every evaluation.
+struct Profile<'a> {
+    alts: &'a [f64],
+    fg0: f64,
+    zmo_ft: f64,
+    unsteady: bool,
+}
+
+/// Tuned discrete lateral gust at one speed: the governing altitude of every quantity.
+fn discrete_channels(ap: &LatAirplane, p: &Profile, v_eas: f64, factor: f64) -> Vec<LatChannel> {
+    let mut best: Vec<Option<LatChannel>> = Vec::new();
+    for &h in p.alts {
+        let iso = isa(h);
+        let sigma = iso.density_kgm3 / crate::atmosphere::RHO0;
+        let v_tas = v_eas / sigma.sqrt();
+        let uref = uref_fps(m_to_ft(h)) * factor;
+        let fg = fg_at(p.fg0, m_to_ft(h), p.zmo_ft);
+        let tune = |m: &Model| gustdyn::tune(m, v_tas, uref, fg, sigma, uds_fps);
+        let main = tune(&build_model(ap, iso.density_kgm3, v_tas, p.unsteady));
+        let simple = tune(&build_model(ap, iso.density_kgm3, v_tas, false));
+        if best.is_empty() {
+            best = vec![None; main.len()];
+        }
+        for (i, (m, s)) in main.into_iter().zip(simple).enumerate() {
+            if best[i].as_ref().is_none_or(|b| m.peak() > b.result.peak()) {
+                best[i] = Some(LatChannel {
+                    altitude_m: h,
+                    uref_fps: uref,
+                    fg,
+                    result: m,
+                    quasi_steady: s,
+                });
+            }
+        }
+    }
+    best.into_iter().flatten().collect()
+}
+
+/// Continuous lateral turbulence at one speed: the governing altitude of every quantity.
+fn turbulence_channels(
+    ap: &LatAirplane,
+    p: &Profile,
+    v_eas: f64,
+    factor: f64,
+) -> Vec<LatTurbChannel> {
+    let mut best: Vec<Option<LatTurbChannel>> = Vec::new();
+    for &h in p.alts {
+        let iso = isa(h);
+        let sigma = iso.density_kgm3 / crate::atmosphere::RHO0;
+        let v_tas = v_eas / sigma.sqrt();
+        let fg = fg_at(p.fg0, m_to_ft(h), p.zmo_ft);
+        let u_sigma = crate::turbulence::u_sigma_ref_fps(m_to_ft(h)) * fg * factor;
+        let model = build_model(ap, iso.density_kgm3, v_tas, p.unsteady);
+        let ab = crate::turbulence::a_bar(&model, v_tas);
+        if best.is_empty() {
+            best = vec![None; ab.len()];
+        }
+        for (i, slot) in best.iter_mut().enumerate() {
+            let ch = LatTurbChannel {
+                name: model.outputs[i].name,
+                unit: model.outputs[i].unit,
+                altitude_m: h,
+                fg,
+                u_sigma_fps: u_sigma,
+                a_bar: ab[i],
+                limit_increment: u_sigma * ab[i],
+            };
+            if slot
+                .as_ref()
+                .is_none_or(|b| ch.limit_increment > b.limit_increment)
+            {
+                *slot = Some(ch);
+            }
+        }
+    }
+    best.into_iter().flatten().collect()
 }
 
 /// Mass of the items spread along the fin at each strip (kg), `None` when no item has a `spanwise` range on it.
@@ -787,6 +899,8 @@ fn compute_with(
     let mut rows = Vec::new();
     let mut turb_rows: Vec<LatTurbRow> = Vec::new();
     let mut round_rows: Vec<RoundClockRow> = Vec::new();
+    let mut device_rows: Vec<LatDeviceRow> = Vec::new();
+    let mut device_turb: Vec<LatTurbDeviceRow> = Vec::new();
     let vert = if round {
         Some(crate::gust25::compute_with_cases(c, unsteady)?)
     } else {
@@ -1049,6 +1163,12 @@ fn compute_with(
             }
             continue;
         }
+        let profile = Profile {
+            alts: &alts,
+            fg0,
+            zmo_ft,
+            unsteady,
+        };
         if turb {
             let (vb, vc, vd) = (find("B+"), find("C+"), find("D+"));
             let mid = match (vc, vd) {
@@ -1062,85 +1182,77 @@ fn compute_with(
                 ("D", vd.map(|p| p.v_eas_ms)),
             ] {
                 let Some(v_eas) = v_eas else { continue };
-                let mut best: Vec<Option<LatTurbChannel>> = Vec::new();
-                for &h in &alts {
-                    let iso = isa(h);
-                    let sigma = iso.density_kgm3 / crate::atmosphere::RHO0;
-                    let v_tas = v_eas / sigma.sqrt();
-                    let fg = fg_at(fg0, m_to_ft(h), zmo_ft);
-                    let u_sigma = crate::turbulence::u_sigma_ref_fps(m_to_ft(h))
-                        * fg
-                        * crate::turbulence::speed_factor(label);
-                    let model = build_model(&ap, iso.density_kgm3, v_tas, unsteady);
-                    let ab = crate::turbulence::a_bar(&model, v_tas);
-                    if best.is_empty() {
-                        best = vec![None; ab.len()];
-                    }
-                    for (i, slot) in best.iter_mut().enumerate() {
-                        let ch = LatTurbChannel {
-                            name: model.outputs[i].name,
-                            unit: model.outputs[i].unit,
-                            altitude_m: h,
-                            fg,
-                            u_sigma_fps: u_sigma,
-                            a_bar: ab[i],
-                            limit_increment: u_sigma * ab[i],
-                        };
-                        if slot
-                            .as_ref()
-                            .is_none_or(|b| ch.limit_increment > b.limit_increment)
-                        {
-                            *slot = Some(ch);
-                        }
-                    }
-                }
                 turb_rows.push(LatTurbRow {
                     condition: cond.name.clone(),
                     mass_kg: cond.mass_kg,
                     modes_source: modes_source.clone(),
                     label: label.into(),
                     v_eas_ms: v_eas,
-                    channels: best.into_iter().flatten().collect(),
+                    channels: turbulence_channels(
+                        &ap,
+                        &profile,
+                        v_eas,
+                        crate::turbulence::speed_factor(label),
+                    ),
                 });
             }
-            continue;
+        } else {
+            for (label, v_eas, factor) in speed_points(diag, None, false) {
+                rows.push(LatRow {
+                    condition: cond.name.clone(),
+                    mass_kg: cond.mass_kg,
+                    izz_kgm2: izz,
+                    modes_source: modes_source.clone(),
+                    label: label.into(),
+                    v_eas_ms: v_eas,
+                    channels: discrete_channels(&ap, &profile, v_eas, factor),
+                });
+            }
         }
-        for (label, prefix, scale) in [("B", "B+", 1.0), ("C", "C+", 1.0), ("D", "D+", 0.5)] {
-            let Some(p) = find(prefix) else { continue };
-            let mut best: Vec<Option<LatChannel>> = Vec::new();
-            for &h in &alts {
-                let iso = isa(h);
-                let sigma = iso.density_kgm3 / crate::atmosphere::RHO0;
-                let v_tas = p.v_eas_ms / sigma.sqrt();
-                let uref = uref_fps(m_to_ft(h)) * scale;
-                let fg = fg_at(fg0, m_to_ft(h), zmo_ft);
-                let tune = |m: &Model| gustdyn::tune(m, v_tas, uref, fg, sigma, uds_fps);
-                let main = tune(&build_model(&ap, iso.density_kgm3, v_tas, unsteady));
-                let simple = tune(&build_model(&ap, iso.density_kgm3, v_tas, false));
-                if best.is_empty() {
-                    best = vec![None; main.len()];
-                }
-                for (i, (m, s)) in main.into_iter().zip(simple).enumerate() {
-                    if best[i].as_ref().is_none_or(|b| m.peak() > b.result.peak()) {
-                        best[i] = Some(LatChannel {
-                            altitude_m: h,
-                            uref_fps: uref,
-                            fg,
-                            result: m,
-                            quasi_steady: s,
-                        });
-                    }
+        // 25.373(a): the same with every setting of every speed-control device.
+        let k = conds
+            .iter()
+            .position(|x| x.name == cond.name)
+            .expect("this condition");
+        for d in c.high_lift.iter().flat_map(|h| &h.speed_devices) {
+            let dev = with_device(&ap, d, eta_v * sidewash);
+            for (label, v_eas, factor) in speed_points(diag, Some(d.v_design_eas_ms), turb) {
+                let t = crate::highlift::level_flight_trim(c, d, k, v_eas)?;
+                let one_g = Trim1g {
+                    root_shear_n: t.root_shear_n,
+                    root_bending_nm: t.root_bending_nm,
+                    root_torsion_nm: t.root_torsion_nm,
+                    tail_load_n: t.tail_load_n,
+                };
+                if turb {
+                    device_turb.push(LatTurbDeviceRow {
+                        device: d.name.clone(),
+                        row: LatTurbRow {
+                            condition: cond.name.clone(),
+                            mass_kg: cond.mass_kg,
+                            modes_source: modes_source.clone(),
+                            label: label.into(),
+                            v_eas_ms: v_eas,
+                            channels: turbulence_channels(&dev, &profile, v_eas, factor),
+                        },
+                        one_g,
+                    });
+                } else {
+                    device_rows.push(LatDeviceRow {
+                        device: d.name.clone(),
+                        row: LatRow {
+                            condition: cond.name.clone(),
+                            mass_kg: cond.mass_kg,
+                            izz_kgm2: izz,
+                            modes_source: modes_source.clone(),
+                            label: label.into(),
+                            v_eas_ms: v_eas,
+                            channels: discrete_channels(&dev, &profile, v_eas, factor),
+                        },
+                        one_g,
+                    });
                 }
             }
-            rows.push(LatRow {
-                condition: cond.name.clone(),
-                mass_kg: cond.mass_kg,
-                izz_kgm2: izz,
-                modes_source: modes_source.clone(),
-                label: label.into(),
-                v_eas_ms: p.v_eas_ms,
-                channels: best.into_iter().flatten().collect(),
-            });
         }
     }
     if rows.is_empty() && turb_rows.is_empty() && round_rows.is_empty() {
@@ -1201,7 +1313,12 @@ fn compute_with(
     if round {
         assumptions.push("Round-the-clock gust, 25.341(a) and AC 25.341-1 para 6.2.3: one gust of the design velocity at any angle in the plane normal to the flight path; its vertical and lateral components have the same gradient distance and start. The vertical component acts on the symmetric model of `alder gust` (rigid or with the symmetric modes) and the lateral one on this model, the load being the sum, so the combined wing root load is max over time of sqrt(P_V(t)^2 + P_L(t)^2), which is the peak over gust angle at each instant (the models are linear and separate; the coupling of the two is not modelled). It is taken at the gradient distance, altitude and instant that give the largest value, so it is never below the separately tuned vertical or lateral peak at that H. Not independently verified; not a means of compliance.".into());
     }
+    if !device_rows.is_empty() || !device_turb.is_empty() {
+        crate::gust25::device_notes(c, &mut assumptions);
+    }
     Ok(LatResult {
+        devices: device_rows,
+        turbulence_devices: device_turb,
         round_clock: round_rows,
         turbulence: turb_rows,
         multi_axis: multi,
@@ -1239,6 +1356,37 @@ pub fn to_json(r: &LatResult) -> String {
             "combined_limit_increment": m.combined, "gust_angle_deg": m.angle_deg,
             "clause": "25.341(a), AC 25.341-1 6.2.3",
         })).collect::<Vec<_>>(),
+        "speed_devices": r.devices.iter().map(|d| json!({
+            "speed_device": d.device, "condition": d.row.condition, "mass_kg": d.row.mass_kg,
+            "point": d.row.label, "v_eas_ms": d.row.v_eas_ms, "modes_source": d.row.modes_source,
+            "clause": "25.373(a), 25.341(a), lateral gust",
+            "one_g": d.one_g.json(),
+            "channels": d.row.channels.iter().map(|ch| {
+                let mut j = json!({
+                    "quantity": ch.result.name, "unit": ch.result.unit,
+                    "altitude_m": ch.altitude_m, "uref_fps": ch.uref_fps, "fg": ch.fg,
+                    "critical_h_ft": ch.result.h_ft, "uds_fps": ch.result.uds_fps,
+                    "limit_increment": ch.result.peak(),
+                });
+                d.one_g.add_totals(&mut j, ch.result.name, ch.result.unit, ch.result.peak());
+                j
+            }).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "speed_devices_turbulence": r.turbulence_devices.iter().map(|d| json!({
+            "speed_device": d.device, "condition": d.row.condition, "mass_kg": d.row.mass_kg,
+            "point": d.row.label, "v_eas_ms": d.row.v_eas_ms, "modes_source": d.row.modes_source,
+            "clause": "25.373(a), 25.341(b), lateral continuous turbulence",
+            "one_g": d.one_g.json(),
+            "channels": d.row.channels.iter().map(|ch| {
+                let mut j = json!({
+                    "quantity": ch.name, "unit": ch.unit, "altitude_m": ch.altitude_m,
+                    "fg": ch.fg, "u_sigma_fps": ch.u_sigma_fps, "a_bar": ch.a_bar,
+                    "limit_increment": ch.limit_increment,
+                });
+                d.one_g.add_totals(&mut j, ch.name, ch.unit, ch.limit_increment);
+                j
+            }).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
         "turbulence": r.turbulence.iter().map(|d| json!({
             "condition": d.condition, "mass_kg": d.mass_kg, "point": d.label,
             "v_eas_ms": d.v_eas_ms, "modes_source": d.modes_source,
@@ -1272,7 +1420,9 @@ crate::cite_fields! {
     MultiAxisRow { label }
     LatTurbRow { label, modes_source }
     RoundClockRow { label }
-    LatResult { round_clock, turbulence, multi_axis, clause_set, rows, assumptions, issues }
+    LatDeviceRow { row }
+    LatTurbDeviceRow { row }
+    LatResult { devices, turbulence_devices, round_clock, turbulence, multi_axis, clause_set, rows, assumptions, issues }
 }
 crate::cs_result!(LatResult);
 

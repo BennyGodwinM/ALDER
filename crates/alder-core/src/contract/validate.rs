@@ -516,6 +516,18 @@ fn validate_high_lift(c: &Contract, v: &mut V) {
             }
             finite(v, format!("{p}.delta_cl"), d.delta_cl);
             finite(v, format!("{p}.cm_ac"), d.cm_ac);
+            if let Some(x) = d.cl_alpha_per_rad {
+                v.pos(&format!("{p}.cl_alpha_per_rad"), x, "per rad");
+            }
+            if d.downwash_gradient
+                .is_some_and(|x| !(0.0..1.0).contains(&x))
+            {
+                v.err(
+                    format!("{p}.downwash_gradient"),
+                    "must be from 0 to less than 1",
+                    "Give d(epsilon)/d(alpha) at the tail with the device extended.",
+                );
+            }
             if let Some(dir) = d.directional {
                 for (name, x) in [
                     ("rudder_cl_delta_per_rad", dir.rudder_cl_delta_per_rad),

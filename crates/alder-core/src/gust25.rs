@@ -236,6 +236,71 @@ pub struct DynRow {
     pub channels: Vec<DynChannel>,
 }
 
+/// The steady 1 g loads in level flight with a speed-control device extended (`P_1g` of 25.341(b)(1)),
+/// one wing: the loads the gust increments are added to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trim1g {
+    pub root_shear_n: f64,
+    pub root_bending_nm: f64,
+    pub root_torsion_nm: f64,
+    /// Balancing tail load, N, up.
+    pub tail_load_n: f64,
+}
+
+impl Trim1g {
+    /// The 1 g value of a model output, `None` when this trim does not give it. Lateral and pitch
+    /// quantities are zero in steady symmetric level flight.
+    pub fn of(&self, quantity: &str) -> Option<f64> {
+        match quantity {
+            "n_cg" => Some(1.0),
+            "root_shear" | "wing_root_shear" => Some(self.root_shear_n),
+            "root_bending" | "wing_root_bending" => Some(self.root_bending_nm),
+            "tail_load" => Some(self.tail_load_n),
+            "pitch_accel" | "n_y" | "yaw_accel" | "roll_accel" | "fin_shear" | "fin_bending"
+            | "fin_torque" => Some(0.0),
+            _ => None,
+        }
+    }
+
+    /// Add the 1 g value and the two limit totals of one channel to its JSON object `j`.
+    pub(crate) fn add_totals(
+        &self,
+        j: &mut serde_json::Value,
+        quantity: &str,
+        unit: &str,
+        increment: f64,
+    ) {
+        use serde_json::json;
+        let Some(p) = self.of(quantity) else { return };
+        let (up, down) = (p + increment, p - increment);
+        j["one_g"] = json!(p);
+        j["limit_positive"] = json!(up);
+        j["limit_negative"] = json!(down);
+        // Read back for the ultimate loads of 25.303.
+        let name = format!("{quantity} with speed device");
+        j["total_loads"] = json!([
+            {"quantity": name, "unit": unit, "limit": up},
+            {"quantity": name, "unit": unit, "limit": down},
+        ]);
+    }
+
+    pub(crate) fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "root_shear_n": self.root_shear_n, "root_bending_nm": self.root_bending_nm,
+            "root_torsion_nm": self.root_torsion_nm, "tail_load_n": self.tail_load_n,
+        })
+    }
+}
+
+/// Dynamic gust results with a speed-control device extended (25.373(a)).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceRow {
+    pub device: String,
+    /// Increments over 1 g, as the clean rows. Point "DD" is the device's maximum speed.
+    pub row: DynRow,
+    pub one_g: Trim1g,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct GustResult {
     pub clause_set: String,
@@ -243,6 +308,10 @@ pub struct GustResult {
     pub dynamic: Vec<DynRow>,
     /// Dynamic cases, kept only for `alder turbulence` (see [`compute_with_cases`]).
     pub(crate) cases: Vec<DynCase>,
+    /// Dynamic rows with each speed-control device of `[high_lift]` extended (25.373(a)).
+    pub devices: Vec<DeviceRow>,
+    /// Dynamic cases of the devices, kept like `cases`.
+    pub(crate) device_cases: Vec<DeviceCases>,
     /// `Fg` at sea level; 1.0 when the data for it are missing.
     pub fg_sea_level: f64,
     pub zmo_m: f64,
@@ -334,8 +403,18 @@ pub(crate) struct DynCase {
     /// "B", "C", "D", or "CD" (halfway between VC and VD, turbulence only).
     pub label: String,
     pub v_eas_ms: f64,
+    /// Factor on the reference gust velocity and turbulence intensity: 1 from VB to VC, 0.5 at VD,
+    /// linear between (25.341(a)(5), (b)(3)).
+    pub speed_factor: f64,
     pub source: String,
     pub altitudes: Vec<DynAlt>,
+}
+
+/// The dynamic cases of one speed-control device and the 1 g loads that go with each.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DeviceCases {
+    pub device: String,
+    pub cases: Vec<(DynCase, Trim1g)>,
 }
 
 /// Everything that fixes the dynamic cases besides the contract.
@@ -351,6 +430,63 @@ pub(crate) struct DynSetup<'a> {
     pub rigid_if_no_modes: bool,
     /// Indicial lift growth and apparent mass (see `gustdyn`), else quasi-steady lift.
     pub unsteady: bool,
+    /// A speed-control device extended: its speeds and aerodynamic data replace the clean ones.
+    pub device: Option<&'a crate::contract::SpeedDevice>,
+}
+
+/// Speed factor of 25.341(a)(5) and (b)(3): 1 up to VC, 0.5 at VD, linear between.
+pub(crate) fn speed_factor_at(v: f64, vc: f64, vd: f64) -> f64 {
+    if v <= vc || vd <= vc {
+        1.0
+    } else {
+        1.0 - 0.5 * ((v - vc) / (vd - vc)).min(1.0)
+    }
+}
+
+/// Analysis speeds of one loading condition: `(label, V EAS, speed factor)`. Clean: VB, VC, VD (and
+/// "CD" halfway between VC and VD when `mid`). With a device whose maximum speed is `top` (25.373(a):
+/// each setting and the maximum speed associated with it): VB and VC where below it, then "DD" at the
+/// device speed, no higher than VD (and "CDD" halfway between VC and it).
+pub(crate) fn speed_points(
+    diag: &crate::vn::VnDiagram,
+    top: Option<f64>,
+    mid: bool,
+) -> Vec<(&'static str, f64, f64)> {
+    let find = |prefix: &str| {
+        diag.points
+            .iter()
+            .find(|p| p.label == prefix && p.kind == PointKind::Gust)
+            .map(|p| p.v_eas_ms)
+    };
+    let (vb, vc, vd) = (find("B+"), find("C+"), find("D+"));
+    let mut points = Vec::new();
+    let Some(top) = top else {
+        for (label, v, scale) in [("B", vb, 1.0), ("C", vc, 1.0), ("D", vd, 0.5)] {
+            if let Some(v) = v {
+                points.push((label, v, scale));
+            }
+        }
+        if let (true, Some(c), Some(d)) = (mid, vc, vd) {
+            points.push(("CD", 0.5 * (c + d), 0.75));
+        }
+        return points;
+    };
+    let (Some(vc), Some(vd)) = (vc, vd) else {
+        return points;
+    };
+    let top = top.min(vd);
+    if let Some(vb) = vb.filter(|&v| v < top - 1e-9) {
+        points.push(("B", vb, 1.0));
+    }
+    if vc < top - 1e-9 {
+        points.push(("C", vc, 1.0));
+        if mid {
+            let v = 0.5 * (vc + top);
+            points.push(("CDD", v, speed_factor_at(v, vc, vd)));
+        }
+    }
+    points.push(("DD", top, speed_factor_at(top, vc, vd)));
+    points
 }
 
 /// Rigid pitch and the horizontal tail for one loading condition from `[longitudinal]`, or `None` (with a
@@ -462,6 +598,17 @@ fn pitch_tail(
 pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) -> Vec<DynCase> {
     let mut out = Vec::new();
     let aero = c.aero.as_ref().expect("vn25 checked aero");
+    let a_wing = st
+        .device
+        .and_then(|d| d.cl_alpha_per_rad)
+        .unwrap_or(aero.cl_alpha_per_rad);
+    let longitudinal = c.longitudinal.as_ref().map(|lg| {
+        let mut lg = lg.clone();
+        if let Some(e) = st.device.and_then(|d| d.downwash_gradient) {
+            lg.downwash_gradient = Some(e);
+        }
+        lg
+    });
     let mut warned_mass = false;
     let mut warned_iyy = false;
     for (diag, cond) in st.vn.diagrams.iter().zip(st.conds.iter()) {
@@ -513,17 +660,9 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
         let source = fm
             .map(|f| f.source.clone())
             .unwrap_or_else(|| "none (rigid airplane)".to_string());
-        let pitch = c.longitudinal.as_ref().and_then(|lg| {
-            pitch_tail(
-                c,
-                lg,
-                cond,
-                wing,
-                aero.cl_alpha_per_rad,
-                issues,
-                &mut warned_iyy,
-            )
-        });
+        let pitch = longitudinal
+            .as_ref()
+            .and_then(|lg| pitch_tail(c, lg, cond, wing, a_wing, issues, &mut warned_iyy));
         // streamwise position of each wing strip quarter chord; the model shifts it to the leading edge for the gust arrival
         let strip_x: Vec<f64> = match &pitch {
             Some(pt) => pt.wing_arm_m.clone(),
@@ -541,22 +680,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
             eta: (e.position_m[1].abs() / (0.5 * wing.span_m)).min(1.0),
             arm_m: e.position_m[0] - cond.cg_m[0],
         });
-        let find = |prefix: &str| {
-            diag.points
-                .iter()
-                .find(|p| p.label == prefix && p.kind == PointKind::Gust)
-        };
-        let mut points: Vec<(&str, f64, f64)> = Vec::new();
-        for (label, prefix, scale) in [("B", "B+", 1.0), ("C", "C+", 1.0), ("D", "D+", 0.5)] {
-            if let Some(p) = find(prefix) {
-                points.push((label, p.v_eas_ms, scale));
-            }
-        }
-        if st.mid_cd {
-            if let (Some(pc), Some(pd)) = (find("C+"), find("D+")) {
-                points.push(("CD", 0.5 * (pc.v_eas_ms + pd.v_eas_ms), 0.75));
-            }
-        }
+        let points = speed_points(diag, st.device.map(|d| d.v_design_eas_ms), st.mid_cd);
         for (label, v_eas, scale) in points {
             let altitudes = st
                 .alts
@@ -575,7 +699,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                             pitch: pitch.clone(),
                             mass_kg: cond.mass_kg,
                             planform: pf.clone(),
-                            a_per_rad: aero.cl_alpha_per_rad,
+                            a_per_rad: a_wing,
                             rho_kgm3: iso.density_kgm3,
                             v_tas_ms: v_tas,
                             wing_mass_per_strip_kg: wm.clone(),
@@ -593,6 +717,7 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                 mass_kg: cond.mass_kg,
                 label: label.into(),
                 v_eas_ms: v_eas,
+                speed_factor: scale,
                 source: source.clone(),
                 altitudes,
             });
@@ -631,6 +756,40 @@ pub(crate) fn dynamic_notes(c: &Contract, unsteady: bool, assumptions: &mut Vec<
     }
 }
 
+/// What is particular to the runs with a speed-control device extended.
+pub(crate) fn device_notes(c: &Contract, assumptions: &mut Vec<String>) {
+    let devices: Vec<&crate::contract::SpeedDevice> =
+        c.high_lift.iter().flat_map(|h| &h.speed_devices).collect();
+    assumptions.push("Speed-control devices (25.373(a), printed p. 434): each setting of `high_lift.speed_devices` is analysed at VB and VC where below its design speed and at that speed, no higher than VD (point DD). The gust velocity and turbulence intensity are those up to VC and fall linearly to half at VD; the rule states this for turbulence (25.341(b)(3)(iii)), and between VC and VD for the discrete gust it is ALDER's assumption. The 1 g loads are those in level flight with the device's `delta_cl` spread over its span and its `cm_ac` (as in `alder highlift`); they include every mass item, while the gust increments carry only the inertia of the model's `spanwise` items. The structural modes are those of the clean airplane. The device changes the increments only through its lift-curve slope and downwash gradient (and the fin slope for lateral loads); spoiler or brake buffet and unsteady separated flow are NOT modelled. Automatic or load-limiting devices (25.373(b)): give each position with the highest speed the mechanism allows.".into());
+    let clean: Vec<&str> = devices
+        .iter()
+        .filter(|d| d.cl_alpha_per_rad.is_none())
+        .map(|d| d.name.as_str())
+        .collect();
+    if !clean.is_empty() {
+        assumptions.push(format!(
+            "No `cl_alpha_per_rad` for {}: the clean lift-curve slope is used with the device extended (a spoiler usually lowers it; a drag flap may not).",
+            clean.join(", ")
+        ));
+    }
+}
+
+/// Tuned discrete gust rows of the device cases.
+pub(crate) fn device_rows(devices: &[DeviceCases]) -> Vec<DeviceRow> {
+    let mut out = Vec::new();
+    for d in devices {
+        // "CDD" is for turbulence only.
+        for (case, one_g) in d.cases.iter().filter(|(k, _)| k.label != "CDD") {
+            out.push(DeviceRow {
+                device: d.device.clone(),
+                row: tuned_row(case),
+                one_g: *one_g,
+            });
+        }
+    }
+    out
+}
+
 /// Dynamic gust rows of already built cases (for `alder turbulence`).
 pub(crate) fn dynamic_rows_for(c: &Contract, cases: &[DynCase]) -> Vec<DynRow> {
     dynamic_rows(
@@ -650,62 +809,68 @@ fn dynamic_rows(
     unsteady: bool,
     assumptions: &mut Vec<String>,
 ) -> Vec<DynRow> {
-    let mut rows = Vec::new();
-    for case in cases.iter().filter(|k| k.label != "CD") {
-        let mut best: Vec<Option<DynChannel>> = Vec::new();
-        for alt in &case.altitudes {
-            let flex = gustdyn::tune(
-                &gustdyn::build(&alt.inputs),
-                alt.v_tas_ms,
-                alt.uref_fps,
-                alt.fg,
-                alt.sigma,
-                uds_fps,
-            );
-            let rigid_in = DynInputs {
-                modes: Vec::new(),
-                ..alt.inputs.clone()
-            };
-            let rigid = gustdyn::tune(
-                &gustdyn::build(&rigid_in),
-                alt.v_tas_ms,
-                alt.uref_fps,
-                alt.fg,
-                alt.sigma,
-                uds_fps,
-            );
-            if best.is_empty() {
-                best = vec![None; flex.len()];
-            }
-            for (i, (f, r)) in flex.into_iter().zip(rigid).enumerate() {
-                if best[i]
-                    .as_ref()
-                    .is_none_or(|b| f.peak() > b.flexible.peak())
-                {
-                    best[i] = Some(DynChannel {
-                        altitude_m: alt.altitude_m,
-                        uref_fps: alt.uref_fps,
-                        fg: alt.fg,
-                        flexible: f,
-                        rigid: r,
-                    });
-                }
-            }
-        }
-        rows.push(DynRow {
-            condition: case.condition.clone(),
-            mass_kg: case.mass_kg,
-            label: case.label.clone(),
-            v_eas_ms: case.v_eas_ms,
-            source: case.source.clone(),
-            channels: best.into_iter().flatten().collect(),
-        });
-    }
+    let rows: Vec<DynRow> = cases
+        .iter()
+        .filter(|k| k.label != "CD")
+        .map(tuned_row)
+        .collect();
     if !rows.is_empty() {
         assumptions.push("Gradient distance scanned from 30 to 350 ft for each load quantity (5 ft steps, then 1 ft around the maximum); evaluated at sea level, the design altitude and Zmo.".into());
         dynamic_notes(c, unsteady, assumptions);
     }
     rows
+}
+
+/// The governing altitude and tuned gradient of every quantity of one case.
+fn tuned_row(case: &DynCase) -> DynRow {
+    let mut best: Vec<Option<DynChannel>> = Vec::new();
+    for alt in &case.altitudes {
+        let flex = gustdyn::tune(
+            &gustdyn::build(&alt.inputs),
+            alt.v_tas_ms,
+            alt.uref_fps,
+            alt.fg,
+            alt.sigma,
+            uds_fps,
+        );
+        let rigid_in = DynInputs {
+            modes: Vec::new(),
+            ..alt.inputs.clone()
+        };
+        let rigid = gustdyn::tune(
+            &gustdyn::build(&rigid_in),
+            alt.v_tas_ms,
+            alt.uref_fps,
+            alt.fg,
+            alt.sigma,
+            uds_fps,
+        );
+        if best.is_empty() {
+            best = vec![None; flex.len()];
+        }
+        for (i, (f, r)) in flex.into_iter().zip(rigid).enumerate() {
+            if best[i]
+                .as_ref()
+                .is_none_or(|b| f.peak() > b.flexible.peak())
+            {
+                best[i] = Some(DynChannel {
+                    altitude_m: alt.altitude_m,
+                    uref_fps: alt.uref_fps,
+                    fg: alt.fg,
+                    flexible: f,
+                    rigid: r,
+                });
+            }
+        }
+    }
+    DynRow {
+        condition: case.condition.clone(),
+        mass_kg: case.mass_kg,
+        label: case.label.clone(),
+        v_eas_ms: case.v_eas_ms,
+        source: case.source.clone(),
+        channels: best.into_iter().flatten().collect(),
+    }
 }
 
 /// Maximum operating altitude (m, ft) and the sea-level flight profile alleviation factor `Fg` of
@@ -894,9 +1059,74 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
             mid_cd: keep_cases,
             rigid_if_no_modes: keep_cases,
             unsteady,
+            device: None,
         };
         dyn_cases(c, &st, &mut issues)
     };
+    // 25.373(a): the same analysis with every setting of every speed-control device.
+    let mut device_cases = Vec::new();
+    for device in c.high_lift.iter().flat_map(|h| &h.speed_devices) {
+        let st = DynSetup {
+            vn: &vn,
+            conds: &conds,
+            alts: &alts,
+            fg0,
+            zmo_ft,
+            mid_cd: keep_cases,
+            rigid_if_no_modes: true,
+            unsteady,
+            device: Some(device),
+        };
+        let mut found = Vec::new();
+        let cases = dyn_cases(c, &st, &mut found);
+        for i in found {
+            if !issues.contains(&i) {
+                issues.push(i);
+            }
+        }
+        if device.v_design_eas_ms > c.speeds.vd_eas_ms + 1e-9 {
+            issues.push(warn(
+                "high_lift.speed_devices",
+                format!(
+                    "'{}': design speed above VD; the gust cases are taken up to VD",
+                    device.name
+                ),
+                "Check the device design speed.",
+            ));
+        }
+        let mut with_trim = Vec::new();
+        for case in cases {
+            let k = conds
+                .iter()
+                .position(|x| x.name == case.condition)
+                .expect("a condition of this contract");
+            let t = crate::highlift::level_flight_trim(c, device, k, case.v_eas_ms)?;
+            let trim = Trim1g {
+                root_shear_n: t.root_shear_n,
+                root_bending_nm: t.root_bending_nm,
+                root_torsion_nm: t.root_torsion_nm,
+                tail_load_n: t.tail_load_n,
+            };
+            with_trim.push((case, trim));
+        }
+        device_cases.push(DeviceCases {
+            device: device.name.clone(),
+            cases: with_trim,
+        });
+    }
+    // Turbulence tunes its own rows from the cases.
+    let devices = if keep_cases {
+        Vec::new()
+    } else {
+        device_rows(&device_cases)
+    };
+    if !devices.is_empty() {
+        device_notes(c, &mut assumptions);
+        // Without clean dynamic rows the model's notes are not there yet.
+        if !has_modes {
+            dynamic_notes(c, unsteady, &mut assumptions);
+        }
+    }
     let dynamic = if !has_modes {
         Vec::new()
     } else {
@@ -906,6 +1136,8 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
         clause_set: CLAUSE_SET.to_string(),
         dynamic,
         cases,
+        devices,
+        device_cases,
         fg_sea_level: fg0,
         zmo_m,
         rows,
@@ -917,6 +1149,18 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
 pub fn to_json(r: &GustResult) -> String {
     use crate::contract::Severity;
     use serde_json::json;
+    let channel = |ch: &DynChannel| {
+        json!({
+            "quantity": ch.flexible.name, "unit": ch.flexible.unit,
+            "altitude_m": ch.altitude_m, "uref_fps": ch.uref_fps, "fg": ch.fg,
+            "critical_h_ft": ch.flexible.h_ft, "uds_fps": ch.flexible.uds_fps,
+            "increment_max": ch.flexible.max, "increment_min": ch.flexible.min,
+            "limit_increment": ch.flexible.peak(),
+            "rigid_critical_h_ft": ch.rigid.h_ft, "rigid_limit_increment": ch.rigid.peak(),
+            "flexibility_ratio": ch.flexible.peak() / ch.rigid.peak(),
+            "correlated_loads": ch.flexible.correlated.iter().map(|(n, v)| json!({"quantity": n, "value": v})).collect::<Vec<_>>(),
+        })
+    };
     let v = json!({
         "clause_set": r.clause_set, "fg_sea_level": r.fg_sea_level, "zmo_m": r.zmo_m,
         "assumptions": r.assumptions,
@@ -924,16 +1168,18 @@ pub fn to_json(r: &GustResult) -> String {
             "condition": d.condition, "mass_kg": d.mass_kg, "point": d.label,
             "v_eas_ms": d.v_eas_ms, "modes_source": d.source,
             "clause": "25.341(a)(1)-(4), modal strip model",
-            "channels": d.channels.iter().map(|ch| json!({
-                "quantity": ch.flexible.name, "unit": ch.flexible.unit,
-                "altitude_m": ch.altitude_m, "uref_fps": ch.uref_fps, "fg": ch.fg,
-                "critical_h_ft": ch.flexible.h_ft, "uds_fps": ch.flexible.uds_fps,
-                "increment_max": ch.flexible.max, "increment_min": ch.flexible.min,
-                "limit_increment": ch.flexible.peak(),
-                "rigid_critical_h_ft": ch.rigid.h_ft, "rigid_limit_increment": ch.rigid.peak(),
-                "flexibility_ratio": ch.flexible.peak() / ch.rigid.peak(),
-                "correlated_loads": ch.flexible.correlated.iter().map(|(n, v)| json!({"quantity": n, "value": v})).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
+            "channels": d.channels.iter().map(channel).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "speed_devices": r.devices.iter().map(|d| json!({
+            "speed_device": d.device, "condition": d.row.condition, "mass_kg": d.row.mass_kg,
+            "point": d.row.label, "v_eas_ms": d.row.v_eas_ms, "modes_source": d.row.source,
+            "clause": "25.373(a), 25.341(a)",
+            "one_g": d.one_g.json(),
+            "channels": d.row.channels.iter().map(|ch| {
+                let mut j = channel(ch);
+                d.one_g.add_totals(&mut j, ch.flexible.name, ch.flexible.unit, ch.flexible.peak());
+                j
+            }).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "issues": r.issues.iter().map(|i| json!({
             "severity": if i.severity == Severity::Error {"error"} else {"warning"},
@@ -954,7 +1200,8 @@ pub fn to_json(r: &GustResult) -> String {
 crate::cite_fields! {
     DynRow { label, source }
     GustRow { label }
-    GustResult { clause_set, dynamic, rows, assumptions, issues }
+    DeviceRow { row }
+    GustResult { clause_set, dynamic, devices, rows, assumptions, issues }
 }
 crate::cs_result!(GustResult);
 

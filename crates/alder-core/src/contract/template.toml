@@ -426,6 +426,8 @@ basis = "estimated"
 # high_speed_descent = true            # then v_design_eas_ms >= VD
 # delta_cl = -0.25
 # cm_ac = -0.05
+# cl_alpha_per_rad = 4.6                # optional, device extended: used by `alder gust` and `turbulence`
+# downwash_gradient = 0.35             # optional, device extended: same analyses
 # eta_start = 0.3
 # eta_end = 0.6
 # directional = { sideslip_per_deflection = 0.35, yaw_damping_ratio = 0.08 }  # optional, device extended

@@ -101,6 +101,7 @@ under **Unreleased**.
 - 25.343(b)(1)(ii): `alder fuel` lists 85 % of the 25.341 gust and turbulence increments with no wing fuel (Part 25) of the airplane.
 - `alder residual`: the flap, gust, rolling, 25.367 and ground load sets of 25.571(b); 25.302(b) (`[[system_operative_loads]]`), (d)(2) indication (`strength_ratio`) and (e) dispatch (`qj_dispatch`).
 - A23.11(b): Appendix A surface loads in `alder controls` are limited to what the pilot forces or power devices can produce, with the trim tab assisting, and tab loads are held to Table 2.
+- Dynamic gust and continuous turbulence with speed brakes or spoilers extended, 25.373(a) (contract 0.41, additive): when the contract has `[[high_lift.speed_devices]]`, `alder gust` and `alder turbulence` (vertical and `--lateral`) repeat the 25.341 analysis at each device setting up to its maximum speed and give the 1 g load, the increment and both limit totals; optional `cl_alpha_per_rad` and `downwash_gradient` per device. Also in the report and on the Gust and turbulence screen. Not compared with data for a deployed device.
 
 ### Changed
 - `--mil-class` V-n and `alder pitch`: the Figure 2 buffet factor K is now applied to CNmax on the positive stall line (V-n) and varies with Mach (pitch). Point A moves to a lower speed, so loads at point A change.

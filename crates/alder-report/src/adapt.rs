@@ -709,7 +709,13 @@ pub fn add_gust_dynamic(out: &mut LoadsResults, g: &alder_core::gust25::GustResu
                     .collect(),
             })
             .collect(),
-        assumptions: g.assumptions.clone(),
+        assumptions: {
+            let mut a = g.assumptions.clone();
+            if !g.devices.is_empty() {
+                a.push("The loads with speed-control devices extended (25.373(a)) are not in the tables of this section; they are in the gust and turbulence analyses of this report, or run `alder gust`.".into());
+            }
+            a
+        },
     });
 }
 

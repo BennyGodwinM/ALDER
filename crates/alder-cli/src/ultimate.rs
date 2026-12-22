@@ -29,6 +29,7 @@ fn skipped(key: &str) -> bool {
                 | "issues"
                 | "assumptions"
                 | "factor_of_safety"
+                | "one_g"
                 | "weight_n"
                 | "thrust_n"
                 | "q_pa"
@@ -53,10 +54,15 @@ fn label(v: &serde_json::Map<String, Value>) -> Option<String> {
     .filter_map(|k| v.get(*k).and_then(Value::as_str))
     .take(2)
     .collect();
-    match parts.as_slice() {
+    let case = match parts.as_slice() {
         [] => None,
         [a, b] if b.starts_with(a) => Some(b.to_string()),
         _ => Some(parts.join(" ")),
+    };
+    // A row of a run with a speed-control device extended also names the device.
+    match v.get("speed_device").and_then(Value::as_str) {
+        Some(d) => Some(format!("{d}: {}", case.unwrap_or_default())),
+        None => case,
     }
 }
 
