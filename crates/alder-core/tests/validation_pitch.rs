@@ -258,6 +258,7 @@ const RHO759: f64 = 0.001306;
 const V759: f64 = 400.0 * 88.0 / 60.0 * 1.349;
 const Q759: f64 = 0.5 * RHO759 * V759 * V759;
 
+#[derive(Clone, Copy)]
 struct Cg {
     name: &'static str,
     /// Tail-off dCm/dalpha about the CG.
@@ -416,7 +417,7 @@ const FIGURE_PEAKS: [(f64, f64); 2] = [(5850.0, -2810.0), (4780.0, -2750.0)];
 /// ALDER's equilibrium result. (2) Figure 8 as printed: peak up load within 2 percent, peak down load 9 to 10
 /// percent low, plateau 9 to 15 percent low, and 1.1 klb apart at one point of the steep reversal (25 percent,
 /// 2.8 s). The report's own moment equation (6) gives about 5100 and 3600 lb on the plateau, not the 5600 and
-/// 4040 lb plotted, so the plateau difference could not be resolved.
+/// 4040 lb plotted: the figure is high (see the tests below).
 #[test]
 fn naca759_tail_load_history() {
     for (i, case) in CASES.iter().enumerate() {
@@ -543,4 +544,104 @@ fn contract_cases_report_total_tail_load() {
     }
     assert!(checked > 0);
     assert!(r.recoveries.iter().all(|k| k.tail_total_n.is_some()));
+}
+
+/// Tail load that balances the pitching moment in a steady pull-up at load factor increment `dn`:
+/// equation (6) with no accelerations, `tail lift * arm = wing-body moment + elevator camber moment`, lb.
+fn balancing_759(case: &Cg, dn: f64) -> f64 {
+    let alpha = dn * W759 / (A_WING * Q759 * S759);
+    let de = case.elevator[1].1.to_radians(); // trailing edge up is negative
+    let wing_body = case.cm_wb * alpha * Q759 * S759 * C759;
+    let camber = -0.57 * de * Q759 * ST759 * (ST759 / 16.0);
+    (wing_body + camber) / XT
+}
+
+/// Figure 8 does not satisfy the report's own moment equation: on the plateau it plots 10 to 14 percent
+/// more tail load than balances the airplane at the load factor it plots. ALDER does balance it.
+#[test]
+fn naca759_plateau_balances_the_moment_but_figure_8_does_not() {
+    for (case, (low, high)) in CASES.iter().zip([(1.08, 1.13), (1.11, 1.17)]) {
+        let (_, dn, figure) = case.figure[3];
+        let balance = balancing_759(case, dn);
+        let ours = history(case).tail[2000] / LB;
+        println!(
+            "{}: balance {balance:.0} lb, ALDER {ours:.0}, figure 8 {figure:.0}",
+            case.name
+        );
+        assert!(pct(ours, balance).abs() < 3.0, "{ours} vs {balance}");
+        assert!(
+            (low..high).contains(&(figure / balance)),
+            "{figure} vs {balance}"
+        );
+    }
+}
+
+/// Equation 13 (with 14) along a motion, lb; `factor` multiplies the two angle-of-attack terms.
+fn eq13(h: &History, elevator: &[(f64, f64)], t: f64, factor: f64) -> f64 {
+    let k = (t / STEP_S).round() as usize;
+    let alpha_dot = (h.r[k + 1].alpha_rad - h.r[k - 1].alpha_rad) / (2.0 * STEP_S);
+    let lag = A_WING * RHO759 * S759 * XT / (2.0 * W759 / 32.174);
+    let from_alpha = h.r[k].alpha_rad * (1.0 - DEDA + lag) + alpha_dot * XT / V759 * (DEDA + 1.0);
+    let from_elevator = 1.89 / A_TAIL * interp(elevator, t).to_radians();
+    A_TAIL * (factor * from_alpha + from_elevator) * Q759 * ST759
+}
+
+/// What the plotted tail loads look like: the report's damping factor K = 1.1 applied to both
+/// angle-of-attack terms of equation 13 (its equation 6 applies it to the pitch-rate term only, and
+/// equation 13 as printed leaves it out). This is an inference, not something the report says.
+#[test]
+fn naca759_figure_8_follows_equation_13_with_10_percent_on_angle_of_attack() {
+    let (mut as_printed, mut scaled, mut n) = (0.0, 0.0, 0.0);
+    for (i, case) in CASES.iter().enumerate() {
+        let h = history(case);
+        for &(t, _, fig) in &case.figure {
+            // The steepest point of the reversal, where 0.05 s moves the curve by over 1000 lb.
+            if i == 1 && t == 2.8 {
+                continue;
+            }
+            as_printed += (eq13(&h, &case.elevator, t, 1.0) - fig).powi(2);
+            scaled += (eq13(&h, &case.elevator, t, K_DAMP) - fig).powi(2);
+            n += 1.0;
+        }
+    }
+    let (as_printed, scaled) = ((as_printed / n).sqrt(), (scaled / n).sqrt());
+    println!("rms against figure 8: as printed {as_printed:.0} lb, with 1.1 {scaled:.0} lb");
+    assert!(as_printed > 350.0);
+    assert!(scaled < 200.0);
+}
+
+/// A second motion, Figures 9 to 11 (p. 113): a rapid reversal at 30 percent. The load factor peak of
+/// 8.75 given in the text (p. 112) is reproduced, and the plotted tail load peak is again about
+/// 10 percent above equation 13.
+#[test]
+fn naca759_figure_10_rapid_reversal() {
+    let case = Cg {
+        elevator: [
+            (0.0, 0.0),
+            (0.262, -3.8),
+            (0.425, -3.8),
+            (0.768, 1.9),
+            (1.2, 1.9),
+        ],
+        ..CASES[0]
+    };
+    // Figure 10 returns the elevator to neutral from 1.2 to 1.4 s; only the first 1.1 s are used.
+    let h = history(&case);
+    let dn_peak =
+        h.r.iter()
+            .take(1100)
+            .fold(0.0_f64, |m, s| m.max(s.alpha_rad))
+            * Q759
+            * S759
+            * A_WING
+            / W759;
+    let printed = (1..1100)
+        .map(|k| eq13(&h, &case.elevator, k as f64 * STEP_S, 1.0))
+        .fold(0.0_f64, f64::max);
+    let ours = h.tail.iter().take(1100).fold(0.0_f64, |m, &x| m.max(x)) / LB;
+    let figure = 8000.0; // Figure 11, "neglecting transient effect of wing wake", DIGITISED
+    println!("dn {dn_peak:.2} (text 8.75); tail peak: eq 13 {printed:.0}, ALDER {ours:.0}, figure {figure}");
+    assert!((dn_peak - 8.75).abs() < 0.3, "{dn_peak}");
+    assert!((1.05..1.14).contains(&(figure / printed)), "{printed}");
+    assert!(pct(ours, figure).abs() < 8.0, "{ours}");
 }
