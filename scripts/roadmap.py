@@ -4,7 +4,7 @@
 Usage: roadmap.py OUTPUT.html [--repo OWNER/NAME]
 Needs the `gh` CLI (or GH_TOKEN) for live data. Planned windows live in docs/roadmap.toml.
 """
-import datetime as dt, html, json, subprocess, sys, tomllib, pathlib
+import datetime as dt, html, json, re, subprocess, sys, tomllib, pathlib
 
 root = pathlib.Path(__file__).resolve().parent.parent
 out = pathlib.Path(sys.argv[1])
@@ -26,8 +26,17 @@ miles = gh("milestones?state=all&per_page=100")
 issues = [i for i in gh("issues?state=all&per_page=100") if "pull_request" not in i]
 today = dt.datetime.now(dt.timezone.utc).date()
 
+def order(m):
+    n = re.match(r"M(\d+)", m["title"])
+    return (int(n[1]) if n else m["number"], m["number"])
+
+def shipped(i):
+    """Dates from a "Shipped: YYYY-MM-DD to YYYY-MM-DD" line, for issues filed after the work."""
+    d = re.search(r"^Shipped: (\d{4}-\d\d-\d\d) to (\d{4}-\d\d-\d\d)\s*$", i.get("body") or "", re.M)
+    return (day(d[1]), day(d[2])) if d else None
+
 rows = []  # (kind, label, start, end, done_fraction, state, url)
-for m in sorted(miles, key=lambda m: m["number"]):
+for m in sorted(miles, key=order):
     p = plan.get(m["number"])
     if not p: continue
     start, end = p["start"], day(m["due_on"]) or p["end"]
@@ -35,7 +44,9 @@ for m in sorted(miles, key=lambda m: m["number"]):
     closed = sum(i["state"] == "closed" for i in mi)
     rows.append(("m", m["title"], start, end, closed / len(mi) if mi else 0, f"{closed}/{len(mi)} issues closed", m["html_url"]))
     for i in sorted(mi, key=lambda i: i["number"]):
-        if i["state"] == "closed":
+        if i["state"] == "closed" and shipped(i):
+            s, e = shipped(i)
+        elif i["state"] == "closed":
             s = max(start, day(i["created_at"])); e = max(s, day(i["closed_at"]))
         else:
             s, e = start, end
