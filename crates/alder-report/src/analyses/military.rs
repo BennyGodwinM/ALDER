@@ -86,11 +86,15 @@ const FLAGS: &[(&str, &str)] = &[
 pub fn flag_inputs(args: &[String]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (i, a) in args.iter().enumerate() {
-        let Some((flag, unit)) = FLAGS.iter().find(|(f, _)| f == a) else {
+        let Some((flag, unit)) = FLAGS
+            .iter()
+            .chain(super::military2::FLAGS)
+            .find(|(f, _)| f == a)
+        else {
             continue;
         };
         let value = match args.get(i + 1).filter(|v| !v.starts_with("--")) {
-            Some(v) if *flag == "--exceedance" => std::path::Path::new(v)
+            Some(v) if matches!(*flag, "--exceedance" | "--stores") => std::path::Path::new(v)
                 .file_name()
                 .map_or_else(|| v.clone(), |n| n.to_string_lossy().into_owned()),
             Some(v) => format!("{v} {unit}").trim_end().to_string(),
@@ -102,7 +106,7 @@ pub fn flag_inputs(args: &[String]) -> Vec<(String, String)> {
 }
 
 /// [`warnings`], with errors named as errors and a warning repeated per loading condition given once.
-fn issue_notes(issues: &[Issue]) -> Vec<String> {
+pub(super) fn issue_notes(issues: &[Issue]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (n, i) in warnings(issues).into_iter().zip(issues) {
         let n = if i.severity == Severity::Error {
@@ -117,7 +121,7 @@ fn issue_notes(issues: &[Issue]) -> Vec<String> {
     out
 }
 
-fn military(title: &str, basis: &str, verification: &str) -> Analysis {
+pub(super) fn military(title: &str, basis: &str, verification: &str) -> Analysis {
     let mut a = Analysis::new(AnalysisGroup::Military, title, basis);
     a.verification = verification.into();
     a
