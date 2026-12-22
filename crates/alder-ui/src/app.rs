@@ -11,6 +11,8 @@ mod cases_api;
 mod gust_api;
 #[path = "api/import.rs"]
 mod import_api;
+#[path = "api/margins.rs"]
+mod margins_api;
 #[path = "api/project.rs"]
 mod project_api;
 #[path = "api/spanwise.rs"]
@@ -211,6 +213,12 @@ impl App {
             return self.cancellable(query, || {
                 result_reply(gust_api::gust(self.ctx().contract.as_deref(), query), 400)
             });
+        }
+        if get && url == "/api/margins" {
+            return result_reply(
+                margins_api::margins(self.ctx().contract.as_deref(), query),
+                400,
+            );
         }
         if get && url == "/api/vn" {
             return result_reply(api_vn::vn(&self.ctx(), query), 400);
