@@ -41,6 +41,15 @@ pub fn issues(issues: &[Issue]) {
     });
 }
 
+/// Keep an error a command printed, to say in the report why it has no result.
+pub fn message(m: &str) {
+    SINK.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.messages.push(m.to_string());
+        }
+    });
+}
+
 /// How a command takes its input.
 #[derive(Clone, Copy, PartialEq)]
 enum Takes {
