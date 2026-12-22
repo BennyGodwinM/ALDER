@@ -43,6 +43,15 @@ fn run(tool: &str, body: Value) -> Value {
     v
 }
 
+/// The number went through JSON text, which can differ in the last bit (seen on Windows).
+fn close(got: &Value, want: f64) {
+    let got = got.as_f64().expect("a number");
+    assert!(
+        (got - want).abs() <= want.abs() * 1e-12,
+        "{got} is not {want}"
+    );
+}
+
 fn rows<'a>(v: &'a Value, id: &str) -> &'a Vec<Value> {
     v["tables"]
         .as_array()
@@ -68,7 +77,7 @@ fn ground_loads_match_the_core() {
         cases.len(),
         core.cases.iter().map(|k| k.legs.len()).sum::<usize>()
     );
-    assert_eq!(cases[0]["vertical_n"], core.cases[0].legs[0].vertical_n);
+    close(&cases[0]["vertical_n"], core.cases[0].legs[0].vertical_n);
     assert_eq!(cases[0]["clause"], core.cases[0].clause);
     assert_eq!(rows(&v, "handling").len(), core.handling.len());
 }
@@ -86,8 +95,11 @@ fn gear_loads_match_the_core_and_blank_boxes_are_named() {
         "gear",
         json!({"n-ground": "2", "thrust-n": "40000", "holdback-deg": "10"}),
     );
-    assert_eq!(rows(&v, "cases")[0]["side_n"], core.cases[0].legs[0].side_n);
-    assert_eq!(rows(&v, "catapult")[1]["value"], core.catapult[1].1);
+    close(
+        &rows(&v, "cases")[0]["side_n"],
+        core.cases[0].legs[0].side_n,
+    );
+    close(&rows(&v, "catapult")[1]["value"], core.catapult[1].1);
     for flag in [
         "--hook-n",
         "--steering-torque-nm",
@@ -117,7 +129,7 @@ fn field_tables_match_the_core() {
     assert_eq!(rows(&v, "roughness").len(), core.roughness.len());
     let r = rows(&v, "responses");
     assert_eq!(r.len(), core.responses.len());
-    assert_eq!(r[0]["peak_tire_n"], core.responses[0].peak_tire_n);
+    close(&r[0]["peak_tire_n"], core.responses[0].peak_tire_n);
     assert!(skipped(&v).contains("--stroke-time-s"));
 }
 
@@ -154,17 +166,17 @@ fn tools_without_a_project_match_the_core() {
     };
     let v = free("landing", json!({"type": "flared", "vpa-kn": "80"}));
     let sink = l::sink_speed(l::LandingType::Flared, l::touchdown_kn(80.0));
-    assert_eq!(rows(&v, "sink")[6]["value"], sink.design_fps);
+    close(&rows(&v, "sink")[6]["value"], sink.design_fps);
 
     let v = free("balance", json!({"mass-kg": "2.5"}));
     let b = fl::balance_weight(2.5, None).unwrap();
-    assert_eq!(rows(&v, "loads")[0]["limit_n"], b.normal_limit_n);
+    close(&rows(&v, "loads")[0]["limit_n"], b.normal_limit_n);
     assert!(skipped(&v).contains("--mode-hz"));
 
     let text = std::fs::read_to_string(example("mil/flutter_envelope_SYNTHETIC.csv")).unwrap();
     let v = free("flutter", json!({"envelope": text}));
     let env = fl::envelope(&fl::parse_points(&text).unwrap()).unwrap();
-    assert_eq!(rows(&v, "envelope")[1]["vl_eas_mps"], env[1].vl_eas_mps);
+    close(&rows(&v, "envelope")[1]["vl_eas_mps"], env[1].vl_eas_mps);
     assert_eq!(rows(&v, "envelope")[1]["pass"], env[1].pass.unwrap());
 
     let v = free("supplement", json!({"vpa-kn": "130", "seat-g": "25"}));
@@ -208,7 +220,7 @@ fn spectrum_and_jssg_match_the_core() {
             "sequence-csv": true, "flight-hours": "1.5", "seed": "7"}),
     );
     assert_eq!(rows(&v, "rows").len(), core.rows.len());
-    assert_eq!(rows(&v, "rows")[0]["cycles"], core.rows[0].cycles);
+    close(&rows(&v, "rows")[0]["cycles"], core.rows[0].cycles);
     assert_eq!(
         rows(&v, "bands")[0]["occurrences"],
         core.bands[0].occurrences
