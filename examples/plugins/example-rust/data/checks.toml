@@ -1,0 +1,13 @@
+[[check]]
+id = "gust-within-manoeuvre"
+clause = "4.2"
+cite = "EX-STR-003 rev A, section 4.2 (fictional)"
+expr = "compute_gust_n_vc <= n_pos"
+message = "The one-minus-cosine gust at VC exceeds the positive limit load factor. Raise n_pos to at least the gust value."
+
+[[check]]
+id = "fitting-factor"
+clause = "5.1"
+cite = "EX-STR-003 rev A, section 5.1 (fictional)"
+expr = "factor_fitting >= 1.15"
+message = "The fitting factor must be at least 1.15. Raise the factor in data/factors.toml."

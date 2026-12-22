@@ -8,3 +8,4 @@ pub mod assets;
 #[cfg(feature = "server")]
 pub mod server;
 pub mod service;
+mod state;

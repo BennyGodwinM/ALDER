@@ -736,7 +736,7 @@ when you use `--mil-class`). The clauses that carry inputs, and where they go:
 | 3.2.9.1, 3.2.9.2 | Maximum and minimum load factors at basic and maximum weight | `--n-pos`, `--n-neg`, `--n-vd-neg`, or `--mil-class` |
 | 3.2.9.3, 3.2.9.4 | Take-off, approach, landing and high-drag load factors | not modelled (flap and drag-device airloads) |
 | 3.2.12 | Factors of uncertainty for ultimate loads | `structure.ultimate_factor` (default 1.5) |
-| 3.2.14.7 | Design damage tolerance spectrum | not modelled (see MIL-A-8866C, record only) |
+| 3.2.14.7 | Design damage tolerance spectrum | your stress spectrum for `alder mil-crack` (MIL-A-8866C(AS) 3.4) |
 
 Citing a JSSG clause in a report means "the program specification filled this clause with the value shown"; it does not
 mean ALDER checked the value against JSSG, because JSSG has none.
@@ -783,6 +783,88 @@ vibroacoustic life exposure. `alder mil-balance` gives the 3.2.1.1.1.3 balance-w
 installed natural frequency of 3.2.1.1.1.2 (twice the flutter mode). The freeplay and balance requirements that need
 hardware (mass-balance location, rigidity, flutter-model tests) stay in the record `mil-check`.
 
+### MIL-A-8870C(AS) vibroacoustic exposure and sonic fatigue estimate
+
+    alder mil-exposure --flight-hours 6000 --catapults 1000 --condition low-level=600
+    alder mil-sonic examples/mil/sonic_panel_SYNTHETIC.toml
+
+`mil-exposure` computes the service-life exposure of 3.1.2.1 (Navy version): 30 s at maximum power on the shipboard
+catapult per launch, 30 s behind a raised jet blast deflector (one wait per launch unless `--jbd` says otherwise), and 15 min
+per 50 flight hours each for ground runs and hush house operations (pro rata). Flight-condition hours per your MIL-A-8866
+usage and mission profiles are inputs (`--condition name=hours`). The demonstration time applies the scatter factor 2 of
+3.1.2.2b.
+
+`mil-sonic` is an **ESTIMATE** for one mode of one panel. Its input file requires `flight_hours` and `catapult_launches`
+(0 if never catapulted), a `[panel]`, an `[sn]` curve and one `[[condition]]` per exposure. The specification prescribes the factors and the times, and refers
+to AFFDL TR-74-112 as a guide for the analysis method (4.2.2.4). ALDER does not implement that guide; its method is its own
+choice:
+
+- Miles single-mode response: `stress_rms = Kt * sqrt((pi/2) fn Q W(fn)) * s0`, where `W` is the one-sided pressure PSD at
+  the natural frequency `fn` (times 1.5 squared for the 1.5 factor on pressure, 3.1.2.2a), `Q = 1/(2 zeta)` and `s0` the
+  static stress per unit pressure. Levels are **spectrum levels (1 Hz band)** in dB re 2e-5 Pa (6.5.33), or a PSD in Pa^2/Hz.
+  Convert a one-third octave band level first: subtract `10 log10(0.2316 f)`. An overall level is not a spectrum level.
+- Miner damage of `fn` cycles per second with Rayleigh peaks on `N = c / S^b` (`S` in MPa):
+  `D = fn T (sqrt(2) stress_rms)^b Gamma(1 + b/2) / c`. With `stress = "rms"` (random-amplitude S-N data, preferred by
+  4.2.2.4.1b) it is `D = fn T stress_rms^b / c`.
+- Damage is summed over the conditions, then doubled for the scatter factor 2 on life exposure. The limit is 1.
+- A level backed by fewer than three data samples (`data_samples`) gets the 3.5 dB margin of 4.2.2.6d. Without
+  `data_samples` your level is taken as the maximum predicted environment.
+
+The result is `INCOMPLETE` (exit 1) when a prescribed condition with exposure, or any flight condition, has no level. One
+mode and linear response only; mean stress, temperature, combined environments (4.2.2.4.1d) and nonlinear stiffening are not
+included. Demonstration is by test (4.3.7).
+
+### MIL-A-8870C(AS) torsional divergence estimate
+
+    alder mil-divergence examples/mil/divergence_wing_SYNTHETIC.toml
+
+An **ESTIMATE** by strip theory for a cantilever surface, unswept or aft-swept: `(GJ theta')' + q c e a theta = 0`, clamped at
+the root and free at the tip, solved for the lowest positive dynamic pressure (finite elements and bisection). Inputs per
+station: `y_m`, `chord_m`, `e_m` (aerodynamic centre **ahead** of the elastic axis) and `gj_nm2`, measured along and normal to
+the elastic axis, plus `lift_slope_per_rad` (include finite-span effects). `limit_mach` applies Prandtl-Glauert at 1.15 ML
+(the compressibility correction of 4.2.1.2e; refused at Mach 0.8 and above). The divergence equivalent airspeed
+`sqrt(2 q_D / rho0)` is compared with 1.15 VL (3.1.1a); exit 1 if it is lower. A uniform wing reproduces
+`q_D = (pi / (2 L))^2 GJ / (e c a0)`.
+
+Forward sweep is refused: bending then adds nose-up incidence and lowers the divergence speed, so torsion alone would be
+unconservative. Aft sweep gets no credit. Not included: root flexibility, tip loss, stores (with and without tip stores,
+4.2.1.2a), pylon-mounted bodies (4.2.1.2b), doors (4.2.1.2c) and heating.
+
+### MIL-A-8870C(AS) store carriage configurations (3.2.1.2)
+
+    alder mil-stores examples/mil/stores_SYNTHETIC.toml
+    alder mil-stores examples/mil/stores_SYNTHETIC.toml --results examples/mil/stores_results_SYNTHETIC.csv
+
+The input lists `[[store]]` (mass, and `empty_mass_kg` and `fuel_tank` for expendable ones), `[[loadout]]` (store, number on
+the rack, rack mass, downloadings) and `[[station]]` (`y_m` above 0 is a left and right pair; `wingtip`; `internal`). ALDER
+lists every configuration with its total store mass, lateral mass moment (kg m, right positive) and tags for the items of
+3.2.1.2: with and without wingtip stores, single and multiple carriage, downloadings, mixed loading, hung stores, internal
+stowed and deployed, symmetric and asymmetric, partial expenditure (fuel tanks: full, half-full forward, half-full aft and
+empty, 4.2.1.1.1.1a). It says which items your input cannot produce. A left and right mirror image is listed once, so the
+airplane is assumed laterally symmetric. Multiple carriage is counted by number on the rack, not by which position is empty;
+if the position matters, analyse each.
+
+Each id is derived from the loading and masses, so a change of input gives new ids, and results for ids that no longer exist
+are an error. Your results file is `config_id, flutter_eas_mps, damping_g`; each configuration needs a flutter speed at least
+15 percent above the with-stores limit speed and damping g of at least 0.03 (exit 1 on a failure). The others are reported
+`UNTESTED` or `INCOMPLETE`; they do not change the exit code, so read the summary. This is the equivalent-airspeed ratio only;
+use `mil-flutter` for constant Mach and constant altitude over an envelope.
+
+The number of configurations grows as the product of the station choices. The limit is 5000 (`--max`, at most 100000). Above
+it, ALDER refuses. `scope = "symmetric-plus-one"` lists only the symmetric loadings and those that differ on one side of one
+station pair; the output says it does **not** cover all combinations.
+
+### What stays outside ALDER (MIL-A-8870C(AS))
+
+ALDER is a workflow tool, not a solver. You bring these results from your own analyses and tests:
+
+- **Flutter solution** (3.1.1, 4.2.1.1): needs unsteady compressible aerodynamics and calculated or measured modes.
+- **Transonic aeroelasticity** (3.2.1.5): shock-induced phenomena need transonic CFD or wind-tunnel models.
+- **Panel flutter** (3.2.1.4, 4.2.1.1.9): needs local supersonic flow and panel in-plane stress; see AFFDL TR-67-140.
+- **Whirl flutter** (3.2.1.7, 4.2.1.1.10): needs propeller or rotor, mount and drive dynamics.
+- **Aeroservoelastic analysis** (3.1.1.1): needs the flight control laws; `mil-check` compares margins you computed.
+- **Vibroacoustic environment** (4.2.2.1): pressure levels and vibration spectra are your predictions or measurements.
+
 ### MIL-A-8870C(AS) and MIL-A-8866C(AS): record and check only
 
     alder mil-check --vflutter 120 --vl 100 --g 0.04 --surface all-movable --freeplay-deg 0.03 \
@@ -823,8 +905,56 @@ and test to use, per service life, with the 4-life (analysis) and 2-life (test) 
 - **3.6** `--vh-fraction` checks the 4 percent of life at VH at sea level (exit 1 if short).
 
 The result is a usage spectrum, not a life: feed it to your fatigue analysis (MIL-A-8868 and the tests of MIL-A-8867 are not
-in ALDER). Gust spectra from turbulence PSD (3.6), catapult and arrestment load magnitudes (MIL-A-8863, MIL-STD-2066), the
+in ALDER; crack growth of an assumed flaw is `alder mil-crack`, below). Gust spectra from turbulence PSD (3.6), catapult and arrestment load magnitudes (MIL-A-8863, MIL-STD-2066), the
 load-sequence effects and truncation (3.3.1) are not computed. Example numbers are SYNTHETIC.
+
+### MIL-A-8866C(AS) damage tolerance: crack growth (`alder mil-crack`)
+
+    alder mil-crack examples/mil/crack_case_SYNTHETIC.toml examples/mil/crack_spectrum_SYNTHETIC.csv --csv inspection.csv
+
+A linear elastic crack growth **estimate** for metals (3.4.1, 3.4.2.1; read from the page images, printed pp. 4 and 5).
+Every material value and the geometry factor are yours; the example files are SYNTHETIC and must not be used as data.
+
+**The requirement.** Crack growth shall not let initial flaws reach critical size at the residual strength requirement load
+within one lifetime; the initial flaw is "0.010 inches minimum in metals, and at failure not smaller than 0.25 inches
+(surface length)". ALDER reads the last sentence as two floors: the assumed initial flaw is at least 0.010 in, and the
+critical flaw at failure must be at least 0.25 in long on the surface. A design whose critical surface length is smaller
+does not pass. The sentence does not say which dimension the 0.010 in is; ALDER applies it to the growth dimension `a`
+(surface flaw depth, half length of a two-tip through crack), the larger flaw of the two readings. Check this reading with
+your acquiring activity.
+
+**Spectrum.** A CSV of one lifetime, applied in the order given and repeated: the header `min_mpa,max_mpa,cycles` or
+`min_ksi,max_ksi,cycles` states the unit; `#` lines are comments. Instead of it,
+`--sequence seq.csv --stress-per-g-mpa 30 [--ground-stress-mpa -20]` (or `-ksi`) takes the maneuver sequence written by
+`alder mil-spectrum --sequence-csv`: stress proportional to load factor, one cycle from 1 g per event and, with a ground
+stress, one ground-air-ground cycle per flight from the ground stress to the flight peak. These are ALDER assumptions, and
+the sequence holds **maneuvers only**: gust, landing and ground loads are not in it, so a result from it is not for the full usage.
+
+**Case file** (TOML). `[material]`: `name`, `source` (required: where the data come from), `k_unit` with `growth_unit`
+(`MPa*sqrt(m)` with `m/cycle` or `mm/cycle`; `ksi*sqrt(in)` with `in/cycle`), `law` (`paris`, `walker`, `forman`), `c`,
+`m`, `gamma` (Walker), `forman_kc` (Forman, default the toughness), `threshold_dk` (optional), `toughness_kc`,
+`yield_mpa` or `yield_ksi`. `[crack]`: `type` (`surface`, `through` with two tips, `edge` with one), `a_over_c` (surface),
+`initial_flaw_mm` or `_in` (default 0.010 in), `thickness_mm` or `_in` (optional), `residual_stress_mpa` or `_ksi`, and
+`beta` (constant) or `[crack.beta_table]` with `a_mm` or `a_in` and `beta`.
+
+**Model.** `K = beta(a) sigma sqrt(pi a)`. Paris `C dK^m`, Walker `C (dK / (1-R)^(1-gamma))^m`, Forman
+`C dK^m / ((1-R) Kc - dK)`. For `R < 0` only the tensile part counts; no growth at or below the threshold (one value at
+every `R`). Fourth-order Runge-Kutta in cycles with the crack growing at most 0.2 percent per step, checked against the
+closed-form Paris solution. The critical size is where `K` at the residual strength stress reaches the toughness; a
+spectrum stress that fractures the crack earlier ends the life there.
+
+**Result.** Life in lifetimes (up to `--max-lifetimes`, default 20), the critical size and its surface length, PASS or FAIL
+for each of the two criteria (exit 1 on FAIL), and with `--csv` the size-against-life table for inspection planning
+(ALDER does not set inspection intervals). With a thickness it also says plane strain (`B >= 2.5 (Kc/Fty)^2`), plane
+stress (`B <= (Kc/Fty)^2 / pi`) or mixed, a textbook indicator for the identification 3.4.2.1 asks for. A surface flaw
+that breaks through the thickness within one lifetime does not pass (NOT SHOWN), because ALDER does not continue it as a through crack: run it
+again as one. No extrapolation of the `beta` table.
+
+**Not modelled:** load interaction (overload retardation, underload acceleration), sustained-load and environmental growth,
+net-section yielding, `beta` from `a/c` (give `beta` including the shape and free-surface factors; `a/c` is held constant
+and used only for the surface length), crack shape change, and the statistical basis of the toughness (yours, ASTM E399).
+**Composites (3.4.2.2)** are shown by test (damage up to clearly visible: ultimate load and no growth for one service
+lifetime); ALDER computes nothing for them.
 
 ### MIL-A-8861B(AS) rolling cases (3.3.1)
 
@@ -867,7 +997,7 @@ negative limit, for every loading condition (clause 3.2.2c names the maximum-aft
 the hold time, the load factor reached, the peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia
 part; add the balancing load). "NO (stops)" means the stops cannot reach the load factor in the model (for shape (c) the
 load factor at the end moment, which can be below the peak shown). The deflection is the surface deflection: pilot force and the control
-system are not modelled, nor 3.2.2.2 (DLC and thrust vectoring: apply your own control-system loads) and 3.2.2e augmented controls.
+system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust vectoring) is `alder mil-translate`, below.
 
 Two more tables follow. **3.2.2d recovery**: from the moment of the largest load factor of each 3.2.2a case the opposite stop is
 applied in 0.2 s (the clause says abrupt and gives no time); the table gives the load factor at the far end (capped at
@@ -875,6 +1005,31 @@ applied in 0.2 s (the clause says abrupt and gives no time); the table gives the
 of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K = 1.25 (M below 0.6) and CN_max taken as
 `cl_max_clean`, and by (b) the least speed at which the stop applied in 0.5 s reaches the limit load factor in the model, with the same
 stall cap. The clause says V_e is either speed; the table puts both next to your `va_eas_ms`.
+
+### MIL-A-8861B(AS) vertical translation (3.2.2.2): `alder mil-translate`
+
+    alder mil-translate aircraft.toml --mil-class VF --dlc-dcl 0.3 --dlc-dcl-down -0.2 --dlc-x-m 6.0 \
+        --tvc-n 20000 --tvc-x-m 9.0
+
+The clause (printed p. 14) asks for strength under an abrupt application of direct lift control (DLC) or vertical thrust
+vectoring (TVC) "at load factor up to design, within 0.5 seconds at all speeds up to VH". It gives no method, so this is an
+**estimate**. You give the DLC lift coefficient increment (`--dlc-dcl`, `--dlc-dcl-down` negative) and station
+(`--dlc-x-m`), and/or the TVC vertical thrust (`--tvc-n`, `--tvc-down-n` negative) and station (`--tvc-x-m`), x aft in the
+contract axes; `--ramp-s` is the application time (default and largest 0.5 s). It needs a horizontal tail and uses the class
+limit factors (and `--mil-basic-kg`) as `alder pitch` does.
+
+For VS1, VA and VH (the contract VC) and every loading condition ALDER gives: the control force (`qbar S dCL`, or your
+thrust); the pitching moment about the CG; the incremental tail load `F (x_cg - x_c) / (x_t - x_cg)` that holds the pitch
+attitude (add it to the 1 g balancing load); the incremental load factor instantaneously (`(F + F_tail) / W`, an upper
+bound) and at the end of the ramp with the airplane free to heave (`dn tau/t_r (1 - exp(-t_r/tau))`,
+`tau = m V / (qbar S CL_alpha)`; `CL_alpha` from `[pitch_control]` or the Helmbold estimate); and `n = 1 + dn` capped at the
+design limit factor. Forces are **not** reduced when `n` is capped. A case whose lift lies beyond `K CN_max` (with `[aero]`)
+is flagged.
+
+Assumptions: the manoeuvre starts from 1 g level flight; "at load factor up to design" is read as a limit on the load
+factor reached (not as a set of starting load factors); the tail holds the attitude instantly. Not modelled: pitch response,
+the pitch moment of the heave-induced lift, thrust vectoring axial force, control system dynamics, flexibility, and the
+wing and fuselage distribution of these loads.
 
 ### MIL-A-8861B(AS) engine-out cases (3.3.3.5, 3.3.3.6)
 

@@ -3,15 +3,34 @@
 //! hand-written contract survive, and nothing is written unless the result still parses as a contract.
 
 use crate::service::Ctx;
+use crate::state;
 use alder_core::contract::{validate, Contract, Severity};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use toml_edit::{value, Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value as TV};
 
-/// Previous file texts, newest last, so Undo can step back. Held for the life of the server.
-static UNDO: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Previous file texts with their path, newest last, so Undo can step back. One history per file:
+/// Undo never writes one project's text into another.
+static UNDO: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
 const UNDO_LIMIT: usize = 200;
+/// The browser build rewrites the history to storage after every edit, so its size is bounded too.
+const UNDO_BYTES: usize = 4_000_000;
+const UNDO_FILE: &str = "undo.json";
+
+fn history() -> Result<MutexGuard<'static, Vec<(PathBuf, String)>>, String> {
+    let mut u = UNDO
+        .lock()
+        .map_err(|_| "undo history is unavailable".to_string())?;
+    if let Some(saved) = state::load(UNDO_FILE) {
+        *u = saved;
+    }
+    Ok(u)
+}
+
+fn depth(history: &[(PathBuf, String)], path: &Path) -> usize {
+    history.iter().filter(|(p, _)| p == path).count()
+}
 
 fn path_of(ctx: &Ctx) -> Result<PathBuf, String> {
     ctx.contract.clone().ok_or_else(|| {
@@ -57,7 +76,7 @@ pub fn get(ctx: &Ctx) -> Result<Value, String> {
     let c = parse(&path, &text)?;
     let schema: Value =
         serde_json::from_str(&Contract::json_schema_string()).unwrap_or(Value::Null);
-    let undo = UNDO.lock().map(|u| u.len()).unwrap_or(0);
+    let undo = history().map(|u| depth(&u, &path)).unwrap_or(0);
     Ok(json!({
         "file": path.file_name().map(|n| n.to_string_lossy().into_owned()),
         "editable": !is_json(&path),
@@ -81,11 +100,11 @@ fn run(ctx: &Ctx, op: &str, body: &[u8]) -> Result<Value, String> {
     }
     let old = read_text(&path)?;
     let new = match op {
-        "undo" => UNDO
-            .lock()
-            .map_err(|_| "undo history is unavailable".to_string())?
-            .last()
-            .cloned()
+        "undo" => history()?
+            .iter()
+            .rev()
+            .find(|(p, _)| p == &path)
+            .map(|(_, text)| text.clone())
             .ok_or("Nothing to undo.")?,
         "set" | "remove" => {
             let v: Value = serde_json::from_slice(body).map_err(|e| format!("bad request: {e}"))?;
@@ -111,18 +130,21 @@ fn run(ctx: &Ctx, op: &str, body: &[u8]) -> Result<Value, String> {
             .and_then(|_| std::fs::rename(&tmp, &path))
             .map_err(|e| format!("cannot write '{}': {e}. Check permissions.", path.display()))?;
     }
-    let mut u = UNDO
-        .lock()
-        .map_err(|_| "undo history is unavailable".to_string())?;
+    let mut u = history()?;
     if op == "undo" {
-        u.pop();
+        if let Some(i) = u.iter().rposition(|(p, _)| p == &path) {
+            u.remove(i);
+        }
     } else if new != old {
-        u.push(old);
-        if u.len() > UNDO_LIMIT {
+        u.push((path.clone(), old));
+        while u.len() > UNDO_LIMIT
+            || (u.len() > 1 && u.iter().map(|(_, t)| t.len()).sum::<usize>() > UNDO_BYTES)
+        {
             u.remove(0);
         }
     }
-    let depth = u.len();
+    state::save(UNDO_FILE, &*u);
+    let depth = depth(&u, &path);
     drop(u);
     Ok(json!({
         "contract": serde_json::to_value(&c).map_err(|e| e.to_string())?,
