@@ -47,7 +47,10 @@
 //!   differential of 2/3 of the worst combination), (b)(3) (+-5 % inflation pressure) and (b)(4) (runway crown slope of
 //!   1.5 %) carry numbers; [`crate::gear_dyn::wheel_pair_loads`] combines (b)(2)-(4) from the contract's leg data.
 //!
-//! Not modelled: 25.511(c)(2) strut distribution. Tail-down drag is taken as the 25 % of 25.479(d)(1)
+//! The certified CG range of 25.471(b) beyond the item loadings is searched with `mass.envelope` (limits, `vertical_m`,
+//! `lateral_m`); the dynamic landing with gear curves of 25.473(c) is in [`crate::gear_drop`].
+//!
+//! Tail-down drag is taken as the 25 % of 25.479(d)(1)
 //! (Appendix A Figure 3, printed p. 566, shows a main-wheel drag without a value).
 //!
 //! Gear leg positions are taken as the ground contact points; the CG height above them is `E`.
@@ -59,7 +62,7 @@ use crate::ground::{
     LegLoad, ASSUMED_EFFICIENCY,
 };
 use crate::ground23::{jack_reactions, tow_reacted, Special};
-use crate::loading::{full_load_first, Condition};
+use crate::loading::{full_load_first, Condition, Source};
 use crate::units::*;
 
 const LB_PER_KG_: f64 = 2.204_622_621_848_776;
@@ -117,7 +120,7 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         )]);
     };
     let conds = full_load_first(c);
-    let Some(full) = conds.first() else {
+    let Some(full) = conds.first().cloned() else {
         return Err(vec![issue(
             Severity::Error,
             "mass",
@@ -133,7 +136,14 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             "Add the wing to [[surfaces]].",
         )]);
     }
+    let full = &full;
+    // 25.471(b): the certified CG range beyond the loadings the mass items give.
+    let item_conditions = conds.len();
+    let mut conds = conds;
+    let positions = cg_positions(c, gear, full);
+    conds.extend(positions);
     let mut issues = Vec::new();
+    cg_search_notes(c, &mut issues);
     let lay = layout(gear, full.cg_m[0], "25.477", &mut issues)?;
     let mains = &lay.mains;
     let stroke = mains.iter().map(|l| l.stroke_m).sum::<f64>() / mains.len() as f64;
@@ -180,7 +190,9 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
     let mut all: Vec<Computed> = Vec::new();
     let ramp = c.aircraft.max_ramp_mass_kg;
     let ramp_of = |cond: &Condition| match ramp {
-        Some(r) if cond.name == full.name => cond.mass_kg.max(r),
+        Some(r) if cond.name == full.name || cond.mass_kg >= full.mass_kg - 0.5 => {
+            cond.mass_kg.max(r)
+        }
         _ => cond.mass_kg,
     };
     // 25.499(e): the maximum static reaction on the nose gear, over the conditions at the ramp weight.
@@ -190,6 +202,14 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         .fold(0.0, f64::max);
     check_data(gear, &lay, &mut issues);
     let mut dynamics = DynamicsResults::default();
+    let mut histories = Vec::new();
+    let random = c
+        .mass
+        .envelope
+        .as_ref()
+        .is_some_and(|e| e.lateral_random_loading == Some(true));
+    let mut lateral_max = 1.0_f64;
+    let mut lateral_relieved = false;
     for cond in &conds {
         if lay.shares(cond.cg_m[0]).is_none() {
             issues.push(issue(
@@ -208,7 +228,11 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         let w_ramp = ramp_of(cond) * G0;
         let heavier = w_to > w_land * (1.0 + 1e-9);
         let inertia = inertia(c, cond);
-        let mut add = |special: Special, attitude_deg: f64, w: f64, lift_n: f64| {
+        let (lateral, largest, relieved) = lateral_factors(&lay, cond.cg_m[1], random);
+        lateral_max = lateral_max.max(largest);
+        lateral_relieved |= relieved;
+        let mut add = |mut special: Special, attitude_deg: f64, w: f64, lift_n: f64| {
+            apply_lateral(&mut special.case, &lay, &lateral);
             let mut k = Computed::new(special.case, &cond.name, cond.cg_m, w, lift_n);
             k.points = special.points;
             k.torques = special.torques;
@@ -246,12 +270,26 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             takeoff: w_to,
             ramp: w_ramp,
             max_nose_static,
+            lateral: lateral.clone(),
         };
         for (special, w) in ground_cases(c, &lay, cond, &weights, gear, &mut issues) {
             add(special, 0.0, w, 0.0);
         }
         for case in crate::gear_dyn::roll_cases(gear, &lay, cond, &mut dynamics, &mut issues) {
             add(case.into(), 0.0, w_to, 0.0);
+        }
+        for (case, w) in crate::gear_drop::cases(
+            gear,
+            &lay,
+            cond,
+            inertia[1],
+            m_land,
+            cond.mass_kg,
+            &mut dynamics.drop,
+            &mut histories,
+            &mut issues,
+        ) {
+            add(case.into(), 0.0, w, w);
         }
     }
     if all.is_empty() {
@@ -297,7 +335,33 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             "Give each leg's axle height above the ground contact point.",
         ));
     }
+    let n_drop = dynamics
+        .drop
+        .rows
+        .iter()
+        .map(|r| r.n_cg)
+        .fold(0.0, f64::max);
+    if n_drop > n * (1.0 + 1e-6) {
+        issues.push(issue(
+            Severity::Warning,
+            "gear.legs.dynamics",
+            format!(
+                "the dynamic landing with your gear curves gives an inertia load factor of {n_drop:.2}, above the {n:.2} used in the landing conditions"
+            ),
+            "Check the curves against the drop test, then rerun with --n-inertia.",
+        ));
+    }
     let mut dynamics_assumptions = Vec::new();
+    crate::gear_drop::modes(
+        gear.dynamics
+            .as_ref()
+            .map_or(&[][..], |d| d.structural_modes.as_slice()),
+        &lay,
+        &histories,
+        &mut dynamics.drop,
+        &mut issues,
+    );
+    crate::gear_drop::assumptions(&dynamics.drop, &mut dynamics_assumptions);
     crate::gear_dyn::roll_notes(gear, &mut dynamics_assumptions, &mut issues);
     crate::gear_dyn::overhung(
         c,
@@ -334,21 +398,22 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         &mut dynamics_assumptions,
         &mut issues,
     );
+    crate::gear_dyn::deflated_wheel_loads(gear, &cases, &mut dynamics, &mut dynamics_assumptions);
     dedup_issues(&mut issues);
     issues.push(issue(
         Severity::Warning,
         "gear",
-        "25.305(c) transient stresses and the deflated-tire strut distribution of 25.511(c)(2) are not computed; the 25.503 pivoting forces are ALDER's reading of Figure 8 (a figure, not a table); the tail-down drag is assumed 25 %",
+        "the 25.503 pivoting forces are ALDER's reading of Figure 8 (a figure, not a table); the tail-down drag is assumed 25 %",
         "Add them before relying on the gear and fuselage attachment loads.",
     ));
     let mut assumptions = vec![
-        "Every loading condition of the mass items is run (25.471(b)); the full-load set of each case is listed, and other conditions where they raise a leg load. The CG envelope beyond these conditions is not searched.".to_string(),
+        "Every loading condition of the mass items is run (25.471(b)); the full-load set of each case is listed, and other conditions where they raise a leg load.".to_string(),
         match mlw {
             Some(m) => format!("Design landing weight is aircraft.max_landing_mass_kg ({m:.0} kg), or the condition mass when lighter; take-off and ramp weight is the condition mass (no separate ramp weight)."),
             None => "aircraft.max_landing_mass_kg is not given: the design landing weight is the condition mass (conservative), and the 6 fps take-off weight case of 25.473(a)(3) is covered by the 10 fps case.".to_string(),
         },
         match ramp {
-            Some(r) => format!("25.489: the ground handling conditions of the full load are at the design ramp weight (aircraft.max_ramp_mass_kg = {r:.0} kg) at the full-load CG; 25.493(d) stays at the take-off weight."),
+            Some(r) => format!("25.489: the ground handling conditions of the loadings at the maximum mass are at the design ramp weight (aircraft.max_ramp_mass_kg = {r:.0} kg) at their CG; 25.493(d) stays at the take-off weight."),
             None => "25.489: no aircraft.max_ramp_mass_kg, so the condition mass is used as the design ramp weight.".to_string(),
         },
         "25.471(a)(2): every case is balanced by linear and angular inertia; complete conditions are also carried into the wing and fuselage. Where a clause names only one unit's loads (25.493(d), 25.497, 25.499(a), (e)), the other wheels take their share of 1 g so that the airplane is in equilibrium (ALDER's completion).".to_string(),
@@ -363,6 +428,25 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         "25.519(a): the largest load listed at each jack point or pad is the maximum jack pad load to specify.".to_string(),
         "Loads are limit loads.".to_string(),
     ];
+    if conds.len() > item_conditions {
+        assumptions.push(format!(
+            "25.471(b): {} more CG positions at the corners of mass.envelope (forward and aft limits, vertical_m, lateral_m) are run for the gear loads. They have no mass distribution of their own, so they are not carried into the wing and fuselage; their inertias are those of the nearest loading of the items.",
+            conds.len() - item_conditions
+        ));
+    }
+    if lateral_max > 1.0 + 1e-9 {
+        assumptions.push(format!(
+            "25.471(b): a lateral CG offset shares the main gear loads by the lever rule (ALDER's choice), up to {:.1} % above the centred share{}. Drag follows the vertical (also where a brake torque limits it); pivoting side forces are those of the centred CG.",
+            100.0 * (lateral_max - 1.0),
+            if lateral_relieved {
+                "; offsets of random loading that raise no main gear load above 103 % are neglected"
+            } else {
+                ""
+            }
+        ));
+    } else if lateral_relieved {
+        assumptions.push("25.471(b): the lateral CG offsets come from random loading and raise no main gear load above 103 %, so they are neglected.".into());
+    }
     if six_fps {
         assumptions.push(format!(
             "25.473(a)(3): the 6 fps factor is the energy estimate, not above the 10 fps factor (n = {n_takeoff:.2}); there is no drop-test value for it."
@@ -757,6 +841,172 @@ fn turn_verticals(lay: &Layout, total: f64, moment: f64) -> (Vec<f64>, bool) {
     (v, tips)
 }
 
+/// Lever factor on each main unit for a CG at lateral position `y`: the main gear reacts the rolling moment.
+/// With random loading (25.471(b)(1)-(2)) a factor not above 1.03 is neglected. Returns the factors in
+/// use, the largest before that relief, and whether the relief applied.
+fn lateral_factors(lay: &Layout, y: f64, random: bool) -> (Vec<f64>, f64, bool) {
+    let n = lay.mains.len();
+    let yb = lay.mains.iter().map(|l| l.position_m[1]).sum::<f64>() / n as f64;
+    if n < 2 || (y - yb).abs() < 1e-9 {
+        return (vec![1.0; n], 1.0, false);
+    }
+    let (shares, _) = turn_verticals(lay, 1.0, y - yb);
+    let factors: Vec<f64> = shares.iter().map(|s| s * n as f64).collect();
+    let largest = factors.iter().copied().fold(1.0, f64::max);
+    if random && largest <= 1.03 + 1e-12 {
+        (vec![1.0; n], 1.0, true)
+    } else {
+        (factors, largest, false)
+    }
+}
+
+/// Apply the lateral lever factors to a case whose main units are loaded equally (the symmetrical
+/// conditions), and to the single-unit cases that take that unit's symmetrical load. Turning and one-side
+/// braking already balance about the CG, and pivoting takes the factors where it is built.
+fn apply_lateral(case: &mut GroundCase, lay: &Layout, factors: &[f64]) {
+    if ["25.495", "25.499(b)", "25.503"]
+        .iter()
+        .any(|p| case.clause.starts_with(p))
+    {
+        return;
+    }
+    let mains: Vec<(usize, f64)> = case
+        .legs
+        .iter()
+        .filter_map(|l| {
+            lay.mains
+                .iter()
+                .position(|m| m.name == l.leg)
+                .map(|i| (i, l.vertical_n))
+        })
+        .collect();
+    let symmetrical = mains.len() == lay.mains.len()
+        && mains.len() >= 2
+        && mains
+            .iter()
+            .all(|m| (m.1 - mains[0].1).abs() <= 1e-6 * mains[0].1.abs() + 1e-9);
+    let single = mains.len() == 1
+        && (case.clause.starts_with("25.483") || case.clause.starts_with("25.519(b)(1)"));
+    if !(symmetrical || single) {
+        return;
+    }
+    let jacking = case.clause.starts_with("25.519(b)(1)");
+    for l in &mut case.legs {
+        if let Some(i) = lay.mains.iter().position(|m| m.name == l.leg) {
+            l.vertical_n *= factors[i];
+            l.drag_n *= factors[i];
+            // The horizontal jacking load is a fraction of the static reaction.
+            if jacking {
+                l.side_n *= factors[i];
+            }
+        }
+    }
+}
+
+/// The CG positions of `mass.envelope` to be searched beyond the item loadings, 25.471(b): at each corner
+/// mass the forward and aft limit, with the lowest and highest CG and the left and right limit where given.
+fn cg_positions(c: &Contract, gear: &Gear, full: &Condition) -> Vec<Condition> {
+    let Some(env) = c.mass.envelope.as_ref().filter(|e| e.cases) else {
+        return Vec::new();
+    };
+    let Some(lim) = crate::loading::limits(c) else {
+        return Vec::new();
+    };
+    let landing = c.aircraft.max_landing_mass_kg;
+    let random = env.lateral_random_loading == Some(true);
+    let mut out: Vec<Condition> = Vec::new();
+    for m in lim.corner_masses(landing) {
+        let (forward, aft) = lim.at(m);
+        for (is_aft, x, side) in [(false, forward, "forward"), (true, aft, "aft")] {
+            // The mass distribution for the inertias: the items as close to the limit as they get.
+            let base = crate::loading::extreme_loading(c, m, is_aft)
+                .and_then(|v| {
+                    let source = if is_aft {
+                        Source::AftLimit
+                    } else {
+                        Source::ForwardLimit
+                    };
+                    crate::loading::from_masses(c, String::new(), &v, source)
+                })
+                .unwrap_or_else(|| {
+                    let mut k = full.clone();
+                    let r = m / k.mass_kg;
+                    k.items.iter_mut().for_each(|i| i.1 *= r);
+                    k.mass_kg = m;
+                    k
+                });
+            let zs = match env.vertical_m {
+                Some([lo, hi]) => vec![(", CG low", lo), (", CG high", hi)],
+                None => vec![("", base.cg_m[2])],
+            };
+            // An offset that the 103 % relief neglects adds nothing.
+            let relieved = |y: f64| {
+                random
+                    && crate::ground::layout(gear, x, "25.477", &mut Vec::new())
+                        .map(|lay| lateral_factors(&lay, y, true).2)
+                        .unwrap_or(false)
+            };
+            let mut ys: Vec<(&str, f64)> = match env.lateral_m {
+                Some([lo, hi]) => vec![(", CG left", lo), (", CG right", hi)]
+                    .into_iter()
+                    .filter(|&(_, y)| !relieved(y))
+                    .collect(),
+                None => Vec::new(),
+            };
+            if ys.is_empty() {
+                ys.push(("", base.cg_m[1]));
+            }
+            for &(zt, z) in &zs {
+                for &(yt, y) in &ys {
+                    let cg = [x, y, z];
+                    let same = |a: [f64; 3]| (0..3).all(|i| (a[i] - cg[i]).abs() < 1e-3);
+                    let known = same(base.cg_m)
+                        || out
+                            .iter()
+                            .any(|k| (k.mass_kg - m).abs() < 0.5 && same(k.cg_m));
+                    if known {
+                        continue;
+                    }
+                    out.push(Condition {
+                        name: format!("{side} CG limit at {m:.0} kg{zt}{yt}"),
+                        cg_m: cg,
+                        mass_kg: m,
+                        ..base.clone()
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What of the 25.471(b) CG range is not given.
+fn cg_search_notes(c: &Contract, issues: &mut Vec<Issue>) {
+    let env = c.mass.envelope.as_ref().filter(|e| e.cases);
+    let missing: Vec<&str> = match env {
+        None => vec!["forward and aft limits", "heights", "lateral positions"],
+        Some(e) => [
+            (e.vertical_m.is_none(), "heights"),
+            (e.lateral_m.is_none(), "lateral positions"),
+        ]
+        .iter()
+        .filter(|m| m.0)
+        .map(|m| m.1)
+        .collect(),
+    };
+    if !missing.is_empty() {
+        issues.push(issue(
+            Severity::Warning,
+            "mass.envelope",
+            format!(
+                "25.471(b): the certified CG {} are not searched for the critical gear loads; only the loadings of the mass items give them",
+                missing.join(" and ")
+            ),
+            "Give mass.envelope with its forward and aft limits, vertical_m and lateral_m.",
+        ));
+    }
+}
+
 /// 25.503 pivoting, also the force split ALDER uses for 23.511(a). Figure 8 of Appendix A to Part 25
 /// (printed p. 569, read as an image): the airplane pivots about one main gear unit with the brakes on
 /// that side locked; vertical factor 1.0, friction coefficient 0.8, static equilibrium with the loads at
@@ -770,19 +1020,26 @@ pub(crate) fn pivot_cases(
     w: f64,
     vr_share: f64,
     vf_share: f64,
+    main_factor: &[f64],
     clause: &str,
 ) -> Vec<GroundCase> {
     let mains = &lay.mains;
     let nm = mains.len() as f64;
     let mut cases = Vec::new();
     if mains.len() >= 2 {
+        let factor = |name: &str| {
+            mains
+                .iter()
+                .position(|m| m.name == name)
+                .map_or(1.0, |i| main_factor[i])
+        };
         for pivot in mains.iter() {
             let (px, py) = (pivot.position_m[0], pivot.position_m[1]);
             let mut legs: Vec<LegLoad> = Vec::new();
             let (mut sx, mut sy) = (0.0, 0.0);
             for l in legs_all.iter().filter(|l| l.name != pivot.name) {
                 let vert = if lay.is_main(&l.name) {
-                    w * vr_share / nm
+                    w * vr_share / nm * factor(&l.name)
                 } else {
                     w * vf_share
                 };
@@ -796,7 +1053,15 @@ pub(crate) fn pivot_cases(
                 sy += fy;
                 legs.push(leg(&l.name, vert, fx, fy));
             }
-            legs.insert(0, leg(&pivot.name, w * vr_share / nm, -sx, -sy));
+            legs.insert(
+                0,
+                leg(
+                    &pivot.name,
+                    w * vr_share / nm * factor(&pivot.name),
+                    -sx,
+                    -sy,
+                ),
+            );
             cases.push(GroundCase {
                 label: format!("pivoting about {}", pivot.name),
                 clause: clause.into(),
@@ -817,6 +1082,8 @@ struct Weights {
     ramp: f64,
     /// Maximum static reaction on the nose gear at the ramp weight, 25.499(e).
     max_nose_static: f64,
+    /// Lever factor of each main unit for a lateral CG offset, 25.471(b).
+    lateral: Vec<f64>,
 }
 
 /// Brake limit on the drag of one unit: `factor x torque / axle height` when both are given.
@@ -1159,6 +1426,7 @@ fn ground_cases(
         w,
         vr_share,
         vf_share,
+        &weights.lateral,
         "25.503(a), (b), Appendix A Fig. 8",
     ) {
         cases.push((k, w));

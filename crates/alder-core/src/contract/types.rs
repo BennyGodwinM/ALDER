@@ -1418,6 +1418,17 @@ pub struct Envelope {
     /// Whether ALDER adds loading conditions at the forward and aft limits to the load cases. Default true.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub cases: bool,
+    /// Lowest and highest CG height (contract z, m) to be certified, 25.471(b).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_m: Option<[f64; 2]>,
+    /// Leftmost and rightmost lateral CG position (contract y, m) to be certified, 25.471(b).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lateral_m: Option<[f64; 2]>,
+    /// The lateral displacement comes only from random passenger, cargo or fuel disposition and loading
+    /// instructions keep it within `lateral_m` (25.471(b)(1)-(2)): it may then be neglected where it raises
+    /// no main gear load above 103 %.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lateral_random_loading: Option<bool>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -1673,6 +1684,11 @@ pub struct GearLeg {
     /// roll, wheel-to-wheel distribution).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamics: Option<LegDynamics>,
+    /// Only for a unit with more than one shock strut, 25.511(c)(2): the fraction of the unit load still
+    /// carried by each deflated tire, from your rational distribution that accounts for the difference in
+    /// strut extensions. Below 1 over the number of wheels. Absent: the reactions go to the inflated tires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multi_strut_deflated_share: Option<f64>,
 }
 
 /// Designer data of one leg for the gear dynamic loads. Each group of values is independent: a load
@@ -1722,6 +1738,37 @@ pub struct LegDynamics {
     /// 25.511(b)(1). Above 0, at most 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub truck_pair_fraction: Option<f64>,
+    /// Angle between the axle and the ground due to the airplane attitude (degrees), 25.511(b)(5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attitude_axle_tilt_deg: Option<f64>,
+    /// Angle of the axle due to structural deflection of gear and attachment under load (degrees),
+    /// 25.511(b)(6), from your analysis or test. Added adversely to the attitude tilt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structural_axle_tilt_deg: Option<f64>,
+    /// Shock strut static load-stroke curve of the whole leg for the dynamic landing of 25.473(c): points
+    /// [compression from fully extended m, force N], compression increasing from 0. The force at 0 is the
+    /// preload.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strut_curve_m_n: Vec<[f64; 2]>,
+    /// Load-deflection curve of all the tires of the leg: points [deflection m, force N] from [0, 0].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tire_curve_m_n: Vec<[f64; 2]>,
+    /// Velocity-squared (orifice) damping of the strut (N s2/m2), added to `strut_damping_nspm` in the
+    /// dynamic landing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strut_damping_quadratic_ns2pm2: Option<f64>,
+}
+
+/// A mode of the airframe for the transient response to the rate of load application, 25.305(c) and
+/// 25.473(c)(4).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StructuralMode {
+    pub name: String,
+    /// Natural frequency (Hz), from analysis or ground vibration test.
+    pub frequency_hz: f64,
+    /// Damping ratio (fraction of critical, 0 to below 1).
+    pub damping_ratio: f64,
 }
 
 /// An overhung mass on the wing (tip tank, engine) for the dynamic response of 23.479(d).
@@ -1767,6 +1814,9 @@ pub struct GearDynamicsData {
     /// Tip tanks and large overhung masses, 23.479(d).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overhung_masses: Vec<OverhungMass>,
+    /// Airframe modes that a fast load can excite, 25.305(c).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub structural_modes: Vec<StructuralMode>,
 }
 
 /// Structure a landing gear leg is mounted on.

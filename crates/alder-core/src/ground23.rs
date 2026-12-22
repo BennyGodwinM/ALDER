@@ -612,9 +612,17 @@ pub(crate) fn handling(x: &Ctx, issues: &mut Vec<Issue>) -> Vec<Special> {
     out.extend(jacking(x, issues));
     out.extend(towing(x));
     out.extend(
-        crate::ground25::pivot_cases(x.lay, &x.gear.legs, x.w, x.vr, x.vf, "23.511(a)")
-            .into_iter()
-            .map(Special::from),
+        crate::ground25::pivot_cases(
+            x.lay,
+            &x.gear.legs,
+            x.w,
+            x.vr,
+            x.vf,
+            &vec![1.0; x.lay.mains.len()],
+            "23.511(a)",
+        )
+        .into_iter()
+        .map(Special::from),
     );
     out
 }
