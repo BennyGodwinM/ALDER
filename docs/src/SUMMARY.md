@@ -16,6 +16,7 @@
   - [V-n diagram screen](ui/vn.md)
   - [Load cases screen](ui/cases.md)
   - [Wing box margins screen](ui/margins.md)
+  - [MIL screen](ui/mil.md)
   - [Welcome screen](ui/welcome.md)
   - [Update dialog](ui/update.md)
   - [Traceability screen](ui/trace.md)
