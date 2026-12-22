@@ -72,6 +72,7 @@ under **Unreleased**.
 
 ### Release engineering
 - The release workflow signs `alder.exe` once a signing certificate is configured (see `RELEASING.md`); until then releases stay unsigned. The update check in CI now also downloads the real latest release from GitHub.
+- Contracts and requirements file refreshed (2026-12-22): AL-21 to AL-26 added, contract 0.23 recorded, AL-09, AL-11 to AL-13, AL-16, AL-18 and AL-20 notes updated from PRs 181 to 261 (docs only).
 
 ## [0.1.0] - 2026-12-20
 
