@@ -523,7 +523,7 @@ fn compute_rules(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
     let mut not_modelled = flight.not_computed.clone();
     if !part25 {
         not_modelled.push(
-            "23.415(c): tie-down condition (65 knot wind with the airplane tied down)".to_string(),
+            "23.415(c): tie-down (65 knot wind) is listed by `alder ground`, not here; tie-down point loads are not computed".to_string(),
         );
     }
     assumptions.push(format!(

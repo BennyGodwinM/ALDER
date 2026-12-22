@@ -10,10 +10,11 @@
 //! * CN max is taken equal to CL max (the normal force coefficient is CL cos(alpha) + CD sin(alpha),
 //!   the difference is small below the stall).
 //! * Between Vb, Vc and Vd the gust line is straight, as in the regulation figure.
-//! * Gust factors are evaluated at sea level and at the design altitude; the larger governs.
+//! * Gust load factors are evaluated from sea level to the highest altitude of the contract (see
+//!   [`gust_altitudes`]); the largest increment governs.
 
 use crate::atmosphere::{isa, RHO0};
-use crate::contract::{Category, CertBasis, Contract, Issue, Severity, SurfaceKind};
+use crate::contract::{Category, CertBasis, Contract, Issue, Severity, Speeds, SurfaceKind};
 use crate::loading::{conditions, Condition};
 use crate::units::*;
 
@@ -146,6 +147,28 @@ pub fn gust_velocity_fps(base: f64, at_50k: f64, alt_ft: f64) -> f64 {
     }
 }
 
+/// Altitudes (m) at which gust loads are evaluated, 23.321(b)(1) and 23.333(c)(1): sea level, every
+/// 1,000 ft (which holds the 20,000 ft break of the gust velocity), the design cruise altitude and the
+/// highest altitude given (`speeds.max_operating_altitude_m` when above the cruise altitude). The gust
+/// increment grows with altitude while the gust velocity is constant, so sea level alone is not enough.
+pub fn gust_altitudes(sp: &Speeds) -> Vec<f64> {
+    let top = sp
+        .max_operating_altitude_m
+        .map_or(sp.design_altitude_m, |z| z.max(sp.design_altitude_m));
+    let mut out = vec![0.0];
+    let mut i = 1;
+    while ft_to_m(1000.0 * f64::from(i)) < top {
+        out.push(ft_to_m(1000.0 * f64::from(i)));
+        i += 1;
+    }
+    for h in [sp.design_altitude_m, top] {
+        if h > 0.0 {
+            out.push(h);
+        }
+    }
+    out
+}
+
 /// Positive limit manoeuvring load factor, 14 CFR 23.337(a).
 pub fn n_limit_positive(cat: Category, mtow_kg: f64) -> Option<f64> {
     let w_lb = mtow_kg * G0 / 4.448_221_615_260_5;
@@ -181,7 +204,7 @@ struct Gust {
     altitude_m: f64,
 }
 
-/// Evaluate a gust point at sea level and the design altitude and keep the larger increment.
+/// Evaluate a gust point at every altitude of [`gust_altitudes`] and keep the largest increment.
 #[allow(clippy::too_many_arguments)]
 fn gust_point(
     divisor: f64,
@@ -192,7 +215,7 @@ fn gust_point(
     v_ms: f64,
     base_fps: f64,
     at_50k_fps: f64,
-    design_alt_m: f64,
+    altitudes_m: &[f64],
 ) -> Gust {
     let ws_psf = w_kg * G0 / s_m2 / PA_PER_PSF;
     let mut best = Gust {
@@ -200,7 +223,7 @@ fn gust_point(
         n_down: 1.0,
         altitude_m: 0.0,
     };
-    for h in [0.0, design_alt_m] {
+    for &h in altitudes_m {
         let rho = isa(h).density_kgm3 / KGM3_PER_SLUGFT3;
         let ude = gust_velocity_fps(base_fps, at_50k_fps, m_to_ft(h));
         let (n, _, _) = gust_load_factor(
@@ -414,7 +437,7 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     let assumptions = vec![
         "CN max is taken equal to CL max (CN = CL cos(alpha) + CD sin(alpha)).".to_string(),
         "The gust line between VB, VC and VD is straight (regulation figure, 23.333(c)(2)(ii)).".to_string(),
-        "Gust factors use sea level and the design altitude; the larger increment governs.".to_string(),
+        "Gust load factors are evaluated from sea level to the highest contract altitude (every 1,000 ft); the largest increment governs (23.333(c)(1)).".to_string(),
         "The gust slope a is the whole-aircraft lift-curve slope (23.341(c)); tail gust is not a separate condition here.".to_string(),
     ];
     Ok(VnResult {
@@ -475,7 +498,8 @@ fn diagram(
         }
     };
     let man_lower = |v: f64| stall_neg(v).max(man_lower_flat(v));
-    let alt = sp.design_altitude_m;
+    let alts = gust_altitudes(sp);
+    let alt = alts.as_slice();
     let div = gust_divisor(c.aircraft.cert_basis);
     let g_c = gust_point(
         div,
