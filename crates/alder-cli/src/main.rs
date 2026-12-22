@@ -2879,14 +2879,25 @@ fn ground_cmd(args: &[String]) -> i32 {
         "Ground loads, limit: W = {:.0} N, descent {:.2} m/s ({part}), n inertia {:.2} ({}), {k_text}",
         g.weight_n, g.descent_velocity_ms, g.n_inertia, g.n_inertia_basis
     );
-    println!("\n  case                                          leg           vertical N   drag N (aft)   side N  clause");
+    println!("\n  case                                           leg           vertical N   drag N (aft)   side N  clause");
     for k in &g.cases {
         for l in &k.legs {
             println!(
-                "  {:<46}{:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
+                "  {:<46} {:<12}{:>12.0}{:>15.0}{:>9.0}  {}",
                 k.label, l.leg, l.vertical_n, l.drag_n, l.side_n, k.clause
             );
         }
+    }
+    println!("\n  ground loads about the CG (x aft, y right, z up)\n  case                                              Mx N m      My N m      Mz N m");
+    for (k, b) in g.cases.iter().zip(&g.balance) {
+        println!(
+            "  {:<46} {:>10.0}  {:>10.0}  {:>10.0}",
+            k.label, b.moment_nm[0], b.moment_nm[1], b.moment_nm[2]
+        );
+    }
+    println!("\n  assumptions:");
+    for a in &g.assumptions {
+        println!("  - {a}");
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::ground::to_json(&g)) {

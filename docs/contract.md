@@ -121,6 +121,10 @@ or unreadable, 2 bad invocation.
 the same Rust types the validator uses, so editors can complete and check the file and the schema
 cannot drift from the code.
 
+## Changes in 0.23 (additive)
+
+- `[[gear.legs]].axle_height_m`: height of the wheel axle above the ground contact point; the landing loads of 25.479(d)(3) and 25.481(a)(3) act there.
+
 ## Schema and compatibility
 
 The contract has a JSON Schema generated from the same Rust types ALDER reads, so the two cannot

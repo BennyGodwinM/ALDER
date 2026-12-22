@@ -29,6 +29,8 @@ impl Verification {
 const CFR23: &str = "14 CFR Part 23, 1 Jan 2017 edition (govinfo PDF, Amdt 23-48 text)";
 const CFR25: &str = "14 CFR Part 25, 1 Jan 2017 edition (govinfo PDF)";
 const DATE: &str = "2026-12-13";
+/// Pages read again for the gust altitudes and the ground loads.
+const DATE_GROUND: &str = "2026-12-22";
 
 /// Section number such as `23.337` from a clause string like `23.337(a)`, `14 CFR 25.333(b), 25.335(c)`.
 fn first_section(clause: &str) -> Option<&str> {
@@ -61,10 +63,16 @@ pub fn lookup(clause: &str) -> Option<Verification> {
             checked: DATE,
         });
     }
-    let (document, pages) = match first_section(clause)? {
-        "23.333" | "23.335" | "23.337" | "23.341" | "23.345" => {
-            (CFR23, "PDF pp. 44-45 (printed 220-221)")
-        }
+    let section = first_section(clause)?;
+    let checked = match section {
+        "23.333" | "23.425" | "23.443" | "23.477" | "23.479" | "23.481" | "23.483" | "23.485"
+        | "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485" | "25.489" | "25.493"
+        | "25.495" | "25.497" | "25.499" => DATE_GROUND,
+        _ => DATE,
+    };
+    let (document, pages) = match section {
+        "23.333" => (CFR23, "PDF p. 42 (printed 218)"),
+        "23.335" | "23.337" | "23.341" | "23.345" => (CFR23, "PDF pp. 44-45 (printed 220-221)"),
         "23.347" | "23.349" => (CFR23, "PDF p. 45 (printed 221)"),
         "23.361" | "23.363" | "23.365" => (CFR23, "PDF p. 46 (printed 222)"),
         "23.371" => (CFR23, "PDF p. 47 (printed 223)"),
@@ -77,13 +85,18 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.407" | "25.409" | "25.415" => (CFR25, "PDF pp. 53-54 (printed 436-437)"),
         "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
         "23.441" | "23.443" => (CFR23, "PDF pp. 51-53 (printed 227-229)"),
-        "23.471" | "23.473" | "23.477" => (CFR23, "PDF p. 54 (printed 230)"),
+        "23.471" | "23.473" | "23.477" => (CFR23, "PDF pp. 54-55 (printed 230-231)"),
         "23.479" | "23.481" | "23.483" | "23.485" => (CFR23, "PDF p. 55 (printed 231)"),
         "23.493" | "23.497" | "23.499" => (CFR23, "PDF p. 56 (printed 232)"),
-        "25.473" | "25.479" | "25.481" | "25.483" | "25.485" => {
-            (CFR25, "PDF pp. 55-57 (printed 438-440)")
-        }
-        "25.487" | "25.489" | "25.491" | "25.493" | "25.495" | "25.497" | "25.499" => {
+        "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485" => (
+            CFR25,
+            "PDF pp. 55-57 (printed 438-440), Appendix A Figures 2-5 (printed 566-567)",
+        ),
+        "25.493" | "25.495" => (
+            CFR25,
+            "PDF pp. 57-58 (printed 440-441), Appendix A Figures 6-7 (printed 568)",
+        ),
+        "25.487" | "25.489" | "25.491" | "25.497" | "25.499" => {
             (CFR25, "PDF pp. 57-58 (printed 440-441)")
         }
         "25.503" | "25.507" | "25.509" | "25.511" => (CFR25, "PDF pp. 59-61 (printed 442-444)"),
@@ -103,7 +116,7 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     Some(Verification {
         document,
         pages,
-        checked: DATE,
+        checked,
     })
 }
 
@@ -127,7 +140,7 @@ mod tests {
     fn lookup_reports_document_pages_and_date() {
         let v = lookup("23.425(d)").unwrap();
         assert!(
-            v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-13"
+            v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-22"
         );
         assert!(describe("25.337(b)").unwrap().contains("Part 25"));
         assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));

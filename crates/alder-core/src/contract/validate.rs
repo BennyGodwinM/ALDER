@@ -590,6 +590,11 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+    for (i, l) in c.gear.iter().flat_map(|g| &g.legs).enumerate() {
+        if let Some(x) = l.axle_height_m {
+            v.pos(&format!("gear.legs[{i}].axle_height_m"), x, "m");
+        }
+    }
     for (i, p) in c.propulsion.iter().enumerate() {
         v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
         v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");
