@@ -15,6 +15,9 @@
 
 use crate::atmosphere::{isa, RHO0};
 
+/// Printed with every envelope result.
+pub const NOTE: &str = "equivalent airspeed uses the standard atmosphere, Ve = M a sqrt(rho/rho0). ALDER does not compute flutter; the flutter columns are your own results.";
+
 pub const MARGIN: f64 = 0.15;
 pub const MIN_DAMPING: f64 = 0.03;
 
