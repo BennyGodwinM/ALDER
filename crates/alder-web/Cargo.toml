@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 alder-ui = { path = "../alder-ui", default-features = false }
+alder-cli = { path = "../alder-cli", default-features = false }
 serde_json = "1"
 
 [dev-dependencies]

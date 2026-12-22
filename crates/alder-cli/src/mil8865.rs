@@ -56,7 +56,7 @@ pub fn run(a: &[String]) -> i32 {
         Ok(o) => o,
         Err(e) => {
             crate::collect::message(&e);
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -85,7 +85,7 @@ pub fn run(a: &[String]) -> i32 {
     }
     if let Some(j) = json {
         if let Err(e) = write_json(j, serde_json::to_string_pretty(&out)) {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
         eprintln!("JSON written to {j}");

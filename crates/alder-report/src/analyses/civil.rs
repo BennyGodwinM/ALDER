@@ -3,21 +3,26 @@
 use super::warnings;
 use crate::num;
 use crate::results::{Analysis, AnalysisGroup};
+use alder_core::appendix_a::AppendixALoads;
 use alder_core::contract::{ControlKind, Issue, Severity};
 use alder_core::controls::ControlLoads;
 use alder_core::engine::EngineLoads;
 use alder_core::flaps::FlapResult;
+use alder_core::fuel::ReserveResult;
 use alder_core::fuselage::FuselageLoads;
 use alder_core::ground::GroundLoads;
 use alder_core::gust25::GustResult;
 use alder_core::gustlat::LatResult;
+use alder_core::highlift::HighLiftResult;
 use alder_core::pitch::PitchLoads;
 use alder_core::residual::ResidualLoads;
 use alder_core::rolling::{AileronCase, RollManoeuvre, RollingLoads};
+use alder_core::special::SpecialLoads;
 use alder_core::tail::TailLoads;
 use alder_core::truss::TrussLoads;
 use alder_core::turbulence::TurbResult;
 use alder_core::water::WaterLoads;
+use alder_core::yaw::Reversal;
 
 fn kind(k: ControlKind) -> &'static str {
     match k {
@@ -2285,5 +2290,582 @@ pub fn turbulence_lateral(r: &LatResult) -> Analysis {
             .collect(),
     );
     a.assumptions = r.assumptions.clone();
+    a
+}
+
+/// `alder highlift`.
+pub fn highlift(r: &HighLiftResult) -> Analysis {
+    let mut a = load(
+        "High-lift and speed-control devices",
+        if r.part == "25" {
+            "14 CFR 25.335(e), (f), 25.345, 25.373 and 25.457"
+        } else {
+            "14 CFR 23.345 and 23.373"
+        },
+    );
+    a.estimated = true;
+    a.verification = "Read from the rendered printed pages of the 1 Jan 2017 edition (Part 23 pp. 219-223; Part 25 pp. 427, 430-431, 434, 437); not an independent validation of the results".into();
+    a.notes = notes(&r.issues);
+    a.notes.push(
+        "Limit loads. Airplane cases are at the right wing root; flap loads are for one side."
+            .into(),
+    );
+    a.table(
+        "design speed checks (EAS)",
+        &[
+            "Item",
+            "Clause",
+            "Requirement",
+            "Design m/s",
+            "Required m/s",
+            "Result",
+        ],
+        r.speed_checks
+            .iter()
+            .map(|s| {
+                vec![
+                    s.item.clone(),
+                    s.clause.clone(),
+                    s.requirement.clone(),
+                    num(s.design_eas_ms, 1),
+                    num(s.required_eas_ms, 1),
+                    if s.passes { "ok" } else { "SHORT" }.into(),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "airplane cases, right wing root (limit)",
+        &[
+            "Item",
+            "Condition",
+            "Point",
+            "Clause",
+            "V EAS m/s",
+            "n",
+            "Tail N",
+            "Shear N",
+            "Bending N.m",
+            "Torsion N.m",
+            "Fuselage bending N.m",
+        ],
+        r.cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.item.clone(),
+                    k.condition.clone(),
+                    k.point.clone(),
+                    k.clause.clone(),
+                    num(k.v_eas_ms, 1),
+                    num(k.n, 2),
+                    num(k.tail_load_n, 0),
+                    num(k.root_shear_n, 0),
+                    num(k.root_bending_nm, 0),
+                    num(k.root_torsion_nm, 0),
+                    opt(k.fuselage_bending_nm, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "flap loads, one side (limit)",
+        &[
+            "Item",
+            "Case",
+            "Clause",
+            "V EAS m/s",
+            "CN",
+            "Normal N",
+            "Hinge N.m",
+            "Actuator N",
+            "Inboard support N",
+            "Outboard support N",
+        ],
+        r.flap_loads
+            .iter()
+            .map(|f| {
+                vec![
+                    f.item.clone(),
+                    f.case.clone(),
+                    f.clause.clone(),
+                    num(f.v_eas_ms, 1),
+                    num(f.cn, 2),
+                    num(f.normal_force_n, 0),
+                    opt(f.hinge_moment_nm, 0),
+                    opt(f.actuator_n, 0),
+                    opt(f.support_inboard_n, 0),
+                    opt(f.support_outboard_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = r.assumptions.clone();
+    a.limitations = r.not_computed.clone();
+    a
+}
+
+/// `alder fuel`: the flight conditions with no fuel in the wing.
+pub fn reserve_fuel(r: &ReserveResult) -> Analysis {
+    let mut a = load(
+        "Zero fuel in the wing (structural reserve fuel)",
+        if r.part == "25" {
+            "14 CFR 25.343(b)(1)"
+        } else {
+            "14 CFR 23.343(c)(1)"
+        },
+    );
+    a.estimated = r.part == "25";
+    a.verification = "Read from the rendered printed pages of the 1 Jan 2017 edition (Part 23 p. 220, Part 25 p. 430); not an independent validation of the results".into();
+    a.notes = notes(&r.issues);
+    a.notes.push(format!(
+        "Limit loads. Reserve fuel {} kg ({} min); wing fuel removed: {} kg ({}).",
+        num(r.reserve_mass_kg, 0),
+        num(r.minutes, 0),
+        num(r.wing_fuel_kg, 0),
+        r.wing_fuel_items.join(", ")
+    ));
+    a.table(
+        "wing root loads with zero wing fuel (limit)",
+        &[
+            "Condition",
+            "Point",
+            "Clause",
+            "V EAS m/s",
+            "n",
+            "Shear N",
+            "Bending N.m",
+            "Torsion N.m",
+        ],
+        r.wing
+            .cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.condition.clone(),
+                    k.point.clone(),
+                    k.clause.clone(),
+                    num(k.v_eas_ms, 1),
+                    num(k.n, 2),
+                    num(k.root.shear_n, 0),
+                    num(k.root.bending_nm, 0),
+                    num(k.root.torsion_nm, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = r.assumptions.clone();
+    a.limitations = r.not_computed.clone();
+    a
+}
+
+/// `alder appendix-a`.
+pub fn appendix_a(r: &AppendixALoads, cylinders: Option<u32>) -> Analysis {
+    let mut a = load(
+        "Simplified design load criteria (Appendix A)",
+        "14 CFR Part 23, Appendix A (A23.1 to A23.11)",
+    );
+    a.verification = "Read from the rendered printed pages of the 1 Jan 2017 edition (govinfo PDF pp. 164-174); Figures A1 and A2 are digitised; not an independent validation of the results".into();
+    if let Some(c) = cylinders {
+        a.inputs.push(("--cylinders".into(), c.to_string()));
+    }
+    a.notes = notes(&r.issues);
+    a.notes
+        .push("Limit loads (ultimate = limit x factor, 23.303).".into());
+    a.notes.push(format!(
+        "Table 1: n1 = {}, n2 = {}, flaps down {} and {}; CNA {:+.2} / {:+.2}. Tail speed factor {}.",
+        num(r.n1, 2),
+        num(r.n2, 2),
+        num(r.n_flap[0], 2),
+        num(r.n_flap[1], 2),
+        r.cna[0],
+        r.cna[1],
+        num(r.speed_factor, 3)
+    ));
+    a.table(
+        "minimum design speeds (EAS) and gust factors (n3, n4 digitised)",
+        &[
+            "Weight",
+            "Clause",
+            "Mass kg",
+            "n1 W/S lb/ft2",
+            "K",
+            "VA m/s",
+            "VC m/s",
+            "VD m/s",
+            "VF m/s",
+            "n3",
+            "n4",
+        ],
+        r.weights
+            .iter()
+            .map(|w| {
+                let m = w.min_speeds;
+                vec![
+                    w.name.clone(),
+                    "A23.7(e)(2), Figures A1 to A3".into(),
+                    num(w.mass_kg, 0),
+                    num(w.n1_ws_psf, 1),
+                    num(w.k, 2),
+                    num(m.va_ms, 1),
+                    num(m.vc_ms, 1),
+                    num(m.vd_ms, 1),
+                    num(m.vf_ms, 1),
+                    opt(w.n3, 2),
+                    opt(w.n4, 2),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "flight conditions at design weight (limit; wing load normal to the wind)",
+        &[
+            "Condition",
+            "Clause",
+            "V EAS m/s",
+            "n",
+            "Wing load N",
+            "Normal N (estimate)",
+            "Chordwise N (estimate)",
+        ],
+        r.conditions
+            .iter()
+            .map(|k| {
+                vec![
+                    k.label.into(),
+                    k.clause.into(),
+                    num(k.v_eas_ms, 1),
+                    num(k.n, 2),
+                    num(k.wing_airload_n, 0),
+                    opt(k.normal_n, 0),
+                    opt(k.chordwise_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    let u = &r.unsymmetrical;
+    a.table(
+        "unsymmetrical wing loads",
+        &[
+            "Clause",
+            "One side N",
+            "Other side N",
+            "Other / one side",
+            "Rolling moment N.m (estimate)",
+        ],
+        vec![vec![
+            "A23.9(c)(2)".into(),
+            num(u.loaded_side_n, 0),
+            num(u.other_side_n, 0),
+            num(u.other_fraction, 2),
+            num(u.rolling_moment_nm, 0),
+        ]],
+    );
+    if let Some(t) = &r.aileron {
+        a.table(
+            "aileron displacement, wing torsion about the aerodynamic centre per semi-wing",
+            &[
+                "Clause",
+                "Per side N",
+                "Deflection at VA deg",
+                "at VC deg",
+                "at VD deg",
+                "K",
+                "Critical",
+                "V EAS m/s",
+                "Deflection used deg",
+                "Up-aileron side N.m",
+                "Down-aileron side N.m",
+            ],
+            vec![vec![
+                "A23.9(c)(3), (4)".into(),
+                num(t.per_side_n, 0),
+                num(t.delta_p_deg, 1),
+                num(t.delta_a_deg, 1),
+                num(t.delta_b_deg, 1),
+                num(t.k, 3),
+                t.critical_speed.into(),
+                num(t.v_eas_ms, 1),
+                num(t.delta_deg, 1),
+                num(t.torsion_up_side_nm, 0),
+                num(t.torsion_down_side_nm, 0),
+            ]],
+        );
+    }
+    a.table(
+        "tail surface loads, whole surface (limit)",
+        &[
+            "Surface",
+            "Clause",
+            "Direction",
+            "w Pa",
+            "Load N",
+            "Unsymmetrical, one side N",
+            "Other side N",
+        ],
+        r.tail
+            .iter()
+            .map(|t| {
+                vec![
+                    t.surface.clone(),
+                    "A23.11(c)(1), Figure A5".into(),
+                    if t.vertical {
+                        "right or left"
+                    } else {
+                        "up or down"
+                    }
+                    .into(),
+                    num(t.w_pa, 0),
+                    num(t.load_n, 0),
+                    opt(t.unsymmetrical_n.map(|x| x[0]), 0),
+                    opt(t.unsymmetrical_n.map(|x| x[1]), 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "tail chordwise pressures, Figure A7",
+        &["Surface", "Clause", "d'", "E", "P1 Pa", "P2 Pa"],
+        r.chordwise
+            .iter()
+            .map(|k| {
+                vec![
+                    k.surface.clone(),
+                    "A23.11(c)(1), Figure A7".into(),
+                    num(k.d, 2),
+                    num(k.e, 2),
+                    num(k.p1_pa, 0),
+                    num(k.p2_pa, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "tail leading 10 percent of chord raised by 50 percent",
+        &[
+            "Surface",
+            "Clause",
+            "Leading edge Pa",
+            "10 percent chord Pa",
+            "Factor aft",
+        ],
+        r.leading_edge
+            .iter()
+            .map(|k| {
+                vec![
+                    k.surface.clone(),
+                    "A23.11(c)(1)(iv)".into(),
+                    num(k.p_le_pa, 0),
+                    num(k.p_10_pa, 0),
+                    num(k.aft_factor, 3),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "aft fuselage-to-wing attachment",
+        &["Clause", "Vertical surface load N"],
+        r.aft_attachment_side_n
+            .iter()
+            .map(|v| vec!["A23.9(c)(1)".into(), num(*v, 0)])
+            .collect(),
+    );
+    a.table(
+        "supplementary engine mount conditions (limit)",
+        &[
+            "Engine",
+            "Clause",
+            "Vertical N",
+            "Torque factor",
+            "Torque N.m",
+            "Side factor",
+            "Side N",
+        ],
+        r.engines
+            .iter()
+            .map(|e| {
+                vec![
+                    e.engine.clone(),
+                    "A23.9(d)(2), (3)".into(),
+                    num(e.vertical_n, 0),
+                    opt(e.torque_factor, 2),
+                    opt(e.torque_nm, 0),
+                    num(e.side_factor, 2),
+                    num(e.side_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = r.assumptions.clone();
+    a.limitations = r.not_computed.clone();
+    a
+}
+
+/// `alder special`: canard and tandem wing loads and the flick manoeuvre.
+pub fn special(r: &SpecialLoads) -> Analysis {
+    let mut a = load(
+        "Special configurations (canard, tandem wing, flick manoeuvre)",
+        "14 CFR 23.302, 23.341(b), 23.347(b), 23.349(a) and 23.423",
+    );
+    a.verification = "Read from the printed pages of the 1 Jan 2017 edition (govinfo PDF pp. 216-226); the interference and flick data are yours; not an independent validation of the results".into();
+    a.notes = notes(&r.issues);
+    a.notes
+        .push("Limit loads (ultimate = limit x factor, 23.303), up positive.".into());
+    if let Some(f) = &r.forward {
+        a.notes.push(format!(
+            "Forward surface '{}' with aft wing '{}': largest up load {} N, largest down load {} N (mean-chord station {} m).",
+            f.surface,
+            f.aft_surface,
+            num(f.max_up_n, 0),
+            num(f.max_down_n, 0),
+            num(f.y_mean_m, 2)
+        ));
+        a.table(
+            "loads on the two surfaces (limit)",
+            &[
+                "Condition",
+                "Case",
+                "Clause",
+                "V EAS m/s",
+                "n",
+                "Forward N",
+                "Aft N",
+                "Pitch accel rad/s2",
+            ],
+            f.balance
+                .iter()
+                .chain(f.gusts.iter().map(|g| &g.pair))
+                .chain(&f.manoeuvres)
+                .map(|p| {
+                    vec![
+                        p.condition.clone(),
+                        p.case.clone(),
+                        p.clause.clone(),
+                        num(p.v_eas_ms, 1),
+                        num(p.n, 2),
+                        num(p.forward_n, 0),
+                        num(p.aft_n, 0),
+                        num(p.pitch_accel, 2),
+                    ]
+                })
+                .collect(),
+        );
+        a.table(
+            "gust load factors and gust penetration",
+            &[
+                "Condition",
+                "Case",
+                "Clause",
+                "Rational n",
+                "23.341(c) n",
+                "Altitude m",
+                "Forward surface alone rad/s2",
+            ],
+            f.gusts
+                .iter()
+                .map(|g| {
+                    vec![
+                        g.pair.condition.clone(),
+                        g.pair.case.clone(),
+                        g.pair.clause.clone(),
+                        num(g.n_rational, 2),
+                        num(g.n_formula_c, 2),
+                        num(g.altitude_m, 0),
+                        num(g.pitch_accel_forward_alone, 2),
+                    ]
+                })
+                .collect(),
+        );
+        a.table(
+            "forward surface in unsymmetrical flight (limit)",
+            &["Condition", "Point", "Clause", "One half N", "Other half N"],
+            f.unsymmetrical
+                .iter()
+                .map(|u| {
+                    vec![
+                        u.condition.clone(),
+                        u.point.clone(),
+                        "23.302(a), 23.349(a)".into(),
+                        num(u.loaded_side_n, 0),
+                        num(u.other_side_n, 0),
+                    ]
+                })
+                .collect(),
+        );
+    }
+    a.table(
+        "flick manoeuvre loads (limit)",
+        &[
+            "Case",
+            "Clause",
+            "V EAS m/s",
+            "n",
+            "Wing N",
+            "Tail N",
+            "Rolling moment N.m",
+            "Roll accel rad/s2",
+            "Unbalanced force N",
+            "Source",
+        ],
+        r.flick
+            .iter()
+            .map(|k| {
+                vec![
+                    k.name.clone(),
+                    "23.347(b)".into(),
+                    num(k.v_eas_ms, 1),
+                    num(k.n, 2),
+                    num(k.wing_total_n, 0),
+                    num(k.htail_total_n, 0),
+                    num(k.rolling_moment_nm, 0),
+                    num(k.roll_accel, 2),
+                    num(k.unbalanced_force_n, 0),
+                    k.source.clone(),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = r.assumptions.clone();
+    a.limitations = r.not_computed.clone();
+    a
+}
+
+/// `alder yaw` without `--mil-class`: the rudder reversals of 25.353. ULTIMATE loads.
+pub fn rudder_reversal(t: &Reversal) -> Analysis {
+    let mut a = load("Rudder control reversal (ULTIMATE loads)", "14 CFR 25.353");
+    a.estimated = true;
+    a.verification = "The source read for 25.353 is stated in the assumptions; the overswing sideslips are ALDER's second-order response with your damping ratio; not an independent validation of the results".into();
+    a.notes = notes(&t.issues);
+    a.notes.push(
+        "ULTIMATE loads, unlike the limit loads of the other analyses: do not apply a factor of safety. Only the first input to the right is listed; the left one is its mirror image."
+            .into(),
+    );
+    a.table(
+        "vertical tail side force, ULTIMATE",
+        &[
+            "Condition",
+            "Speed",
+            "Clause",
+            "V EAS m/s",
+            "Rudder deg",
+            "Sideslip deg",
+            "Side force N (ultimate)",
+        ],
+        t.cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.condition.clone(),
+                    k.speed.into(),
+                    k.clause.clone(),
+                    num(k.v_eas_ms, 1),
+                    num(k.rudder_deg, 1),
+                    num(k.sideslip_deg, 2),
+                    num(k.ultimate_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = t.assumptions.clone();
     a
 }

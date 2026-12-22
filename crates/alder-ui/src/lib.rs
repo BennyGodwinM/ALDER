@@ -2,6 +2,7 @@
 //! screens of the app shell (navigation, theme, routing, one JS file per screen under assets/screens/). All logic lives in
 //! `service` so it is tested without a browser; `server` only routes requests to it.
 
+pub mod analyses;
 pub mod api;
 pub mod app;
 pub mod assets;

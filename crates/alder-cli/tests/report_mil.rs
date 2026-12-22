@@ -136,6 +136,45 @@ fn example_analyses_file_puts_each_command_in_the_report() {
         ("mil-sonic", "Sonic fatigue", &["4.2.2.4"]),
         ("mil-divergence", "Torsional divergence", &["3.1.1a"]),
         ("mil-stores", "Store carriage configurations", &["3.2.1.2"]),
+        (
+            "mil-deck",
+            "Allowable deck reactions",
+            &["3.11.3.6, Figures 5 and 3"],
+        ),
+        (
+            "mil-ski",
+            "Ski load distribution",
+            &["3.14.4, Figure 11", "3.14.4(b), Figure 12"],
+        ),
+        (
+            "mil-barricade",
+            "Barricade strap loads",
+            &["3.11.3.10, Figure 9"],
+        ),
+        ("mil-drop", "Drop test conditions", &["3.11.3.2"]),
+        (
+            "mil-retract",
+            "Retraction and braking in air",
+            &["3.14.1.2a", "3.14.1.3"],
+        ),
+        ("mil-hook", "Arresting hook sudden extension", &["3.14.2"]),
+        ("mil-hoist", "Emergency hoisting", &["3.13.3.2"]),
+        (
+            "mil-multivariate",
+            "Multivariate landing impact conditions",
+            &["3.11.3.1"],
+        ),
+        (
+            "mil-cg",
+            "Design centre of gravity positions",
+            &["8861B 3.1.2", "8863C 3.2c", "8861B 3.1.2.1", "8863C 3.2b"],
+        ),
+        (
+            "mil-flight",
+            "General flight clauses",
+            &["3.1.7a", "3.1.12", "3.1.13", "3.3.3.8"],
+        ),
+        ("mil-gust", "Gust loads", &["3.5.1b", "3.5.1c", "3.5.2.2"]),
     ] {
         assert!(
             md.lines()
@@ -161,6 +200,10 @@ fn example_analyses_file_puts_each_command_in_the_report() {
         "file flutter_envelope_SYNTHETIC.csv: SHA-256",
         "file maneuver_exceedance_SYNTHETIC.csv: SHA-256",
         "summarised, not listed",
+        "--stores: stores_SYNTHETIC.toml",
+        "file stores_SYNTHETIC.toml: SHA-256",
+        "--rated-load-n: 94747 N",
+        "DIGITISED from the figures",
     ] {
         assert!(md.contains(text), "{text}");
     }
@@ -241,5 +284,83 @@ args = ["bad.csv"]
         .unwrap();
     assert!(why.contains("needs label, altitude_m, mach"), "{why}");
     assert!(md.contains("Not computed. line 1"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The commands the example file leaves out, `--stores` relative to the analyses file, and why a
+/// command has no result. Nothing but the report's own files is written.
+#[test]
+fn further_commands_keep_loads_estimates_and_reasons() {
+    let dir = temp("further");
+    std::fs::copy(
+        format!("{EXAMPLES}mil/stores_SYNTHETIC.toml"),
+        dir.join("stores.toml"),
+    )
+    .unwrap();
+    let file = dir.join("analyses.toml");
+    std::fs::write(
+        &file,
+        r#"
+[[analysis]]
+command = "mil-bumper"
+args = ["--cl0", "0.6", "--cm0", "0.1", "--cl-max", "2.4", "--takeoff-speed-ms", "90", "--bumper-x-m", "14", "--bumper-z-m", "-1.6", "--stroke-m", "0.2", "--efficiency", "0.5"]
+[[analysis]]
+command = "mil-flight"
+args = ["--mil-class", "VO"]
+[[analysis]]
+command = "mil-cg"
+args = ["--stores", "stores.toml"]
+[[analysis]]
+command = "mil-cg"
+args = ["--stores", "missing.toml"]
+[[analysis]]
+command = "mil-deck"
+args = ["--area", "carrier", "--rated-load-n", "94747", "--tire-pa", "2757903", "--rated-tire-pa", "2482113", "--load-n", "9000000"]
+[[analysis]]
+command = "mil-multivariate"
+args = ["--type", "cb-a", "--vpa-kn", "135", "--pitch-deg", "6"]
+[[analysis]]
+command = "mil-flight"
+"#,
+    )
+    .unwrap();
+    let (_, json) = report(&dir, &file);
+    let bumper = analysis(&json, "mil-bumper");
+    assert!(bumper["not_computed"].is_null(), "{bumper}");
+    assert_eq!(bumper["estimated"], true);
+    assert!(bumper.to_string().contains("CONTACT"), "{bumper}");
+    assert!(bumper.to_string().contains("bumper loads at contact"));
+    // 3.1.13 V-n points with --mil-class
+    let flight = analysis(&json, "mil-flight").to_string();
+    assert!(flight.contains("unsymmetrical horizontal tail"), "{flight}");
+    let cg = analysis(&json, "mil-cg");
+    assert!(cg["not_computed"].is_null(), "{cg}");
+    assert!(cg.to_string().contains("one side fully loaded"), "{cg}");
+    let why = analysis(&json, "mil-cg#2")["not_computed"]
+        .as_str()
+        .unwrap();
+    assert!(why.contains("could not read"), "{why}");
+    let deck = analysis(&json, "mil-deck").to_string();
+    assert!(deck.contains("\"FAIL\""), "{deck}");
+    // 384 cases are summarised, not listed
+    let multi = analysis(&json, "mil-multivariate").to_string();
+    assert!(multi.contains("384 cases are summarised"), "{multi}");
+    assert!(!multi.contains("cases: speeds"), "{multi}");
+    let none = &analysis(&json, "mil-flight#2")["not_computed"];
+    assert!(none.as_str().unwrap().contains("No clause was computed"));
+    for a in json["analyses"].as_array().unwrap() {
+        for t in a["tables"].as_array().into_iter().flatten() {
+            let head = t["head"].as_array().unwrap().len();
+            assert!(head <= 10, "{t}");
+            for row in t["rows"].as_array().unwrap() {
+                assert_eq!(row.as_array().unwrap().len(), head, "{t}");
+            }
+        }
+    }
+    let written: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(written.len(), 4, "{written:?}");
     std::fs::remove_dir_all(&dir).ok();
 }

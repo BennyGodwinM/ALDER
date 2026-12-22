@@ -45,7 +45,7 @@ pub fn run(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };

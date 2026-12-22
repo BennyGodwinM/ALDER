@@ -44,7 +44,7 @@ fn pairs(args: &[String]) -> Vec<(String, String)> {
 
 fn fail(e: &str) -> i32 {
     crate::collect::message(e);
-    eprintln!("Error: {e}");
+    error_line!("Error: {e}");
     1
 }
 

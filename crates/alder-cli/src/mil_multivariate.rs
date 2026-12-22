@@ -61,10 +61,23 @@ pub fn run(args: &[String]) -> i32 {
     let e = match m::generate(&inp) {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("Error: {e}");
+            crate::collect::message(&e);
+            error_line!("Error: {e}");
             return 1;
         }
     };
+
+    let notes = [
+        "a sample of the constant-PT surface (equal P on the variables off their means); the clause asks for all values on it, with intermediate combinations where they can govern.",
+        "roll angle and off-centre distance are given to one side; apply the mirror image too. Roll is positive in the sense of the 2 degree mean.",
+        "not computed: the dynamic analysis of each case, the 3.7 arresting forces between their upper and lower boundaries, and the hook-to-deck contact distances of Table I note (d).",
+    ]
+    .map(String::from);
+    if crate::collect::active() {
+        let a = alder_report::analyses::mil_multivariate(&inp.pitch_deg, &e, &notes);
+        crate::collect::push(crate::with_inputs(a, args));
+        return 0;
+    }
 
     let mut table = String::from("case,pitch_mean,order");
     for v in &e.variables {
@@ -96,15 +109,15 @@ pub fn run(args: &[String]) -> i32 {
     match csv {
         Some(path) => {
             if let Err(err) = std::fs::write(&path, table) {
-                eprintln!("Error: could not write '{path}': {err}. Check the folder exists.");
+                error_line!("Error: could not write '{path}': {err}. Check the folder exists.");
                 return 1;
             }
             println!("written to {path}");
         }
         None => print!("\n{table}"),
     }
-    eprintln!("note: a sample of the constant-PT surface (equal P on the variables off their means); the clause asks for all values on it, with intermediate combinations where they can govern.");
-    eprintln!("note: roll angle and off-centre distance are given to one side; apply the mirror image too. Roll is positive in the sense of the 2 degree mean.");
-    eprintln!("note: not computed: the dynamic analysis of each case, the 3.7 arresting forces between their upper and lower boundaries, and the hook-to-deck contact distances of Table I note (d).");
+    for n in &notes {
+        eprintln!("note: {n}");
+    }
     0
 }

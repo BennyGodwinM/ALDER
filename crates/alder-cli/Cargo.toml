@@ -6,17 +6,29 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+autobins = false
+
+# `main.rs` holds the commands and is the library root, so the desktop and browser interfaces run
+# the same code as the command line. `bin.rs` is the `alder` program.
+[lib]
+name = "alder_cli"
+path = "src/main.rs"
 
 [[bin]]
 name = "alder"
-path = "src/main.rs"
+path = "src/bin.rs"
+
+[features]
+default = ["server"]
+# `alder ui`. Off for the browser (WebAssembly) build, which only links the analyses.
+server = ["alder-ui/server"]
 
 [dependencies]
 alder-core = { path = "../alder-core" }
 alder-report = { path = "../alder-report" }
 alder-fea = { path = "../alder-fea" }
 alder-plugin = { path = "../alder-plugin" }
-alder-ui = { path = "../alder-ui" }
+alder-ui = { path = "../alder-ui", default-features = false }
 serde_json = "1"
 toml = "0.8"
 serde = { version = "1", features = ["derive"] }

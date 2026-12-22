@@ -63,7 +63,8 @@ fn number(flag: &str, v: &str) -> f64 {
 }
 
 fn fail(e: &str) -> i32 {
-    eprintln!("Error: {e}");
+    crate::collect::message(e);
+    error_line!("Error: {e}");
     1
 }
 
@@ -74,6 +75,12 @@ fn contract(path: &str) -> Result<Contract, i32> {
         return Err(1);
     }
     Ok(c)
+}
+
+/// Push a result to `alder report`, with the values the command line gave.
+fn report(a: alder_report::Analysis, args: &[String]) -> i32 {
+    crate::collect::push(crate::with_inputs(a, args));
+    0
 }
 
 fn notes(lines: &[String]) {
@@ -133,6 +140,19 @@ pub fn deck(args: &[String]) -> i32 {
         Err(e) => return fail(&e),
     };
     let kips = |n: f64| n / d::N_PER_LBF / 1000.0;
+    let no_load = "no gear load given: pass --load-n [name=]N (the maximum vertical load of one gear unit from your analysis) to check it.";
+    let digitised = "values are read from the drawn nomogram and curves (reading precision about 0.3 kips and 0.005 in Ke); the gear loads of the catapult and landing conditions are yours, ALDER does not compute them.";
+    if crate::collect::active() {
+        let checked: Vec<(String, f64, bool)> = loads
+            .iter()
+            .map(|(name, load)| (name.clone(), *load, *load <= a.allowable_n))
+            .collect();
+        let mut lines = vec![digitised.to_string()];
+        if loads.is_empty() {
+            lines.push(no_load.into());
+        }
+        return report(alder_report::analyses::mil_deck(&a, &checked, &lines), args);
+    }
     println!(
         "MIL-A-8863C(AS) {} allowable deck reaction per landing gear unit, {} (DIGITISED from the figures)",
         area.clause(),
@@ -164,9 +184,9 @@ pub fn deck(args: &[String]) -> i32 {
         );
     }
     if loads.is_empty() {
-        eprintln!("note: no gear load given: pass --load-n [name=]N (the maximum vertical load of one gear unit from your analysis) to check it.");
+        eprintln!("note: {no_load}");
     }
-    eprintln!("note: values are read from the drawn nomogram and curves (reading precision about 0.3 kips and 0.005 in Ke); the gear loads of the catapult and landing conditions are yours, ALDER does not compute them.");
+    eprintln!("note: {digitised}");
     i32::from(failed)
 }
 
@@ -206,6 +226,40 @@ pub fn ski(args: &[String]) -> i32 {
     if loads.is_empty() {
         usage_error("mil-ski needs at least one of --vertical-n, --drag-n, --side-n");
     }
+    let off = s::treadwise_offset_m(ratio, width);
+    let factor = 2.0 * ratio / (ratio + 1.0);
+    let lines = [
+        format!("Figure 12 shows 2P to P; the 3.14.4(b) text says that for rolled landings it shall be 3 to 1, and refers the other treadwise distributions to Figure 11 (a lengthwise figure). ALDER uses {ratio:.0} to 1{}.", if f.has("--treadwise-ratio") { " (your --treadwise-ratio)" } else { " by default, the more severe; --treadwise-ratio 2 follows Figure 12" }),
+        "peak pressure is the peak line load over the width times 2k/(k+1) for the k to 1 treadwise ratio. The figure does not say which end of the ski is forward. For skis with tines apply the side load distribution to either tine (3.14.4(a)). The specified total loads are yours (3.11, 3.12).".to_string(),
+    ];
+    if crate::collect::active() {
+        let loads: Vec<alder_report::analyses::SkiLoad> = loads
+            .iter()
+            .map(|&(name, load, axis)| alder_report::analyses::SkiLoad {
+                name,
+                load_n: load,
+                axis,
+                shapes: s::distributions(load, length, width, pivot, ratio),
+                treadwise: match name {
+                    "side" => (
+                        format!("{ratio:.0}:1: peak over the mean across the width"),
+                        format!("{factor:.3}"),
+                    ),
+                    _ => (
+                        format!(
+                            "{ratio:.0}:1: {} moment, resultant {off:.4} m from the ski centreline (inboard and, alternately, outboard)",
+                            if name == "vertical" { "roll" } else { "yaw" }
+                        ),
+                        format!("{:.0} N.m", load * off),
+                    ),
+                },
+            })
+            .collect();
+        return report(
+            alder_report::analyses::mil_ski(length, width, pivot, &loads, &lines),
+            args,
+        );
+    }
     println!(
         "MIL-A-8863C(AS) 3.14.4 ski load distribution: length X {length} m, width {width} m, x from the left end of Figure 11, moments about x = {pivot} m"
     );
@@ -227,7 +281,6 @@ pub fn ski(args: &[String]) -> i32 {
                 d.x_resultant_m
             );
         }
-        let off = s::treadwise_offset_m(ratio, width);
         match name {
             "vertical" => println!(
                 "  treadwise {ratio:.0}:1: resultant {off:.4} m from the ski centreline, roll moment {:.0} N m (inboard and, alternately, outboard)",
@@ -237,11 +290,10 @@ pub fn ski(args: &[String]) -> i32 {
                 "  treadwise {ratio:.0}:1: resultant {off:.4} m from the ski centreline, yaw moment {:.0} N m (inboard and, alternately, outboard)",
                 load * off
             ),
-            _ => println!("  treadwise {ratio:.0}:1: peak {:.3} times the mean across the width", 2.0 * ratio / (ratio + 1.0)),
+            _ => println!("  treadwise {ratio:.0}:1: peak {factor:.3} times the mean across the width"),
         }
     }
-    eprintln!("note: Figure 12 shows 2P to P; the 3.14.4(b) text says that for rolled landings it shall be 3 to 1, and refers the other treadwise distributions to Figure 11 (a lengthwise figure). ALDER uses {ratio:.0} to 1{}.", if f.has("--treadwise-ratio") { " (your --treadwise-ratio)" } else { " by default, the more severe; --treadwise-ratio 2 follows Figure 12" });
-    eprintln!("note: peak pressure is the peak line load over the width times 2k/(k+1) for the k to 1 treadwise ratio. The figure does not say which end of the ski is forward. For skis with tines apply the side load distribution to either tine (3.14.4(a)). The specified total loads are yours (3.11, 3.12).");
+    notes(&lines);
     0
 }
 
@@ -279,6 +331,13 @@ pub fn barricade(args: &[String]) -> i32 {
         Ok(r) => r,
         Err(e) => return fail(&e),
     };
+    let note = "ALDER assumptions: equal load on every strap, the whole drag component on the wing leading-edge straps (none on fuselage, gear or tails), straps in the wing plane, first strap at --inboard-m, centred engagement. The specification leaves slipping, bunching and cut straps to the wing design: try --straps-per-side. The yaw moment of off-centre engagements is in alder mil-supplement --barricade-drag-n; gear on and clear of the deck (3.11.3.10(b)) is not resolved.";
+    if crate::collect::active() {
+        return report(
+            alder_report::analyses::mil_barricade(&r, &[note.to_string()]),
+            args,
+        );
+    }
     println!("MIL-A-8863C(AS) 3.11.3.10 barricade engagement, wing leading-edge strap loads (Figure 9), ULTIMATE");
     println!(
         "  {} straps per wing at {:.4} m (4 ft) along the leading edge",
@@ -295,7 +354,7 @@ pub fn barricade(args: &[String]) -> i32 {
     if r.stations_m.is_empty() {
         println!("  strap stations not listed: the bunched position is your assumption");
     }
-    eprintln!("note: ALDER assumptions: equal load on every strap, the whole drag component on the wing leading-edge straps (none on fuselage, gear or tails), straps in the wing plane, first strap at --inboard-m, centred engagement. The specification leaves slipping, bunching and cut straps to the wing design: try --straps-per-side. The yaw moment of off-centre engagements is in alder mil-supplement --barricade-drag-n; gear on and clear of the deck (3.11.3.10(b)) is not resolved.");
+    eprintln!("note: {note}");
     0
 }
 
@@ -370,6 +429,9 @@ pub fn drop_test(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&r.issues);
+    if crate::collect::active() {
+        return report(alder_report::analyses::mil_drop(&r), args);
+    }
     println!("MIL-A-8863C(AS) 3.11.3.2 drop test conditions (Navy version): lift = weight, landing mass {:.0} kg", r.mass_kg);
     println!(
         "  maximum sinking speed {:.2} ft/s ({:.2} m/s); touchdown speed {:.1} to {:.1} kn (mean {:.1})",
@@ -451,6 +513,9 @@ pub fn retract(args: &[String]) -> i32 {
         Ok(r) => r,
         Err(e) => return fail(&e),
     };
+    if crate::collect::active() {
+        return report(alder_report::analyses::mil_retract(&r), args);
+    }
     println!("MIL-A-8863C(AS) 3.14.1.2 extension and retraction, 3.14.1.3 braking wheels in air: one gear leg");
     println!("\n  clause      load                                                                                   value  unit");
     for l in &r.loads {
@@ -514,6 +579,13 @@ pub fn hook(args: &[String]) -> i32 {
         Ok(r) => r,
         Err(e) => return fail(&e),
     };
+    let note = "rigid hook about a fixed pivot; --up-deg and --down-deg are below horizontal; the drive torque is your mean net value (actuator or spring less damping); gravity at 1 g, no aerodynamic force and no airplane motion. --stop-efficiency is mean over peak stop torque.";
+    if crate::collect::active() {
+        return report(
+            alder_report::analyses::mil_hook(&r, &[note.to_string()]),
+            args,
+        );
+    }
     println!("MIL-A-8863C(AS) 3.14.2 sudden extension of the arresting hook, stop load by energy balance (ESTIMATE)");
     println!(
         "  energy at full extension {:.0} J, hook angular speed {:.2} rad/s",
@@ -528,7 +600,7 @@ pub fn hook(args: &[String]) -> i32 {
         None => println!("  peak stop force: needs --stop-arm-m"),
     }
     println!("  {}", h::NOT_COMPUTABLE);
-    eprintln!("note: rigid hook about a fixed pivot; --up-deg and --down-deg are below horizontal; the drive torque is your mean net value (actuator or spring less damping); gravity at 1 g, no aerodynamic force and no airplane motion. --stop-efficiency is mean over peak stop torque.");
+    eprintln!("note: {note}");
     0
 }
 
@@ -594,6 +666,9 @@ pub fn bumper(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&r.issues);
+    if crate::collect::active() {
+        return report(alder_report::analyses::mil_bumper(&r), args);
+    }
     println!("MIL-A-8863C(AS) 3.14.5.2 tail bumper over-rotation on take-off (ESTIMATE)");
     println!(
         "  pitch attitude: static {:.2} deg, bumper contact {:.2} deg, 0.9 CL max {:.2} deg",

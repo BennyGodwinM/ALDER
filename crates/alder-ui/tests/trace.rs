@@ -88,7 +88,7 @@ fn outputs_list_the_last_export_with_the_hash_of_each_file() {
     std::fs::create_dir_all(&d).unwrap();
     let ctx = Ctx::from_env(Some(root().join("examples/light_twin_far23.toml")));
     let body = serde_json::json!({"format": "html", "out": d.to_string_lossy()}).to_string();
-    alder_ui::api::report::post(&ctx, "/api/report/generate", body.as_bytes()).unwrap();
+    alder_ui::api::report::post(&ctx, None, "/api/report/generate", body.as_bytes()).unwrap();
     let v = get(ctx);
     let outs = v["outputs"].as_array().unwrap();
     assert!(!outs.is_empty(), "{v}");

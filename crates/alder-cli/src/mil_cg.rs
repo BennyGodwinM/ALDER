@@ -37,7 +37,7 @@ pub fn run(args: &[String]) -> i32 {
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Error: {e}");
+            error_line!("Error: {e}");
             return 1;
         }
     };
@@ -50,7 +50,8 @@ pub fn run(args: &[String]) -> i32 {
             .and_then(|t| milspec_stores::parse(&t))
     }) {
         Some(Err(e)) => {
-            eprintln!("Error: {e}");
+            crate::collect::message(&e);
+            error_line!("Error: {e}");
             return 1;
         }
         s => s.and_then(Result::ok),
@@ -63,6 +64,16 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
+    let notes = [
+        "actual CG positions are those of the contract's loading conditions unless given; they must cover every practical distribution of useful load, attitude, fuel sequence and flexibility, including 8863C 3.2a (maximum internal fuel with stations empty and other useful load removed).",
+        "8863C 3.2c prints 15 % MAC where 8861B prints 1.5 %; confirm with the procuring activity which applies.",
+    ]
+    .map(String::from);
+    if crate::collect::active() {
+        let a = alder_report::analyses::mil_cg(&r, &notes);
+        crate::collect::push(crate::with_inputs(a, args));
+        return 0;
+    }
     println!("MIL design centre of gravity positions (Navy versions), x in the contract frame (aft positive)");
     println!(
         "MAC {:.4} m; actual CG {:.4} to {:.4} m",
@@ -93,7 +104,8 @@ pub fn run(args: &[String]) -> i32 {
     } else {
         println!("\n8863C 3.2b asymmetric stores: give --stores <stores.toml> with the stations.");
     }
-    eprintln!("note: actual CG positions are those of the contract's loading conditions unless given; they must cover every practical distribution of useful load, attitude, fuel sequence and flexibility, including 8863C 3.2a (maximum internal fuel with stations empty and other useful load removed).");
-    eprintln!("note: 8863C 3.2c prints 15 % MAC where 8861B prints 1.5 %; confirm with the procuring activity which applies.");
+    for n in &notes {
+        eprintln!("note: {n}");
+    }
     0
 }
