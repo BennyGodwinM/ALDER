@@ -151,7 +151,7 @@ if (!real) {
   await page.click("#st-update");
   await page.waitForSelector("text=is available", { timeout: 15000 }).catch(() => fail("update dialog never showed 'available'"));
   await page.screenshot({ path: path.join(out, "update-1-available.png") });
-  await page.click("text=Update and restart");
+  await page.click('dialog button:has-text("Update and restart")');
   await sleep(300);
   await page.screenshot({ path: path.join(out, "update-2-installing.png") }).catch(() => {});
   // After the restart the page reloads itself on the new version.
