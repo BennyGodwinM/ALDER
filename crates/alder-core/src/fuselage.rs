@@ -249,6 +249,119 @@ fn make_case(
     }
 }
 
+/// Free bodies of the horizontal-tail cases that carry a manoeuvre or gust increment: the
+/// increment pitches the airplane (`q' = -dL arm / Iyy`), and that pitching inertia reacts it.
+#[allow(clippy::too_many_arguments)]
+fn pitching_cases(
+    c: &Contract,
+    tail: &TailLoads,
+    ht: &crate::contract::Surface,
+    conds: &[Condition],
+    wing_x_root: f64,
+    x_nose: f64,
+    x_tail: f64,
+    cases: &mut Vec<FuselageCase>,
+) {
+    let x_t = x_ac_horizontal(ht).0;
+    for tc in &tail.cases {
+        if tc.surface != ht.name
+            || tc.increment_n == 0.0
+            || tc.clause.starts_with("25.427")
+            || tc.is_fin_side_load()
+        {
+            continue;
+        }
+        let Some(cond) = conds.iter().find(|k| k.name == tc.condition) else {
+            continue;
+        };
+        let (point, own) = cond.item_indices.iter().fold((0.0, 0.0), |(p, o), &i| {
+            let it = &c.mass.items[i];
+            let dx = it.position_m[0] - cond.cg_m[0];
+            (
+                p + it.mass_kg * dx * dx,
+                o + it.inertia_kgm2.map_or(0.0, |v| v[1]),
+            )
+        });
+        let iyy = c
+            .longitudinal
+            .as_ref()
+            .and_then(|l| l.iyy_kgm2)
+            .unwrap_or_else(|| crate::tail::inertias(c, cond).0);
+        if iyy <= 0.0 || point <= 0.0 {
+            continue;
+        }
+        // Upward acceleration per metre aft of the CG.
+        let alpha = tc.increment_n * (x_t - cond.cg_m[0]) / iyy;
+        let mut loads = Vec::new();
+        for &i in &cond.item_indices {
+            if is_wing_carried(c, i) {
+                continue;
+            }
+            let it = &c.mass.items[i];
+            let dx = it.position_m[0] - cond.cg_m[0];
+            loads.push(Load {
+                name: it.name.clone(),
+                kind: "mass",
+                x_m: it.position_m[0],
+                force_n: -it.mass_kg * (tc.n * G0 + alpha * dx),
+                couple_nm: 0.0,
+                roll_nm: 0.0,
+            });
+        }
+        // Inertia not carried by the point masses (own inertia, a given Iyy): a couple at the CG.
+        let rest = iyy - point;
+        if rest.abs() > 1e-6 * iyy || own > 0.0 {
+            loads.push(Load {
+                name: "distributed pitching inertia".into(),
+                kind: "mass",
+                x_m: cond.cg_m[0],
+                force_n: 0.0,
+                couple_nm: alpha * rest,
+                roll_nm: 0.0,
+            });
+        }
+        loads.push(Load {
+            name: format!("{} load", ht.name),
+            kind: "tail",
+            x_m: x_t,
+            force_n: tc.total_n,
+            couple_nm: 0.0,
+            roll_nm: 0.0,
+        });
+        // The wing root closes the free body in force and moment.
+        let force = -loads.iter().map(|l| l.force_n).sum::<f64>();
+        let moment: f64 = loads
+            .iter()
+            .map(|l| l.force_n * (x_tail - l.x_m) + l.couple_nm)
+            .sum::<f64>()
+            + force * (x_tail - wing_x_root);
+        loads.push(Load {
+            name: "wing root reaction".into(),
+            kind: "wing",
+            x_m: wing_x_root,
+            force_n: force,
+            couple_nm: -moment,
+            roll_nm: 0.0,
+        });
+        let clause = if c.aircraft.cert_basis == CertBasis::Far25 {
+            format!("25.331, {}", tc.clause)
+        } else {
+            format!("23.331(b), {}", tc.clause)
+        };
+        cases.push(make_case(
+            format!("{} {} (pitching inertia)", ht.name, tc.label),
+            tc.condition.clone(),
+            clause,
+            "vertical",
+            tc.n,
+            &loads,
+            x_nose,
+            x_tail,
+            (tc.n.abs().max(1.0) * cond.mass_kg * G0).abs(),
+        ));
+    }
+}
+
 /// Items the wing carries, as in `wing::compute`: a `spanwise` entry on the wing, or an
 /// off-centre point mass inside the semi-span (an engine, a pod, a tip tank).
 fn is_wing_carried(c: &Contract, i: usize) -> bool {
@@ -444,6 +557,48 @@ pub fn compute(
             ));
         }
         cases.push(case);
+    }
+
+    // Incremental horizontal-tail loads (manoeuvres, gusts) reacted by the pitching inertia,
+    // 23.331(b) and 25.331.
+    if let (Some(tl), Some(ht)) = (tail, htail) {
+        pitching_cases(c, tl, ht, &conds, wing_x_root, x_nose, x_tail, &mut cases);
+        if cases
+            .iter()
+            .any(|k| k.label.ends_with("(pitching inertia)"))
+        {
+            assumptions.push("Pitching cases (23.331(b), 25.331): the tail load of the manoeuvre or gust increment case acts at the tail quarter MAC with every fuselage-carried mass at n g plus the pitching acceleration increment x arm / Iyy (linear in x); the wing root force and couple close the free body; the wing's own gust lift is in the symmetric gust cases, not superposed here; point masses only (an item's own pitch inertia, or [longitudinal] iyy_kgm2 above the point-mass sum, is carried by a couple at its station).".into());
+        }
+        // 23.427(a), 25.427: rolling moments of unsymmetrical horizontal-tail loads.
+        let x_t = x_ac_horizontal(ht).0;
+        for k in &tl.empennage {
+            if k.rolling_moment_nm.abs() < 1.0 {
+                continue;
+            }
+            let couple = |name: &str, x: f64, m: f64| Load {
+                name: name.into(),
+                kind: "tail",
+                x_m: x,
+                force_n: 0.0,
+                couple_nm: 0.0,
+                roll_nm: m,
+            };
+            let loads = [
+                couple("unsymmetrical tail load", x_t, k.rolling_moment_nm),
+                couple("wing roll inertia", wing_x_root, -k.rolling_moment_nm),
+            ];
+            cases.push(make_case(
+                format!("{} {} (torsion)", ht.name, k.label),
+                k.condition.clone(),
+                k.clause.clone(),
+                "lateral",
+                1.0,
+                &loads,
+                x_nose,
+                x_tail,
+                k.rolling_moment_nm.abs(),
+            ));
+        }
     }
 
     // 4. Vertical tail (lateral) cases.

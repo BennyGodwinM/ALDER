@@ -10,9 +10,11 @@
 //! * 25.331(c): pitch manoeuvre time histories from [`crate::pitch`] (needs `[pitch_control]`); the largest up
 //!   and down tail loads of (c)(1) and (c)(2) of each loading condition join the cases, so 25.427(b) sees them.
 //!
+//! 25.427(a), (c), (d) and 25.445(a) are in [`crate::empennage`]. 25.331(b) condition I (flaps down at
+//! VF) gives balancing loads with `aero.cm_ac_flaps`.
+//!
 //! Not modelled: the dynamic gust of 25.341 (the gust points B, C and D come from the preliminary
-//! rigid quasi-static estimate, flagged in the wing loads), 25.427(c) dihedral over 10 degrees, 25.427(a)
-//! slipstream and interference effects. The vertical-tail lateral gust is the
+//! rigid quasi-static estimate, flagged in the wing loads). The vertical-tail lateral gust is the
 //! Part 23 formula `L = Kgt Ude V a S / 498` with Ude = Uref (VC) and Uref/2 (VD) of 25.341(a)(5): a preliminary rigid
 //! quasi-static estimate that is not the dynamic 25.341 analysis.
 //!
@@ -53,6 +55,32 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
             side_loaded_n: 0.0,
             side_opposite_n: 0.0,
         });
+    }
+    // 25.331(b), condition I: flaps fully extended at VF, load factors 1 and 2.0.
+    let cm_flaps = c.aero.as_ref().and_then(|a| a.cm_ac_flaps);
+    if let (Some(vf), Some(cm_f)) = (c.speeds.vf_eas_ms, cm_flaps) {
+        for cond in crate::loading::conditions(c) {
+            for n in [1.0, 2.0] {
+                let Some(l) =
+                    crate::wing::balancing_tail_load(c, cm_f, cond.cg_m[0], cond.mass_kg, n, vf)
+                else {
+                    continue;
+                };
+                cases.push(TailCase {
+                    label: format!("{} / flaps balancing VF n={n:.0}", cond.name),
+                    surface: ht.name.clone(),
+                    condition: cond.name.clone(),
+                    clause: "25.331(b) condition I, 25.345(a)".into(),
+                    v_eas_ms: vf,
+                    n,
+                    balancing_n: l,
+                    increment_n: 0.0,
+                    total_n: l,
+                    side_loaded_n: 0.0,
+                    side_opposite_n: 0.0,
+                });
+            }
+        }
     }
     let mut pitch_issues = Vec::new();
     let mut pitch_notes = Vec::new();
@@ -106,7 +134,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
     let mut issues = vec![Issue {
         severity: Severity::Warning,
         path: "tail".into(),
-        message: "the dynamic gust of 25.341 and 25.427(a) and (c) are not modelled".into(),
+        message: "the dynamic gust of 25.341 is not modelled".into(),
         action:
             "Treat the gust-case tail loads as preliminary; use a dynamic analysis for compliance."
                 .into(),
@@ -127,6 +155,14 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
             &mut cases,
             &mut issues,
         );
+    }
+    if c.speeds.vf_eas_ms.is_none() || cm_flaps.is_none() {
+        issues.push(Issue {
+            severity: Severity::Warning,
+            path: "aero.cm_ac_flaps".into(),
+            message: "25.331(b) condition I (flaps down at VF) tail load not computed: speeds.vf_eas_ms and aero.cm_ac_flaps are needed".into(),
+            action: "Give VF and the pitching-moment coefficient with flaps fully extended.".into(),
+        });
     }
     issues.extend(pitch_issues);
     let mut extra: Vec<String> = pitch_notes;
@@ -159,6 +195,8 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
     assumptions.extend(extra);
     Ok(TailLoads {
         cases,
+        empennage: Vec::new(),
+        pitch_rates: Vec::new(),
         assumptions,
         issues,
     })
@@ -202,8 +240,9 @@ fn yaw_manoeuvre(
             r.deflection_vc_deg.unwrap_or(stop).min(stop),
         ),
     ];
+    let speeds = yaw_speeds(c, r, va, &speeds, assumptions);
     for cond in crate::loading::conditions(c) {
-        for (vname, v, d_deg) in speeds {
+        for &(vname, v, d_deg) in &speeds {
             let q_s = 0.5 * rho0 * v * v * vt.area_m2;
             let d = d_deg.to_radians();
             let b_eq = r.sideslip_per_deflection * d;
@@ -241,6 +280,102 @@ fn yaw_manoeuvre(
         }
     }
     assumptions.push(format!("25.351 yaw: rudder deflection is the stop or the designer's pilot-force-limited value; sideslip at equilibrium is {} rad per rad of rudder (designer's value); overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad ({}); no yaw velocity in the tail loads (as 25.351 allows); the airplane inertia reaction is applied by `alder fuselage`.", r.sideslip_per_deflection, if r.yaw_damping_ratio.is_some() { "from the given damping ratio" } else { "undamped, conservative" }, if r.cl_alpha_per_rad.is_some() { "given" } else { "Helmbold estimate" }));
+}
+
+/// 25.351: speeds from VMC to VD. Adds VMC (300 lb) and, where the control stop limits at VA but the
+/// pilot force does at VC, the speed at which the force limit (linear from 300 to 200 lb between VA
+/// and VC) takes over from the stop, the worst load in that range.
+fn yaw_speeds(
+    c: &Contract,
+    r: &crate::contract::Rudder,
+    va: f64,
+    base: &[(&'static str, f64, f64)],
+    assumptions: &mut Vec<String>,
+) -> Vec<(&'static str, f64, f64)> {
+    let mut out = base.to_vec();
+    let stop = r.max_deflection_deg;
+    let (d_va, d_vc) = (base[0].2, base[1].2);
+    if let Some(v) = c.speeds.vmc_eas_ms.filter(|v| *v < va) {
+        // A force-limited deflection grows as the dynamic pressure falls (hinge moment ~ q d).
+        let d = if d_va < stop {
+            (d_va * (va / v).powi(2)).min(stop)
+        } else {
+            stop
+        };
+        out.insert(0, ("VMC", v, d));
+        assumptions.push(format!("25.351 at VMC: rudder {d:.1} degrees (the VA deflection scaled by (VA/VMC)^2 for the same 300 lb, not above the stop)."));
+    }
+    let vc = c.speeds.vc_eas_ms;
+    if d_va >= stop && d_vc < stop && vc > va {
+        // Hinge force per (q d): 200 lb gives d_vc at VC.
+        let k = 200.0 / (vc * vc * d_vc);
+        let g = |v: f64| 300.0 - 100.0 * (v - va) / (vc - va) - k * v * v * stop;
+        if g(va) > 0.0 {
+            let (mut lo, mut hi) = (va, vc);
+            for _ in 0..60 {
+                let m = 0.5 * (lo + hi);
+                if g(m) > 0.0 {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            out.push(("V(stop)", lo, stop));
+            assumptions.push(format!("25.351(a)(2): the pilot force limit, linear from 300 lb at VA to 200 lb at VC, takes over from the stop at {lo:.1} m/s EAS, where the deflection is still the stop (the worst load between VA and VC)."));
+        }
+    }
+    out
+}
+
+/// The body side force of one 25.351 yaw condition (needs `rudder.fuselage_cy_beta_per_rad`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BodySideForce {
+    pub speed: &'static str,
+    pub v_eas_ms: f64,
+    /// "25.351(b)", "(c)" or "(d)": the conditions with sideslip.
+    pub clause: String,
+    pub sideslip_deg: f64,
+    /// Side force on the body, N, toward the side the fin's sideslip force acts.
+    pub force_n: f64,
+}
+
+/// 25.351 fuselage side force at the overswing and static sideslips, per speed. Empty without the
+/// coefficient, [rudder] data, a wing or VA.
+pub fn body_side_forces(c: &Contract) -> Vec<BodySideForce> {
+    let (Some(r), Some(va), Some(wing)) = (
+        c.rudder.as_ref(),
+        c.speeds.va_eas_ms,
+        c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing),
+    ) else {
+        return Vec::new();
+    };
+    let Some(cy) = r.fuselage_cy_beta_per_rad else {
+        return Vec::new();
+    };
+    let stop = r.max_deflection_deg;
+    let d_vc = r.deflection_vc_deg.unwrap_or(stop).min(stop);
+    let base = [
+        ("VA", va, r.deflection_va_deg.unwrap_or(stop).min(stop)),
+        ("VC", c.speeds.vc_eas_ms, d_vc),
+        ("VD", c.speeds.vd_eas_ms, d_vc),
+    ];
+    let z = r.yaw_damping_ratio.unwrap_or(0.0);
+    let f_os = 1.0 + (-std::f64::consts::PI * z / (1.0 - z * z).sqrt()).exp();
+    let mut out = Vec::new();
+    for (speed, v, d_deg) in yaw_speeds(c, r, va, &base, &mut Vec::new()) {
+        let q = 0.5 * crate::atmosphere::RHO0 * v * v;
+        let b_eq = r.sideslip_per_deflection * d_deg.to_radians();
+        for (tag, b) in [("b", f_os * b_eq), ("c", b_eq), ("d", b_eq)] {
+            out.push(BodySideForce {
+                speed,
+                v_eas_ms: v,
+                clause: format!("25.351({tag})"),
+                sideslip_deg: b.to_degrees(),
+                force_n: q * wing.area_m2 * cy * b,
+            });
+        }
+    }
+    out
 }
 
 /// Cases, assumptions and issues of [`yaw_mil`].
@@ -379,21 +514,34 @@ pub fn yaw_mil(c: &Contract, reversed: bool) -> Result<YawMil, Vec<Issue>> {
     Ok((cases, assumptions, Vec::new()))
 }
 
-/// Largest lateral load factor of the 25.351 yaw conditions, for the side load of 25.363(a): the
-/// vertical-tail force of each yaw case divided by the weight of its loading condition. ALDER's reading:
-/// the net lateral force is the fin force (fuselage side force and yaw-acceleration terms at the engine
-/// station are not included). `None` without [rudder] data, a vertical tail or VA.
-pub fn yaw_lateral_factor(c: &Contract) -> Option<f64> {
+/// Largest lateral load factor of the 25.351 yaw conditions, for the side load of 25.363(a): at the CG
+/// the vertical-tail force over the weight, and at each engine station `x` that plus the yaw
+/// acceleration `F l / Izz` times its distance from the CG (25.363(a): "including yaw acceleration"),
+/// when `[directional] izz_kgm2` is given.
+/// The fuselage side force is not included (it opposes the rudder force). `None` without [rudder]
+/// data, a vertical tail or VA.
+pub fn yaw_lateral_factor(c: &Contract, engine_x_m: &[f64]) -> Option<f64> {
     let vt = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail)?;
     let r = c.rudder.as_ref()?;
     let mut cases = Vec::new();
     yaw_manoeuvre(c, vt, r, &mut cases, &mut Vec::new(), &mut Vec::new());
     let conds = crate::loading::conditions(c);
+    let x_fin = crate::tail::x_ac_vertical(vt).0;
     cases
         .iter()
         .filter_map(|k| {
-            let m = conds.iter().find(|x| x.name == k.condition)?.mass_kg;
-            Some(k.total_n.abs() / (m * crate::units::G0))
+            let cond = conds.iter().find(|x| x.name == k.condition)?;
+            let g = crate::units::G0;
+            let f = k.total_n;
+            let a_cg = f / cond.mass_kg;
+            // Point masses badly under-estimate the yaw inertia, so only a given Izz is used.
+            let izz = c.directional.as_ref().and_then(|d| d.izz_kgm2);
+            let r_dot = izz
+                .filter(|i| *i > 0.0)
+                .map_or(0.0, |i| f * (x_fin - cond.cg_m[0]) / i);
+            Some(engine_x_m.iter().fold((a_cg / g).abs(), |m, x| {
+                m.max(((a_cg + r_dot * (x - cond.cg_m[0])) / g).abs())
+            }))
         })
         .fold(None, |m: Option<f64>, n| Some(m.map_or(n, |m| m.max(n))))
 }

@@ -180,6 +180,7 @@ fn alder(k: &Fc, zeta: f64) -> (OeiResult, f64, f64) {
     let n_dr = ndr * k.iz * SLUG_FT2;
     let q_pa = k.q * LB / (FT * FT);
     c.rudder = Some(Rudder {
+        fuselage_cy_beta_per_rad: None,
         max_deflection_deg: 30.0,
         deflection_va_deg: Some(RUDDER_DEG),
         deflection_vc_deg: None,

@@ -23,6 +23,10 @@ pub struct Contract {
     /// Aileron data for the 25.349(a) rolling manoeuvres; without it they are reported as not computed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aileron: Option<Aileron>,
+    /// Unsymmetrical empennage loads from slipstream, interference and buffet (23.427(a),
+    /// 25.427(a) and (d)); without them that part is reported as not computed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub empennage_loads: Vec<EmpennageLoad>,
     /// Elevator (or stabilator) and short-period data for the MIL-A-8861B(AS) 3.2.2 accelerated pitch
     /// manoeuvres (`alder pitch --mil-class`); without it they are not computed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -342,6 +346,51 @@ pub struct Surface {
     /// As `fin_above_m2`, for fins below the horizontal surface (m2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fin_below_m2: Option<f64>,
+    /// Horizontal tail only: it is carried by the vertical tail (T-tail or cruciform), so the
+    /// combined surface loads of 23.427(c) and 25.427(c) apply whatever its dihedral.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported_by_vertical_tail: Option<bool>,
+    /// Horizontal tail only: aerodynamic influence of outboard fins (23.445(a), (c), (d),
+    /// 25.445(a)), from your aerodynamic data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fin_interference: Option<FinInterference>,
+}
+
+/// Influence of the outboard fins on the horizontal tail that carries them.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FinInterference {
+    /// Height of the side-force centre of the fins above the horizontal surface, m (negative below).
+    pub force_height_m: f64,
+    /// Horizontal load induced on each half of the horizontal surface per unit of total fin side
+    /// force (antisymmetric: up on one side, down on the other). Zero if negligible.
+    pub induced_load_ratio: f64,
+    /// End-plate factor on the fin loading of 23.445(b) / 25.445(b) (23.445(c)), at least 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endplate_factor: Option<f64>,
+}
+
+/// An unsymmetrical empennage load of yours from slipstream, aerodynamic interference or buffet
+/// (23.427(a), 25.427(a) and (d)).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EmpennageLoad {
+    pub name: String,
+    pub source: EmpennageLoadSource,
+    /// Name of a horizontal tail surface.
+    pub surface: String,
+    /// Limit load on the left half, N, up.
+    pub left_n: f64,
+    /// Limit load on the right half, N, up.
+    pub right_n: f64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EmpennageLoadSource {
+    Slipstream,
+    Interference,
+    Buffet,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -579,6 +628,10 @@ pub struct Rudder {
     /// 23.441(a)(3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_attainable_yaw_deg: Option<f64>,
+    /// Fuselage (and nacelle) side-force coefficient per radian of sideslip, on the wing area,
+    /// positive. It gives the body side force of the 25.351 conditions; absent: not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuselage_cy_beta_per_rad: Option<f64>,
 }
 
 /// Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of
@@ -620,6 +673,27 @@ pub struct PitchControl {
     /// Lift coefficient per radian of deflection. Absent: zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cl_delta_per_rad: Option<f64>,
+}
+
+/// Thrust decay and drag build-up after a failure of this engine (23.367, 25.367(a)(3): from
+/// test or other data of the engine-propeller combination).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EngineFailure {
+    /// Time over which the thrust decays to zero and the drag builds up after a fuel flow
+    /// interruption, s.
+    pub thrust_decay_s: f64,
+    /// Drag of the failed engine and propeller, N, with a single malfunction of the propeller drag
+    /// limiting system for a turbopropeller (the limit condition).
+    pub windmill_drag_n: f64,
+    /// Time of the thrust loss after a disconnection of the compressor from the turbine or a loss
+    /// of turbine blades, s. Absent: instantaneous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disconnect_decay_s: Option<f64>,
+    /// Drag after that disconnection or blade loss, N (the ultimate condition). Absent: the
+    /// ultimate condition is not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disconnect_drag_n: Option<f64>,
 }
 
 /// What a movable surface does. It selects the ground-gust hinge-moment factor of 14 CFR 23.415 and
@@ -877,6 +951,11 @@ pub struct Aileron {
     pub cl_delta_per_rad: f64,
     /// Roll-damping derivative: rolling-moment coefficient per unit `p b / 2V` (negative).
     pub cl_p: f64,
+    /// Section pitching-moment coefficient about the quarter chord per radian of aileron deflection,
+    /// on the local wing chord, over the aileron span; negative for the down-going aileron (nose
+    /// down). Used for the wing torsion of the 25.349(a) conditions; absent: torsion not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_cm_delta_per_rad: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -1008,6 +1087,9 @@ pub enum PropulsorKind {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Propulsor {
+    /// Engine-failure data for the unsymmetrical loads of 23.367 and 25.367.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_failure: Option<EngineFailure>,
     pub name: String,
     pub kind: PropulsorKind,
     pub position_m: [f64; 3],

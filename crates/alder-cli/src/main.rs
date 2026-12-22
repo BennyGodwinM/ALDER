@@ -29,7 +29,7 @@ const USAGE: &str = "Usage:
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
   alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
-  alder yaw <contract.toml|.json> [--json <out.json>]   (14 CFR 25.353 rudder reversal, ULTIMATE loads, needs [rudder] with powered = true and yaw_damping_ratio; 23.441 cases are in alder tail)
+  alder yaw <contract.toml|.json> [--json <out.json>]   (14 CFR 25.353 rudder reversal (ULTIMATE), 25.351 fuselage side force and 23.367/25.367 engine failure; needs [rudder]; 23.441 cases are in alder tail)
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
   alder pitch <contract.toml|.json> [--json <out.json>]   (14 CFR 23.423(a) or 25.331(c) pitch manoeuvre time histories and tail loads, needs [pitch_control])
   alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>] [--cm-alpha-dot <per rad>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
@@ -421,7 +421,7 @@ fn spin_cmd(args: &[String]) -> i32 {
     0
 }
 
-/// `alder yaw` without `--mil-class`: the rudder reversals of 25.353 (ultimate loads).
+/// `alder yaw` without `--mil-class`: 25.353 reversals (ultimate), 25.351 body side force and engine failure.
 fn civil_yaw_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("yaw needs a contract file")
@@ -441,27 +441,105 @@ fn civil_yaw_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let t = match alder_core::yaw::rudder_reversal(&contract) {
-        Ok(t) => t,
-        Err(issues) => {
-            print_issues(&issues);
-            return 1;
-        }
+    let far25 = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
+    // Three independent parts: each says why when it is not computed.
+    let reversal = alder_core::yaw::rudder_reversal(&contract);
+    let failure = alder_core::engine_failure::compute(&contract);
+    let body = if far25 {
+        alder_core::tail25::body_side_forces(&contract)
+    } else {
+        Vec::new()
     };
-    print_issues(&t.issues);
-    println!("25.353 rudder control reversal, vertical tail side force, ULTIMATE loads");
-    println!("\n  condition              speed   V m/s  clause     rudder deg  sideslip deg  side force N (ultimate)");
-    for k in &t.cases {
-        println!(
-            "  {:<22} {:<5} {:>7.1}  {:<10} {:>10.1} {:>13.2} {:>13.0}",
-            k.condition, k.speed, k.v_eas_ms, k.clause, k.rudder_deg, k.sideslip_deg, k.ultimate_n
-        );
+    let mut json = serde_json::json!({});
+    match &reversal {
+        Ok(t) => {
+            print_issues(&t.issues);
+            println!("25.353 rudder control reversal, vertical tail side force, ULTIMATE loads");
+            println!("\n  condition              speed   V m/s  clause     rudder deg  sideslip deg  side force N (ultimate)");
+            for k in &t.cases {
+                println!(
+                    "  {:<22} {:<5} {:>7.1}  {:<10} {:>10.1} {:>13.2} {:>13.0}",
+                    k.condition,
+                    k.speed,
+                    k.v_eas_ms,
+                    k.clause,
+                    k.rudder_deg,
+                    k.sideslip_deg,
+                    k.ultimate_n
+                );
+            }
+            for a in &t.assumptions {
+                println!("\nAssumption: {a}");
+            }
+            json = serde_json::from_str(&alder_core::yaw::to_json(t)).expect("json");
+        }
+        Err(issues) => {
+            if far25 {
+                print_issues(issues);
+            }
+        }
     }
-    for a in &t.assumptions {
-        println!("\nAssumption: {a}");
+    if far25 {
+        if body.is_empty() {
+            println!("\n25.351 fuselage side force not computed: give rudder.fuselage_cy_beta_per_rad (with [rudder] and VA)");
+        } else {
+            println!("\n25.351 fuselage side force, limit (ESTIMATE: q S_w Cy_beta beta, acts with the fin's sideslip force)");
+            println!("\n  speed    V m/s  clause     sideslip deg  side force N");
+            for k in &body {
+                println!(
+                    "  {:<7} {:>6.1}  {:<10} {:>12.2} {:>13.0}",
+                    k.speed, k.v_eas_ms, k.clause, k.sideslip_deg, k.force_n
+                );
+            }
+            json["body_side_force_25_351"] = body
+                .iter()
+                .map(|k| {
+                    serde_json::json!({"speed": k.speed, "v_eas_ms": k.v_eas_ms, "clause": k.clause,
+                        "sideslip_deg": k.sideslip_deg, "force_n": k.force_n})
+                })
+                .collect();
+        }
+    }
+    match &failure {
+        Ok(f) => {
+            print_issues(&f.issues);
+            println!(
+                "\nEngine failure, {}, vertical tail side force (ESTIMATE: yaw time history)",
+                if far25 { "25.367" } else { "23.367" }
+            );
+            println!("\n  condition              engine          speed   V m/s  clause         level     yaw moment N m  pilot t s  sideslip deg  yaw rate rad/s  fin force N");
+            for k in &f.cases {
+                println!(
+                    "  {:<22} {:<15} {:<5} {:>7.1}  {:<13}  {:<8} {:>15.0} {:>10.2} {:>13.2} {:>15.3} {:>12.0}",
+                    k.condition,
+                    k.engine,
+                    k.speed,
+                    k.v_eas_ms,
+                    k.clause,
+                    if k.ultimate { "ULTIMATE" } else { "limit" },
+                    k.yaw_moment_nm,
+                    k.pilot_time_s,
+                    k.max_sideslip_deg,
+                    k.max_yaw_rate_rad_s,
+                    k.fin_force_n
+                );
+            }
+            for a in &f.assumptions {
+                println!("\nAssumption: {a}");
+            }
+            json["engine_failure"] = alder_core::engine_failure::to_json(f);
+        }
+        Err(issues) => {
+            print_issues(issues);
+        }
+    }
+    // An error only when nothing could be computed.
+    if reversal.is_err() && failure.is_err() && body.is_empty() {
+        return 1;
     }
     if let Some(out) = json_out {
-        if let Err(e) = std::fs::write(&out, alder_core::yaw::to_json(&t)) {
+        let text = serde_json::to_string_pretty(&json).expect("json");
+        if let Err(e) = std::fs::write(&out, text) {
             eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
             return 1;
         }
@@ -2744,8 +2822,31 @@ fn roll_cmd(args: &[String]) -> i32 {
                 k.net_shear_n / 1000.0
             );
         }
+        if r.cases.iter().any(|k| k.roll_accel_rad_s2.is_some()) {
+            println!("\n  23.347(a) / 25.349: unbalanced moment reacted by the roll inertia of the principal masses");
+            println!("  case                         roll accel rad/s2   loaded root kN / kNm   other root kN / kNm");
+            for k in &r.cases {
+                let (Some(a), Some(l), Some(o)) = (
+                    k.roll_accel_rad_s2,
+                    k.balanced_loaded_side,
+                    k.balanced_other_side,
+                ) else {
+                    continue;
+                };
+                println!(
+                    "  {:<28}{:>18.2}{:>14.1} /{:>7.1}{:>14.1} /{:>7.1}",
+                    k.label,
+                    a,
+                    l.0 / 1000.0,
+                    l.1 / 1000.0,
+                    o.0 / 1000.0,
+                    o.1 / 1000.0
+                );
+            }
+        }
     }
     let mut man_json = None;
+    let mut accel_json = None;
     let mil_roll = MIL_CLASS.get().map(|mc| alder_core::rolling::MilRoll {
         max_roll_rate_rad_s: 270.0_f64.to_radians(),
         include_neg_one: matches!(
@@ -2788,10 +2889,63 @@ fn roll_cmd(args: &[String]) -> i32 {
                     );
                 }
                 man_json = Some(alder_core::rolling::manoeuvres_json(&m));
+                if m.iter().any(|k| k.torsion_increment_nm.is_some()) {
+                    println!("\n  wing torsion increment, down-going aileron's wing (the other wing takes the opposite), root, N m");
+                    for k in &m {
+                        if let Some(t) = k.torsion_increment_nm {
+                            println!("  {:<38}{t:>12.0}", k.label);
+                        }
+                    }
+                } else {
+                    println!("\n  wing torsion of the aileron deflections not computed: give aileron.section_cm_delta_per_rad");
+                }
             }
             Err(issues) => {
                 print_issues(&issues);
                 return 1;
+            }
+        }
+        if far25_roll {
+            match alder_core::rolling::roll_accelerations(&contract, &w) {
+                Ok(a) => {
+                    println!("\n25.349(a)(1) maximum angular acceleration (zero roll velocity), limit (ESTIMATE: strip-theory aileron load)");
+                    println!("  case                                                      aileron deg  roll accel rad/s2  down-wing root kN / kNm  other-wing root kN / kNm  torsion Nm");
+                    for k in &a {
+                        println!(
+                            "  {:<58}{:>11.2}{:>19.3}{:>13.1} /{:>8.1}{:>13.1} /{:>8.1}  {}",
+                            k.label,
+                            k.aileron_deg,
+                            k.roll_accel_rad_s2,
+                            k.down_aileron_wing.0 / 1000.0,
+                            k.down_aileron_wing.1 / 1000.0,
+                            k.other_wing.0 / 1000.0,
+                            k.other_wing.1 / 1000.0,
+                            k.torsion_increment_nm
+                                .map_or("not computed".into(), |t| format!("{t:.0}"))
+                        );
+                    }
+                    let mut worst: Vec<(&str, f64, f64)> = Vec::new();
+                    for k in &a {
+                        for (name, y, dn) in &k.outboard_dn {
+                            match worst.iter_mut().find(|x| x.0 == name) {
+                                Some(x) if dn.abs() > x.2 => x.2 = dn.abs(),
+                                Some(_) => {}
+                                None => worst.push((name, *y, dn.abs())),
+                            }
+                        }
+                    }
+                    if worst.is_empty() {
+                        println!("  no engine or point mass off the centreline: (a)(1) applies to airplanes with outboard concentrations");
+                    }
+                    for (name, y, dn) in worst {
+                        println!("  outboard mass '{name}' at y = {y:.2} m: vertical load factor increment +/- {dn:.3}");
+                    }
+                    accel_json = Some(alder_core::rolling::roll_accelerations_json(&a));
+                }
+                Err(issues) => {
+                    print_issues(&issues);
+                    return 1;
+                }
             }
         }
     }
@@ -2816,13 +2970,16 @@ fn roll_cmd(args: &[String]) -> i32 {
     }
     if let Some(out) = json_out {
         let mut text = alder_core::rolling::to_json(&r);
-        if ail_json.is_some() || man_json.is_some() {
+        if ail_json.is_some() || man_json.is_some() || accel_json.is_some() {
             let mut v: serde_json::Value = serde_json::from_str(&text).expect("json");
             if let Some(a) = ail_json {
                 v["aileron_23_349_b"] = a;
             }
             if let Some(m) = man_json {
                 v["manoeuvres_25_349_a"] = m;
+            }
+            if let Some(a) = accel_json {
+                v["roll_accelerations_25_349_a_1"] = a;
             }
             text = serde_json::to_string_pretty(&v).expect("json");
         }
@@ -3311,6 +3468,40 @@ fn tail_cmd(args: &[String]) -> i32 {
             k.total_n,
             k.clause
         );
+    }
+    if !t.empennage.is_empty() {
+        println!("\nCombined, induced and unsymmetrical empennage loads, limit (ESTIMATE; halves normal to the surface, + up; fin + toward +y)");
+        println!("\n  case                                                                              V m/s     left N    right N      fin N  roll N m  clause");
+        for k in &t.empennage {
+            println!(
+                "  {:<80} {:>6.1} {:>10.0} {:>10.0} {:>10.0} {:>9.0}  {}",
+                k.label, k.v_eas_ms, k.left_n, k.right_n, k.fin_n, k.rolling_moment_nm, k.clause
+            );
+        }
+    }
+    if !t.pitch_rates.is_empty() {
+        println!("\nPitch rates of the pull-up and steady-turn manoeuvres, 25.337(a), 25.331(a)(2), sea level");
+        println!("\n  condition            point manoeuvre     V m/s      n  q rad/s  r rad/s  tail alpha deg  elevator incr deg");
+        for k in &t.pitch_rates {
+            println!(
+                "  {:<20} {:<5} {:<12} {:>6.1} {:>6.2} {:>8.3} {:>8.3} {:>15.2}  {}",
+                k.condition,
+                k.point,
+                k.manoeuvre,
+                k.v_eas_ms,
+                k.n,
+                k.pitch_rate_rad_s,
+                k.yaw_rate_rad_s,
+                k.tail_alpha_deg,
+                k.elevator_deg
+                    .map_or("not computed (no [pitch_control])".into(), |d| format!(
+                        "{d:.2}"
+                    ))
+            );
+        }
+    }
+    for a in &t.assumptions {
+        println!("\nAssumption: {a}");
     }
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::tail::to_json(&t)) {

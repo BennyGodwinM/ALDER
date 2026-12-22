@@ -879,6 +879,9 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                 }
             }
         }
+        if let Some(cy) = r.fuselage_cy_beta_per_rad {
+            v.pos("rudder.fuselage_cy_beta_per_rad", cy, "per radian");
+        }
         if let Some(y) = r.max_attainable_yaw_deg {
             if !(y > 0.0 && y <= 15.0) {
                 v.err(
@@ -917,6 +920,13 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             "degrees",
         );
         v.pos("aileron.cl_delta_per_rad", a.cl_delta_per_rad, "per radian");
+        if a.section_cm_delta_per_rad.is_some_and(|x| !x.is_finite()) {
+            v.err(
+                "aileron.section_cm_delta_per_rad",
+                "must be a number",
+                "Give the section Cm per radian of down deflection (negative), or leave it out.",
+            );
+        }
         if !(a.cl_p.is_finite() && a.cl_p < 0.0) {
             v.err(
                 "aileron.cl_p",
@@ -1184,7 +1194,75 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+    for (i, s) in c.surfaces.iter().enumerate() {
+        let p = format!("surfaces[{i}]");
+        if (s.supported_by_vertical_tail.is_some() || s.fin_interference.is_some())
+            && s.kind != SurfaceKind::Htail
+        {
+            v.err(
+                p.clone(),
+                "supported_by_vertical_tail and fin_interference belong on the horizontal tail",
+                "Move them to the surface of kind \"htail\".",
+            );
+        }
+        if let Some(f) = &s.fin_interference {
+            if !(f.force_height_m.is_finite() && f.induced_load_ratio.is_finite()) {
+                v.err(
+                    format!("{p}.fin_interference"),
+                    "force_height_m and induced_load_ratio must be numbers",
+                    "Give both from the aerodynamic data (0 if negligible).",
+                );
+            }
+            if f.endplate_factor
+                .is_some_and(|k| !(k >= 1.0 && k.is_finite()))
+            {
+                v.err(
+                    format!("{p}.fin_interference.endplate_factor"),
+                    "must be at least 1",
+                    "Give the end-plate factor on the fin loading, or leave it out.",
+                );
+            }
+        }
+    }
+    for (i, l) in c.empennage_loads.iter().enumerate() {
+        let p = format!("empennage_loads[{i}]");
+        if !(l.left_n.is_finite() && l.right_n.is_finite()) {
+            v.err(
+                p.clone(),
+                "left_n and right_n must be numbers",
+                "Give the load on each half in newtons, positive up.",
+            );
+        }
+        if !c
+            .surfaces
+            .iter()
+            .any(|s| s.name == l.surface && s.kind == SurfaceKind::Htail)
+        {
+            v.err(
+                format!("{p}.surface"),
+                "is not a horizontal tail surface",
+                "Name the surface of kind \"htail\" the load acts on.",
+            );
+        }
+    }
     for (i, p) in c.propulsion.iter().enumerate() {
+        if let Some(f) = &p.engine_failure {
+            let q = format!("propulsion[{i}].engine_failure");
+            v.pos(&format!("{q}.thrust_decay_s"), f.thrust_decay_s, "s");
+            for (field, x) in [
+                ("windmill_drag_n", Some(f.windmill_drag_n)),
+                ("disconnect_drag_n", f.disconnect_drag_n),
+                ("disconnect_decay_s", f.disconnect_decay_s),
+            ] {
+                if x.is_some_and(|x| !(x >= 0.0 && x.is_finite())) {
+                    v.err(
+                        format!("{q}.{field}"),
+                        "must be zero or positive",
+                        "Give the value from the engine-propeller failure data.",
+                    );
+                }
+            }
+        }
         v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
         v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");
         if let Some(x) = p.prop_polar_inertia_kgm2 {
