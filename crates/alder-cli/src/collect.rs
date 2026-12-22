@@ -224,6 +224,22 @@ fn commands() -> Vec<Command> {
             "MIL-A-8861B(AS) 3.2.2.2",
         ),
         c(
+            "mil-general",
+            crate::mil8860::run,
+            File,
+            Military,
+            "Design gross weights and general strength rules",
+            "MIL-A-8860B(AS)",
+        ),
+        c(
+            "mil-misc",
+            crate::mil8865::run,
+            File,
+            Military,
+            "Miscellaneous loads",
+            "MIL-A-8865B(AS)",
+        ),
+        c(
             "mil-crack",
             crate::mil_crack::run,
             File,
