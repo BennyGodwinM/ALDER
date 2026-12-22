@@ -509,6 +509,11 @@ fn contract_cases_report_total_tail_load() {
         cm_q_per_rad: -15.0,
         cl_alpha_per_rad: Some(5.2),
         cl_delta_per_rad: Some(-0.35),
+        max_deflection_nose_down_deg: None,
+        deflection_va_deg: None,
+        deflection_vc_deg: None,
+        deflection_vd_deg: None,
+        max_rate_deg_s: None,
     });
     let r = compute_with(&c, 0.3, &|_| (2.5, -1.0), true, Some(-5.0)).unwrap();
     let chord = |k: usize| c.surfaces[k].area_m2 / c.surfaces[k].span_m;

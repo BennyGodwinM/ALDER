@@ -39,6 +39,7 @@ pub mod milspec_stores;
 pub mod milspec_supp;
 pub mod milspec_translate;
 pub mod milspec_vibro;
+pub mod pitch;
 pub mod plot;
 pub mod residual;
 pub mod rolling;
