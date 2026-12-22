@@ -6,7 +6,9 @@ use crate::load::{load_dir, Plugin};
 use crate::units::parse_unit;
 use crate::validate::{validate, INPUTS};
 use alder_core::atmosphere::RHO0;
-use alder_core::contract::{Contract, Issue, PluginRef, Severity, SurfaceKind};
+use alder_core::contract::{
+    Contract, Issue, PluginRef, Severity, SpecialFactor, SurfaceKind, SPECIAL_FACTOR_CLASSES,
+};
 use alder_core::units::G0;
 use alder_core::vn::VnResult;
 use alder_core::vn_user::UserLimits;
@@ -416,14 +418,24 @@ impl PluginUse {
     }
 }
 
-/// What a run does with a factor. Only `ultimate` changes ALDER's own numbers; any factor can be
-/// used by the plugin's checks as `factor_<id>`.
+/// What a run does with a factor. `ultimate` changes the loads; fitting, joint, attachment,
+/// bearing and `all` factors raise the box margin checks; any factor can be used by the
+/// plugin's checks as `factor_<id>`.
 fn factor_status(
     f: &crate::model::Factor,
     used_names: &std::collections::BTreeSet<&str>,
 ) -> String {
     let name = crate::validate::factor_name(&f.id);
     let in_check = used_names.contains(name.as_str());
+    if f.id != "ultimate" && SPECIAL_FACTOR_CLASSES.contains(&f.applies_to.as_str()) {
+        let mut s = String::from(
+            "raises the box margin checks (alder box) where it is the highest special factor; loads are unchanged",
+        );
+        if in_check {
+            s.push_str(&format!("; also used by a plugin check as {name}"));
+        }
+        return s;
+    }
     if f.id == "ultimate" {
         let mut s = String::from(
             "applied: ultimate factor on limit loads (a [structure].ultimate_factor in the contract other than 1.5 overrides it)",
@@ -547,12 +559,13 @@ pub fn ultimate_factor(pl: &Plugin) -> Option<(f64, String)> {
         .map(|f| (f.value, format!("clause {}: {}", f.clause, f.cite)))
 }
 
-/// For `cert_basis = "plugin"`, use the plugin's `ultimate` factor as the ultimate factor on
-/// limit loads, unless the contract sets its own `[structure].ultimate_factor` (an explicit
+/// For `cert_basis = "plugin"`, hand the plugin's special factors to the margin checks and use
+/// its `ultimate` factor as the ultimate factor on limit loads, unless the contract sets its own `[structure].ultimate_factor` (an explicit
 /// value other than the 1.5 default wins, with a warning). A contract value equal to the 1.5
 /// default cannot be told apart from "not set".
 pub fn apply_factors(c: &mut Contract, contract_path: &Path) -> Vec<Issue> {
     use alder_core::contract::Structure;
+    c.special_factors.clear();
     if c.aircraft.cert_basis != alder_core::contract::CertBasis::Plugin {
         return Vec::new();
     }
@@ -567,10 +580,21 @@ pub fn apply_factors(c: &mut Contract, contract_path: &Path) -> Vec<Issue> {
     let Ok((pl, _)) = find(r, &search_dirs(contract_path)) else {
         return Vec::new(); // vn reports the problem
     };
+    let id = format!("plugin {} {}", r.id, r.version);
+    c.special_factors = pl
+        .factors
+        .iter()
+        .filter(|f| f.id != "ultimate" && SPECIAL_FACTOR_CLASSES.contains(&f.applies_to.as_str()))
+        .map(|f| SpecialFactor {
+            id: f.id.clone(),
+            applies_to: f.applies_to.clone(),
+            value: f.value,
+            source: format!("{id} clause {}", f.clause),
+        })
+        .collect();
     let Some((f, src)) = ultimate_factor(&pl) else {
         return Vec::new();
     };
-    let id = format!("plugin {} {}", r.id, r.version);
     match &mut c.structure {
         Some(s)
             if (s.ultimate_factor - 1.5).abs() > 1e-12 && (s.ultimate_factor - f).abs() > 1e-12 =>

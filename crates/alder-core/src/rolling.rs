@@ -546,8 +546,17 @@ fn steady_rolls(
             } else if let Some(m) = mil {
                 let mut l = vec![
                     (0.8 * n1, "n = 0.8 n_pos (3.3.1.1)"),
-                    (n1, "n = n_pos (3.3.1.1)"),
-                    (1.0, "n = 1 (3.3.1.2)"),
+                    // 3.3.1.1 asks for 1.0 to 0.8 n_pos; the roll at full n_pos is kept as a bound.
+                    (n1, "n = n_pos (beyond 3.3.1.1, conservative)"),
+                    // 3.3.1.2 (level roll) applies to VA, VF and VT; for others 1.0 is the 3.3.1.1 end.
+                    (
+                        1.0,
+                        if m.include_neg_one {
+                            "n = 1 (3.3.1.2)"
+                        } else {
+                            "n = 1 (3.3.1.1)"
+                        },
+                    ),
                 ];
                 if m.include_neg_one {
                     l.push((-1.0, "n = -1 (3.3.1.1)"));

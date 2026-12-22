@@ -45,13 +45,25 @@ name and citation. A factor with id `ultimate` becomes the ultimate factor on li
 the contract sets its own `[structure].ultimate_factor` different from the 1.5 default (the
 contract wins, with a warning). It must be 1.0 or more and apply to `all`.
 
-Every other factor (fitting, casting, a company class) is **recorded, not applied to loads**:
-ALDER's loads stay limit loads times the ultimate factor, and it does not know which part of
-your structure a fitting factor belongs to. What you get is (1) the factor in the report's
-"Plugin factors" table with its clause and citation, and the words "recorded", and (2) the
-factor as a name in expressions, so a check can enforce it. Inside an expression a factor is
-`factor_<id>` and is a plain number. Factor ids therefore use lower-case letters, digits and
-`_`. A `fitting` factor is `factor_fitting`.
+**Special factors** (14 CFR 23.619 and 25.619) with `applies_to` of `fittings`, `joints`,
+`attachments`, `bearings` or `all` raise the box margins (`alder box` for the wing, tail boxes and
+fuselage, the report's margin sections and the Margins screen):
+
+* `fittings`, `joints` and `attachments` apply to every check of the joints in a wing or tail box, in
+  place of the built-in 1.15 fitting factor when higher;
+* `bearings` applies to the bearing checks of those joints;
+* `all` applies to every check of every box, the fuselage included.
+
+As the regulations require, a check takes the **highest** factor that applies to it, not the
+product, and a factor never lowers a built-in one. Loads are not changed, only the stresses the
+margins compare with the allowables, and the output names the plugin and clause.
+
+`castings`, `control_systems`, `pressurised_structure` and a class of your own are **recorded, not
+applied**: ALDER does not know which of your parts they belong to. Every factor appears in the
+report's "Plugin factors" table with its clause, citation and what the run did with it, and is a
+name in expressions, so a check can enforce it. Inside an expression a factor is `factor_<id>` and
+is a plain number. Factor ids therefore use lower-case letters, digits and `_`. A `fitting` factor
+is `factor_fitting`.
 
 `applies_to` is one of `all`, `fittings`, `castings`, `bearings`, `joints`, `attachments`,
 `control_systems`, `pressurised_structure`. A class of your own is allowed and gives a warning.

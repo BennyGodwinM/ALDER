@@ -558,6 +558,15 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         ));
     }
 
+    if c.structural_reserve_fuel.is_some() {
+        issues.push(issue(
+            Severity::Warning,
+            "structural_reserve_fuel",
+            "the zero-fuel-in-the-wing cases of 23.343(c)(1) / 25.343(b)(1) are not part of these wing loads",
+            "Run `alder fuel` and cover its cases too.",
+        ));
+    }
+
     let conds: Vec<Condition> = conditions(c);
     let ult = c.structure.as_ref().map_or(1.5, |s| s.ultimate_factor);
     let mut cases = Vec::new();
