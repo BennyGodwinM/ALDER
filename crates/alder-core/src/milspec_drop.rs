@@ -10,7 +10,7 @@
 //! pitch coupling and the roll asymmetry: a test-matrix aid, not a drop-test or dynamic landing analysis.
 
 use crate::contract::{Contract, GearType, Issue, Severity};
-use crate::loading::conditions;
+use crate::loading::full_load_first;
 use crate::milspec_landing::{normal_deviate, sink_speed, LandingType};
 use crate::units::G0;
 
@@ -107,7 +107,7 @@ pub fn compute(c: &Contract, inp: &Input) -> Result<DropTest, Vec<Issue>> {
             "Add [gear] with kind and [[gear.legs]].",
         ));
     };
-    let Some(cond) = conditions(c).into_iter().next() else {
+    let Some(cond) = full_load_first(c).into_iter().next() else {
         return Err(fail("mass", "no mass items", "Add [[mass.items]]."));
     };
     if !(inp.vpa_kn.is_finite() && inp.vpa_kn > 0.0) {
