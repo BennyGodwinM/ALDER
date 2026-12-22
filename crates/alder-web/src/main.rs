@@ -81,6 +81,8 @@ fn main() {
     // One process per request: keep previews and temporary files in the (persisted) file system.
     std::env::set_var("ALDER_PENDING_DIR", "/.alder-web/pending");
     std::env::set_var("ALDER_SCRATCH_DIR", "/tmp");
+    // Undo history and the list of exported files (the download links) live here too.
+    std::env::set_var("ALDER_STATE_DIR", "/.alder-web");
     let _ = std::fs::create_dir_all("/tmp");
     let mut input = Vec::new();
     if std::io::stdin().read_to_end(&mut input).is_err() {

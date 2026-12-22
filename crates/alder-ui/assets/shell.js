@@ -74,7 +74,19 @@ const ALDER = (() => {
   function paintProj() {
     const p = $("proj");
     p.textContent = info.project ? "· " + info.project : "· no project open";
-    if (info.web && info.project) p.append(" ", el("a", {href: "api/web/contract?name=" + encodeURIComponent(info.project), download: info.project, title: "Download the contract file to your computer"}, "Save contract"));
+    if (info.web && info.project) p.append(" ", el("button", {type: "button", class: "link", title: "Download the contract file to your computer", onclick: () => saveFile("api/web/contract?name=" + encodeURIComponent(info.project), info.project)}, "Save contract"));
+  }
+  // Browser build: download a file the engine holds. A plain <a download> link skips the service
+  // worker in Chromium and asks the static web host instead, so fetch it and hand over the bytes.
+  async function saveFile(url, name) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Request failed.");
+      const href = URL.createObjectURL(await r.blob());
+      const a = el("a", {href, download: name});
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 60000);
+    } catch (e) { $("st-core").textContent = "Could not save " + name + ": " + e.message; }
   }
   async function openProject(path) {
     const r = await post("api/project/open", {path});
@@ -109,5 +121,5 @@ const ALDER = (() => {
     show();
   }
   document.addEventListener("DOMContentLoaded", () => setTimeout(start, 0));
-  return {openProject, get state() { return info; }, TOKEN, token: TOKEN, $, el, register, get, post, NAV, NOT_NAV, setTheme, route: () => current};
+  return {openProject, saveFile, get state() { return info; }, TOKEN, token: TOKEN, $, el, register, get, post, NAV, NOT_NAV, setTheme, route: () => current};
 })();
