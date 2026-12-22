@@ -649,7 +649,7 @@ pub fn ground(g: &GroundLoads, part25: bool, n_inertia_given: Option<f64>) -> An
     );
     a.estimated = g.n_inertia_basis == "estimated";
     a.verification = if part25 {
-        "Read from printed pages 438-444 and Figure 8 (p. 569) of the 1 Jan 2017 edition; the 25.503 pivoting forces are ALDER's reading of the figure and Figure 3 was not read; not an independent validation of the results".into()
+        "Read from printed pages 438-444 and Appendix A Figures 2 to 8 (pp. 566-569) of the 1 Jan 2017 edition; the 25.503 pivoting forces are ALDER's reading of Figure 8; not an independent validation of the results".into()
     } else {
         "Read from printed pages (govinfo PDF pp. 48-49, 56-58, 230-232 and 350-351) of the 1 Jan 2017 edition; the readings of 23.509(c), 23.511(a) and the jack point shares are ALDER's; not an independent validation of the results".into()
     };
@@ -755,20 +755,77 @@ pub fn ground(g: &GroundLoads, part25: bool, n_inertia_given: Option<f64>) -> An
             })
             .collect(),
     );
+    if let Some(t) = &g.tie_points {
+        a.table(
+            &format!(
+                "tie-down point loads in a {} wind: rope tension and its force on the fitting",
+                t.wind
+            ),
+            &[
+                "Point",
+                "Clause",
+                "Tension N",
+                "x N (aft)",
+                "y N",
+                "z N",
+                "Wind azimuth deg",
+                "Condition",
+            ],
+            t.points
+                .iter()
+                .map(|p| {
+                    let mut row = vec![p.name.clone(), t.clause.clone(), num(p.tension_n, 0)];
+                    row.extend(p.force_n.iter().map(|v| num(*v, 0)));
+                    row.extend([num(p.azimuth_deg, 0), p.condition.clone()]);
+                    row
+                })
+                .collect(),
+        );
+    }
     a.assumptions = g.assumptions.clone();
+    if let Some(t) = &g.tie_points {
+        a.assumptions.extend(t.assumptions.iter().cloned());
+    }
+    if let Some(f) = &g.airframe {
+        let rows = |set: Vec<alder_core::ground_airframe::Range>| {
+            set.into_iter()
+                .map(|r| {
+                    vec![
+                        r.quantity.to_string(),
+                        num(r.station, 2),
+                        num(r.max, 0),
+                        r.max_case,
+                        num(r.min, 0),
+                        r.min_case,
+                    ]
+                })
+                .collect::<Vec<_>>()
+        };
+        let columns = ["Quantity", "Station", "Max", "Max case", "Min", "Min case"];
+        a.table(
+            "wing loads of the ground cases with their inertia loads, largest over the span (N, N.m; station is the span fraction)",
+            &columns,
+            rows(f.wing_extremes()),
+        );
+        a.table(
+            "fuselage loads of the ground cases with their inertia loads, largest over the length (N, N.m; station is x in m)",
+            &columns,
+            rows(f.fuselage_extremes()),
+        );
+        a.assumptions.extend(f.assumptions.iter().cloned());
+    }
     a.limitations = if part25 {
         lines(&[
             "25.491 taxi, take-off and landing roll (needs a runway profile).",
-            "25.511(b) wheel-to-wheel distribution, (c)(2) strut distribution and (e)(1) taxiing factors.",
+            "25.511(b) wheel-to-wheel distribution and (c)(2) strut distribution.",
             "Spin-up and springback (25.473(c)(2)).",
-            "25.519(b)(2) jacking by other structure and 25.519(c) tie-down.",
+            "Cases that need designer data (tail-down attitude, steering torque, brake torque, tie-down and jack points) are left out or not reduced without it (see the warnings).",
         ])
     } else {
         lines(&[
-            "Loads at the tie-down points (they need wind force coefficients and the tie-down geometry).",
             "Spin-up and spring-back (Appendix D), except through the 23.479(b) minimum in K.",
-            "Tip tank dynamics (23.479(d)) and the distribution of the loads along the wing and fuselage.",
-            "Steering, skiplane, tail bumper and airframe jack point cases are left out when their data is absent (see the warnings).",
+            "Tip tank dynamics (23.479(d)).",
+            "Steering, skiplane, tail bumper, airframe jack point and tie-down point cases are left out when their data is absent (see the warnings).",
         ])
     };
     a

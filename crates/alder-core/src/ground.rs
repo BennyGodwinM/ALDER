@@ -21,12 +21,12 @@
 //!
 //! Every case is balanced by inertia (23.471): the result gives the load factors and angular
 //! accelerations. Spin-up and spring-back (Appendix D) and the response of tip tanks and overhung masses
-//! (23.479(d)) are in [`crate::gear_dyn`], driven by designer data. Not modelled: the distribution of the
-//! loads along the wing and fuselage.
+//! (23.479(d)) are in [`crate::gear_dyn`], driven by designer data. The distribution of the loads and of
+//! the balancing inertia along the wing and fuselage is in [`crate::ground_airframe`].
 //!
 //! Axes: x aft, y right, z up. Vertical is positive up, drag positive aft, side positive +y.
 
-use crate::contract::{Contract, Gear, GearLeg, GearType, Issue, Severity};
+use crate::contract::{Contract, Gear, GearAttach, GearLeg, GearType, Issue, Severity};
 use crate::gear_dyn::DynamicsResults;
 use crate::ground23::{Ctx, Special, TieDownLoad};
 use crate::loading::{full_load_first, Condition};
@@ -60,6 +60,9 @@ pub struct CaseBalance {
     pub weight_n: f64,
     /// Wing lift assumed to act at the CG (N); zero in ground handling.
     pub lift_n: f64,
+    /// Nose-up attitude of the airplane to the ground (degrees). The leg loads are along the ground;
+    /// the load factor, moments and accelerations are in the airplane axes.
+    pub attitude_deg: f64,
     /// Application point of each leg load (m), in the order of the case's `legs`.
     pub points_m: Vec<[f64; 3]>,
     /// Torques about the vertical axis on legs (N m, positive nose left), included in `moment_nm`.
@@ -86,6 +89,8 @@ pub(crate) struct Computed {
     pub torques: Vec<(String, f64)>,
     /// Roll, pitch and yaw inertia about the CG (kg m2).
     pub inertia_kgm2: [f64; 3],
+    /// Nose-up attitude to the ground (degrees), 25.481(c).
+    pub attitude_deg: f64,
 }
 
 impl Computed {
@@ -105,7 +110,53 @@ impl Computed {
             points: None,
             torques: Vec::new(),
             inertia_kgm2: [0.0; 3],
+            attitude_deg: 0.0,
         }
+    }
+
+    /// A force given along the ground (aft, right, up) in the airplane axes of this case.
+    pub fn rotate(&self, f: [f64; 3]) -> [f64; 3] {
+        let (s, c) = self.attitude_deg.to_radians().sin_cos();
+        [f[0] * c - f[2] * s, f[1], f[2] * c + f[0] * s]
+    }
+}
+
+/// Where the loads of a case act and which structure carries them.
+pub(crate) struct GearPoints<'a> {
+    pub gear: &'a Gear,
+    /// Clause prefixes whose loads act at the wheel axle when the leg gives `axle_height_m`.
+    pub axle_clauses: &'a [&'a str],
+}
+
+impl GearPoints<'_> {
+    pub fn points(&self, k: &Computed) -> Vec<[f64; 3]> {
+        if let Some(p) = &k.points {
+            return p.clone();
+        }
+        let at_axle = self
+            .axle_clauses
+            .iter()
+            .any(|p| k.case.clause.starts_with(p));
+        k.case
+            .legs
+            .iter()
+            .map(|l| {
+                let g = leg_of(self.gear, &l.leg).expect("case entries are gear legs");
+                let mut p = g.position_m;
+                if at_axle {
+                    p[2] += g.axle_height_m.unwrap_or(0.0);
+                }
+                p
+            })
+            .collect()
+    }
+
+    /// `Some(true)` when the leg of this entry is given as wing-mounted, `Some(false)` as fuselage-mounted.
+    pub fn attach(&self, entry: &str) -> Option<bool> {
+        let entry = entry.strip_prefix("towing fitting ").unwrap_or(entry);
+        leg_of(self.gear, entry)
+            .and_then(|l| l.attach)
+            .map(|a| a == GearAttach::Wing)
     }
 }
 
@@ -136,7 +187,7 @@ pub(crate) fn inertia(c: &Contract, cond: &Condition) -> [f64; 3] {
 }
 
 /// Name of the full-load condition of [`crate::loading::conditions`].
-const FULL_LOAD: &str = "full load";
+pub(crate) const FULL_LOAD: &str = "full load";
 
 /// A gear with one nose or tail leg and the main legs, the arrangement of 23.477 and 25.477.
 #[derive(Debug)]
@@ -245,8 +296,7 @@ pub(crate) fn layout<'a>(
 /// clause prefixes whose loads act at the wheel axle when the leg gives `axle_height_m`.
 pub(crate) fn envelope(
     all: Vec<Computed>,
-    gear: &Gear,
-    axle_clauses: &[&str],
+    points: &GearPoints,
 ) -> (Vec<GroundCase>, Vec<CaseBalance>) {
     let mut labels: Vec<String> = Vec::new();
     for k in &all {
@@ -299,7 +349,7 @@ pub(crate) fn envelope(
             if k.condition != FULL_LOAD {
                 case.label = format!("{}, condition {}", case.label, k.condition);
             }
-            balance.push(balance_of(k, gear, axle_clauses));
+            balance.push(balance_of(k, points));
             cases.push(case);
         }
     }
@@ -315,32 +365,19 @@ fn leg_of<'a>(gear: &'a Gear, entry: &str) -> Option<&'a GearLeg> {
         .max_by_key(|g| g.name.len())
 }
 
-fn balance_of(k: &Computed, gear: &Gear, axle_clauses: &[&str]) -> CaseBalance {
-    let at_axle = axle_clauses.iter().any(|p| k.case.clause.starts_with(p));
-    let mut points = Vec::new();
+fn balance_of(k: &Computed, gear: &GearPoints) -> CaseBalance {
+    let points = gear.points(k);
     let mut m = [0.0; 3];
-    let mut sum = [0.0, 0.0, k.lift_n];
-    for (i, l) in k.case.legs.iter().enumerate() {
-        let p = match &k.points {
-            Some(p) => p[i],
-            None => {
-                let g = leg_of(gear, &l.leg).expect("case entries are gear legs");
-                let mut p = g.position_m;
-                if at_axle {
-                    p[2] += g.axle_height_m.unwrap_or(0.0);
-                }
-                p
-            }
-        };
+    let mut sum = k.rotate([0.0, 0.0, k.lift_n]);
+    for (l, p) in k.case.legs.iter().zip(&points) {
         let r = [p[0] - k.cg_m[0], p[1] - k.cg_m[1], p[2] - k.cg_m[2]];
-        let f = [l.drag_n, l.side_n, l.vertical_n];
+        let f = k.rotate([l.drag_n, l.side_n, l.vertical_n]);
         m[0] += r[1] * f[2] - r[2] * f[1];
         m[1] += r[2] * f[0] - r[0] * f[2];
         m[2] += r[0] * f[1] - r[1] * f[0];
         for (s, f) in sum.iter_mut().zip(f) {
             *s += f;
         }
-        points.push(p);
     }
     for (_, t) in &k.torques {
         m[2] += t;
@@ -356,6 +393,7 @@ fn balance_of(k: &Computed, gear: &Gear, axle_clauses: &[&str]) -> CaseBalance {
         cg_m: k.cg_m,
         weight_n: k.weight_n,
         lift_n: k.lift_n,
+        attitude_deg: k.attitude_deg,
         points_m: points,
         leg_torques_nm: k.torques.clone(),
         load_factor: sum.map(|s| s / k.weight_n),
@@ -387,6 +425,10 @@ pub struct GroundLoads {
     pub balance: Vec<CaseBalance>,
     /// Part 23 tie-down hinge moments of 23.415(c).
     pub tie_down: Vec<TieDownLoad>,
+    /// Tie-down point loads in a 65 knot wind, 23.415(c) and 25.519(c), when `gear.tie_down` is given.
+    pub tie_points: Option<crate::tiedown::TieDownResult>,
+    /// The complete ground conditions carried into the wing and fuselage; `None` without a wing.
+    pub airframe: Option<crate::ground_airframe::AirframeLoads>,
     /// Spin-up, rough-ground, wheel-distribution and overhung-mass results.
     pub dynamics: DynamicsResults,
     pub assumptions: Vec<String>,
@@ -615,23 +657,25 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             "Use a drop-test or design load factor that covers taxiing, 23.473(g).",
         ));
     }
-    let axle = [
-        "23.479",
-        "23.481",
-        "23.483",
-        "23.497(a)",
-        "23.499(a)",
-        "23.499(b)",
-    ];
-    let (cases, balance) = envelope(all, gear, &axle);
+    let points = GearPoints {
+        gear,
+        axle_clauses: &[
+            "23.479",
+            "23.481",
+            "23.483",
+            "23.497(a)",
+            "23.499(a)",
+            "23.499(b)",
+        ],
+    };
+    let airframe = crate::ground_airframe::compute(c, &all, &points);
+    if let Some(a) = &airframe {
+        issues.extend(a.issues.iter().cloned());
+    }
+    let tie_points = crate::tiedown::compute(c, "23.415(c)", &mut issues);
+    let (cases, balance) = envelope(all, &points);
     crate::gear_dyn::prune_spin_up(&cases, &mut dynamics);
     dedup_issues(&mut issues);
-    issues.push(issue(
-        Severity::Warning,
-        "gear",
-        "the loads are not distributed along the wing and fuselage",
-        "Distribute them before relying on the fuselage and wing attachment loads.",
-    ));
     let mut assumptions = vec![
         "Every loading condition of the mass items is run (23.321(b)(2), 23.473(a)); the full-load set of each case is listed, and other conditions where they raise a leg load. The header values are those of the full load.".to_string(),
         match mlw {
@@ -658,6 +702,8 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         cases,
         balance,
         tie_down,
+        tie_points,
+        airframe,
         dynamics,
         assumptions,
         issues,
@@ -906,10 +952,13 @@ pub fn to_json(g: &GroundLoads) -> String {
         "issues": g.issues.iter().map(|i| json!({
             "severity": if i.severity == Severity::Error {"error"} else {"warning"},
             "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),
+        "tie_down_points": g.tie_points.as_ref().map(|t| t.to_json()),
+        "airframe": g.airframe.as_ref().map(|a| a.to_json()),
         "cases": g.cases.iter().zip(&g.balance).map(|(k, b)| json!({
             "label": k.label, "clause": k.clause,
             "cg_m": b.cg_m, "weight_n": b.weight_n, "lift_n": b.lift_n,
             "moment_about_cg_nm": b.moment_nm, "points_m": b.points_m,
+            "attitude_deg": b.attitude_deg,
             "leg_torques_nm": b.leg_torques_nm, "load_factor": b.load_factor,
             "angular_accel_rad_s2": b.angular_accel_rad_s2,
             "legs": k.legs.iter().map(|l| json!({"leg": l.leg, "vertical_n": l.vertical_n, "drag_n": l.drag_n, "side_n": l.side_n})).collect::<Vec<_>>(),
@@ -921,7 +970,7 @@ pub fn to_json(g: &GroundLoads) -> String {
 crate::cite_fields! {
     GroundCase { label, clause }
     TieDownLoad { position, clause }
-    GroundLoads { cases, tie_down, n_inertia_basis, assumptions, issues }
+    GroundLoads { cases, tie_down, tie_points, airframe, n_inertia_basis, assumptions, issues }
 }
 crate::cs_result!(GroundLoads);
 

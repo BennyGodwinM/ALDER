@@ -955,6 +955,18 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
     if let Some(w) = &c.water {
         check_water(&mut v, c, w);
     }
+    if let Some(x) = c.aircraft.max_ramp_mass_kg {
+        if !(x.is_finite() && x >= c.aircraft.mtow_kg) {
+            v.err(
+                "aircraft.max_ramp_mass_kg",
+                format!(
+                    "must be at least mtow_kg ({} kg), got {x}",
+                    c.aircraft.mtow_kg
+                ),
+                "Give the design ramp weight in kg, or omit it.",
+            );
+        }
+    }
     for (path, x) in [
         (
             "aircraft.max_landing_mass_kg",
@@ -1521,6 +1533,13 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                 "N m",
             ),
             ("pedal_steering_ratio_m", l.pedal_steering_ratio_m, "m"),
+            ("static_brake_torque_nm", l.static_brake_torque_nm, "N m"),
+            ("static_deflection_m", l.static_deflection_m, "m"),
+            (
+                "max_reaction_deflection_m",
+                l.max_reaction_deflection_m,
+                "m",
+            ),
         ] {
             if let Some(x) = x {
                 v.pos(&format!("gear.legs[{i}].{field}"), x, unit);
@@ -1534,6 +1553,59 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
         if let Some(b) = &g.tail_bumper {
             v.finite3("gear.tail_bumper.position_m", b.position_m);
             v.finite3("gear.tail_bumper", [b.vertical_n, b.drag_n, b.side_n]);
+        }
+        if let Some(a) = g.tail_down_attitude_deg {
+            if !(0.0..=30.0).contains(&a) {
+                v.err(
+                    "gear.tail_down_attitude_deg",
+                    format!("{a} deg is not a plausible ground attitude"),
+                    "Give the lesser of the stalling angle and the ground-clearance angle, 0 to 30 degrees nose up.",
+                );
+            }
+        }
+        if let Some(x) = g.max_jacking_mass_kg {
+            v.pos("gear.max_jacking_mass_kg", x, "kg");
+        }
+        if let Some(t) = &g.tie_down {
+            v.pos("gear.tie_down.reference_area_m2", t.reference_area_m2, "m2");
+            v.pos(
+                "gear.tie_down.reference_length_m",
+                t.reference_length_m,
+                "m",
+            );
+            if let Some(x) = t.max_mass_kg {
+                v.pos("gear.tie_down.max_mass_kg", x, "kg");
+            }
+            v.finite3("gear.tie_down.moment_reference_m", t.moment_reference_m);
+            if t.wind.is_empty() || t.points.is_empty() {
+                v.err(
+                    "gear.tie_down",
+                    "needs at least one wind row and one tie-down point",
+                    "Give [[gear.tie_down.wind]] rows and [[gear.tie_down.points]].",
+                );
+            }
+            for (i, w) in t.wind.iter().enumerate() {
+                v.finite3(&format!("gear.tie_down.wind[{i}].force"), w.force);
+                v.finite3(&format!("gear.tie_down.wind[{i}].moment"), w.moment);
+                v.finite3(
+                    &format!("gear.tie_down.wind[{i}].azimuth_deg"),
+                    [w.azimuth_deg, 0.0, 0.0],
+                );
+            }
+            for (i, p) in t.points.iter().enumerate() {
+                v.finite3(
+                    &format!("gear.tie_down.points[{i}].position_m"),
+                    p.position_m,
+                );
+                v.finite3(&format!("gear.tie_down.points[{i}].anchor_m"), p.anchor_m);
+                if p.anchor_m[2] >= p.position_m[2] {
+                    v.err(
+                        format!("gear.tie_down.points[{i}].anchor_m"),
+                        "the anchor is not below the tie-down point",
+                        "Give the ground anchor position in the airplane frame.",
+                    );
+                }
+            }
         }
         for (list, points) in [
             ("jack_points", &g.jack_points),
