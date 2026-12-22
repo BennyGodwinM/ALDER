@@ -19,7 +19,8 @@
 //! Not modelled: automatic feathering devices, reverse thrust, rolling moment from the lost thrust and from the wing flow, and
 //! the inertia reaction.
 //!
-//! The sideslip method is checked against NASA CR-2144 derivatives; see `docs/src/validation/engine-out.md`.
+//! The sideslip method is checked against NASA CR-2144 derivatives and, coarsely, one DC-3 flight test
+//! (NACA TN 3088); see `docs/src/validation/engine-out.md`.
 
 use crate::contract::{Contract, Issue, PropulsorKind, Severity, SurfaceKind};
 

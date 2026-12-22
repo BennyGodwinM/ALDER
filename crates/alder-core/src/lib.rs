@@ -4,6 +4,7 @@
 //! traceable structural loads. It is not a solver. The data contract lives in `contract` (M0).
 
 pub mod atmosphere;
+pub mod boxjoint;
 pub mod cabin;
 pub mod cancel;
 pub mod contract;
@@ -12,6 +13,7 @@ pub mod empennage;
 pub mod engine;
 pub mod engine_failure;
 pub mod flaps;
+pub mod fusebox;
 pub mod fuselage;
 pub mod ground;
 pub mod ground23;
@@ -47,6 +49,7 @@ pub mod residual;
 pub mod rolling;
 pub mod tail;
 pub mod tail25;
+pub mod tailbox;
 pub mod truss;
 pub mod turbulence;
 pub mod units;

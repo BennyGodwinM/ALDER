@@ -33,16 +33,19 @@ const CSS = `
 }
 `;
 
-const GROUPS = [["Loads", ["ground", "gear", "field", "landing", "supplement"]],
-  ["Fatigue & flutter", ["spectrum", "flutter", "balance", "check"]], ["Program", ["jssg"]]];
+const GROUPS = [["Loads", ["ground", "gear", "field", "landing", "supplement", "translate"]],
+  ["Fatigue", ["spectrum", "crack"]], ["Flutter & vibration", ["flutter", "balance", "divergence", "stores", "exposure", "sonic"]],
+  ["Records", ["check", "jssg"]]];
 
 const num = (k, label, ph, extra) => Object.assign({k, label, type: "num", ph: ph === undefined ? "optional" : ph}, extra);
 const pick = (k, label, options) => ({k, label, type: "select", options});
 const tick = (k, label) => ({k, label, type: "check"});
-const file = (k, label, example, accept, ph) => ({k, label, type: "file", example, accept, ph});
+const file = (k, label, example, accept, ph, extra) => Object.assign({k, label, type: "file", example, accept, ph}, extra);
+const lines = (k, label, ph) => ({k, label, type: "lines", ph});
 const LANDING = [["cb-a", "cb-a: carrier, 3.11.2(a)"], ["cb-bc", "cb-bc: carrier, 3.11.2(b)(c)"], ["cb-d", "cb-d: carrier, 3.11.2(d)"],
   ["flared", "flared field landing"], ["lbt", "lbt: land-based trainer"], ["stol", "stol"]];
 const SKID = [["", "Wheel (no drag)"], [true, "Skid or pad (drag 0.4)"]];
+const CSV = ".csv,.txt,text/csv", TOML = ".toml,text/plain";
 
 const TOOLS = {
   ground: {name: "Ground handling", title: "Ground handling loads", project: true,
@@ -96,6 +99,38 @@ const TOOLS = {
         ["te-inboard", "Trailing edge, inboard"], ["all-movable", "All-movable surface"], ["tab-short", "Tab, short span"], ["tab-long", "Tab, long span"],
         ["le-flap", "Leading edge flap"], ["wing-fold", "Wing fold"]]),
       num("freeplay-deg", "Total freeplay, deg"), num("service-life", "Service life, h"), num("analysis-life", "Analysis life, h"), num("test-life", "Full-scale test life, h")]},
+  translate: {name: "Vertical translation", title: "Vertical translation", project: true,
+    sub: "MIL-A-8861B(AS), Navy version, clause 3.2.2.2. Direct lift control or thrust vectoring at VS1, VA and VH for every loading condition. ESTIMATE.",
+    fields: [pick("mil-class", "Airplane class (Table I)", [["", "Choose…"], ["VF", "VF / VA: fighter, attack"], ["VT", "VT: trainer"], ["VO", "VO: observation"],
+        ["VU", "VU: utility"], ["VS", "VS: antisubmarine"], ["VP", "VW / VR / VP: patrol"]]),
+      num("mil-basic-kg", "Basic flight design gross weight, kg", "not given: no n·W rule"),
+      num("dlc-dcl", "Upward DLC ΔCL"), num("dlc-dcl-down", "Downward DLC ΔCL (negative)"), num("dlc-x-m", "DLC station x, m", "needed with DLC"),
+      num("tvc-n", "Upward TVC thrust, N"), num("tvc-down-n", "Downward TVC thrust (negative), N"), num("tvc-x-m", "TVC station x, m", "needed with TVC"),
+      num("ramp-s", "Application time, s", "0.5")]},
+  crack: {name: "Crack growth", title: "Crack growth (damage tolerance)",
+    sub: "MIL-A-8866C(AS), Navy version, clause 3.4, metals. Linear elastic crack growth from your material data. Give a stress spectrum, or a maneuver sequence with a stress per g. ESTIMATE.",
+    fields: [file("case", "Crack case (TOML: material, initial flaw, residual strength stress)", "crack-case", TOML, "[material]"),
+      file("spectrum", "Stress spectrum of one lifetime (CSV: min_mpa, max_mpa, cycles)", "crack-spectrum", CSV, "min_mpa,max_mpa,cycles"),
+      file("sequence", "Maneuver sequence instead of a spectrum (CSV: flight, event, nz)", "crack-sequence", CSV, "flight,event,nz", {max: 16}),
+      num("stress-per-g-mpa", "Stress per g in MPa", "with a sequence"), num("stress-per-g-ksi", "Stress per g in ksi", "or in ksi"),
+      num("ground-stress-mpa", "Ground stress in MPa", "with a sequence"), num("ground-stress-ksi", "Ground stress in ksi", "or in ksi"),
+      num("max-lifetimes", "Lifetimes to run", "20")]},
+  divergence: {name: "Divergence", title: "Torsional divergence",
+    sub: "MIL-A-8870C(AS), Navy version, clauses 3.1.1a and 4.2.1.2. Strip theory for an unswept or aft-swept wing against 1.15 VL. ESTIMATE.",
+    fields: [file("wing", "Wing (TOML: lift slope, VL, spanwise stations)", "divergence", TOML, "name = \"My wing\"")]},
+  stores: {name: "Store carriage", title: "Store carriage configurations",
+    sub: "MIL-A-8870C(AS), Navy version, clause 3.2.1.2. Lists the carriage configurations and checks the flutter speed and damping you computed for each.",
+    fields: [file("stores", "Stores (TOML: stores, loadouts, stations)", "stores", TOML, "limit_speed_with_stores_eas_mps = 270", {max: 4}),
+      file("results", "Your flutter results, optional (CSV: config_id, flutter_eas_mps, damping_g)", "stores-results", CSV, "config_id,flutter_eas_mps,damping_g", {max: 8}),
+      num("max", "Most configurations to list", "5000")]},
+  exposure: {name: "Exposure times", title: "Vibroacoustic exposure times",
+    sub: "MIL-A-8870C(AS), Navy version, clause 3.1.2.1, with the scatter factor 2 of 3.1.2.2b.",
+    fields: [num("flight-hours", "Service life, flight hours", "required"), num("catapults", "Catapult launches", "required, 0 if none"),
+      num("jbd", "Waits behind a raised JBD", "one per catapult launch"),
+      lines("condition", "Flight conditions (one per line: name=hours)", "low level=600")]},
+  sonic: {name: "Sonic fatigue", title: "Sonic fatigue of a panel",
+    sub: "MIL-A-8870C(AS), Navy version: the 3.1.2.1 exposure and 3.1.2.2 factors on one panel mode. The response and damage method is ALDER's. ESTIMATE.",
+    fields: [file("panel", "Panel (TOML: panel, S-N curve, levels per condition)", "sonic", TOML, "flight_hours = 6000")]},
   jssg: {name: "JSSG-2006", title: "JSSG-2006 program record",
     sub: "Records the blanks you filled from your program specification and the landing attitude combinations. ALDER holds no JSSG values.",
     fields: [file("program", "Program file (TOML)", "jssg", ".toml,text/plain", "program = \"My program\"")]},
@@ -104,13 +139,14 @@ const TOOLS = {
 // Values typed so far, per tool, kept while the app runs.
 const saved = {};
 
-const NUMERIC = new Set(["kn", "f0", "f1", "f2", "f3", "f4", "exp", "pct", "row"]);
+const NUMERIC = new Set(["kn", "f0", "f1", "f2", "f3", "f4", "exp", "sci", "pct", "row"]);
 function fmt(kind, v, row) {
   if (v === null || v === undefined) return "-";
   if (kind === "row") return fmt(row.kind, v, row);
   if (kind === "pass") return v === true ? el("span", {class: "pill g"}, "PASS") : v === false ? el("span", {class: "pill b"}, "FAIL") : String(v);
   if (typeof v !== "number") return String(v);
   if (kind === "exp") return v.toExponential(0);
+  if (kind === "sci") return v.toExponential(4);
   if (kind === "pct") return (v * 100).toFixed(1) + " %";
   const d = kind === "kn" ? 1 : +(kind[1] || 0);
   return (kind === "kn" ? v / 1000 : v).toFixed(d).replace(/^-(?=0(\.0+)?$)/, "");
@@ -186,14 +222,21 @@ function control(ctx, f, values) {
     input.value = values[f.k] || "";
     node = el("div", {class: "mil-f"}, el("label", {for: id}, f.label), input, error);
   } else if (f.type === "file") {
-    input = el("textarea", {id, rows: "8", spellcheck: "false", placeholder: "Paste the file here, e.g. " + f.ph, "aria-describedby": eid,
+    const hint = "Paste the file here, e.g. " + f.ph, max = f.max || 1;
+    input = el("textarea", {id, rows: "8", spellcheck: "false", placeholder: hint, "aria-describedby": eid,
       oninput: () => { values[f.k] = input.value; delete values[f.k + "-name"]; }});
-    input.value = values[f.k] || "";
-    const put = (text, name) => { input.value = values[f.k] = text; values[f.k + "-name"] = name; input.removeAttribute("aria-invalid"); error.textContent = ""; };
+    // A large file is kept but not put in the text box, which would make the page crawl.
+    const show = () => {
+      const text = values[f.k] || "", big = text.length > 200000;
+      input.value = big ? "" : text;
+      input.placeholder = big ? `“${values[f.k + "-name"]}” is loaded (${text.trimEnd().split("\n").length} lines, too long to show). Type or paste here to replace it.` : hint;
+    };
+    show();
+    const put = (text, name) => { values[f.k] = text; values[f.k + "-name"] = name; show(); input.removeAttribute("aria-invalid"); error.textContent = ""; };
     const chooser = el("input", {type: "file", accept: f.accept, "aria-label": "Choose a file for: " + f.label, onchange: async () => {
       const x = chooser.files[0];
       if (!x) return;
-      if (x.size > 1024 * 1024) { error.textContent = "That file is larger than 1 MB. Choose the table or program file."; return; }
+      if (x.size > max * 1024 * 1024) { error.textContent = `That file is larger than ${max} MB. Choose a smaller one, or use the command line.`; return; }
       try { put(await x.text(), x.name); } catch (e) { error.textContent = "Could not read the file. Choose it again, or paste its text."; }
     }});
     const example = el("button", {type: "button", id: id + "-example", onclick: async () => {
@@ -202,6 +245,11 @@ function control(ctx, f, values) {
     }}, "Load example");
     node = el("div", {class: "mil-f wide"}, el("label", {for: id}, f.label), el("div", {class: "mil-file"}, chooser, example,
       el("span", {class: "sub"}, "Examples are SYNTHETIC: made-up numbers.")), input, error);
+  } else if (f.type === "lines") {
+    input = el("textarea", {id, rows: "4", spellcheck: "false", placeholder: "e.g. " + f.ph, "aria-describedby": eid,
+      oninput: () => { values[f.k] = input.value; }});
+    input.value = values[f.k] || "";
+    node = el("div", {class: "mil-f wide"}, el("label", {for: id}, f.label), input, error);
   } else {
     input = el("input", {id, type: "text", inputmode: f.k === "skew-deg" ? "text" : "decimal", autocomplete: "off", placeholder: f.ph, "aria-describedby": eid,
       oninput: () => { values[f.k] = input.value; }});
@@ -216,8 +264,10 @@ function form(ctx, id, tool, values, out) {
   const names = Object.fromEntries(tool.fields.map(f => [f.k, f.label.split(/,| \(/)[0]]));
   // alder-core messages name command-line flags; show the box labels instead.
   const say = s => String(s).replace(/\b([Pp])ass (?=--)/g, (m, p) => p === "P" ? "Fill in " : "fill in ")
+    .replace(/--condition <name>=<hours>/g, "a line name=hours under Flight conditions")
+    .replace(/alder mil-spectrum --sequence-csv/g, "the Fatigue spectrum tool")
     .replace(/--([a-z][a-z-]*)( <[^>]*>)?/g, (m, k) => names[k] ? "“" + names[k] + "”" : m)
-    .replace(/`alder mil-field`/g, "the Field roughness tool").replace(/`/g, "");
+    .replace(/`?alder mil-([a-z]+)`?/g, (m, k) => TOOLS[k] ? "the " + TOOLS[k].name + " tool" : m).replace(/`/g, "");
   const go = el("button", {type: "submit", class: "primary", id: "mil-run"}, "Compute");
   const optional = tool.fields.some(f => f.ph === "optional");
   return el("form", {class: "card", novalidate: true, onsubmit: async e => {
@@ -254,7 +304,7 @@ function form(ctx, id, tool, values, out) {
 }
 
 function noProject() {
-  return box("empty", "No project is open.", "This tool reads the project's mass and landing gear. Open a project from the Welcome screen, then come back here.",
+  return box("empty", "No project is open.", "This tool reads the open project. Open one from the Welcome screen, then come back here.",
     el("a", {href: "#/welcome"}, "Go to Welcome"));
 }
 

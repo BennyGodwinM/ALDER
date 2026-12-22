@@ -433,20 +433,29 @@ fn wing_box_equations_carry_their_true_verification_status() {
             .unwrap_or_else(|| panic!("{id}"))
     };
     // verified against printed pages: plate buckling, shear buckling, interaction, Gerard crippling
-    for id in ["E-B4", "E-B5", "E-B6", "E-B8"] {
+    // (NACA TN 3781 and 3784), Johnson parabola, stringer column and joints (NASA TM X-73305/73306)
+    for (id, source) in [
+        ("E-B4", "NACA TN 3781"),
+        ("E-B5", "NACA TN 3781"),
+        ("E-B6", "NACA TN 3781"),
+        ("E-B7", "NASA TM X-73306"),
+        ("E-B8", "NACA TN 3784"),
+        ("E-B10", "NASA TM X-73306"),
+        ("E-B11", "NASA TM X-73305"),
+    ] {
         assert!(
             get(id)[5].starts_with("verified against"),
             "{id}: {}",
             get(id)[5]
         );
-        assert!(get(id)[5].contains("NACA TN 378"), "{id}");
+        assert!(get(id)[5].contains(source), "{id}");
     }
     // textbook beam theory was not checked against a page: stays flagged
-    for id in ["E-B1", "E-B2", "E-B3", "E-B7"] {
+    for id in ["E-B1", "E-B2", "E-B3"] {
         assert!(get(id)[5].starts_with("NOT verified"), "{id}");
     }
     let md = markdown(&r);
-    assert!(md.contains("E-B1, E-B2, E-B3, E-B7."));
+    assert!(md.contains("E-B1, E-B2, E-B3."));
 }
 
 #[test]
