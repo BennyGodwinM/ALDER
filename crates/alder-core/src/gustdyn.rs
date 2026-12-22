@@ -1119,6 +1119,7 @@ pub fn time_grid(model: &Model, v_tas_ms: f64, h_ft: f64) -> (f64, f64) {
 /// (true airspeed). Time stepping covers the gust, the longest delay of a gust input and then a
 /// ringing allowance.
 pub fn respond(model: &Model, uds_ms: f64, v_tas_ms: f64, h_ft: f64) -> Peaks {
+    crate::cancel::checkpoint();
     let (dt, t_end) = time_grid(model, v_tas_ms, h_ft);
     let no = model.outputs.len();
     let mut mx = vec![f64::MIN; no];
@@ -1141,6 +1142,7 @@ pub fn respond_history(
     h_ft: f64,
     grid: (f64, f64),
 ) -> (f64, Vec<Vec<f64>>) {
+    crate::cancel::checkpoint();
     let no = model.outputs.len();
     let mut y = vec![Vec::new(); no];
     let dt = simulate(model, uds_ms, v_tas_ms, h_ft, grid.0, grid.1, |_, v| {
@@ -1227,6 +1229,7 @@ pub fn gain_squared(model: &Model, omega: f64) -> Vec<f64> {
 /// frequency `omega` (rad/s): `c (i omega I - A)^-1 b + d`, a delayed input `m` entering with
 /// `exp(-i omega tau_m)`.
 pub fn response(model: &Model, omega: f64) -> Vec<(f64, f64)> {
+    crate::cancel::checkpoint();
     let nx = model.nx();
     let d = 2 * nx;
     // [[-A, -w I], [w I, -A]] [xr; xi] = [rr; ri]
@@ -1403,6 +1406,7 @@ pub fn respond_at_peak(
     o: usize,
     up: bool,
 ) -> Vec<f64> {
+    crate::cancel::checkpoint();
     let (dt, t_end) = time_grid(model, v_tas_ms, h_ft);
     let mut best = f64::NEG_INFINITY;
     let mut at: Vec<f64> = vec![0.0; model.outputs.len()];
