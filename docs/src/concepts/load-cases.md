@@ -805,7 +805,7 @@ outer main wheel, and both turn directions are listed.
 Rebound (25.487(b), printed p. 440) is 20 g on each leg's unsprung weight (`gear.legs[].unsprung_mass_kg`,
 schema 0.4); it is skipped with a warning when none is given.
 
-**Ramp weight (25.489).** `aircraft.max_ramp_mass_kg` (contract 0.32) is the design ramp weight: the full-load
+**Ramp weight (25.489).** `aircraft.max_ramp_mass_kg` (contract 0.35) is the design ramp weight: the full-load
 ground handling cases (braked roll at 1.0, turning, yaw, one-side braking, pivoting, reversed braking, towing,
 jacking by the gear) use it at the full-load CG. Without it the condition mass serves. The 25.493(d) nose gear
 braking stays at the take-off weight.
@@ -882,7 +882,7 @@ semi-span.
 
 ## Tie-down (23.415(c), 25.519(c))
 
-Give `[gear.tie_down]` (contract 0.32): the force and moment coefficients of the parked airplane at each wind
+Give `[gear.tie_down]` (contract 0.35): the force and moment coefficients of the parked airplane at each wind
 azimuth (`reference_area_m2`, `reference_length_m`, `moment_reference_m`, `[[gear.tie_down.wind]]`), and each
 tie-down fitting with the ground anchor of its rope (`[[gear.tie_down.points]]`). ALDER applies a 65 knot
 (CS 23.415(c): 120 km/h) horizontal wind at sea-level density and solves the rigid airplane on its wheels and ropes, for every loading

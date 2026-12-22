@@ -131,7 +131,7 @@ cannot drift from the code.
 - `[[gear.legs]]`: `max_brake_torque_nm` (23.493(c)), `swivel_trail_m` and `tail_wheel_lock` (23.497(b)), `steering_torque_nm`, `steering_torque_limit_nm` and `pedal_steering_ratio_m` (23.499(d), (e)).
 - `[gear]`: `skiplane` and `ski_side_force_point_m` (23.505), `[gear.tail_bumper]` (23.497(c)), `[[gear.jack_points]]` (23.507), `[[gear.tow_points]]` (23.509(b)).
 
-## Changes in 0.32 (additive)
+## Changes in 0.35 (additive)
 
 - `aircraft.max_ramp_mass_kg`: design ramp weight of 25.489.
 - `[gear]`: `tail_down_attitude_deg` (25.481(c)), `brake_drag_substantiated` (25.493(c)), `max_jacking_mass_kg`, `[gear.tie_down]` with wind coefficients and tie-down points (23.415(c), 25.519(c)).
