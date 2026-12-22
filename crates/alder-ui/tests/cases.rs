@@ -226,3 +226,206 @@ fn missing_section_names_the_fix() {
     let d = scope("nonsense", "light_twin_far23.toml");
     assert_eq!(d["state"], "invalid");
 }
+
+fn transport() -> alder_core::contract::Contract {
+    let text = std::fs::read_to_string(example("transport_far25.toml")).unwrap();
+    alder_core::contract::Contract::from_toml_str(&text).unwrap()
+}
+
+/// The transport example as a MIL project: `cert_basis = "none"`, engine thrust and
+/// SYNTHETIC [pitch_control] data, as the CLI tests of `alder pitch` and `oei` use.
+fn mil_contract() -> (PathBuf, alder_core::contract::Contract) {
+    let mut text = std::fs::read_to_string(example("transport_far25.toml"))
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"none\"")
+        .replace("mass_kg = 2500.0", "mass_kg = 2500.0\nthrust_n = 120000.0")
+        .lines()
+        .filter(|l| !l.contains("cert_amendment"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text.push_str("\n[pitch_control]\nmax_deflection_deg = 20.0\ncm_delta_per_rad = 1.3\ncm_alpha_per_rad = -1.2\ncm_q_per_rad = -15.0\ncl_alpha_per_rad = 5.2\n");
+    let c = alder_core::contract::Contract::from_toml_str(&text).unwrap();
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("alder-cases-mil-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("mil.toml");
+    std::fs::write(&p, text).unwrap();
+    (p, c)
+}
+
+fn col(d: &serde_json::Value, table: usize, row: usize, key: &str) -> f64 {
+    d["tables"][table]["rows"][row][key]
+        .as_f64()
+        .unwrap_or_else(|| panic!("{key}: {d}"))
+}
+
+fn rows_of(d: &serde_json::Value, table: usize) -> usize {
+    d["tables"][table]["rows"].as_array().unwrap().len()
+}
+
+fn close(a: f64, b: f64) {
+    assert!((a - b).abs() <= 1e-9 * b.abs().max(1.0), "{a} vs {b}");
+}
+
+#[test]
+fn flaps_scope_matches_core() {
+    let d = scope("flaps", "transport_far25.toml");
+    assert_eq!(d["state"], "ok", "{d}");
+    let r = alder_core::flaps::compute(&transport()).unwrap();
+    assert_eq!(
+        rows_of(&d, 0),
+        r.diagrams.iter().map(|x| x.points.len()).sum::<usize>()
+    );
+    close(col(&d, 0, 2, "n"), r.diagrams[0].points[2].n);
+    close(col(&d, 1, 0, "vsf"), r.diagrams[0].vsf_eas_ms);
+}
+
+#[test]
+fn roll_scope_matches_core_with_and_without_aileron_override() {
+    let d = scope("roll", "transport_far25.toml");
+    assert_eq!(d["state"], "ok", "{d}");
+    let c = transport();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let r = alder_core::rolling::compute(&c, &w).unwrap();
+    let m = alder_core::rolling::manoeuvres(&c, &w).unwrap();
+    assert_eq!(d["tables"].as_array().unwrap().len(), 2);
+    assert_eq!((rows_of(&d, 0), rows_of(&d, 1)), (r.cases.len(), m.len()));
+    close(col(&d, 0, 0, "net_roll"), r.cases[0].net_rolling_moment_nm);
+    close(col(&d, 1, 0, "down_mx"), m[0].down_aileron_wing.1);
+    assert_eq!(d["tables"][1]["rows"][0]["clause"], m[0].clause.as_str());
+
+    let q = "?scope=roll&rules=cert&eta0=0.6&eta1=0.95&delta=10";
+    let d = api_q(Some(example("transport_far25.toml")), q);
+    let a = alder_core::rolling::aileron_increment(&c, &w, 0.6, 0.95, 10.0).unwrap();
+    assert_eq!(rows_of(&d, 2), a.len());
+    close(col(&d, 2, 0, "increment"), a[0].torsion_increment_nm);
+
+    // A bad override is explained; a partial one marks the empty fields.
+    let d = api_q(
+        Some(example("transport_far25.toml")),
+        "?scope=roll&eta0=0.9&eta1=0.5&delta=10",
+    );
+    assert_eq!(d["state"], "ok", "{d}");
+    assert!(d["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["severity"] == "error" && i["action"].as_str().unwrap().contains("eta_start")));
+    let d = api_q(
+        Some(example("transport_far25.toml")),
+        "?scope=roll&eta0=0.6",
+    );
+    assert_eq!(d["state"], "needs_input", "{d}");
+    assert!(d["field_errors"]["eta1"].is_string() && d["field_errors"]["delta"].is_string());
+}
+
+#[test]
+fn mil_roll_matches_core_and_needs_a_mil_project() {
+    let d = api_q(
+        Some(example("transport_far25.toml")),
+        "?scope=roll&rules=mil&class=VF",
+    );
+    assert_eq!(d["state"], "invalid", "{d}");
+    assert!(d["issues"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("cert_basis"));
+
+    let (p, c) = mil_contract();
+    let d = api_q(Some(p.clone()), "?scope=roll&rules=mil");
+    assert_eq!(d["state"], "needs_input", "{d}");
+    assert!(d["message"].as_str().unwrap().contains("--mil-class"));
+    let d = api_q(Some(p), "?scope=roll&rules=mil&class=VF");
+    assert_eq!(d["state"], "ok", "{d}");
+    use alder_core::milspec::{self, MilClass};
+    let vn = milspec::vn(&c, MilClass::Vf, &milspec::limits(MilClass::Vf), None).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let m = alder_core::rolling::steady_roll_cases(&c, &w, Some(MilClass::Vf))
+        .unwrap()
+        .unwrap();
+    assert_eq!(rows_of(&d, 0), m.len());
+    close(col(&d, 0, 0, "down_mx"), m[0].down_aileron_wing.1);
+    close(col(&d, 0, 0, "p"), m[0].roll_rate_rad_s.to_degrees());
+}
+
+#[test]
+fn yaw_pitch_oei_and_spin_match_core() {
+    use alder_core::milspec::{load_factors, MilClass};
+    let (p, c) = mil_contract();
+    let get = |q: &str| {
+        let d = api_q(Some(p.clone()), q);
+        assert_eq!(d["state"], "ok", "{q}: {d}");
+        d
+    };
+
+    let d = get("?scope=yaw&class=VT");
+    let (cases, _, _) = alder_core::tail25::yaw_mil(&c, true).unwrap();
+    assert_eq!(rows_of(&d, 0), cases.len());
+    close(col(&d, 0, 0, "force"), cases[0].total_n);
+
+    let d = get("?scope=pitch&class=VT&basic_kg=15000");
+    let lim = load_factors(MilClass::Vt, Some(15000.0));
+    let t1 = MilClass::Vt.table_i().t1_s;
+    let r = alder_core::milspec_pitch::compute(&c, t1, &lim, true).unwrap();
+    assert_eq!(
+        (rows_of(&d, 0), rows_of(&d, 1), rows_of(&d, 2)),
+        (r.cases.len(), r.recoveries.len(), r.entry_speeds.len())
+    );
+    close(col(&d, 0, 0, "n_peak"), r.cases[0].n_peak);
+    close(col(&d, 0, 0, "n_target"), r.cases[0].n_target);
+
+    let d = get("?scope=oei&class=VP");
+    let lim = load_factors(MilClass::Vp, None);
+    let r = alder_core::milspec_oei::compute(&c, &lim).unwrap();
+    assert_eq!(rows_of(&d, 0), r.cases.len());
+    close(col(&d, 0, 0, "force"), r.cases[0].fin_force_n);
+
+    let d = get("?scope=spin&class=VF&engines=wing");
+    let lim = load_factors(MilClass::Vf, None);
+    let r = alder_core::milspec_spin::compute(&c, MilClass::Vf, true, &lim).unwrap();
+    assert_eq!(
+        (rows_of(&d, 0), rows_of(&d, 1)),
+        (r.rows.len(), r.loads.len())
+    );
+    close(col(&d, 1, 0, "resultant"), r.loads[0].resultant_n);
+    // Without an engine position the project decides: these engines are on the wing.
+    assert_eq!(
+        get("?scope=spin&class=VF")["tables"][1]["rows"],
+        d["tables"][1]["rows"]
+    );
+}
+
+#[test]
+fn manoeuvre_scopes_name_what_is_missing() {
+    // No [pitch_control] in the example.
+    let d = api_q(
+        Some(example("transport_far25.toml")),
+        "?scope=pitch&class=VT",
+    );
+    assert_eq!(d["state"], "invalid", "{d}");
+    assert!(d["issues"][0]["action"]
+        .as_str()
+        .unwrap()
+        .contains("[pitch_control]"));
+    // The light twin has no VF or landing CLmax.
+    let d = scope("flaps", "light_twin_far23.toml");
+    assert_eq!(d["state"], "invalid", "{d}");
+    let actions = d["issues"].to_string();
+    assert!(actions.contains("VF") && actions.contains("CL max"), "{d}");
+    let d = api_q(
+        Some(example("transport_far25.toml")),
+        "?scope=spin&class=VS",
+    );
+    assert_eq!(d["state"], "invalid", "{d}");
+    assert!(d["issues"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("VA, VF, VO, VT and VU"));
+    let d = api_q(
+        Some(example("transport_far25.toml")),
+        "?scope=oei&class=VP&basic_kg=-1",
+    );
+    assert!(d["field_errors"]["basic_kg"].is_string(), "{d}");
+}

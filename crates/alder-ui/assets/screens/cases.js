@@ -19,9 +19,22 @@ const CSS = `
 .cases-staged code{font-family:"JetBrains Mono","Cascadia Mono",ui-monospace,monospace}
 .cases-banner{padding:10px 12px;border-radius:6px;border:1px solid var(--border)}
 .cases-banner.e{border-color:var(--bad);color:var(--bad)}.cases-banner.w{border-color:var(--warn);color:var(--warn)}
+.cases-man{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-start}
+.cases-man label,.cases-man .sec-t{display:block;margin:0 0 4px;font-size:12px}
+.cases-man input{width:160px}.cases-man select{min-width:160px}
+.cases-man input,.cases-man select{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font:inherit}
+.cases-man [aria-invalid=true]{border-color:var(--bad)}
+.cases-man .msg{max-width:160px}
+.cases-man button[type=submit]{margin-left:auto;align-self:center}
 `;
 const SCOPES = [["wing", "Wing"], ["tail", "Tail surfaces"], ["fuselage", "Fuselage"], ["controls", "Controls"], ["ground", "Landing gear"],
   ["engine", "Engine mounts"], ["components", "Components"]];
+const MANOEUVRES = [["flaps", "Flaps"], ["roll", "Rolling"], ["yaw", "Yaw (sideslip)"], ["pitch", "Pitch"], ["oei", "Engine out"], ["spin", "Spin"]];
+// Inputs of each manoeuvre scope (query names of GET /api/cases); kept for the browser session.
+const MAN_INPUTS = {flaps: [], roll: ["rules", "class", "eta0", "eta1", "delta"], yaw: ["class"], pitch: ["class", "basic_kg"],
+  oei: ["class", "basic_kg"], spin: ["class", "engines"]};
+const CLASSES = [["VF", "VF / VA (fighter, attack)"], ["VT", "VT (trainer)"], ["VO", "VO (observation)"], ["VU", "VU (utility)"],
+  ["VS", "VS (antisubmarine)"], ["VP", "VP / VW / VR (patrol)"]];
 const CATS = {GaNormal: "FAR 23 normal", GaUtility: "FAR 23 utility", GaAerobatic: "FAR 23 aerobatic",
   Commuter: "FAR 23 commuter", Transport: "FAR 25 transport", Fighter: "Fighter", Uav: "UAV"};
 const f = (x, d) => Number(x).toFixed(d);
@@ -69,15 +82,20 @@ ALDER.register("cases", {
   render(ctx) {
     if (!document.getElementById("cases-css")) document.head.append(el("style", {id: "cases-css"}, CSS));
     const scope = (location.hash.match(/^#\/cases\/([a-z]+)/) || [])[1] || "wing";
+    const link = ([id, label]) => el("a", {href: id === "wing" ? "#/cases" : "#/cases/" + id, "aria-current": String(id === scope)}, label);
     const side = el("div", {class: "cases-side"},
-      el("div", {class: "sec-t"}, "Scope"),
-      ...SCOPES.map(([id, label]) => el("a", {href: id === "wing" ? "#/cases" : "#/cases/" + id, "aria-current": String(id === scope)}, label)),
+      el("div", {class: "sec-t"}, "Scope"), ...SCOPES.map(link),
+      el("div", {class: "sec-t"}, "Manoeuvres"), ...MANOEUVRES.map(link),
       el("div", {class: "sec-t"}, "Category"));
     ctx.side.replaceChildren(side);
-    const body = el("div", {}, state("loading", "Loading load cases…", "Computing the loads from the project."));
+    const body = el("div", {style: "display:flex;flex-direction:column;gap:14px"}, state("loading", "Loading load cases…", "Computing the loads from the project."));
+    const man = MANOEUVRES.find(x => x[0] === scope);
     ctx.main.replaceChildren(
       el("h1", {tabindex: "-1", id: "h"}, "Load cases & critical cases"),
-      el("div", {class: "sub"}, scope === "wing" ? "All cases, with the clause each comes from and the wing root quantity it governs." : "Cases for " + SCOPES.find(x => x[0] === scope)[1].toLowerCase() + ", with the clause each comes from."), body);
+      el("div", {class: "sub"}, scope === "wing" ? "All cases, with the clause each comes from and the wing root quantity it governs."
+        : man ? (scope === "oei" ? "Engine-out" : man[1]) + " cases, with the clause each comes from."
+        : "Cases for " + SCOPES.find(x => x[0] === scope)[1].toLowerCase() + ", with the clause each comes from."), body);
+    if (man) return manoeuvre(ctx, side, body, scope);
     const lim = sessionStorage.getItem("alder-cases-limits") || "";
     const query = (lim || "?") + (scope === "wing" ? "" : (lim ? "&" : "") + "scope=" + scope);
     const load = () => ctx.get("api/cases" + (query === "?" ? "" : query)).then(d => draw(body, side, d, load, scope), e =>
@@ -98,8 +116,11 @@ function issueList1(list) {
     el("b", {}, (i.severity === "error" ? "Error" : "Warning") + (i.path ? " · " + i.path : "") + ": "), i.message + " ", i.action));
 }
 
-function draw(body, side, d, reload, scope) {
+function categoryPill(side, d) {
   if (d.category) side.append(el("span", {class: "pill a"}, d.cert_basis === "None" ? "User-defined limits" : CATS[d.category] || d.category));
+}
+function draw(body, side, d, reload, scope) {
+  categoryPill(side, d);
   if (d.state === "empty") {
     return body.replaceChildren(state("empty", "No load cases yet.",
       "Open a project with 'alder ui <contract.toml>', or import one on the Import screen. Cases appear once the V-n diagram has governing points."));
@@ -163,6 +184,73 @@ function draw(body, side, d, reload, scope) {
   body.replaceChildren(...issueList(d.issues), el("div", {class: "row", style: "flex-wrap:wrap"}, cases, right), staged);
 }
 
+const BASIS = {Far23: "FAR 23", Far25: "FAR 25"};
+const stored = k => sessionStorage.getItem("alder-man-" + k) || "";
+
+function manoeuvre(ctx, side, body, scope) {
+  const q = new URLSearchParams({scope});
+  for (const k of MAN_INPUTS[scope]) if (stored(k)) q.set(k, stored(k));
+  // The aileron boxes belong to the certification basis, the class to the MIL rules.
+  if (scope === "roll") for (const k of q.get("rules") === "mil" ? ["eta0", "eta1", "delta"] : ["class"]) q.delete(k);
+  return ctx.get("api/cases?" + q).then(d => {
+    if (!body.isConnected) return;
+    if (!side.querySelector(".pill")) categoryPill(side, d);
+    if (d.state === "empty") return body.replaceChildren(state("empty", "No load cases yet.",
+      "Open a project with 'alder ui <contract.toml>', or import one on the Import screen."));
+    const again = focus => manoeuvre(ctx, side, body, scope).then(() => { const e = focus && !body.querySelector("[aria-invalid=true]") && document.getElementById(focus); if (e) e.focus(); });
+    const form = MAN_INPUTS[scope].length ? manForm(scope, d, again) : null;
+    body.replaceChildren(...[form, ...manResults(d)].filter(Boolean));
+    const bad = form && form.querySelector("[aria-invalid=true]");
+    if (bad) bad.focus();
+  }, e => body.replaceChildren(state("error", "Could not compute the load cases.", e.message,
+    el("button", {onclick: () => location.reload()}, "Reload"))));
+}
+
+function manForm(scope, d, again) {
+  const errs = d.field_errors || {}, rules = stored("rules") === "mil" ? "mil" : "cert", inputs = {};
+  const box = (k, label, node) => {
+    const id = "cases-m-" + k, eid = id + "-e";
+    node.id = id;
+    node.setAttribute("aria-describedby", eid);
+    node.setAttribute("aria-invalid", String(!!errs[k]));
+    inputs[k] = node;
+    return el("div", {}, el("label", {for: id}, label), node, el("div", {id: eid, class: "msg e"}, errs[k] || ""));
+  };
+  const text = (k, label, placeholder) => box(k, label, el("input", {type: "text", inputmode: "decimal", placeholder, value: stored(k)}));
+  const select = (k, label, options) => box(k, label, el("select", {}, options.map(([v, t]) => el("option", {value: v, selected: v === stored(k)}, t))));
+  const save = () => { for (const [k, n] of Object.entries(inputs)) sessionStorage.setItem("alder-man-" + k, n.value.trim()); };
+  const fields = [];
+  if (scope === "roll") {
+    const choose = v => { save(); sessionStorage.setItem("alder-man-rules", v); again("cases-rules-" + v); };
+    const opt = (v, label) => el("button", {type: "button", role: "radio", id: "cases-rules-" + v, "aria-checked": String(v === rules),
+      tabindex: v === rules ? "0" : "-1", onclick: () => choose(v),
+      onkeydown: e => { if (/^Arrow/.test(e.key)) { e.preventDefault(); choose(v === "mil" ? "cert" : "mil"); } }}, label);
+    fields.push(el("div", {}, el("div", {class: "sec-t", id: "cases-rules-l"}, "Rules"),
+      el("div", {class: "seg", role: "radiogroup", "aria-labelledby": "cases-rules-l"},
+        opt("cert", "Certification basis" + (BASIS[d.cert_basis] ? ` (${BASIS[d.cert_basis]})` : "")), opt("mil", "MIL-A-8861B(AS)"))));
+  }
+  const mil = scope !== "roll" || rules === "mil";
+  if (mil) fields.push(select("class", "Aircraft class", [["", "Choose a class"], ...CLASSES]));
+  else fields.push(text("eta0", "Aileron inner, η", "optional"), text("eta1", "Aileron outer, η", "optional"), text("delta", "Deflection, deg", "optional"));
+  if (scope === "pitch" || scope === "oei") fields.push(text("basic_kg", "Basic mass, kg", "no n·W reduction"));
+  if (scope === "spin") fields.push(select("engines", "Engine position", [["", "From project"], ["wing", "Wing"], ["fuselage", "Fuselage"]]));
+  const note = scope !== "roll" ? null : mil ? "MIL cases need cert_basis = \"none\" and [aileron]."
+    : "Fill all three aileron boxes to add the 23.349(b) torsion increment.";
+  return el("form", {class: "card", novalidate: true, onsubmit: e => { e.preventDefault(); save(); again("cases-m-go"); }},
+    el("div", {class: "cases-man"}, ...fields, el("button", {type: "submit", class: "primary", id: "cases-m-go"}, "Compute")),
+    note ? el("div", {class: "sub"}, note) : null);
+}
+
+function manResults(d) {
+  if (d.state === "needs_input") return [d.message ? state("empty", "Choose the inputs above.", d.message) : null];
+  const errors = issueList((d.issues || []).filter(i => i.severity === "error"));
+  // The view's own warnings are shown one by one; those of the contract check are folded together.
+  const warnings = [...issueList1((d.issues || []).filter(i => i.severity !== "error")), ...issueList(d.input_issues || [])];
+  if (d.state === "invalid") return [...errors, ...warnings];
+  return [...errors, ...d.tables.map(t => tableCard(t, t.loads === false ? null : el("span", {class: "pill a"}, "Limit loads"))), ...warnings,
+    notModelled(d.not_modelled), assumptions(d.assumptions)];
+}
+
 function fmt(kind, v) {
   if (v == null || v === "") return "—";
   if (kind === "text") return String(v);
@@ -170,19 +258,23 @@ function fmt(kind, v) {
   if (!isFinite(x)) return String(v);
   return kind === "g" ? f(x, 2) : kind === "ms" || kind === "Nm" ? f(x, 1) : kind === "kN" || kind === "kNm" ? f(x / 1000, 1) : String(v);
 }
-function drawScope(body, d) {
+function tableCard(t, pill) {
   const unitOf = k => k === "kN" ? " (kN)" : k === "kNm" ? " (kN·m)" : k === "Nm" ? " (N·m)" : "";
-  const cards = d.tables.map(t => el("div", {class: "card"}, el("h3", {}, t.title, el("span", {class: "pill"}, t.rows.length + " rows")),
-    t.rows.length ? el("div", {style: "overflow:auto;max-height:62vh"}, el("table", {class: "cases-tbl"},
-      el("caption", {class: "sub", style: "text-align:left;margin-bottom:6px"}, t.note + " Limit loads."),
+  return el("div", {class: "card"}, el("h3", {}, t.title, pill || el("span", {class: "pill"}, t.rows.length + " rows")),
+    t.rows.length ? el("div", {style: "overflow:auto;max-height:62vh", tabindex: "0", role: "region", "aria-label": t.title}, el("table", {class: "cases-tbl"},
+      el("caption", {class: "sub", style: "text-align:left;margin-bottom:6px"}, t.note + (t.loads === false ? "" : " Limit loads.")),
       el("thead", {}, el("tr", {}, t.cols.map(([, label, kind]) => el("th", {class: kind === "text" ? "" : "num"}, label + unitOf(kind))))),
       el("tbody", {}, t.rows.map(r => el("tr", {}, t.cols.map(([key, , kind]) =>
         el("td", {class: kind === "text" ? (key === "clause" ? "cases-cl" : "") : "num mono"}, fmt(kind, r[key])))))))) :
-      el("div", {class: "sub"}, "No rows for this table with the current project data.")));
-  const notes = d.not_modelled && d.not_modelled.length ? el("div", {class: "card"}, el("h3", {}, "Not modelled"),
-    el("ul", {style: "margin-left:18px"}, d.not_modelled.map(n => el("li", {}, n)))) : null;
-  const assume = d.assumptions && d.assumptions.length ? el("details", {class: "card"}, el("summary", {}, `Assumptions (${d.assumptions.length})`),
-    el("ul", {style: "margin:6px 0 0 18px"}, d.assumptions.map(a => el("li", {}, a)))) : null;
+      el("div", {class: "sub"}, "No rows for this table with the current project data."));
+}
+const notModelled = list => list && list.length ? el("div", {class: "card"}, el("h3", {}, "Not modelled"),
+  el("ul", {style: "margin-left:18px"}, list.map(n => el("li", {}, n)))) : null;
+const assumptions = list => list && list.length ? el("details", {class: "card"}, el("summary", {}, `Assumptions (${list.length})`),
+  el("ul", {style: "margin:6px 0 0 18px"}, list.map(a => el("li", {}, a)))) : null;
+function drawScope(body, d) {
+  const cards = d.tables.map(t => tableCard(t));
+  const notes = notModelled(d.not_modelled), assume = assumptions(d.assumptions);
   if (d.state === "empty") body.replaceChildren(...issueList(d.issues || []), ...cards, state("empty", "Nothing to show for this scope yet.",
     "The project has no data for it. Add the missing sections to the contract, then reload."));
   else body.replaceChildren(...issueList(d.issues || []), ...cards, notes, assume);
