@@ -135,6 +135,11 @@ basis = "estimated"
 
 [gear]
 kind = "tricycle"
+# Optional data for `alder ground` (without it the case is reported as not computed or taken at the
+# ground contact point). Per leg: wheels, axle_height_m, max_brake_torque_nm, steering_torque_nm,
+# steering_torque_limit_nm, pedal_steering_ratio_m, swivel_trail_m, tail_wheel_lock.
+# For [gear]: skiplane, ski_side_force_point_m, [gear.tail_bumper], [[gear.jack_points]],
+# [[gear.tow_points]].
 
 [[gear.legs]]
 name = "nose"

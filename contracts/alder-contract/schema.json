@@ -936,6 +936,13 @@
     "Gear": {
       "additionalProperties": false,
       "properties": {
+        "jack_points": {
+          "description": "Jacking points on primary flight structure, for the level-attitude case of 23.507.",
+          "items": {
+            "$ref": "#/$defs/GearPoint"
+          },
+          "type": "array"
+        },
         "kind": {
           "$ref": "#/$defs/GearType"
         },
@@ -943,6 +950,44 @@
           "default": [],
           "items": {
             "$ref": "#/$defs/GearLeg"
+          },
+          "type": "array"
+        },
+        "ski_side_force_point_m": {
+          "description": "Where the 23.505 side force acts, near the tail assembly (m). Absent: the horizontal tail.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "skiplane": {
+          "description": "The airplane operates on skis: the 23.505 condition is added.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "tail_bumper": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TailBumper"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tail bumper or energy absorber and the design load established for it (23.497(c))."
+        },
+        "tow_points": {
+          "description": "Towing fittings that are not on the landing gear, 23.509(b).",
+          "items": {
+            "$ref": "#/$defs/GearPoint"
           },
           "type": "array"
         }
@@ -963,8 +1008,24 @@
             "null"
           ]
         },
+        "max_brake_torque_nm": {
+          "description": "Limit brake torque of the braked wheels of this leg together (N m). With `axle_height_m` (the\nrolling radius) it caps the braking drag of 23.493(c).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
+        },
+        "pedal_steering_ratio_m": {
+          "description": "Nose wheel linked mechanically to the rudder pedals: steering torque per unit pedal force\n(N m per N, that is a length in m), 23.499(e).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "position_m": {
           "items": {
@@ -975,9 +1036,40 @@
           "minItems": 3,
           "type": "array"
         },
+        "steering_torque_limit_nm": {
+          "description": "Largest torque a torque limiter in the steering allows (N m), 23.499(d).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "steering_torque_nm": {
+          "description": "Full steering torque of a power-steered nose wheel (N m), 23.499(d).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "stroke_m": {
           "format": "double",
           "type": "number"
+        },
+        "swivel_trail_m": {
+          "description": "Tail wheel on a swivel: distance the wheel trails behind the swivel axis (m), for the 90 degree\nposition of 23.497(b)(1).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tail_wheel_lock": {
+          "description": "Tail wheel with a lock, steering device or shimmy damper: the trailing position of 23.497(b)(2).",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "unsprung_mass_kg": {
           "description": "Unsprung mass of this leg (wheels, brakes, axle, lower leg), kg; 25.487 rebound loads need it.",
@@ -1001,6 +1093,28 @@
         "name",
         "position_m",
         "stroke_m"
+      ],
+      "type": "object"
+    },
+    "GearPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "position_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "position_m"
       ],
       "type": "object"
     },
@@ -2392,6 +2506,40 @@
       ],
       "type": "string"
     },
+    "TailBumper": {
+      "additionalProperties": false,
+      "properties": {
+        "drag_n": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "position_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "side_n": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "vertical_n": {
+          "description": "Designer's limit load on the bumper (N): vertical positive up, drag positive aft, side +y.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "position_m",
+        "vertical_n"
+      ],
+      "type": "object"
+    },
     "TrimTabEffect": {
       "additionalProperties": false,
       "description": "Effect of a trim tab on the surface that carries it, per radian of tab deflection, on the same\nreference area and chord as the surface.",
@@ -2869,5 +3017,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.26"
+  "x-schema-version": "0.27"
 }

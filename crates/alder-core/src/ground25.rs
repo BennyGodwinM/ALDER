@@ -49,9 +49,9 @@
 //!
 //! Gear leg positions are taken as the ground contact points; the CG height above them is `E`.
 
-use crate::contract::{CertBasis, Contract, Gear, Issue, Severity, SurfaceKind};
+use crate::contract::{CertBasis, Contract, Gear, GearLeg, Issue, Severity, SurfaceKind};
 use crate::ground::{
-    dedup_issues, envelope, layout, Computed, GroundCase, GroundLoads, Layout, LegLoad,
+    dedup_issues, envelope, inertia, layout, Computed, GroundCase, GroundLoads, Layout, LegLoad,
     ASSUMED_EFFICIENCY,
 };
 use crate::loading::{full_load_first, Condition};
@@ -185,14 +185,11 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
         let m_land = mlw.map_or(cond.mass_kg, |m| cond.mass_kg.min(m));
         let (w_land, w_to) = (m_land * G0, cond.mass_kg * G0);
         let heavier = w_to > w_land * (1.0 + 1e-9);
+        let inertia = inertia(c, cond);
         let mut add = |case: GroundCase, w: f64, lift_n: f64| {
-            all.push(Computed {
-                case,
-                condition: cond.name.clone(),
-                cg_m: cond.cg_m,
-                weight_n: w,
-                lift_n,
-            })
+            let mut k = Computed::new(case, &cond.name, cond.cg_m, w, lift_n);
+            k.inertia_kgm2 = inertia;
+            all.push(k)
         };
         for case in landing_cases(&lay, cond.cg_m[0], w_land, n, gear) {
             add(case, w_land, w_land);
@@ -239,17 +236,14 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "Give each leg's unsprung mass (wheels, brakes, axle, lower leg) to compute the 20 g rebound load.",
         ));
     } else {
-        all.push(Computed {
-            case: GroundCase {
-                label: "rebound".into(),
-                clause: "25.487(b)".into(),
-                legs: rebound,
-            },
-            condition: full.name.clone(),
-            cg_m: full.cg_m,
-            weight_n: full.mass_kg * G0,
-            lift_n: 0.0,
-        });
+        let case = GroundCase {
+            label: "rebound".into(),
+            clause: "25.487(b)".into(),
+            legs: rebound,
+        };
+        let mut k = Computed::new(case, &full.name, full.cg_m, full.mass_kg * G0, 0.0);
+        k.inertia_kgm2 = inertia(c, full);
+        all.push(k);
     }
     let axle_missing = gear.legs.iter().any(|l| l.axle_height_m.is_none());
     if axle_missing {
@@ -295,6 +289,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
         k: 0.25,
         cases,
         balance,
+        tie_down: Vec::new(),
         assumptions,
         issues,
     })
@@ -446,28 +441,29 @@ fn landing_cases(lay: &Layout, cgx: f64, w: f64, n: f64, gear: &Gear) -> Vec<Gro
             legs: vec![one],
         });
         let half = 0.5 * vmax / nm;
-        let legs: Vec<LegLoad> = lay
-            .mains
-            .iter()
-            .enumerate()
-            .map(|(i, l)| {
-                let right = l.position_m[1] > 0.0;
-                // First main: 0.8 inward; the other: 0.6 outward. Inward = toward the centreline.
-                let mag = if i == 0 { 0.8 * half } else { 0.6 * half };
-                let toward_centre = if right { -1.0 } else { 1.0 };
-                let dir = if i == 0 {
-                    toward_centre
-                } else {
-                    -toward_centre
-                };
-                leg(&l.name, half, 0.0, dir * mag)
-            })
-            .collect();
-        cases.push(GroundCase {
-            label: "side load".into(),
-            clause: "25.485(b)".into(),
-            legs,
-        });
+        // 0.8 inward on one main and 0.6 outward on the other, then the reverse. Inward = toward the
+        // centreline.
+        for (label, inboard) in [("side load", 0), ("side load, opposite direction", 1)] {
+            let legs: Vec<LegLoad> = lay
+                .mains
+                .iter()
+                .enumerate()
+                .map(|(i, l)| {
+                    let toward = if l.position_m[1] > 0.0 { -1.0 } else { 1.0 };
+                    let side = if i == inboard {
+                        toward * 0.8 * half
+                    } else {
+                        -toward * 0.6 * half
+                    };
+                    leg(&l.name, half, 0.0, side)
+                })
+                .collect();
+            cases.push(GroundCase {
+                label: label.into(),
+                clause: "25.485(b)".into(),
+                legs,
+            });
+        }
     }
     let extra = deflated(gear, &cases);
     cases.extend(extra);
@@ -511,6 +507,56 @@ fn turn_verticals(lay: &Layout, total: f64, moment: f64) -> (Vec<f64>, bool) {
         v = v.iter().map(|x| x.max(0.0) * total / pos).collect();
     }
     (v, tips)
+}
+
+/// 25.503 pivoting, also the force split ALDER uses for 23.511(a). Figure 8 of Appendix A to Part 25
+/// (printed p. 569, read as an image): the airplane pivots about one main gear unit with the brakes on
+/// that side locked; vertical factor 1.0, friction coefficient 0.8, static equilibrium with the loads at
+/// the ground contact points. The figure gives the static reactions V_M and V_N and the inertia torque T,
+/// not a force table. ALDER's reading: every other wheel slides, so it carries 0.8 times its static
+/// vertical, perpendicular to the line from the pivot to that wheel; the pivot unit carries its static
+/// vertical and the horizontal force that balances the others (T is a pure couple of the airplane inertia).
+pub(crate) fn pivot_cases(
+    lay: &Layout,
+    legs_all: &[GearLeg],
+    w: f64,
+    vr_share: f64,
+    vf_share: f64,
+    clause: &str,
+) -> Vec<GroundCase> {
+    let mains = &lay.mains;
+    let nm = mains.len() as f64;
+    let mut cases = Vec::new();
+    if mains.len() >= 2 {
+        for pivot in mains.iter() {
+            let (px, py) = (pivot.position_m[0], pivot.position_m[1]);
+            let mut legs: Vec<LegLoad> = Vec::new();
+            let (mut sx, mut sy) = (0.0, 0.0);
+            for l in legs_all.iter().filter(|l| l.name != pivot.name) {
+                let vert = if lay.is_main(&l.name) {
+                    w * vr_share / nm
+                } else {
+                    w * vf_share
+                };
+                let (rx, ry) = (l.position_m[0] - px, l.position_m[1] - py);
+                let r = (rx * rx + ry * ry).sqrt();
+                if r < 1e-9 {
+                    continue;
+                }
+                let (fx, fy) = (-0.8 * vert * ry / r, 0.8 * vert * rx / r);
+                sx += fx;
+                sy += fy;
+                legs.push(leg(&l.name, vert, fx, fy));
+            }
+            legs.insert(0, leg(&pivot.name, w * vr_share / nm, -sx, -sy));
+            cases.push(GroundCase {
+                label: format!("pivoting about {}", pivot.name),
+                clause: clause.into(),
+                legs,
+            });
+        }
+    }
+    cases
 }
 
 /// The ground handling conditions of 25.493-25.519 for one loading condition: the 1.2 braked roll at
@@ -629,42 +675,14 @@ fn ground_cases(
             legs: vec![leg(&f.name, nv, 0.0, nv)],
         });
     }
-    // 25.503 pivoting (Figure 8 of Appendix A, printed p. 569, read as an image): the airplane pivots about one
-    // main gear unit with the brakes on that side locked; vertical factor 1.0, friction coefficient 0.8, static
-    // equilibrium with the loads at the ground contact points. The figure gives the static reactions V_M and V_N and
-    // the inertia torque T, not a force table. ALDER's reading: every other wheel slides, so it carries 0.8 times its
-    // static vertical, perpendicular to the line from the pivot to that wheel; the pivot unit carries its static
-    // vertical and the horizontal force that balances the others (T is a pure couple of the airplane inertia).
-    if mains.len() >= 2 {
-        for pivot in mains.iter() {
-            let (px, py) = (pivot.position_m[0], pivot.position_m[1]);
-            let mut legs: Vec<LegLoad> = Vec::new();
-            let (mut sx, mut sy) = (0.0, 0.0);
-            for l in gear.legs.iter().filter(|l| l.name != pivot.name) {
-                let is_main = lay.is_main(&l.name);
-                let vert = if is_main {
-                    w * vr_share / nm
-                } else {
-                    w * vf_share
-                };
-                let (rx, ry) = (l.position_m[0] - px, l.position_m[1] - py);
-                let r = (rx * rx + ry * ry).sqrt();
-                if r < 1e-9 {
-                    continue;
-                }
-                let (fx, fy) = (-0.8 * vert * ry / r, 0.8 * vert * rx / r);
-                sx += fx;
-                sy += fy;
-                legs.push(leg(&l.name, vert, fx, fy));
-            }
-            legs.insert(0, leg(&pivot.name, w * vr_share / nm, -sx, -sy));
-            cases.push(GroundCase {
-                label: format!("pivoting about {}", pivot.name),
-                clause: "25.503(a), (b), Appendix A Fig. 8".into(),
-                legs,
-            });
-        }
-    }
+    cases.extend(pivot_cases(
+        lay,
+        &gear.legs,
+        w,
+        vr_share,
+        vf_share,
+        "25.503(a), (b), Appendix A Fig. 8",
+    ));
     // 25.507 reversed braking: three-point static attitude, forward horizontal reactions of 0.55 times the
     // vertical load at each braked wheel (the 1.2 x nominal brake torque alternative needs brake data).
     // Positive drag is aft-acting on the gear, so forward is negative.
