@@ -1,0 +1,90 @@
+# SYNTHETIC example input for `alder mil-misc` (MIL-A-8865B(AS)). The airplane and every number are invented.
+# Leave out any section that does not apply. All values are SI.
+
+seat_row = "carrier-or-combat"  # or "land-support" (VR VP VE VS VU VA VT), "land-cargo" (VC)
+n_z = 6.5                       # maximum symmetrical flight limit load factor, for floors
+
+litters = ["litter bay"]
+external_stores = ["centreline tank", "wing pylon store"]
+
+[[crash_items]]
+name = "pilot seat with pilot"
+mass_kg = 125.0
+
+[[crash_items]]
+name = "avionics rack"
+mass_kg = 40.0
+
+[[crash_items]]
+name = "forward fuel tank"
+mass_kg = 60.0                  # dry
+internal_fuel_kg = 900.0        # total internal capacity
+
+[[assisted_takeoff]]
+name = "aft unit"
+rated_thrust_n = 20000.0        # at 60 F
+unit_mass_kg = 150.0
+
+[ditching]
+length_m = 17.0
+
+[[ditching.covers]]
+name = "nose wheel door"
+x_m = 2.5
+area_m2 = 0.6
+half = "lower"
+
+[[ditching.covers]]
+name = "canopy panel"
+x_m = 0.8
+area_m2 = 0.5
+half = "upper"
+
+[[floors]]
+name = "avionics bay floor"
+use = "cargo"
+area_m2 = 1.5
+max_load_kg = 200.0
+
+[pilot_controls]
+lateral = "stick"
+longitudinal = "stick"
+rudder_pedals = true
+brake_pedals = true
+powered = true
+
+[[pilot_controls.operating]]
+name = "flap lever"
+kind = "crank-or-lever"
+radius_m = 0.15
+
+[[pilot_controls.operating]]
+name = "trim knob"
+kind = "twist-knob"
+
+[[tail_to_wind]]
+name = "aileron"
+surface = "aileron"
+area_m2 = 1.1
+mean_chord_m = 0.45
+
+[[tail_to_wind]]
+name = "rudder"
+surface = "rudder"
+area_m2 = 1.3
+mean_chord_m = 0.60
+chord_stations_m = [[0.0, 0.75], [2.2, 0.45]]
+
+[refuelling]
+tanker = true
+boom_receptacle = false
+
+[refuelling.probe]
+tip_stiffness_n_per_m = 30000.0
+gust_slope_area_m2 = 0.25
+speed_eas_ms = 140.0
+
+[parachute]
+cd_area_m2 = 12.0
+v_lf_eas_ms = 130.0
+v_sf_eas_ms = 65.0

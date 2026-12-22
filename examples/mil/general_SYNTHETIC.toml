@@ -1,0 +1,42 @@
+# SYNTHETIC example input for `alder mil-general` (MIL-A-8860B(AS)). The airplane and every number are invented.
+
+[airplane]
+model = "VF"                    # VA VC VE VF VO VP VR VS VT VU VW
+engine = "jet"                  # jet, turboprop or reciprocating
+carrier_based = true
+
+[weights]
+empty_kg = 11000.0
+crew_kg = 100.0
+minimum_crew_kg = 100.0
+oil_kg = 40.0
+oil_for_5_percent_fuel_kg = 20.0
+internal_fuel_kg = 4200.0
+internal_load_kg = 450.0
+external_missiles_kg = 600.0
+other_external_stores_kg = 1500.0
+external_fuel_kg = 1100.0
+external_tanks_kg = 180.0
+basic_mission_takeoff_kg = 16800.0
+loiter_20_min_fuel_kg = 650.0
+static_10_min_fuel_kg = 280.0
+droppable_fuel_and_tanks_kg = 1280.0
+
+[limit_speed]                   # EAS, m/s, at maximum design gross weight
+max_below_200_ft_ms = 130.0
+best_climb_sea_level_ms = 165.0
+vs_basic_ms = 75.0
+
+[[castings]]
+name = "hook fitting"
+margin_limit = 0.45
+margin_ultimate = 0.38
+
+[[composites]]
+name = "wing skin, MPa"
+average = 620.0
+b_value = 540.0
+
+[[single_failures]]
+name = "lower wing attach bolt"
+residual_factor = 1.15
