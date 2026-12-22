@@ -53,6 +53,13 @@ under **Unreleased**.
 - `alder import modes` skips a mode whose displacement on the mapped grids is only solver noise, instead of importing it.
 - Dynamic gust (unsteady): the gust now arrives at each surface when it reaches the leading edge, where the Kuessner lift growth starts, not at the quarter chord. Tapered wings may now be split into spanwise groups. Swept, tapered and tail results change slightly.
 - `alder gust --round-clock`: the vertical and lateral models now share one clock. Before, each counted time from its own foremost surface, which shifted one gust component against the other.
+- `alder ui`: the page could stop part way through loading, because the local web server left one of the browser's connections unanswered (measured on Linux: 7 of 25 loads). The server is now a small one of our own that answers one request per connection.
+- `alder ui`: **Stop** on the gust and turbulence screen now ends the computation in the local server, not only the wait for it; reloading or closing the page does too.
+- Windows: the restart after an in-app update no longer breaks when the program's folder or the project's file name contains `&` or `^`.
+- Known issue in 0.1.0 on Windows: after an in-app update the page can stay on "Loading…". The new version is installed; close ALDER and start it again.
+
+### Release engineering
+- The release workflow signs `alder.exe` once a signing certificate is configured (see `RELEASING.md`); until then releases stay unsigned. The update check in CI now also downloads the real latest release from GitHub.
 
 ## [0.1.0] - 2026-12-20
 

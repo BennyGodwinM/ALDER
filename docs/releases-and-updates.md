@@ -29,6 +29,13 @@ Pass a Rust target triple as an argument to choose which asset is matched; the d
 
 ## How the update flow is verified
 
-The `UI verify` workflow (`.github/workflows/ui-verify.yml`, scripts in `tools/ui-verify`) runs on the Windows runner (macOS is not checked for now). It starts an older debug build of `alder ui`, serves a fake release (the newer build, zipped or tarred, plus `SHA256SUMS`) from a local server, clicks "Update and restart" in Chromium, and checks that the installed binary was replaced and the page returns on the new version. It also loads every screen in Chromium and WebKit at desktop size and at iPad Pro size, fails on console errors or sideways scrolling on the iPad viewport, and uploads the screenshots as a build artifact.
+The `UI verify` workflow (`.github/workflows/ui-verify.yml`, scripts in `tools/ui-verify`) runs on the Windows runner (macOS is not checked for now). It does the update twice with a debug build of the current code labelled version 0.0.1, clicking "Update and restart" in Chromium each time:
 
-Not covered: code signing and notarisation (releases are unsigned, so Windows SmartScreen and macOS Gatekeeper may warn), real iPad hardware (WebKit at iPad size is an engine and layout check, not Safari on iPadOS), and a download from the real GitHub release (the test uses a local server because release builds only accept `github.com/BennyGodwinM/ALDER` URLs).
+- **Local release.** A newer build is served from a local server with its `SHA256SUMS`.
+- **Real release.** The latest release is downloaded from GitHub by the app itself, and the installed program must be byte for byte the one in that release's zip.
+
+Both check that the binary was replaced and that the page returns on the new version with the same project open, from folders and file names containing `&`, `%`, `^`, spaces and parentheses. The workflow also loads every screen in Chromium and WebKit at desktop size and at iPad Pro size, fails on console errors or sideways scrolling on the iPad viewport, checks that Stop on the gust screen reaches the server, and uploads the screenshots as a build artifact.
+
+Not covered: code signing (releases are unsigned until a certificate is configured, see `RELEASING.md`, so Windows SmartScreen and macOS Gatekeeper may warn), a release build as the program being updated (only release builds refuse other download addresses; the download code is the same), networks that need a proxy for the download, and real iPad hardware (WebKit at iPad size is an engine and layout check, not Safari on iPadOS).
+
+**Updating from 0.1.0 on Windows:** 0.1.0 restarts itself in a way that can leave the browser page on "Loading…" after the update. The update itself is installed; close ALDER and start `alder ui` again.
