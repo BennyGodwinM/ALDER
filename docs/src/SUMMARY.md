@@ -30,6 +30,8 @@
   - [Vertical gust and turbulence](validation/gust.md)
   - [Downwash lag](validation/downwash.md)
   - [Lateral and antisymmetric gust](validation/lateral.md)
+  - [Pitch manoeuvre](validation/pitch.md)
+  - [Engine-failure fin loads](validation/engine-out.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)

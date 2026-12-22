@@ -36,6 +36,8 @@ under **Unreleased**.
 - `alder import modes` reads Nastran punch files (`.pch`), checked on a real MYSTRAN 18.0 SOL 103 run.
 - `alder import modes` can split a full-airplane model into symmetric and antisymmetric modes: give the left-side grid as a third column of the node map.
 - Validation of the vertical gust and turbulence response against published NACA calculations (TN 2964 alleviation factor: -3 % to +2 %; Report 1272 rms response: ALDER 3 to 9 % high) and of the downwash delay against the lag-in-downwash formula (NASA CR-1999-209547); guide pages under `docs/src/validation`. Heave only: flexibility, pitch against a real airplane and von Karman values are not validated.
+- `alder pitch`: new `--cm-alpha-dot` (the `Cm_alphadot` pitch damping was missing) and total horizontal tail load up and down (balancing plus inertia; before, only the inertia part), with a warning for a `cl_delta` of the wrong sign. Validated against NASA CR-2144 (Boeing 747) and NACA Report 759; see docs/src/validation/pitch.md.
+- Docs: `alder oei` sideslip method checked against a simulation of NASA CR-2144 Boeing 747 derivatives (conservative in all ten flight conditions; no measured engine-failure loads compared; no change to the calculation); see docs/src/validation/engine-out.md.
 
 ### Fixed
 - `alder import modes`: the guidance on `--mass-scale` was wrong. ALDER needs the generalised mass of the whole airplane, so a full-airplane model keeps 1 (not 0.5) and a half model takes 2. If you imported with `--mass-scale 0.5`, import again.
