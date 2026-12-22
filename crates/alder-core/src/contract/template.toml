@@ -80,6 +80,17 @@ cl_alpha_per_rad = 5.0
 # cl_delta_per_rad = -0.3               # optional
 # Give [longitudinal] iyy_kgm2 as well; otherwise the pitch inertia is summed from the mass items.
 
+# Rudder data (23.441, 25.351, 25.353; `alder tail`, `alder yaw`).
+# [rudder]
+# max_deflection_deg = 30.0
+# deflection_va_deg = 30.0      # at the limit pilot force at VA (far23 200 lb, far25 300 lb)
+# deflection_vc_deg = 15.0      # at VC and VD (far23 133 lb, far25 200 lb)
+# cl_delta_per_rad = 1.2
+# sideslip_per_deflection = 0.3
+# yaw_damping_ratio = 0.1
+# powered = true                # far25 only, for 25.353; with deflection_200lb_va_deg
+# max_attainable_yaw_deg = 12.0 # far23 only, justified under 23.441(c)
+
 # One [[mass.items]] per item: group, mass_kg, position_m; variable = true for fuel/payload.
 [[mass.items]]
 name = "wing structure"
