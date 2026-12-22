@@ -279,11 +279,14 @@ fn rough_ground_profile_and_test_factor_25_491() {
 fn unequal_wheel_loads_25_511_b() {
     // d/2 term: (2/3)(0.015)/2 = 0.005 m; crown 0.015 x 0.5 = 0.0075 m; e = 0.0125 m.
     // k1 = 525 kN/m, k2 = 475 kN/m: delta = (10000 - 312.5) / 1e6 = 9.6875 mm.
-    let (heavy, light) = wheel_pair_loads(10_000.0, 500_000.0, 0.015, 0.5);
+    let (heavy, light) = wheel_pair_loads(10_000.0, 500_000.0, 0.015, 0.5, [0.0, 0.0]);
     close(heavy, 8367.19, 1e-5);
     close(light, 1632.81, 1e-4);
     // A very stiff tire: one wheel carries everything.
-    assert_eq!(wheel_pair_loads(1000.0, 1.0e7, 0.015, 0.5), (1000.0, 0.0));
+    assert_eq!(
+        wheel_pair_loads(1000.0, 1.0e7, 0.015, 0.5, [0.0, 0.0]),
+        (1000.0, 0.0)
+    );
 }
 
 #[test]
@@ -309,7 +312,7 @@ fn wheel_loads_of_the_cases_and_the_truck_seesaw() {
         .find(|w| w.case == k && w.leg == "main left")
         .unwrap();
     let unit = case(&g, k).legs[0].vertical_n;
-    let (heavy, light) = wheel_pair_loads(0.55 * unit, 1.0e6, 0.01, 0.5);
+    let (heavy, light) = wheel_pair_loads(0.55 * unit, 1.0e6, 0.01, 0.5, [0.0, 0.0]);
     close(row.heavy_wheel_n, heavy, 1e-9);
     close(row.light_wheel_n, light, 1e-9);
     assert!(g

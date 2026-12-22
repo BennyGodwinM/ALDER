@@ -918,6 +918,43 @@ fn validate_gear_dynamics(c: &Contract, v: &mut V) {
         non_negative(v, at("prerotation_speed_ms"), d.prerotation_speed_ms);
         non_negative(v, at("strut_damping_nspm"), d.strut_damping_nspm);
         non_negative(v, at("wheel_spacing_m"), d.wheel_spacing_m);
+        for (field, x) in [
+            ("attitude_axle_tilt_deg", d.attitude_axle_tilt_deg),
+            ("structural_axle_tilt_deg", d.structural_axle_tilt_deg),
+        ] {
+            if x.is_some_and(|x| !(x.is_finite() && x.abs() < 45.0)) {
+                v.err(
+                    at(field),
+                    "must be an angle below 45 degrees",
+                    "Give the axle angle in degrees.",
+                );
+            }
+        }
+        non_negative(
+            v,
+            at("strut_damping_quadratic_ns2pm2"),
+            d.strut_damping_quadratic_ns2pm2,
+        );
+        for (field, curve) in [
+            ("strut_curve_m_n", &d.strut_curve_m_n),
+            ("tire_curve_m_n", &d.tire_curve_m_n),
+        ] {
+            let ok = curve.len() >= 2
+                && curve[0][0] == 0.0
+                && curve
+                    .iter()
+                    .all(|p| p[0].is_finite() && p[1].is_finite() && p[1] >= 0.0)
+                && curve
+                    .windows(2)
+                    .all(|w| w[1][0] > w[0][0] && w[1][1] >= w[0][1]);
+            if !curve.is_empty() && !ok {
+                v.err(
+                    at(field),
+                    "needs points [m, N] from zero deflection, deflection increasing and force not decreasing",
+                    "Give at least two points of the load curve.",
+                );
+            }
+        }
         non_negative(
             v,
             at("tire_diameter_differential_m"),
@@ -933,7 +970,31 @@ fn validate_gear_dynamics(c: &Contract, v: &mut V) {
             );
         }
     }
+    for (i, l) in g.legs.iter().enumerate() {
+        let Some(s) = l.multi_strut_deflated_share else {
+            continue;
+        };
+        let wheels = l.wheels.unwrap_or(1);
+        if !(wheels >= 2 && s >= 0.0 && s < 1.0 / f64::from(wheels)) {
+            v.err(
+                format!("gear.legs[{i}].multi_strut_deflated_share"),
+                "needs two or more wheels and a value from 0 to below 1 over the number of wheels",
+                "Give the fraction of the unit load on each deflated tire, 25.511(c)(2).",
+            );
+        }
+    }
     let Some(d) = &g.dynamics else { return };
+    for (i, m) in d.structural_modes.iter().enumerate() {
+        let at = |f: &str| format!("gear.dynamics.structural_modes[{i}].{f}");
+        v.pos(&at("frequency_hz"), m.frequency_hz, "Hz");
+        if !(m.damping_ratio >= 0.0 && m.damping_ratio < 1.0) {
+            v.err(
+                at("damping_ratio"),
+                "must be 0 or more and below 1",
+                "Give the fraction of critical damping, for example 0.02.",
+            );
+        }
+    }
     if d.friction_coefficient
         .is_some_and(|m| !(m > 0.0 && m <= 1.0))
     {
@@ -2494,6 +2555,17 @@ fn weight_balance(c: &Contract, v: &mut V) {
             ),
             "Fix the masses; max_mass_kg defaults to MTOW.",
         );
+    }
+    for (field, range) in [("vertical_m", e.vertical_m), ("lateral_m", e.lateral_m)] {
+        if let Some([lo, hi]) = range {
+            if !(lo.is_finite() && hi.is_finite() && lo <= hi) {
+                v.err(
+                    format!("mass.envelope.{field}"),
+                    "needs [lowest, highest] with finite values",
+                    "Give the two limits of the CG position in metres.",
+                );
+            }
+        }
     }
     let has_wing = crate::loading::wing_mac(c).is_some();
     let mut ok = true;
