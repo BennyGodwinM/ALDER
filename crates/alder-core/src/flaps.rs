@@ -8,8 +8,8 @@
 //! extended, both at the design weight); thrust, slipstream and pitching acceleration are taken as
 //! zero (23.345(c)).
 //!
-//! Not modelled: the head-on gust with slipstream of 23.345(d) (flap and mechanism loads), and
-//! automatic flap load limiters (23.345(b)(3)).
+//! These are V-n points and slipstream forces. Airplane loads per flap position, flap mechanism loads
+//! and load limiter schedules are in [`crate::highlift`].
 
 use crate::atmosphere::{isa, RHO0};
 use crate::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
@@ -267,9 +267,9 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
         Severity::Warning,
         "flaps",
         if part25 {
-            "the slipstream and head-on gust conditions of 25.345(b), the en route flap conditions of 25.345(c), the dynamic gust of 25.345(a)(2) are not modelled; of 25.335(e), (e)(1) (VF against the recommended operating speed), (e)(2) (automatic flap devices) and (e)(3)(ii) (1.8 VS1 with approach flaps) are not checked"
+            "these are V-n points only: the slipstream and head-on gust conditions of 25.345(b), the en route flap conditions of 25.345(c), the dynamic gust of 25.345(a)(2) and, of 25.335(e), (e)(1) (VF against the recommended operating speed), (e)(2) (automatic flap devices) and (e)(3)(ii) (1.8 VS1 with approach flaps) are not checked here; `alder highlift` covers them per flap position (needs [high_lift])"
         } else {
-            "23.345(d): the local flap normal force is q_slip x flap area x CN (needs propulsion.flap_area_in_slipstream_m2 and aero.cn_flap); mechanism and support loads follow from the flap force and are not computed"
+            "23.345(d): the local flap normal force is q_slip x flap area x CN (needs propulsion.flap_area_in_slipstream_m2 and aero.cn_flap); airplane loads, mechanism and support loads are in `alder highlift` (needs [high_lift])"
         },
         "Check the flaps, their mechanism and their supports separately; local flap and mechanism loads need propeller slipstream data.",
     ));

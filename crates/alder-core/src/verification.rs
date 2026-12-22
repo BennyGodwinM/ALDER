@@ -138,6 +138,9 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         | "23.573" | "25.302" | "25.361" | "25.362" | "25.365" | "25.561" | "25.571" => {
             "2026-12-22"
         }
+        // High-lift, speed-control and fuel load sections read again from the page images.
+        "23.335" | "23.343" | "23.345" | "23.373" | "25.335" | "25.343" | "25.345" | "25.373"
+        | "25.457" => "2026-12-22",
         _ => DATE,
     };
     let (document, pages) = match section {
@@ -189,7 +192,11 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.351" => (CFR25, "PDF pp. 48-49 (printed 431-432)"),
         "25.349" => (CFR25, "PDF p. 48 (printed 431)"),
         "25.345" => (CFR25, "PDF pp. 47-48 (printed 430-431)"),
-        "25.427" | "25.445" => (CFR25, "PDF p. 54 (printed 437)"),
+        "25.427" | "25.445" | "25.457" => (CFR25, "PDF p. 54 (printed 437)"),
+        "23.343" => (CFR23, "PDF p. 44 (printed 220)"),
+        "23.373" => (CFR23, "PDF p. 47 (printed 223)"),
+        "25.343" => (CFR25, "PDF p. 47 (printed 430)"),
+        "25.373" => (CFR25, "PDF p. 51 (printed 434)"),
         "25.341" => (CFR25, "PDF pp. 45-46 (printed 428-429)"),
         "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
@@ -248,6 +255,16 @@ mod tests {
         assert!(
             g.document.contains("Part 25") && g.pages.contains("428") && g.pages.contains("45")
         );
+        // High-lift, speed-control and reserve fuel pages.
+        assert!(lookup("23.373(a)").unwrap().pages.contains("223"));
+        assert!(lookup("25.373(a), 25.333(b)")
+            .unwrap()
+            .pages
+            .contains("434"));
+        assert!(lookup("25.457").unwrap().pages.contains("437"));
+        assert!(lookup("23.343(c)(1)").unwrap().pages.contains("220"));
+        assert!(lookup("25.343(b)(1)").unwrap().pages.contains("430"));
+        assert_eq!(lookup("25.345(a)(2)").unwrap().checked, "2026-12-22");
         // Control surface and system loads: Part 23 pp. 223-225, Part 25 pp. 434-437.
         assert!(lookup("23.415(b)").unwrap().pages.contains("225"));
         assert!(lookup("23.397(b)").unwrap().pages.contains("224"));
