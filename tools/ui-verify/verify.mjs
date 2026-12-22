@@ -3,6 +3,8 @@
 //   old-binary: a DEBUG build whose version is lower than new-binary's (debug builds accept
 //               ALDER_UPDATE_ALLOW_PREFIX, which lets the update fetch from a local server).
 //   new-binary: the build offered as the update.
+//   REAL_UPDATE=1: only the update, against the published GitHub release: new-binary is then the
+//   program from that release's download, and nothing is served locally.
 // Exit 1 if any screen logs a console/page error, overflows an iPad-size viewport, or the
 // update does not replace the binary and come back on the new version.
 import { chromium, webkit, devices } from "playwright";
@@ -35,6 +37,8 @@ function start(bin, args, env = {}) {
   });
 }
 
+const real = process.env.REAL_UPDATE === "1";
+
 // ---- Part 1: every screen, in Chromium and WebKit, desktop and iPad size.
 const ROUTES = ["overview", "project", "import", "vn", "cases", "margins", "spanwise", "report", "trace", "plugins", "update"];
 const matrix = [
@@ -44,8 +48,9 @@ const matrix = [
   ["chromium-ipad", chromium, { viewport: { width: 834, height: 1194 }, hasTouch: true, isMobile: true }, true],
 ];
 {
-  const { p, url } = await start(newBin, ["ui", contract, "--port", "0"]);
-  for (const [name, type, ctxOpts, ipad] of matrix) {
+  const server = real ? null : await start(newBin, ["ui", contract, "--port", "0"]);
+  const { p, url } = server ?? {};
+  for (const [name, type, ctxOpts, ipad] of real ? [] : matrix) {
     if (process.env.SKIP_WEBKIT && type === webkit) continue;
     const browser = await type.launch();
     const ctx = await browser.newContext(ctxOpts);
@@ -63,61 +68,105 @@ const matrix = [
       const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       if (ipad && over > 1) fail(`${name} ${r}: page is ${over}px wider than the viewport`);
       // The update dialog on its own route reaches GitHub; offline CI has none, skip its network error.
-      const real = errs.filter((e) => !(r === "update" && /Failed to load resource|fetch|NetworkError|Load failed/i.test(e)));
-      if (real.length) fail(`${name} ${r}: ${real.join(" | ")}`);
+      const unexpected = errs.filter((e) => !(r === "update" && /Failed to load resource|fetch|NetworkError|Load failed/i.test(e)));
+      if (unexpected.length) fail(`${name} ${r}: ${unexpected.join(" | ")}`);
     }
     await browser.close();
   }
+  p?.kill();
+}
+
+// ---- Stop on the gust screen tells the server to stop computing.
+if (!real) {
+  const flexible = path.join(path.dirname(contract), "transport_far25_flexible.toml");
+  const { p, url } = await start(newBin, ["ui", flexible, "--port", "0"]);
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await page.goto(url + "#/gust");
+  await page.click("#gu-run");
+  await sleep(1000);
+  const stopped = page.waitForResponse((r) => r.url().endsWith("/api/stop"), { timeout: 15000 });
+  await page.click("#gu-stop");
+  if ((await stopped).status() !== 200) fail("gust: the server did not accept Stop");
+  await page.waitForSelector("text=Stopped. Press Run analysis", { timeout: 5000 }).catch(() => fail("gust: no 'Stopped' message"));
+  await page.screenshot({ path: path.join(out, "gust-stopped.png") });
+  await browser.close();
   p.kill();
 }
 
-// ---- Part 2: the in-app update, end to end against a local release server.
+// ---- Part 2: the in-app update, end to end against a local release server or the real one.
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "alder-upd-"));
-  const installed = path.join(tmp, "installed", win ? "alder.exe" : "alder");
-  fs.mkdirSync(path.dirname(installed));
+  // Characters that mean something to Windows' cmd, which restarts the app after the update.
+  const awkward = path.join(tmp, "installed R&D (100%) %TEMP% ^x");
+  const installed = path.join(awkward, win ? "alder.exe" : "alder");
+  fs.mkdirSync(awkward);
+  const project = path.join(awkward, "wing R&D.toml");
+  fs.copyFileSync(contract, project);
   fs.copyFileSync(oldBin, installed);
   if (!win) fs.chmodSync(installed, 0o755);
   const oldHash = sha(installed), newHash = sha(newBin);
-  const target = execFileSync("rustc", ["-vV"]).toString().match(/host: (\S+)/)[1];
   const ver = execFileSync(newBin, ["--version"]).toString().trim().replace("alder v", "");
-  const asset = `alder-v${ver}-${target}.${win ? "zip" : "tar.gz"}`;
-  const stage = path.join(tmp, "stage", `alder-v${ver}`);
-  fs.mkdirSync(stage, { recursive: true });
-  fs.copyFileSync(newBin, path.join(stage, win ? "alder.exe" : "alder"));
-  const archive = path.join(tmp, asset);
-  // Zip with forward-slash entry names, as the release workflow's zips have (GNU tar on the
-  // Windows runner cannot write zips).
-  if (win) execFileSync("python", ["-c", "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'w'); z.write(sys.argv[2], sys.argv[3]); z.close()", archive, path.join(stage, "alder.exe"), `alder-v${ver}/alder.exe`]);
-  else execFileSync("tar", ["-czf", archive, "-C", path.dirname(stage), `alder-v${ver}`]);
-  const sums = `${sha(archive)}  ${asset}\n`;
-  const srv = createServer((q, r) => {
-    if (q.url.endsWith("/SHA256SUMS")) r.end(sums);
-    else if (q.url.endsWith("/" + asset)) r.end(fs.readFileSync(archive));
-    else { r.statusCode = 404; r.end(); }
-  });
-  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
-  const base = `http://127.0.0.1:${srv.address().port}/`;
-  const release = JSON.stringify({
-    tag_name: "v" + ver, name: "ALDER v" + ver, body: "### Added\n- Verified update release", html_url: "https://example.test/r",
-    prerelease: false, draft: false,
-    assets: [{ name: asset, browser_download_url: base + asset }, { name: "SHA256SUMS", browser_download_url: base + "SHA256SUMS" }],
-  });
-  const { p, url } = await start(installed, ["ui", contract, "--port", "0"], { ALDER_UPDATE_ALLOW_PREFIX: base });
+  let srv, release;
+  const env = {};
+  if (!real) {
+    const target = execFileSync("rustc", ["-vV"]).toString().match(/host: (\S+)/)[1];
+    const asset = `alder-v${ver}-${target}.${win ? "zip" : "tar.gz"}`;
+    const stage = path.join(tmp, "stage", `alder-v${ver}`);
+    fs.mkdirSync(stage, { recursive: true });
+    fs.copyFileSync(newBin, path.join(stage, win ? "alder.exe" : "alder"));
+    const archive = path.join(tmp, asset);
+    // Zip with forward-slash entry names, as the release workflow's zips have (GNU tar on the
+    // Windows runner cannot write zips).
+    if (win) execFileSync("python", ["-c", "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'w'); z.write(sys.argv[2], sys.argv[3]); z.close()", archive, path.join(stage, "alder.exe"), `alder-v${ver}/alder.exe`]);
+    else execFileSync("tar", ["-czf", archive, "-C", path.dirname(stage), `alder-v${ver}`]);
+    const sums = `${sha(archive)}  ${asset}\n`;
+    srv = createServer((q, r) => {
+      if (q.url.endsWith("/SHA256SUMS")) r.end(sums);
+      else if (q.url.endsWith("/" + asset)) r.end(fs.readFileSync(archive));
+      else { r.statusCode = 404; r.end(); }
+    });
+    await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${srv.address().port}/`;
+    release = JSON.stringify({
+      tag_name: "v" + ver, name: "ALDER v" + ver, body: "### Added\n- Verified update release", html_url: "https://example.test/r",
+      prerelease: false, draft: false,
+      assets: [{ name: asset, browser_download_url: base + asset }, { name: "SHA256SUMS", browser_download_url: base + "SHA256SUMS" }],
+    });
+    env.ALDER_UPDATE_ALLOW_PREFIX = base;
+  }
+  const { p, url } = await start(installed, ["ui", project, "--port", "0"], env);
   const browser = await chromium.launch();
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-  await page.route("https://api.github.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: release }));
+  await page.route("https://api.github.com/**", async (r) => {
+    if (!real) return r.fulfill({ status: 200, contentType: "application/json", body: release });
+    const res = await r.fetch();
+    if (res.ok()) return r.fulfill({ response: res });
+    // Shared runner addresses often hit GitHub's anonymous rate limit; ask again with the job token.
+    console.log("GitHub answered " + res.status() + " anonymously; using the job token for the release description");
+    return r.fulfill({ response: await r.fetch({ headers: { ...r.request().headers(), authorization: "Bearer " + process.env.GH_TOKEN } }) });
+  });
   await page.goto(url + "#/overview");
   await page.waitForSelector("h1");
   await page.click("#st-update");
   await page.waitForSelector("text=is available", { timeout: 15000 }).catch(() => fail("update dialog never showed 'available'"));
   await page.screenshot({ path: path.join(out, "update-1-available.png") });
-  await page.click("text=Update and restart");
+  await page.click('dialog button:has-text("Update and restart")');
   await sleep(300);
   await page.screenshot({ path: path.join(out, "update-2-installing.png") }).catch(() => {});
   // After the restart the page reloads itself on the new version.
+  const onNewVersion = (timeout) => page.waitForFunction((v) => document.getElementById("st-ver")?.textContent.includes(v), ver, { timeout });
   try {
-    await page.waitForFunction((v) => document.getElementById("st-ver")?.textContent.includes(v), ver, { timeout: 60000 });
+    // The reloaded page is served by the new program. The published 0.1.0 has a server that can leave a
+    // request unanswered, so for that release only, reload a page that stays on "Loading…".
+    if (real && ver === "0.1.0") {
+      for (let i = 0; i < 3; i++) {
+        if (await onNewVersion(20000).then(() => true, () => false)) break;
+        console.log("the page served by 0.1.0 did not finish loading; reloading");
+        await page.reload({ timeout: 10000 }).catch(() => {});
+      }
+    }
+    await onNewVersion(60000);
     await page.waitForFunction(() => !document.querySelector("#main .state"), null, { timeout: 15000 }).catch(() => {});
     await sleep(800);
     await page.screenshot({ path: path.join(out, "update-3-after-restart.png") });
@@ -130,8 +179,12 @@ const matrix = [
   }
   if (sha(installed) !== newHash) fail(`installed binary was not replaced (hash ${sha(installed)} is not the new build's)`);
   else console.log("installed binary replaced: old " + oldHash.slice(0, 8) + " -> new " + newHash.slice(0, 8));
+  try {
+    const shell = await (await fetch(url + "api/shell", { signal: AbortSignal.timeout(5000) })).json();
+    if (shell.project !== path.basename(project)) fail(`after the restart the open project is ${shell.project}, not ${path.basename(project)}`);
+  } catch (e) { fail("no answer after the restart: " + e); }
   await browser.close();
-  srv.close();
+  srv?.close();
   p.kill();
   // The restarted copy is a separate detached process; the runner is discarded after the job.
 }

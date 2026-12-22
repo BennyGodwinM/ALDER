@@ -5,6 +5,7 @@
 
 pub mod atmosphere;
 pub mod boxjoint;
+pub mod cancel;
 pub mod contract;
 pub mod controls;
 pub mod engine;
