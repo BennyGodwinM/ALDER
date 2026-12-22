@@ -3,12 +3,13 @@ name: Docs gate
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+  workflow_dispatch: # used by the README status workflow on its own branch
 permissions:
   contents: read
 jobs:
   docs:
     name: docs
-    if: github.event.pull_request.draft == false
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +21,7 @@ jobs:
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           if [[ ",$LABELS," == *",docs-none,"* ]]; then echo "docs-none label set"; exit 0; fi
-          files=$(git diff --name-only "$BASE"...HEAD)
+          files=$(git diff --name-only "${BASE:-origin/main}"...HEAD)
           if ! grep -qE '^crates/' <<<"$files"; then echo "no code changed"; exit 0; fi
           if grep -qE '^docs/' <<<"$files"; then echo "docs/ updated"; exit 0; fi
           echo "::error title=Docs::Code changed but docs/ was not. Update the user guide or add the label docs-none."

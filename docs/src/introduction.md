@@ -14,22 +14,23 @@ but it never requires them.
 It is a workflow tool, not a solver. It wraps existing tools, and for every result it records the
 inputs, the tool versions and the regulation clause behind it, so a number can always be traced back.
 
-> **Status: v0.1.0 (released 20 Dec 2026).** The data contract, V-n and load engines, FEA export,
-> technical report, importers, plugin system and the local app (`alder ui`) are released; M2 (0.2.0)
-> and M3 (0.3.0) are under way. Each page of this guide marks what is implemented and what is planned.
-> See the [roadmap](roadmap.md).
+> **Status: v0.1.0 (released 20 Dec 2026)** is the latest release. The browser build, the gust screen
+> and newer gust and MIL cases are on `main` and not yet released. Each page of this guide marks what
+> is implemented and what is planned. See the [roadmap](roadmap.md).
 
 ## What ships and what is planned
 
 | Area | State |
 |---|---|
 | Data contract, validator, run manifest, importers (AVIDES, ORION) | Implemented |
-| V-n envelope and wing, tail, fuselage, ground, engine, roll, flap and gust loads, CS/FAR 23 and 25, with clause citations | Implemented (`alder vn`, `loads`, `tail`, `fuselage`, `ground`, `engine`, `roll`, `flaps`, `gust`) |
-| FEA export: Nastran, CalculiX, Abaqus, ANSYS | Implemented; the CalculiX, Nastran (MYSTRAN) and Code_Aster runs are checked, Abaqus and ANSYS files are format-checked only. See [FEA export](fea.md) |
+| V-n envelope and wing, tail, fuselage, ground, engine, roll, flap and gust loads, 14 CFR Part 23 and Part 25, with clause citations | Implemented (`alder vn`, `loads`, `tail`, `fuselage`, `ground`, `engine`, `roll`, `flaps`, `gust`); a clause-by-clause audit of Subpart C is under way |
+| CS-23 and CS-25 (EASA) | Not implemented |
+| FEA export: Nastran, OptiStruct, CalculiX, Abaqus, ANSYS, CSV | Implemented; the CalculiX, Nastran (MYSTRAN) and Code_Aster runs are checked, Abaqus and ANSYS files are format-checked only. See [FEA export](fea.md) |
 | Technical report (PDF, HTML, Markdown, XLSX, CSV, JSON, LaTeX) | Implemented |
 | Company and program design-spec plugins | Implemented, including WebAssembly compute and the plugin manager |
 | MIL-A-8861B/8863C/8870C/8866C and JSSG-2006 as labelled user-defined cases (Navy versions, partly estimates) | Implemented; see [load cases](concepts/load-cases.md) |
 | Control surface loads, flexible and continuous-turbulence gust, wing box margins | Implemented (`controls`, `gust`, `turbulence`, `box`) |
+| The app, on the desktop (`alder ui`) and [in the browser](web.md) | Implemented |
 | ASTM F3116/F3114 | Not started; program-specific, added as plugins |
 
-Platforms: Windows, macOS, Linux and, planned, iPad and web.
+Platforms: Windows, macOS, Linux and the browser. iPad has not been checked on real hardware.
