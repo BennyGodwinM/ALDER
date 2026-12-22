@@ -155,8 +155,18 @@ if (!real) {
   await sleep(300);
   await page.screenshot({ path: path.join(out, "update-2-installing.png") }).catch(() => {});
   // After the restart the page reloads itself on the new version.
+  const onNewVersion = (timeout) => page.waitForFunction((v) => document.getElementById("st-ver")?.textContent.includes(v), ver, { timeout });
   try {
-    await page.waitForFunction((v) => document.getElementById("st-ver")?.textContent.includes(v), ver, { timeout: 60000 });
+    // The reloaded page is served by the new program. The published 0.1.0 has a server that can leave a
+    // request unanswered, so for that release only, reload a page that stays on "Loading…".
+    if (real && ver === "0.1.0") {
+      for (let i = 0; i < 3; i++) {
+        if (await onNewVersion(20000).then(() => true, () => false)) break;
+        console.log("the page served by 0.1.0 did not finish loading; reloading");
+        await page.reload({ timeout: 10000 }).catch(() => {});
+      }
+    }
+    await onNewVersion(60000);
     await page.waitForFunction(() => !document.querySelector("#main .state"), null, { timeout: 15000 }).catch(() => {});
     await sleep(800);
     await page.screenshot({ path: path.join(out, "update-3-after-restart.png") });
