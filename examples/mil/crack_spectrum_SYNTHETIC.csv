@@ -1,0 +1,8 @@
+# SYNTHETIC stresses for one lifetime, applied in this order.
+min_mpa,max_mpa,cycles
+0,210,800
+20,150,8000
+40,120,40000
+-30,250,30
+20,150,8000
+40,120,40000
