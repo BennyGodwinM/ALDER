@@ -1,0 +1,9 @@
+[[envelope]]
+id = "manoeuvre-gust"
+clause = "4.1"
+cite = "EX-STR-003 rev A, sections 4.1 and 4.2 (fictional)"
+n_pos = "n_pos"
+n_neg = "n_neg"
+n_vd_neg = "-1.0"
+ude_vc_fps = "ude_vc"
+ude_vd_fps = "ude_vc / 2"
