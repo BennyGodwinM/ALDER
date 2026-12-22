@@ -3091,6 +3091,7 @@ fn ground_cmd(args: &[String]) -> i32 {
             );
         }
     }
+    print_gear_dynamics(&g.dynamics);
     println!("\n  assumptions:");
     for a in &g.assumptions {
         println!("  - {a}");
@@ -3106,6 +3107,106 @@ fn ground_cmd(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+/// The gear dynamic results of `alder ground`; sections without data print nothing (the warnings say
+/// what was not computed).
+fn print_gear_dynamics(d: &alder_core::gear_dyn::DynamicsResults) {
+    if let Some(s) = &d.speeds {
+        println!(
+            "\n  landing contact speeds, true airspeed: level {:.2} m/s",
+            s.level_ms
+        );
+        if let (Some(vl2), Some(td)) = (s.vl2_ms, s.tail_down_ms) {
+            println!(
+                "  25.479(a): VL1 {:.2} m/s, VL2 {vl2:.2} m/s, tail-down {td:.2} m/s, downwind added {:.2} m/s",
+                s.vl1_ms, s.tailwind_added_ms
+            );
+        }
+    }
+    if !d.spin_up.is_empty() {
+        println!(
+            "\n  wheel spin-up (23 App. D), loads per leg\n  {:<52} {:<12} {:>9} {:>9} {:>11} {:>11} {:>11} {:>9}",
+            "case", "leg", "V_H m/s", "t s", "vertical N", "App. D N", "design N", "friction"
+        );
+        for r in &d.spin_up {
+            let case = if r.condition == "full load" {
+                r.case.clone()
+            } else {
+                format!("{}, {}", r.case, r.condition)
+            };
+            println!(
+                "  {case:<52} {:<12} {:>9.2} {:>9.4} {:>11.0} {:>11.0} {:>11.0} {:>9}",
+                r.leg,
+                r.contact_speed_ms,
+                r.time_s,
+                r.vertical_spin_up_n,
+                r.drag_appendix_d_n,
+                r.drag_design_n,
+                if r.capped { "limit" } else { "-" }
+            );
+        }
+    }
+    if !d.roll.is_empty() {
+        println!(
+            "\n  rough-ground roll, 25.491 (ALDER quarter-car estimate), worst speed per leg\n  {:<12} {:<24} {:>9} {:>11} {:>11} {:>10}",
+            "leg", "condition", "speed m/s", "static N", "peak N", "stroke m"
+        );
+        for r in &d.roll {
+            println!(
+                "  {:<12} {:<24} {:>9.2} {:>11.0} {:>11.0} {:>10.3}{}{}",
+                r.leg,
+                r.condition,
+                r.speed_ms,
+                r.static_n,
+                r.peak_n,
+                r.peak_stroke_m,
+                if r.over_stroke {
+                    " past the stroke"
+                } else {
+                    ""
+                },
+                if r.liftoff {
+                    " wheel leaves the ground"
+                } else {
+                    ""
+                }
+            );
+        }
+    }
+    if !d.wheel_loads.is_empty() {
+        println!(
+            "\n  wheel loads, 25.511(b), tires inflated: heaviest wheel of each leg over all cases (all cases in --json)\n  {:<12} {:<52} {:>11} {:>11} {:>11}",
+            "leg", "case", "unit N", "heavy N", "light N"
+        );
+        let mut legs: Vec<&str> = d.wheel_loads.iter().map(|w| w.leg.as_str()).collect();
+        legs.dedup();
+        for leg in legs {
+            if let Some(w) = d
+                .wheel_loads
+                .iter()
+                .filter(|w| w.leg == leg)
+                .max_by(|a, b| a.heavy_wheel_n.total_cmp(&b.heavy_wheel_n))
+            {
+                println!(
+                    "  {:<12} {:<52} {:>11.0} {:>11.0} {:>11.0}",
+                    w.leg, w.case, w.unit_vertical_n, w.heavy_wheel_n, w.light_wheel_n
+                );
+            }
+        }
+    }
+    if !d.overhung.is_empty() {
+        println!(
+            "\n  overhung masses in the level landing (ALDER single-mode estimate)\n  {:<16} {:<13} {:>8} {:>8} {:>8} {:>12}",
+            "mass", "clause", "ground", "DAF", "n total", "vertical N"
+        );
+        for o in &d.overhung {
+            println!(
+                "  {:<16} {:<13} {:>8.3} {:>8.3} {:>8.3} {:>12.0}",
+                o.name, o.clause, o.ground_factor, o.amplification, o.load_factor, o.vertical_n
+            );
+        }
     }
 }
 

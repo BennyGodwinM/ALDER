@@ -35,21 +35,22 @@
 //! * 25.489 (printed p. 440) only fixes the conditions: design ramp weight, no wing lift, shock absorbers and tires static.
 //!   ALDER's braked-roll, reversed-braking, turning and towing cases already use the full-load mass without lift.
 //! * 25.491 (taxi, take-off and landing roll) gives no value: loads "not less than" those over the roughest ground
-//!   reasonably expected. It needs a runway profile or flight-test data, so it is not computed.
+//!   reasonably expected. It needs a runway profile or test data ([`crate::gear_dyn`]).
 //! * Spin-up and springback are named in 25.473(c)(2) (printed p. 438) as an element the method of analysis must
-//!   include. 25.479, 25.481 and 25.485 do not mention them and no clause gives a value, so they are not computed.
+//!   include. 25.479, 25.481 and 25.485 do not mention them and no clause gives a method; ALDER uses Appendix D of
+//!   Part 23 ([`crate::gear_dyn`]).
 //! * 25.511(b) lists the factors in the wheel-to-wheel distribution (printed p. 443). Only (b)(2) (tire-diameter
 //!   differential of 2/3 of the worst combination), (b)(3) (+-5 % inflation pressure) and (b)(4) (runway crown slope of
-//!   1.5 %) carry numbers; [`unequal_wheel_loads`] covers (b)(2) for a two-wheel rigid axle and is not yet fed by the contract.
+//!   1.5 %) carry numbers; [`crate::gear_dyn::wheel_pair_loads`] combines (b)(2)-(4) from the contract's leg data.
 //!
-//! Not modelled: 25.491, 25.511(b) in the case list (tire stiffness and tolerances are not in the contract), 25.511(c)(2) strut
-//! distribution, 25.511(e)(1) taxiing factors, spin-up and springback (25.473(c)(2)), 25.519(b)(2) jacking by other
+//! Not modelled: 25.511(c)(2) strut distribution, 25.511(e)(1) taxiing factors, 25.519(b)(2) jacking by other
 //! structure and 25.519(c) tie-down (no jack points or wind loads in the contract), figures of Appendix A.
 //! Tail-down drag is assumed to be the 25 % of 25.479(d)(1) because Figure 3 of Appendix A was not read.
 //!
 //! Gear leg positions are taken as the ground contact points; the CG height above them is `E`.
 
 use crate::contract::{CertBasis, Contract, Gear, GearLeg, Issue, Severity, SurfaceKind};
+use crate::gear_dyn::DynamicsResults;
 use crate::ground::{
     dedup_issues, envelope, inertia, layout, Computed, GroundCase, GroundLoads, Layout, LegLoad,
     ASSUMED_EFFICIENCY,
@@ -169,6 +170,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
         ));
     }
     let mut all: Vec<Computed> = Vec::new();
+    let mut dynamics = DynamicsResults::default();
     for cond in &conds {
         if lay.shares(cond.cg_m[0]).is_none() {
             issues.push(issue(
@@ -209,6 +211,9 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
                 w_to
             };
             add(case, wc, 0.0);
+        }
+        for case in crate::gear_dyn::roll_cases(gear, &lay, cond, &mut dynamics, &mut issues) {
+            add(case, w_to, 0.0);
         }
     }
     if all.is_empty() {
@@ -254,12 +259,39 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "Give each leg's axle height above the ground contact point.",
         ));
     }
+    let mut dynamics_assumptions = Vec::new();
+    crate::gear_dyn::roll_notes(gear, &mut dynamics_assumptions, &mut issues);
+    crate::gear_dyn::overhung(
+        c,
+        gear,
+        &lay,
+        &all,
+        &mut dynamics,
+        &mut dynamics_assumptions,
+        &mut issues,
+    );
+    crate::gear_dyn::add_spin_up(
+        c,
+        gear,
+        &mut all,
+        &mut dynamics,
+        &mut dynamics_assumptions,
+        &mut issues,
+    );
     let (cases, balance) = envelope(all, gear, &["25.473", "25.479", "25.481", "25.483"]);
+    crate::gear_dyn::prune_spin_up(&cases, &mut dynamics);
+    crate::gear_dyn::wheel_loads(
+        gear,
+        &cases,
+        &mut dynamics,
+        &mut dynamics_assumptions,
+        &mut issues,
+    );
     dedup_issues(&mut issues);
     issues.push(issue(
         Severity::Warning,
         "gear",
-        "25.511(b) wheel-to-wheel load distribution, (c) and (e) taxiing/braking with deflated tires, and spin-up/springback are not modelled; the 25.503 pivoting forces are ALDER's reading of Figure 8 (a figure, not a table); the tail-down drag is assumed 25 %",
+        "25.305(c) transient stresses, the deflated-tire strut distribution of 25.511(c)(2) and the taxiing factors of 25.511(e)(1) are not computed; the 25.503 pivoting forces are ALDER's reading of Figure 8 (a figure, not a table); the tail-down drag is assumed 25 %",
         "Add them before relying on the gear and fuselage attachment loads.",
     ));
     let mut assumptions = vec![
@@ -280,6 +312,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "25.473(a)(3): the 6 fps factor is the energy estimate, not above the 10 fps factor (n = {n_takeoff:.2}); there is no drop-test value for it."
         ));
     }
+    assumptions.extend(dynamics_assumptions);
     Ok(GroundLoads {
         weight_n: full.mass_kg * G0,
         descent_velocity_ms: v,
@@ -290,6 +323,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
         cases,
         balance,
         tie_down: Vec::new(),
+        dynamics,
         assumptions,
         issues,
     })

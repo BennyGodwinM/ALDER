@@ -7,6 +7,7 @@
   - [Data contract](concepts/data-contract.md)
   - [Load cases and clause citations](concepts/load-cases.md)
   - [Water loads](concepts/water-loads.md)
+  - [Gear dynamic loads](concepts/gear-dynamics.md)
   - [Run manifest and traceability](concepts/run-manifest.md)
 - [The ALDER app](ui.md)
   - [Spanwise loads](ui/spanwise.md)

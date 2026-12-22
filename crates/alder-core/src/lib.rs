@@ -11,6 +11,7 @@ pub mod controls;
 pub mod engine;
 pub mod flaps;
 pub mod fuselage;
+pub mod gear_dyn;
 pub mod ground;
 pub mod ground23;
 pub mod ground25;
