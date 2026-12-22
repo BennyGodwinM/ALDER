@@ -531,7 +531,7 @@ the dynamic factor (1.6, or `gust_dynamic_factor` of 1.2 to 1.6 from a rational 
 the surfaces to the locks (with `gust_lock`) or stops; from the stops to the flight deck it need not exceed one pilot at the maximum force, or
 0.75 of it each with dual controls.
 
-Not modelled: the tie-down condition of 23.415(c), the split between pilot and autopilot acting in opposition (23.395(a)(1)), the reduced
+Not modelled in `alder controls`: the tie-down condition of 23.415(c) (its hinge moments are in `alder ground`), the split between pilot and autopilot acting in opposition (23.395(a)(1)), the reduced
 minimum forces of footnote 2 to 23.397(b), and any computation of stop impact.
 
 ### Part 23 Appendix A surface loadings
