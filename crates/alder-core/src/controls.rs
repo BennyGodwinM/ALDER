@@ -583,89 +583,8 @@ fn compute_rules(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
     })
 }
 
-/// Applicability of Appendix A to Part 23 (A23.1(a), printed p. 342): maximum weight 6,000 lb or less,
-/// a single non-turbine engine, wing quarter-chord sweep at most 15 degrees, wing aspect ratio at most 7,
-/// horizontal tail aspect ratio at most 4, vertical tail aspect ratio at most 2 and vertical tail area at
-/// most 10 percent of the wing area. Returns the reasons it does not apply (empty when it does).
-pub fn appendix_a_misfits(c: &Contract) -> Vec<String> {
-    let mut why = Vec::new();
-    // CS-23 A23.1 prints the limit as 2,722 kg (6,000 lb).
-    let too_heavy = if c.aircraft.cert_basis == crate::contract::CertBasis::Cs23 {
-        c.aircraft.mtow_kg > 2722.0
-    } else {
-        c.aircraft.mtow_kg / KG_PER_LB > 6000.0
-    };
-    if too_heavy {
-        why.push(format!(
-            "maximum weight {:.0} lb exceeds 6,000 lb",
-            c.aircraft.mtow_kg / KG_PER_LB
-        ));
-    }
-    if c.propulsion.len() != 1
-        || !matches!(
-            c.propulsion[0].kind,
-            crate::contract::PropulsorKind::Piston | crate::contract::PropulsorKind::Electric
-        )
-    {
-        why.push("not a single engine excluding turbine powerplants".to_string());
-    }
-    let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing);
-    let htail = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail);
-    let vtail = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail);
-    match wing {
-        None => why.push("no wing".to_string()),
-        Some(w) => {
-            let ar = w.span_m * w.span_m / w.area_m2;
-            if ar > 7.0 {
-                why.push(format!("wing aspect ratio {ar:.2} exceeds 7"));
-            }
-            let l = w.taper;
-            let tan_c4 =
-                w.sweep_le_deg.to_radians().tan() - 4.0 / ar * 0.25 * (1.0 - l) / (1.0 + l);
-            if tan_c4.atan().to_degrees().abs() > 15.0 {
-                why.push(format!(
-                    "wing quarter-chord sweep {:.1} degrees exceeds 15",
-                    tan_c4.atan().to_degrees()
-                ));
-            }
-        }
-    }
-    match htail {
-        None => why.push("no horizontal tail".to_string()),
-        Some(h) => {
-            let ar = h.span_m * h.span_m / h.area_m2;
-            if ar > 4.0 {
-                why.push(format!("horizontal tail aspect ratio {ar:.2} exceeds 4"));
-            }
-        }
-    }
-    match (vtail, wing) {
-        (Some(v), Some(w)) => {
-            let ar = v.span_m * v.span_m / v.area_m2;
-            if ar > 2.0 {
-                why.push(format!("vertical tail aspect ratio {ar:.2} exceeds 2"));
-            }
-            if v.area_m2 > 0.1 * w.area_m2 {
-                why.push(format!(
-                    "vertical tail area is {:.1} percent of the wing area (limit 10)",
-                    100.0 * v.area_m2 / w.area_m2
-                ));
-            }
-        }
-        (None, _) => why.push("no vertical tail".to_string()),
-        _ => {}
-    }
-    if !matches!(
-        c.aircraft.category,
-        Category::GaNormal | Category::GaUtility | Category::GaAerobatic
-    ) {
-        why.push(
-            "category is not normal, utility or acrobatic (Table 1 has no other column)"
-                .to_string(),
-        );
-    }
-    why
-}
+/// Applicability of Appendix A to Part 23 (A23.1), see [`crate::appendix_a::misfits`].
+pub use crate::appendix_a::misfits as appendix_a_misfits;
 
 /// Average surface loadings of Figures A5 and A6 in lb/ft2 for the design maneuvering wing loading
 /// `x = n1 W/S` (lb/ft2). The graphs stop at 12 lb/ft2 at low loading (read from the figures).
@@ -703,23 +622,19 @@ fn appendix_a(c: &Contract, issues: &mut Vec<Issue>) -> (Option<AppendixA>, Stri
             ),
         );
     }
-    let n1 = match c.aircraft.category {
-        Category::GaUtility => 4.4,
-        Category::GaAerobatic => 6.0,
-        _ => 3.8,
-    };
+    let n1 = crate::appendix_a::n1(c.aircraft.category);
     let s_wing = wing_area(c);
     let ws_psf = c.aircraft.mtow_kg * G0 / s_wing / PA_PER_PSF;
     let x = n1 * ws_psf;
     let acro = c.aircraft.category == Category::GaAerobatic;
     // Figure A3 minimum design speeds (knots) and the Table 2 note.
     let sp = &c.speeds;
-    let va_min = (15.0 * x.sqrt() * MS_PER_KT).min(sp.vc_eas_ms);
-    let vc_min = {
-        let v = 17.0 * x.sqrt() * MS_PER_KT;
-        sp.vh_eas_ms.map_or(v, |vh| v.min(0.9 * vh))
-    };
-    let vf_min = 11.0 * x.sqrt() * MS_PER_KT;
+    let crate::appendix_a::MinSpeeds {
+        va_ms: va_min,
+        vc_ms: vc_min,
+        vf_ms: vf_min,
+        ..
+    } = crate::appendix_a::min_speeds(n1, x, sp.vc_eas_ms, sp.vh_eas_ms);
     let va = sp.va_eas_ms.unwrap_or(sp.vs1_eas_ms * n1.sqrt());
     let speed_factor = (va / va_min)
         .powi(2)
@@ -876,7 +791,7 @@ fn appendix_a(c: &Contract, issues: &mut Vec<Issue>) -> (Option<AppendixA>, Stri
             cases,
         }),
         format!(
-            "Appendix A to Part 23 applied (A23.1 criteria met except the ones ALDER cannot check: tail volume coefficient at least 0.34, wing nearer the CG than the empennage, symmetrical tail airfoils, and no canard, biplane, T-tail, V-tail, cruciform, slatted or winglet arrangement): n1 = {n1} (Table 1), W/S = {ws_psf:.1} lb/ft2, n1 W/S = {x:.1} lb/ft2. Figure A3 minimum speeds VA {va_min:.1}, VC {vc_min:.1}, VF {vf_min:.1} m/s EAS{}; the Table 2 note multiplies the tail, aileron and tab loadings by {speed_factor:.3} and the flap loading by {flap_speed_factor:.3}. Table 2 (D) is applied with its printed ordinates (2w and w), 1.5 w on average, although the table heading calls w the average loading.",
+            "Appendix A to Part 23 applied (A23.1 criteria met except the ones ALDER cannot check: symmetrical tail airfoils, and no T-tail, V-tail, cruciform, delta, slatted or winglet arrangement unless aircraft.layout says so): n1 = {n1} (Table 1), W/S = {ws_psf:.1} lb/ft2, n1 W/S = {x:.1} lb/ft2. Figure A3 minimum speeds VA {va_min:.1}, VC {vc_min:.1}, VF {vf_min:.1} m/s EAS{}; the Table 2 note multiplies the tail, aileron and tab loadings by {speed_factor:.3} and the flap loading by {flap_speed_factor:.3}. Table 2 (D) is applied with its printed ordinates (2w and w), 1.5 w on average, although the table heading calls w the average loading.",
             if sp.vh_eas_ms.is_none() {
                 " (no speeds.vh_eas_ms, so the 0.9 VH relief of VC min is not taken; if it applied the factor would be higher)"
             } else {

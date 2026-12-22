@@ -207,6 +207,24 @@ rotation_sense = "counterclockwise"
 # rear_spar_frac = 0.65
 # attach_y_m = 3.0
 # strut_lower_m = [1.2, 0.5, -0.8]
+# [forward_surface]                # canard or tandem wing: 23.302, 23.341(b), 23.423 (`alder special`)
+# surface = "canard"               # a canard, or the forward wing of a tandem pair
+# lift_slope_per_rad = 4.0         # on its own area, without the aft wing's influence
+# aft_lift_slope_per_rad = 5.0
+# downwash_gradient_aft = 0.3      # d(epsilon)/d(alpha) at the aft wing from the forward surface
+# upwash_gradient_forward = 0.0
+# pitch_control = { surface = "canard", cl_delta_per_rad = 2.0, nose_up_deg = 20.0, nose_down_deg = 15.0 }
+# data_source = "wind-tunnel report"
+# flight_test_validated = false    # 23.301(b)
+# [[flick_manoeuvres]]             # 23.347(b), acrobatic category certified for flick manoeuvres
+# name = "flick right"
+# v_eas_ms = 60.0
+# n = 4.5
+# wing_left_n = 25000.0            # airload on each semi-wing, up positive
+# wing_right_n = 12000.0
+# htail_left_n = 1500.0
+# htail_right_n = -800.0
+# source = "flight test report"
 # [damage_tolerance]
 # discrete_source = { n_pos = 1.5, n_neg = 0.5 }   # 25.571(e)
 # [[failure_conditions]]           # 25.302
@@ -214,6 +232,36 @@ rotation_sense = "counterclockwise"
 # probability_per_fh = 1e-6
 # time_in_condition_h = 2.0
 # occurrence_loads = [{ name = "wing root bending", limit = 100000.0, unit = "N m" }]
+
+# Landing gear (`alder ground`): [gear] kind = "tricycle" and one [[gear.legs]] per leg.
+# [gear]
+# kind = "tricycle"
+# [[gear.legs]]
+# name = "main left"
+# position_m = [1.6, -1.5, -1.2]    # ground contact point
+# stroke_m = 0.22
+# wheels = 1
+# axle_height_m = 0.20              # axle above the ground contact point
+# [gear.legs.dynamics]              # gear dynamic loads (contract 0.34); every value is yours
+# wheel_inertia_kgm2 = 0.15         # one wheel with tire and rotating brake parts (spin-up)
+# rolling_radius_m = 0.19           # default axle_height_m
+# time_to_peak_load_s = 0.10        # ground contact to maximum vertical load
+# prerotation_speed_ms = 0.0        # only with a positive means of pre-rotation
+# fore_aft_frequency_hz = 12.0      # optional extra spring-back case
+# tire_stiffness_npm = 300000.0     # all tires of the leg (rough ground, 25.511(b))
+# strut_stiffness_npm = 80000.0     # at the static position (rough ground)
+# strut_damping_nspm = 8000.0
+# tire_diameter_differential_m = 0.01   # worst tolerance + growth + wear, two or more wheels
+# wheel_spacing_m = 0.35                # across the axle
+# truck_pair_fraction = 0.55            # trucks: largest share of the unit load on one axle pair
+# [gear.dynamics]
+# friction_coefficient = 0.8        # 25.473(e); Part 23 fixes 0.8
+# landing_altitudes_m = [0.0, 1600.0]   # airports, hot-day VL2 of 25.479(a)
+# tailwind_ms = 7.7                 # downwind landing component to be approved
+# runway_profile_m = [[0.0, 0.0], [5.0, 0.03], [10.0, 0.0]]   # [distance, height], 25.491
+# roll_speeds_ms = [5.0, 15.0, 30.0]
+# taxi_load_factor = 1.7            # from test: total vertical ground reaction over weight
+# overhung_masses = [{ name = "tip tank", mass_kg = 80.0, vertical_frequency_hz = 4.0, damping_ratio = 0.02 }]
 
 # Add [[structure.materials]] with allowable_source (e.g. MMPDS table) before margin checks.
 [structure]

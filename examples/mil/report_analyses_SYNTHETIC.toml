@@ -130,3 +130,8 @@ args = ["general_SYNTHETIC.toml"]
 [[analysis]]
 command = "mil-misc"
 args = ["misc_loads_SYNTHETIC.toml"]
+
+# MIL-A-8867C(AS) ground test programme (SYNTHETIC file)
+[[analysis]]
+command = "mil-test"
+args = ["ground_tests_SYNTHETIC.toml"]

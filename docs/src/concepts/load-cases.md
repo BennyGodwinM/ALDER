@@ -464,9 +464,11 @@ inertia neglected). Conditions on a single wheel or point list only that load. A
 vertical reaction and airplane inertia takes the rest. Jacks on the airframe share the weight as on equally
 stiff jacks (exact for three). The all-wheel braked roll has an unbraked nose wheel.
 
+**Gear dynamics.** Spin-up and spring-back (23.479(b), (c), Appendix D) and the response of tip tanks and
+overhung masses (23.479(d)) are computed from designer data; see [Gear dynamic loads](gear-dynamics.md).
+
 **Not computed.** Loads at the tie-down points (they need wind force coefficients and the tie-down
-geometry), Appendix D spin-up and spring-back, 23.479(d) tip-tank dynamics and the distribution of the
-loads along the wing and fuselage. Steering, skiplane, tail bumper and airframe jack point cases are
+geometry) and the distribution of the loads along the wing and fuselage. Steering, skiplane, tail bumper and airframe jack point cases are
 reported as not computed when their data is absent.
 
 The limit inertia load factor comes from a drop test (23.723). Without one, ALDER uses an energy
@@ -717,8 +719,39 @@ Table 2 is printed on p. 344 as a graphic. It gives the chordwise shapes used fo
 multiplied by the higher of `(VA/VA_min)^2` and `(VC/VC_min)^2`, flap loadings by `(VF/VF_min)^2`, never by less than 1.
 
 When the airplane does not meet A23.1 the
-command says which criterion fails and skips this section. The criteria ALDER cannot check (tail volume coefficient, wing nearer the CG than the tail,
-symmetrical tail airfoils, unconventional arrangements) are named in the output.
+command says which criterion fails and skips this section. The criteria ALDER cannot check (symmetrical tail airfoils; T, V, cruciform, delta,
+slatted or winglet arrangements not named in `aircraft.layout`) are named in the output.
+
+### Appendix A flight conditions and tail loads: `alder appendix-a`
+
+    alder appendix-a aircraft.toml --cylinders 4
+
+For an airplane that meets A23.1 the command gives the rest of the appendix (printed pp. 340-350). 23.301(d) says the **whole** appendix
+replaces 23.321 to 23.459, so do not mix these numbers with the rational cases of the other commands.
+
+- **Applicability (A23.1):** besides the limits above, a canard, a second wing, outboard fins, a tail volume coefficient below 0.34 (arm between
+  the mean-chord quarter points of wing and tail), a wing farther from the CG than the tail, or an excluded `aircraft.layout` refuses the appendix.
+- **Load factors (Table 1):** `n1` 3.8 / 4.4 / 6.0, `n2 = -0.5 n1`, flaps down `0.5 n1` and zero.
+- **Minimum speeds (Figure A3):** `VA = 15 sqrt(x)` (need not exceed VC), `VC = 17 sqrt(x)` (need not exceed 0.9 VH), `VD = 24 sqrt(x)` (need not
+  exceed `1.4 sqrt(n1/3.8) VC min`), `VF = 11 sqrt(x)`, with `x = n1 W/S` in lb/ft2 and speeds in knots. A design speed below its minimum is an
+  error. The print of the VD relief reads `1.4 sqrt(n1)/3.8`; ALDER uses `1.4 sqrt(n1/3.8)`, the literal form would put VD below VC.
+- **Gust factors `n3`, `n4` (Figures A1, A2):** these are graphs with no equation. ALDER holds values **digitised** from the page images (to
+  about 0.01 in `n/n1`; the two charts agree with each other within 2 percent), at `K = VC / VC min` from 1.0 to 1.5 and `n1 W/S` from 5. Outside
+  that range they are reported as not computed. They are given at the design weight and at the lightest loading condition (A23.7(c)).
+- **Flight conditions (Figure A4):** A, D, E, G, plus C when `n3 > n1` and F when `n4` is below `n2`. A and G speeds come from the load factor
+  and `CNA` (`aero.cl_max_clean` and `cl_max_neg`, else 1.35). The wing airload is `1.05 n W` for positive and `n W` for negative conditions
+  (A23.7(e)(1)), with estimated chordwise components; flap conditions when the airplane has flaps.
+- **Unsymmetrical (A23.9(c)):** 100 / 70 percent of the condition A wing load (60 percent acrobatic); 75 percent on both sides with the aileron
+  torsion of (c)(3)-(4), `dCm = +/-0.01 delta`, the critical deflection and speed chosen with the printed `K` (needs `[aileron]`; both ailerons
+  move equally).
+- **Tail (A23.11(c)(1)):** total load on each whole tail surface from Figure A5 with the Table 2 speed factor, the unsymmetrical 65 percent
+  (50 percent acrobatic) side, Figure A7 pressures at centre of pressure 0, 0.25 and 0.5 chord, and the case with the leading 10 percent of chord
+  raised by 50 percent at the same total (given for the most forward centre of pressure).
+- **Engine mount (A23.9(d)):** `n1` vertical with METO torque (`power_w`, `rpm`; factor 1.33, 2, 3, 4 by `--cylinders`, or
+  `limit_torque_factor` for electric) and the side load factor 1.47 (2.0 acrobatic). The rear lift truss alternative is `alder truss`.
+
+Not computed: certification in several categories at once (A23.5), the pilot-force relief of A23.11(b), and outboard fins (they exclude the
+appendix). Movable-surface loadings, hinge moments and control-system loads (A23.13) stay in `alder controls`.
 
 ## Rolling conditions (14 CFR 23.349)
 
@@ -794,7 +827,10 @@ leg's unsprung weight (`gear.legs[].unsprung_mass_kg`, schema 0.4); it is skippe
 towing (25.509: F_TOW from the ramp weight, main gear loads 1-4 and auxiliary gear loads 5-9 and 12; the condition mass is the ramp weight) are
 included (printed pp. 442-443). Pivoting (25.503, Appendix A Figure 8, printed p. 569) is included as ALDER's reading of the figure, which shows static reactions and the inertia torque but no force table: every sliding wheel carries 0.8 of its static vertical perpendicular to the line to the pivot, and the pivot unit balances the horizontal sum. Where a leg has `wheels` of two or more, the deflated-tire cases of 25.511(d) (landing: 60 % of the unit load for one deflated tire, 50 % for two on units of four or more wheels, 100 % vertical in the side-load condition) and 25.511(f) (towing 60 % and 50 %) are added (printed pp. 443-444). Braked roll with deflated tires (25.511(e)(2)-(3), printed p. 444) is added for the same units: the vertical factor is 60 % or 50 % of 1.2 but not below 1 g (so 1.0), and the drag on each inflated tire is not less than in the symmetrical distribution (ALDER's reading: unit drag times inflated wheels over wheels). Jacking by the landing gear (25.519(b)(1), printed p. 444, not 25.489) gives each leg, acting singly, 1.33 times its static reaction alone and with a horizontal load of 0.33 times the static reaction aft, forward and lateral; intermediate directions, jacking by other structure (25.519(b)(2)) and tie-down (25.519(c)) are not computed.
 
-Read from the printed pages but with no value to compute: 25.489 (design ramp weight, no wing lift, static struts and tires, which the cases above already use), 25.491 (loads not less than those over the roughest ground expected) and spin-up and springback, which are named only in 25.473(c)(2) as elements of the analysis method. Wheel-to-wheel distribution (25.511(b)) needs tire stiffness and tolerances that the contract does not carry; `ground25::unequal_wheel_loads` gives the (b)(2) split for a two-wheel rigid axle as a library function (a linear-spring reading, not printed text). The 25.511(e)(1) taxiing factors are not modelled.
+25.489 (design ramp weight, no wing lift, static struts and tires) fixes conditions that the cases above already use. Spin-up and
+springback (25.473(c)(2)), the landing speeds of 25.479(a), the rough-ground roll of 25.491 and the wheel-to-wheel distribution
+of 25.511(b) are computed from designer data; see [Gear dynamic loads](gear-dynamics.md). The 25.511(e)(1) taxiing factors are
+not modelled.
 
 ## Fuselage loads
 
@@ -875,6 +911,33 @@ weight), CL = -0.8 triangular from zero at the leading edge to a peak at the tra
 air load, wing root shear, bending and torsion and, with the truss geometry, the strut force (rear spar pinned at the centreline,
 lever-rule share between the spars).
 
+### Canard, tandem and flick manoeuvre: `alder special`
+
+    alder special aircraft.toml
+
+The regulation prints no loads for these configurations, so they use your data (contract 0.33). Without it the command lists them as not
+computed.
+
+`[forward_surface]` gives the forward surface (a `canard`, or the forward `wing` of a tandem pair), the lift slopes of both surfaces, the
+downwash at the aft wing and upwash at the forward surface, the pitch control, and the `data_source`; 23.301(b) asks for flight-test validation
+of the method unless it is shown reliable or conservative, and `flight_test_validated = false` is flagged. For every loading condition:
+
+- **Balance (23.302, 23.421(a)):** lift and pitching moment about the CG solved for both surfaces at each manoeuvre point of the V-n diagram.
+- **Gust (23.341(b)):** each surface takes `Kg Ude V a_i S_i / 498` with its interference factor, on the balanced 1 g load, with the pitch
+  acceleration from the unbalanced moment (23.331(b)). If 23.341(c) with `aero.cl_alpha_per_rad` gives a larger total, the surface increments
+  are scaled up to it. Gust penetration is covered only by also giving the pitch acceleration with the forward surface's load alone.
+- **Pitch manoeuvres (23.423):** the sudden control movement at VA (instantaneous, no pitch response) and the checked manoeuvre with
+  `+/-39 nm (nm - 1.5) / V` rad/s2, both surfaces solved.
+- **Unsymmetrical (23.302(a), 23.349(a)):** semi-span loads of the forward surface at condition A (75 percent on the other side; 60 percent and
+  also condition F for acrobatic).
+
+The spanwise distribution and structure of the forward surface, its flaps-extended cases and Subpart D are not computed, and `alder loads`
+still distributes only the first wing.
+
+`[[flick_manoeuvres]]` (23.347(b), acrobatic airplanes certified for flick manoeuvres) takes the semi-span wing loads and half-tail loads from
+flight test or analysis; ALDER gives the totals, the rolling moment at the mean-chord stations (estimate), the roll acceleration and the
+force the inertia reacts beyond `n W`.
+
 ## User-defined envelope (military and special requirements)
 
 Set `cert_basis = "none"` and give the limits on the command line:
@@ -896,10 +959,12 @@ result is not a compliance result, and ALDER says so.
 design gross weight) and the gust velocities of 3.5.1 (50 ft/s at VH, 25 ft/s at VL), and labels every point with the
 clause. The table values were checked against the page image. Read these limits:
 
-- This is the **Navy (AS) version**; the USAF text is not applied. MIL-A-8860B and 8865B are covered by `alder mil-general` and `alder mil-misc` (below). MIL-A-8862 and 8864 are cancelled.
+- This is the **Navy (AS) version**; the USAF text is not applied. MIL-A-8860B, 8865B and 8867C are covered by `alder mil-general`, `alder mil-misc` and `alder mil-test` (below). MIL-A-8862 and 8864 are cancelled.
 - VH is mapped to the contract's VC and VL to VD. Set `speeds.vg_eas_ms` (contract 0.20) to draw the 66 ft/s gust at
   VG (3.5.1a, points `VG+`/`VG-`); without it the result says that gust is missing. The landing-approach gust (3.5.1d)
-  is not drawn. Kw is taken as 1.0.
+  is not drawn (`alder mil-gust` lists it). The V-n gust points use the subsonic Kw of Figure 4.
+- The positive stall line carries the Figure 2 buffet factor K on CNmax (1.25 to M 0.6, falling to 1.0 at M 1.0, sea
+  level), so point A is at a lower speed than the 1 g stall speed times the square root of n.
 - Above the basic flight design gross weight (`--mil-basic-kg`, default MTOW so the rule is off) the limit load factors
   fall with constant n.W per loading condition, not below the maximum-design-gross-weight values of Table I (3.1.1).
 - Explicit limits (`--n-pos` and so on) override the preset's numbers.
@@ -923,7 +988,25 @@ full-load mass; the landing design gross weight is `--landing-kg`, else `aircraf
 
 Where the clause gives no vertical factor (3.12.1.3, 3.12.1.4, 3.12.3) ALDER uses 1.0 at the maximum design gross weight. Not
 in this command: 3.12.5 frozen ski and 3.12.6 steering (`alder mil-gear`) and 3.9 to 3.11 and 3.14 (the other `alder mil-*`
-commands). Not computed: 3.13.3.2 emergency hoisting, jacking at other points and 3.13.4 securing.
+commands). Jack points off the gear take your static reaction: `--jack-point <name>=<N>`. Not computed: 3.13.4 securing.
+
+    alder mil-hoist aircraft.toml --hoist-m 7.2,0,1.1
+
+3.13.3.2 emergency hoisting: the gear contact points rest on a 45 degree plane at every azimuth, wheels locked, vertical
+load factor 2.0, cable vertical. Wheel reactions are taken vertical too (the friction split between locked wheels is
+indeterminate). The cable tension is not given by the clause, so both ends of the range that keeps all wheels on the plane
+are computed; azimuths where no tension does are listed. Without `--hoist-m` the cable carries nothing.
+
+### Other MIL clauses
+
+    alder mil-cg aircraft.toml --stores stores.toml
+    alder mil-flight aircraft.toml --mil-class VO --relief-pa 50000 --valve-tol-pa 2000
+    alder mil-gust aircraft.toml --mil-class VO --altitude-m 0 --altitude-m 9000
+
+`mil-cg`: design CG limits (8861B 3.1.2, 8863C 3.2) and the asymmetric store moment. `mil-flight`: pressurization, tab
+loads, unsymmetrical horizontal tail and direct side force (3.1.7, 3.1.12, 3.1.13, 3.3.3.8). `mil-gust`: the 3.5.1
+wing and tail gust formulas and the 3.5.2.2 gust velocities. Run a command without arguments for its flags. The clause by
+clause status is in [MIL specification coverage](mil-coverage.md).
 
 ### MIL-A-8863C(AS) drift, arrested, catapult and flat-tire cases
 
@@ -1069,10 +1152,19 @@ would touch (3.14.5); landing is not covered by this command.
 Prints the extreme (design) sinking speed of MIL-A-8863C(AS) 3.11.3.1 Table I (Navy version, table read from the page
 image) for the landing types `cb-a`, `cb-bc`, `cb-d`, `flared`, `lbt` and `stol`: mean, standard deviation, skewness
 and `P0`, and `mean + K sigma`. For skewness zero `K` is the normal deviate (3.090 for P0 = 1e-3). The flared field
-landing uses a Pearson Type III with skewness 0.5, which ALDER approximates by Wilson-Hilferty: an estimate. `P0` is
-read as a one-sided exceedance probability, which is an interpretation. Not done: the joint envelope of eight variables
-at constant joint probability PT and the carrier arresting cases (drop-test conditions are `alder mil-drop`). Use the speed
-in your own drop-test value for `alder ground --n-inertia`.
+landing uses a Pearson Type III with skewness 0.5, evaluated from the incomplete gamma function. `P0` is
+read as the probability beyond the extreme on each side. The carrier arresting cases are not computed (drop-test
+conditions are `alder mil-drop`). Use the speed in your own drop-test value for `alder ground --n-inertia`.
+
+    alder mil-multivariate --type cb-a --vpa-kn 130 --pitch-deg 6 --csv cases.csv
+
+Generates 3.11.3.1 landing impact conditions: approach, engaging and sinking speed, pitch, roll, roll rate, yaw and,
+for the carrier types 3.11.2(a) to (c), off-centre distance, with the Table I means, sigmas and skews. The product of
+the probabilities of all variables is the constant `PT` of Table I. The clause asks for every combination on that
+surface; ALDER returns a sample: each set of `k` variables off their means with equal probability and every sign, for
+`k` = 1, 2 and all (change with `--orders`). `--pitch-deg` is your trimmed power-approach pitch angle at lift 1.1 W
+(Table I note (a); give it twice for the two speeds). The pitching velocity of note (c) is printed with each case.
+`--reduced-sigma` is note (b). The dynamic analysis of each case is yours.
 
 ### JSSG-2006 and how its blanks map to ALDER inputs
 
@@ -1258,8 +1350,8 @@ and test to use, per service life, with the 4-life (analysis) and 2-life (test) 
   choices, not from the specification. Exceedances must fall as load factor rises.
 - **3.6** `--vh-fraction` checks the 4 percent of life at VH at sea level (exit 1 if short).
 
-The result is a usage spectrum, not a life: feed it to your fatigue analysis (MIL-A-8868 and the tests of MIL-A-8867 are not
-in ALDER; crack growth of an assumed flaw is `alder mil-crack`, below). Gust spectra from turbulence PSD (3.6), catapult and arrestment load magnitudes (MIL-A-8863, MIL-STD-2066), the
+The result is a usage spectrum, not a life: feed it to your fatigue analysis (MIL-A-8868 is not in ALDER; the
+fatigue test programme of MIL-A-8867 is `alder mil-test`, below; crack growth of an assumed flaw is `alder mil-crack`, below). Gust spectra from turbulence PSD (3.6), catapult and arrestment load magnitudes (MIL-A-8863, MIL-STD-2066), the
 load-sequence effects and truncation (3.3.1) are not computed. Example numbers are SYNTHETIC.
 
 ### MIL-A-8866C(AS) damage tolerance: crack growth (`alder mil-crack`)
@@ -1352,6 +1444,44 @@ MIL commands take as inputs. With `[limit_speed]` it gives the landing and takeo
 of average and B value, 3.2.1) and single-failure strength (3.1.10, ALDER's reading: at least 1.0 times limit load).
 It exits with status 1 if a check fails.
 
+### MIL-A-8867C(AS) ground tests (`alder mil-test`)
+
+MIL-A-8867C(AS) (10 June 1987) with Amendment 1 (25 March 1993) sets the laboratory tests that prove the structure.
+`alder mil-test <program.toml> [--json <out.json>] [--csv <matrix.csv>]` turns your program inputs into the test
+programme and checks the results you enter. See `examples/mil/ground_tests_SYNTHETIC.toml`. Exit 1 means a check
+failed or the input is wrong.
+
+| Clause | What you get |
+| --- | --- |
+| 3.4.1 Tables I to IX | static test matrix for the features you declare, with the magnitude of each load (failing, design ultimate, ultimate, max design, limit); features you did not declare are listed |
+| 3.3.4.4 | load steps: not above 20 % of limit load up to limit, not above 10 % to ultimate, with check points at 115 % and 150 % |
+| 3.3.6.6, 3.3.6.3, 3.3.4.5.1 Figure 2 | pass or fail of the load sustained and the first permanent set; composite strain at 150 % and required failure load `150 % x RT failure strain / environmental allowable` |
+| 3.4.3, 3.6.2, 3.7.1.12 | control system proof (design limit), cabin proof (1.33 x maximum operating pressure), cabin static (2.0 x maximum relief pressure) and repeated pressure |
+| 3.5 Table X, 3.3.4.7, 3.5.2, 3.5.3 | drop test matrix, sinking speeds from 80 % to 100 % in steps not above 0.5 ft/s, wheel pre-rotation speed, strut recovery and servicing limits, deck obstructions |
+| 3.7.1, 3.7.1.6.1, 3.7.1.7 | test hours at scatter factors 2 and 4, inspections every 250 h and 1000 h, nose gear catapult block, empennage dynamic fatigue, two-lifetime and termination checks, teardown |
+| 3.7.1.11.1 | 2000 h integral tank leakage qualification, no scatter factor |
+| 3.7.1.14, Table XI | repeated landings: at least 1000 drops (1500 for VS, VC, VE) over the most severe 500 landings of a life, fixture landings for the rest of the spectrum, attitude split, gear cycles |
+| 3.3.1 | test order and the latest completion date, 30 days before a release |
+
+Loads are **limit** loads except for landing conditions, which have no limit-and-ultimate pair (6.5.3): their "max
+design" loads are used as given. Ultimate is your factor times limit (6.5.4, usually 1.5). The specification prints no
+loads, pressures, speeds or lives of its own; they are all inputs.
+
+ALDER's readings, printed with the result:
+
+- Only the most critical of Tables IVa to IVd, and of IXa and IXb, goes to failure, and II.f goes only to design
+  ultimate when the wing is more critical for II.a. "More critical" is the smaller margin of safety that you give.
+  Tables IVc and IVd print their own letter in the list, taken as printing errors.
+- Which test is a flight condition (3.3.1b) is ALDER's split; `flight = true` or `false` overrides it.
+- Table I.e names a 2.0 W drag load with magnitude design ultimate and does not say whether 2.0 W already holds the
+  factor, so ALDER does not apply one to it.
+- The scatter factor 2 of 3.7.1 is applied to all repeated landings; 3.7.1.14.2 does not repeat it.
+
+Not computed: design development and pre-production tests (3.2), environment profiles (3.3.4.5), deformation load
+(3.3.6.1, observed against MIL-A-8860B 3.1.4), overpressure and gust response, fuel tank sealing and wind tunnel tests (3.4.2, 3.6.1, 3.6.3),
+the multivariate drop envelope, and the loads of the repeated-load tests (MIL-A-8866, see `alder mil-spectrum`).
+Amendment 1 deletes the structural dynamic (3.8) and dynamic fatigue (3.9) tests in favour of MIL-A-8870C 4.3.
+
 ### MIL-A-8861B(AS) rolling cases (3.3.1)
 
     alder roll aircraft.toml --mil-class VF
@@ -1398,7 +1528,7 @@ system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust 
 Two more tables follow. **3.2.2d recovery**: from the moment of the largest load factor of each 3.2.2a case the opposite stop is
 applied in 0.2 s (the clause says abrupt and gives no time); the table gives the load factor at the far end (capped at
 `K CN_max` when `[aero]` is given, because the linear model has no stall) and the peak pitch acceleration. **3.2.2.1 speed
-of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K = 1.25 (M below 0.6) and CN_max taken as
+of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K of Figure 2 (1.25 to M 0.6) and CN_max taken as
 `cl_max_clean`, and by (b) the least speed at which the stop applied in 0.5 s reaches the limit load factor in the model, with the same
 stall cap. The clause says V_e is either speed; the table puts both next to your `va_eas_ms`.
 

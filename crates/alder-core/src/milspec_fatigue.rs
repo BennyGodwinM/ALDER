@@ -82,6 +82,26 @@ fn row(clause: &str, event: &str, level: String, cycles: f64, note: &str) -> Row
     }
 }
 
+/// The Table I sinking speeds as `(ft/s, landings per 1000)`, fastest first. `vv_fps` and `sigma_fps` are used by the
+/// non-flared column only. A negative `Vv - k sigma` is counted as zero sink, as in [`ground_spectrum`].
+pub fn sinking_speed_levels(flared: bool, vv_fps: f64, sigma_fps: f64) -> Vec<(f64, f64)> {
+    if flared {
+        return FLARED_FPS.iter().copied().zip(FLARED_F).collect();
+    }
+    let mut levels: Vec<(f64, f64)> = CARRIER_Z
+        .iter()
+        .zip(CARRIER_F)
+        .flat_map(|(k, f)| {
+            let signs: &[f64] = if *k == 0.0 { &[0.0] } else { &[1.0, -1.0] };
+            signs
+                .iter()
+                .map(move |s| ((vv_fps + s * k * sigma_fps).max(0.0), f))
+        })
+        .collect();
+    levels.sort_by(|a, b| b.0.total_cmp(&a.0));
+    levels
+}
+
 /// The 3.7 and 3.8 ground and pressurization repeated-load counts per service life.
 pub fn ground_spectrum(u: &Usage) -> Result<(Vec<Row>, Vec<String>), String> {
     let mut rows = vec![];
@@ -245,6 +265,13 @@ pub fn ground_spectrum(u: &Usage) -> Result<(Vec<Row>, Vec<String>), String> {
             "MIL-STD-2066 upper 90-90".into(),
             0.1 * a,
             "10 %",
+        ));
+        rows.push(row(
+            "3.7.2.1",
+            "arrested landing as a free-flight engagement (nose gear)",
+            "at each sinking speed of Table I".into(),
+            0.1 * a,
+            "one tenth of the arrested landings, counted within them, not added; drop it only if analysis shows free-flight engagement cannot occur",
         ));
         notes.push("3.7.2.2: the hook force is applied 0, P, 0.5P, P, 0.5P, P, 0 in sequence (printed sequence).".into());
     }

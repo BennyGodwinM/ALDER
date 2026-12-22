@@ -76,6 +76,13 @@ pub struct Contract {
     /// Geometry of a rear lift truss (23.369).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rear_lift_truss: Option<RearLiftTruss>,
+    /// Rational aerodynamic data for a canard or tandem wing airplane (23.302, 23.341(b), 23.423),
+    /// for `alder special`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward_surface: Option<ForwardSurface>,
+    /// Designer's flick (snap roll) manoeuvre loads for acrobatic category airplanes (23.347(b)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flick_manoeuvres: Vec<FlickManoeuvre>,
     /// Damage-tolerance inputs for the residual-strength load sets of 23.571-23.573 and 25.571.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_tolerance: Option<DamageTolerance>,
@@ -115,7 +122,27 @@ pub struct Contract {
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+    /// Special factors from the project's plugin, set at run time by the plugin layer. Never read
+    /// from or written to a contract file.
+    #[serde(skip)]
+    pub special_factors: Vec<SpecialFactor>,
 }
+
+/// A special factor of 14 CFR 23.619 / 25.619 declared by a plugin. It raises the margin checks it
+/// applies to; it never changes loads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpecialFactor {
+    pub id: String,
+    /// `all`, `fittings`, `joints`, `attachments` or `bearings`.
+    pub applies_to: String,
+    pub value: f64,
+    /// Plugin, version and clause, for the output.
+    pub source: String,
+}
+
+/// The `applies_to` classes the wing box check can place; others are recorded only.
+pub const SPECIAL_FACTOR_CLASSES: [&str; 5] =
+    ["all", "fittings", "joints", "attachments", "bearings"];
 
 /// Longitudinal data for the pitch and tail coupling of the vertical gust analysis. Every field is optional; a
 /// missing one is replaced by the stated default and the result says so.
@@ -522,6 +549,66 @@ pub struct NamedLoad {
     pub name: String,
     pub limit: f64,
     pub unit: String,
+}
+
+/// The forward lifting surface of a canard or tandem wing airplane and its mutual interference with
+/// the aft wing. Every value is the designer's (wind tunnel, CFD, flight test or analysis).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ForwardSurface {
+    /// Name in `[[surfaces]]` of the forward surface: a `canard`, or the forward `wing` of a tandem pair.
+    pub surface: String,
+    /// Lift-curve slope of the forward surface per radian, on its own area, out of the aft surface's influence.
+    pub lift_slope_per_rad: f64,
+    /// Lift-curve slope of the aft wing per radian, on its own area, out of the forward surface's influence.
+    pub aft_lift_slope_per_rad: f64,
+    /// Downwash gradient d(epsilon)/d(alpha) at the aft wing from the forward surface (0 to 1).
+    pub downwash_gradient_aft: f64,
+    /// Upwash gradient at the forward surface from the aft wing (0 or more). Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upwash_gradient_forward: Option<f64>,
+    /// Pitch control for the manoeuvres of 23.423, on either surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_control: Option<SurfacePitchControl>,
+    /// Where the data come from. 23.301(b): methods for canard and tandem loads must be validated by
+    /// flight test unless shown to be reliable or conservative.
+    pub data_source: String,
+    /// The load methods have been validated by flight-test measurement (23.301(b)).
+    #[serde(default)]
+    pub flight_test_validated: bool,
+}
+
+/// The pitch control of a canard or tandem airplane (23.423).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SurfacePitchControl {
+    /// Name in `[[surfaces]]` of the surface that carries the control (the forward surface or the aft wing).
+    pub surface: String,
+    /// Lift coefficient per radian of control deflection, on that surface's area.
+    pub cl_delta_per_rad: f64,
+    /// Deflection at VA that raises the nose, up to the stop or the pilot-effort limit (degrees, positive).
+    pub nose_up_deg: f64,
+    /// Deflection at VA that lowers the nose (degrees, positive).
+    pub nose_down_deg: f64,
+}
+
+/// Loads of one flick (snap roll) manoeuvre, from flight test or analysis (23.347(b)).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlickManoeuvre {
+    pub name: String,
+    /// Speed at entry (m/s EAS).
+    pub v_eas_ms: f64,
+    /// Load factor during the manoeuvre.
+    pub n: f64,
+    /// Airload on the left and right semi-wing (N, up positive).
+    pub wing_left_n: f64,
+    pub wing_right_n: f64,
+    /// Airload on the left and right half of the horizontal tail (N, up positive).
+    pub htail_left_n: f64,
+    pub htail_right_n: f64,
+    /// Flight-test report or analysis the values come from.
+    pub source: String,
 }
 
 /// Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.
@@ -1421,6 +1508,104 @@ pub struct GearLeg {
     /// (N m per N, that is a length in m), 23.499(e).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedal_steering_ratio_m: Option<f64>,
+    /// Wheel, tire and strut data for the gear dynamic loads (spin-up and spring-back, rough-ground
+    /// roll, wheel-to-wheel distribution).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamics: Option<LegDynamics>,
+}
+
+/// Designer data of one leg for the gear dynamic loads. Each group of values is independent: a load
+/// whose values are missing is reported as not computed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LegDynamics {
+    /// Polar mass moment of inertia of the rolling assembly of one wheel (wheel, tire, rotating brake
+    /// parts), kg m2. `Iw` of 14 CFR 23 Appendix D.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheel_inertia_kgm2: Option<f64>,
+    /// Effective rolling radius of the tire under impact (m), `re` of Appendix D. Absent:
+    /// `axle_height_m`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolling_radius_m: Option<f64>,
+    /// Peripheral speed of the tire at touchdown (m/s), only if there is a positive means of
+    /// pre-rotation (`Vc` of Appendix D). Absent: 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prerotation_speed_ms: Option<f64>,
+    /// Time from ground contact to the maximum vertical load on the wheel (s), `ts` of Appendix D.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_to_peak_load_s: Option<f64>,
+    /// Fore-and-aft natural frequency of the gear (Hz). Only used by ALDER's extra spring-back case,
+    /// with the vertical load half a period after spin-up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fore_aft_frequency_hz: Option<f64>,
+    /// Vertical stiffness of all the tires of the leg together (N/m), for the rough-ground roll of
+    /// 25.491.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tire_stiffness_npm: Option<f64>,
+    /// Vertical stiffness of the shock strut at its static position (N/m), for 25.491.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strut_stiffness_npm: Option<f64>,
+    /// Damping of the shock strut (N s/m), for 25.491. Absent: undamped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strut_damping_nspm: Option<f64>,
+    /// Most unfavourable combination of tire diameter differences from manufacturing tolerance, tire
+    /// growth and tire wear (m), 25.511(b)(2). 0 is allowed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tire_diameter_differential_m: Option<f64>,
+    /// Lateral distance between the two wheels of an axle (m), for the runway crown of 25.511(b)(4);
+    /// 0 for wheels in tandem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheel_spacing_m: Option<f64>,
+    /// Truck-type units (four or more wheels): the largest fraction of the unit load on one axle pair
+    /// (fore or aft) during the landing impact, from your analysis or test of the truck seesaw motion,
+    /// 25.511(b)(1). Above 0, at most 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truck_pair_fraction: Option<f64>,
+}
+
+/// An overhung mass on the wing (tip tank, engine) for the dynamic response of 23.479(d).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct OverhungMass {
+    pub name: String,
+    /// Mass, with contents (kg).
+    pub mass_kg: f64,
+    /// Fundamental vertical natural frequency of the mass on the flexible wing (Hz), from analysis or
+    /// ground vibration test.
+    pub vertical_frequency_hz: f64,
+    /// Damping ratio of that mode (fraction of critical, 0 to below 1).
+    pub damping_ratio: f64,
+}
+
+/// Airplane-level data for the gear dynamic loads.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GearDynamicsData {
+    /// Tire-to-ground friction coefficient for spin-up, 25.473(e) (it need not exceed 0.8). Absent: 0.8.
+    /// Part 23 fixes 0.8 (23.479(b)) and ignores this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friction_coefficient: Option<f64>,
+    /// Airport pressure altitudes to be approved (m), for the hot-day landing speed VL2 of
+    /// 25.479(a)(2). Absent: sea level only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landing_altitudes_m: Vec<f64>,
+    /// Downwind component for which landing approval is requested (m/s), 25.479(a)(3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailwind_ms: Option<f64>,
+    /// Roughest ground reasonably expected, as points [distance along the ground m, height m] with
+    /// increasing distance, 25.491.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runway_profile_m: Vec<[f64; 2]>,
+    /// Ground speeds at which the profile is run (m/s), 25.491.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roll_speeds_ms: Vec<f64>,
+    /// Vertical load factor at the CG measured over the roughest ground (test), 25.491. Ground
+    /// reaction over weight, so 1.0 is static.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taxi_load_factor: Option<f64>,
+    /// Tip tanks and large overhung masses, 23.479(d).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overhung_masses: Vec<OverhungMass>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -1444,6 +1629,9 @@ pub struct Gear {
     /// Towing fittings that are not on the landing gear, 23.509(b).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tow_points: Vec<GearPoint>,
+    /// Data for the gear dynamic loads: landing speeds, rough ground, overhung masses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamics: Option<GearDynamicsData>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]

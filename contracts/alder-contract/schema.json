@@ -1340,6 +1340,119 @@
       ],
       "type": "object"
     },
+    "FlickManoeuvre": {
+      "additionalProperties": false,
+      "description": "Loads of one flick (snap roll) manoeuvre, from flight test or analysis (23.347(b)).",
+      "properties": {
+        "htail_left_n": {
+          "description": "Airload on the left and right half of the horizontal tail (N, up positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "htail_right_n": {
+          "format": "double",
+          "type": "number"
+        },
+        "n": {
+          "description": "Load factor during the manoeuvre.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "description": "Flight-test report or analysis the values come from.",
+          "type": "string"
+        },
+        "v_eas_ms": {
+          "description": "Speed at entry (m/s EAS).",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_left_n": {
+          "description": "Airload on the left and right semi-wing (N, up positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_right_n": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "v_eas_ms",
+        "n",
+        "wing_left_n",
+        "wing_right_n",
+        "htail_left_n",
+        "htail_right_n",
+        "source"
+      ],
+      "type": "object"
+    },
+    "ForwardSurface": {
+      "additionalProperties": false,
+      "description": "The forward lifting surface of a canard or tandem wing airplane and its mutual interference with\nthe aft wing. Every value is the designer's (wind tunnel, CFD, flight test or analysis).",
+      "properties": {
+        "aft_lift_slope_per_rad": {
+          "description": "Lift-curve slope of the aft wing per radian, on its own area, out of the forward surface's influence.",
+          "format": "double",
+          "type": "number"
+        },
+        "data_source": {
+          "description": "Where the data come from. 23.301(b): methods for canard and tandem loads must be validated by\nflight test unless shown to be reliable or conservative.",
+          "type": "string"
+        },
+        "downwash_gradient_aft": {
+          "description": "Downwash gradient d(epsilon)/d(alpha) at the aft wing from the forward surface (0 to 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "flight_test_validated": {
+          "default": false,
+          "description": "The load methods have been validated by flight-test measurement (23.301(b)).",
+          "type": "boolean"
+        },
+        "lift_slope_per_rad": {
+          "description": "Lift-curve slope of the forward surface per radian, on its own area, out of the aft surface's influence.",
+          "format": "double",
+          "type": "number"
+        },
+        "pitch_control": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SurfacePitchControl"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pitch control for the manoeuvres of 23.423, on either surface."
+        },
+        "surface": {
+          "description": "Name in `[[surfaces]]` of the forward surface: a `canard`, or the forward `wing` of a tandem pair.",
+          "type": "string"
+        },
+        "upwash_gradient_forward": {
+          "description": "Upwash gradient at the forward surface from the aft wing (0 or more). Absent: none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "surface",
+        "lift_slope_per_rad",
+        "aft_lift_slope_per_rad",
+        "downwash_gradient_aft",
+        "data_source"
+      ],
+      "type": "object"
+    },
     "Frame": {
       "additionalProperties": false,
       "properties": {
@@ -1512,6 +1625,17 @@
     "Gear": {
       "additionalProperties": false,
       "properties": {
+        "dynamics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GearDynamicsData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Data for the gear dynamic loads: landing speeds, rough ground, overhung masses."
+        },
         "jack_points": {
           "description": "Jacking points on primary flight structure, for the level-attitude case of 23.507.",
           "items": {
@@ -1573,6 +1697,73 @@
       ],
       "type": "object"
     },
+    "GearDynamicsData": {
+      "additionalProperties": false,
+      "description": "Airplane-level data for the gear dynamic loads.",
+      "properties": {
+        "friction_coefficient": {
+          "description": "Tire-to-ground friction coefficient for spin-up, 25.473(e) (it need not exceed 0.8). Absent: 0.8.\nPart 23 fixes 0.8 (23.479(b)) and ignores this.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "landing_altitudes_m": {
+          "description": "Airport pressure altitudes to be approved (m), for the hot-day landing speed VL2 of\n25.479(a)(2). Absent: sea level only.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "overhung_masses": {
+          "description": "Tip tanks and large overhung masses, 23.479(d).",
+          "items": {
+            "$ref": "#/$defs/OverhungMass"
+          },
+          "type": "array"
+        },
+        "roll_speeds_ms": {
+          "description": "Ground speeds at which the profile is run (m/s), 25.491.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "runway_profile_m": {
+          "description": "Roughest ground reasonably expected, as points [distance along the ground m, height m] with\nincreasing distance, 25.491.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "tailwind_ms": {
+          "description": "Downwind component for which landing approval is requested (m/s), 25.479(a)(3).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "taxi_load_factor": {
+          "description": "Vertical load factor at the CG measured over the roughest ground (test), 25.491. Ground\nreaction over weight, so 1.0 is static.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "GearLeg": {
       "additionalProperties": false,
       "properties": {
@@ -1583,6 +1774,17 @@
             "number",
             "null"
           ]
+        },
+        "dynamics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LegDynamics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Wheel, tire and strut data for the gear dynamic loads (spin-up and spring-back, rough-ground\nroll, wheel-to-wheel distribution)."
         },
         "max_brake_torque_nm": {
           "description": "Limit brake torque of the braked wheels of this leg together (N m). With `axle_height_m` (the\nrolling radius) it caps the braking drag of 23.493(c).",
@@ -1854,6 +2056,101 @@
         }
       ]
     },
+    "LegDynamics": {
+      "additionalProperties": false,
+      "description": "Designer data of one leg for the gear dynamic loads. Each group of values is independent: a load\nwhose values are missing is reported as not computed.",
+      "properties": {
+        "fore_aft_frequency_hz": {
+          "description": "Fore-and-aft natural frequency of the gear (Hz). Only used by ALDER's extra spring-back case,\nwith the vertical load half a period after spin-up.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prerotation_speed_ms": {
+          "description": "Peripheral speed of the tire at touchdown (m/s), only if there is a positive means of\npre-rotation (`Vc` of Appendix D). Absent: 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rolling_radius_m": {
+          "description": "Effective rolling radius of the tire under impact (m), `re` of Appendix D. Absent:\n`axle_height_m`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strut_damping_nspm": {
+          "description": "Damping of the shock strut (N s/m), for 25.491. Absent: undamped.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strut_stiffness_npm": {
+          "description": "Vertical stiffness of the shock strut at its static position (N/m), for 25.491.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time_to_peak_load_s": {
+          "description": "Time from ground contact to the maximum vertical load on the wheel (s), `ts` of Appendix D.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tire_diameter_differential_m": {
+          "description": "Most unfavourable combination of tire diameter differences from manufacturing tolerance, tire\ngrowth and tire wear (m), 25.511(b)(2). 0 is allowed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tire_stiffness_npm": {
+          "description": "Vertical stiffness of all the tires of the leg together (N/m), for the rough-ground roll of\n25.491.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "truck_pair_fraction": {
+          "description": "Truck-type units (four or more wheels): the largest fraction of the unit load on one axle pair\n(fore or aft) during the landing impact, from your analysis or test of the truck seesaw motion,\n25.511(b)(1). Above 0, at most 1.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wheel_inertia_kgm2": {
+          "description": "Polar mass moment of inertia of the rolling assembly of one wheel (wheel, tire, rotating brake\nparts), kg m2. `Iw` of 14 CFR 23 Appendix D.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wheel_spacing_m": {
+          "description": "Lateral distance between the two wheels of an axle (m), for the runway crown of 25.511(b)(4);\n0 for wheels in tandem.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Lengthwise": {
       "additionalProperties": false,
       "description": "A mass spread along the fuselage between two stations, with a density that varies linearly so that\nits centre of gravity is the item's `position_m` x. The x must lie in the middle third of the range.",
@@ -1988,34 +2285,6 @@
       },
       "type": "object"
     },
-    "LowerLoadFactors": {
-      "additionalProperties": false,
-      "description": "Load factors lower than the regulation minima, 23.337(c) / 25.337(d).",
-      "properties": {
-        "justification": {
-          "description": "The design feature that makes it impossible to exceed these values in flight.",
-          "type": "string"
-        },
-        "n_neg": {
-          "description": "Negative limit manoeuvring load factor (a negative number); absent: the regulation value.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "n_pos": {
-          "description": "Positive limit manoeuvring load factor.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "n_pos",
-        "justification"
-      ],
-      "type": "object"
-    },
     "Mass": {
       "additionalProperties": false,
       "properties": {
@@ -2039,12 +2308,6 @@
               "type": "null"
             }
           ]
-        },
-        "fuel_steps": {
-          "description": "Intermediate fuel states added to the derived conditions, evenly spaced between empty and full\nvariable fuel: 1 adds half fuel, 3 adds 25, 50 and 75 % (23.343(a), 25.343(a): each fuel load\nfrom zero to maximum). Default 0.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
         },
         "items": {
           "items": {
@@ -2270,6 +2533,37 @@
           "type": "string"
         }
       ]
+    },
+    "OverhungMass": {
+      "additionalProperties": false,
+      "description": "An overhung mass on the wing (tip tank, engine) for the dynamic response of 23.479(d).",
+      "properties": {
+        "damping_ratio": {
+          "description": "Damping ratio of that mode (fraction of critical, 0 to below 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_kg": {
+          "description": "Mass, with contents (kg).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vertical_frequency_hz": {
+          "description": "Fundamental vertical natural frequency of the mass on the flexible wing (Hz), from analysis or\nground vibration test.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "mass_kg",
+        "vertical_frequency_hz",
+        "damping_ratio"
+      ],
+      "type": "object"
     },
     "Partition": {
       "additionalProperties": false,
@@ -3085,30 +3379,6 @@
             "null"
           ]
         },
-        "mc": {
-          "description": "Mach number of the design cruising speed, MC, at altitudes where compressibility limits it\n(23.335(a)(4), 25.335(a)(3)).",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "md": {
-          "description": "Mach number of the design dive speed, MD (23.335(b)(4), 25.335(b)(2)).",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "upset_speed_increase_ms": {
-          "description": "Speed increase (EAS, m/s) of the upset manoeuvre of 25.335(b)(1) / 23.335(b)(4)(i) from VC, from your\nanalysis or flight test.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "va_eas_ms": {
           "format": "double",
           "type": [
@@ -3394,6 +3664,38 @@
         "boom"
       ],
       "type": "string"
+    },
+    "SurfacePitchControl": {
+      "additionalProperties": false,
+      "description": "The pitch control of a canard or tandem airplane (23.423).",
+      "properties": {
+        "cl_delta_per_rad": {
+          "description": "Lift coefficient per radian of control deflection, on that surface's area.",
+          "format": "double",
+          "type": "number"
+        },
+        "nose_down_deg": {
+          "description": "Deflection at VA that lowers the nose (degrees, positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "nose_up_deg": {
+          "description": "Deflection at VA that raises the nose, up to the stop or the pilot-effort limit (degrees, positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "surface": {
+          "description": "Name in `[[surfaces]]` of the surface that carries the control (the forward surface or the aft wing).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "cl_delta_per_rad",
+        "nose_up_deg",
+        "nose_down_deg"
+      ],
+      "type": "object"
     },
     "TabData": {
       "additionalProperties": false,
@@ -3967,6 +4269,24 @@
       },
       "type": "array"
     },
+    "flick_manoeuvres": {
+      "description": "Designer's flick (snap roll) manoeuvre loads for acrobatic category airplanes (23.347(b)).",
+      "items": {
+        "$ref": "#/$defs/FlickManoeuvre"
+      },
+      "type": "array"
+    },
+    "forward_surface": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForwardSurface"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Rational aerodynamic data for a canard or tandem wing airplane (23.302, 23.341(b), 23.423),\nfor `alder special`."
+    },
     "frame": {
       "$ref": "#/$defs/Frame",
       "default": {
@@ -4026,17 +4346,6 @@
         }
       ],
       "description": "Pitch and horizontal tail data for the vertical gust analysis. Its presence (an empty table is enough)\nadds the rigid pitch degree of freedom and the horizontal tail to the dynamic model of `alder gust` and\n`alder turbulence`; without it the model is heave and the wing only."
-    },
-    "lower_load_factors": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/LowerLoadFactors"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Manoeuvring load factors below those of 23.337 / 25.337, justified by design features that make it\nimpossible to exceed them in flight (23.337(c), 25.337(d))."
     },
     "mass": {
       "$ref": "#/$defs/Mass"
@@ -4183,5 +4492,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.33"
+  "x-schema-version": "0.34"
 }
