@@ -240,6 +240,14 @@ fn commands() -> Vec<Command> {
             "MIL-A-8865B(AS)",
         ),
         c(
+            "mil-test",
+            crate::mil_test::run,
+            File,
+            Military,
+            "Ground test programme",
+            "MIL-A-8867C(AS)",
+        ),
+        c(
             "mil-crack",
             crate::mil_crack::run,
             File,

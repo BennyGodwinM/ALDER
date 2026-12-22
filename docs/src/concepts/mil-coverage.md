@@ -1,6 +1,6 @@
 # MIL specification coverage
 
-What ALDER does for each requirement clause of section 3 of the four Navy specifications it works from, and what it
+What ALDER does for each requirement clause of section 3 of the Navy specifications it works from, and what it
 does not. It is not a means of compliance. "Partial" means part of the clause is not computed.
 
 Kind of result:
@@ -10,13 +10,60 @@ Kind of result:
 - **estimate**: ALDER's own model or reading, where the specification gives no method;
 - **input**: your data, checked or passed through.
 
-Specifications read: MIL-A-8861B(AS) 1986, MIL-A-8863C(AS) 1993, MIL-A-8866C(AS) 1987, MIL-A-8870C(AS) 1993.
-MIL-A-8860B (`alder mil-general`) and MIL-A-8865B (`alder mil-misc`) have their own commands and are not in these tables.
-Not held, so anything they define is your input: MIL-A-8867C, 8861 Amendment 1, 8868,
-MIL-STD-2066 (catapult and arresting forces), MIL-A-18717, MIL-T-81259, MIL-D-8708, SEG TDR 67-28, SEG-TR-65-04,
-AFFDL TR-67-140. JSSG-2006 is a blank template; see `alder jssg` in [Load cases](load-cases.md).
+Specifications read: MIL-A-8860B(AS) 1987, MIL-A-8861B(AS) 1986 and Amendment 1 1994 (it only replaces the reference to
+MIL-D-8706 with SD-8706), MIL-A-8863C(AS) 1993, MIL-A-8865B(AS) 1987, MIL-A-8866C(AS) 1987, MIL-A-8867C(AS) 1987 and
+Amendment 1 1993, MIL-A-8870C(AS) 1993. MIL-A-8862 and 8864 are cancelled.
+Not held, so anything they define is your input: MIL-A-8868, MIL-STD-2066 (catapult and arresting forces), MIL-A-18717,
+MIL-T-81259, MIL-D-8708, SEG TDR 67-28, SEG-TR-65-04, AFFDL TR-67-140. JSSG-2006 is a blank template; see `alder jssg`
+in [Load cases](load-cases.md).
 
 The MIL V-n preset (`vn` and `loads` with `--mil-class`, `mil-flight` 3.1.13) needs `cert_basis = "none"` in the contract.
+
+## MIL-A-8860B(AS): general requirements
+
+| Clause | ALDER | Kind |
+| --- | --- | --- |
+| 3.1.2 limit, 3.1.3 ultimate loads | `mil-general` states the 1.5 factor; each command labels its loads | printed |
+| 3.1.4 deformations, 3.1.5 load redistribution, 3.1.7 transient response, 3.1.8 thermal | No: need the airframe's flexible, thermal and test data | |
+| 3.1.6 superimposed loads | No: residual and rigging loads are yours to add | |
+| 3.1.10 fail-safe | Partial: `mil-general` checks your residual strength after each single failure | estimate (ALDER's 1.0 reading) |
+| 3.1.11 store stations | No: apply the flight and ground cases to each store combination | |
+| 3.2 design strength, 3.2.1 allowables | Partial: `mil-general` composite allowable and casting margin; material data are yours | printed/input |
+| 3.2.2 material properties, 3.3 criteria | Not a load | |
+| 3.4-3.14 loads and test references | Point to the other specifications of the series | |
+| 6.3.2 design weights | `mil-general` | printed, your weight items |
+| 6.3.3.8 landing and takeoff limit speed | `mil-general` | printed |
+
+## MIL-A-8865B(AS): miscellaneous loads
+
+| Clause | ALDER | Kind |
+| --- | --- | --- |
+| 3.1 limit and ultimate | Each row of `mil-misc` is labelled | printed |
+| 3.2, 3.2.1 Table I, 3.2.2 crash and litter loads | `mil-misc` | printed |
+| 3.3 assisted takeoff | `mil-misc` | printed |
+| 3.4, 3.4.1 Table II ditching | `mil-misc` | printed |
+| 3.5 floor strength | `mil-misc`; the cargo wheel test is stated only | printed |
+| 3.6 Table III, 3.6.1-3.6.4 control system loads | `mil-misc` | printed |
+| 3.7 Table IV tail-to-wind | `mil-misc` | printed; chordwise shape printed, constant chord unless you give stations |
+| 3.8.1.1, 3.8.1.2 probe impact and gust | Partial: `mil-misc`, no mast dynamics | estimate |
+| 3.8.1.3, 3.8.1.4, 3.8.2 probe, tanker, boom loads | `mil-misc`; slipway air loads are yours | printed |
+| 3.9 external stores | `mil-misc` | printed |
+| 3.10 parachute brakes | `mil-misc`, drag from your Cd S | estimate; the 2 ft/s gust is as printed |
+
+## MIL-A-8867C(AS) with Amendment 1: ground tests
+
+| Clause | ALDER | Kind |
+| --- | --- | --- |
+| 3.1, 3.2 specimens and development tests | No: procedure | |
+| 3.3, 3.3.1 full-scale tests and order | `mil-test` articles, order, completion dates | printed; flight split is ALDER's |
+| 3.3.4.4 load steps, 3.3.4.5.1 composites, 3.3.6 results | `mil-test` steps and checks of your results | printed/input |
+| 3.3.4.5 environment, 3.3.4.6, 3.3.4.9, 3.3.4.10 | No: your profiles and test observations | |
+| 3.4.1 Tables I to IX | `mil-test` static test matrix | printed |
+| 3.4.3, 3.6.2, 3.7.1.12 proof and pressure | `mil-test` | printed factors, your loads |
+| 3.4.2, 3.6.1, 3.6.3 gust response, sealing, wind tunnel | No: no values printed | |
+| 3.5 Table X drop tests | `mil-test`; the multivariate envelope is not printed | printed |
+| 3.7.1 fatigue, 3.7.1.14 Table XI repeated landings, 3.7.1.6.1 empennage | `mil-test`; test loads come from your spectra | printed/input |
+| 3.8, 3.9 | Deleted by Amendment 1 (see 8870C 4.3) | |
 
 ## MIL-A-8861B(AS): flight loads
 
@@ -62,7 +109,7 @@ The MIL V-n preset (`vn` and `loads` with `--mil-class`, `mil-flight` 3.1.13) ne
 
 | Clause | ALDER | Kind |
 | --- | --- | --- |
-| 3.1 weights | your masses (MIL-A-8860B: `alder mil-general`) | input |
+| 3.1 weights | your masses; design weights from `alder mil-general` | input |
 | 3.2 weight distribution and CG | `mil-cg`; 3.2c prints 15 % MAC against 1.5 % in 8861B, both reported | printed |
 | 3.3 limit and ultimate, 3.5 thrust, 3.6 types | Followed by the commands (barricade ultimate, the rest limit) | |
 | 3.4 balance of forces | Partial: static balance only; flexible dynamic analyses are yours | |
