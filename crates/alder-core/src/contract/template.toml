@@ -60,6 +60,7 @@ va_eas_ms = 63.0
 vc_eas_ms = 90.0
 vd_eas_ms = 125.0
 design_altitude_m = 3000.0
+# vh_eas_ms = 85.0   # VH; only for the "0.9 VH" relief of VC min in Appendix A of Part 23
 
 # cl_alpha_per_rad is per RADIAN. Optional sectional distributions: [[aero.sectional]].
 [aero]
@@ -152,6 +153,12 @@ power_w = 190000.0
 prop_polar_inertia_kgm2 = 4.2
 max_continuous_rpm = 2575.0
 rotation_sense = "clockwise"
+# Optional engine mount data (contract 0.27):
+# prop_normal_force_n = 800.0   # 23.371(a) propeller in-plane force at maximum continuous rpm
+# limit_torque_factor = 1.25    # electric motors only: 23.361(c) prints no factor, give your own
+# Turbine engines: sudden_stop_torque_nm, max_accelerating_torque_nm (23.361(b)), and for 25.362
+# the six-component ultimate transients from your dynamic analysis:
+# failure_loads = [{ name = "blade off", force_n = [0.0, 0.0, 0.0], moment_nm = [0.0, 0.0, 0.0] }]
 
 [[propulsion]]
 name = "engine right"
@@ -163,6 +170,32 @@ prop_polar_inertia_kgm2 = 4.2
 max_continuous_rpm = 2575.0
 rotation_sense = "counterclockwise"
 
+# Optional cabin, emergency-landing, truss and damage data (contract 0.28):
+# [cabin_pressure]                 # 23.365 / 25.365, 23.571-23.573, 25.571
+# operating_delta_p_pa = 30000.0
+# landing_delta_p_pa = 0.0         # 0: landings are never made pressurised
+# external = [{ x_m = 2.0, min_pa = -3000.0, max_pa = 500.0, one_g_pa = -1500.0 }]
+# partitions = [{ name = "floor", area_m2 = 3.0 }]   # delta_p_pa from your venting analysis
+# [emergency_landing]              # 23.561, 23.562(d), 25.561
+# turnover_contact_m = [-0.5, 0.0, -1.0]   # ground contact with the nose strut failed
+# exits_23_807_d4 = false
+# complies_23_67_a1 = false
+# fuselage_engines = []            # 25.561(c)(2)
+# engines_aft_of_cabin = []        # 23.561(e)(1)
+# frequently_removed = []          # mass item names, 25.561(c)(2)
+# [rear_lift_truss]                # 23.369
+# front_spar_frac = 0.15
+# rear_spar_frac = 0.65
+# attach_y_m = 3.0
+# strut_lower_m = [1.2, 0.5, -0.8]
+# [damage_tolerance]
+# discrete_source = { n_pos = 1.5, n_neg = 0.5 }   # 25.571(e)
+# [[failure_conditions]]           # 25.302
+# name = "load alleviation fails"
+# probability_per_fh = 1e-6
+# time_in_condition_h = 2.0
+# occurrence_loads = [{ name = "wing root bending", limit = 100000.0, unit = "N m" }]
+
 # Add [[structure.materials]] with allowable_source (e.g. MMPDS table) before margin checks.
 [structure]
 ultimate_factor = 1.5
@@ -172,3 +205,90 @@ covers = "all"
 tool = "hand-written synthetic example"
 tool_version = "0"
 basis = "estimated"
+
+# Control surfaces and control systems (`alder controls`, 14 CFR 23.391-23.459, 25.391-25.415).
+# All of it is optional; what is missing is listed as not computed.
+# [[control_surfaces]]
+# name = "elevator"
+# kind = "elevator"            # aileron | elevator | rudder | flap | tab
+# parent = "htail"
+# area_m2 = 0.55               # ONE piece, aft of the hinge line
+# mean_chord_m = 0.30
+# count = 2
+# mass_kg = 3.5
+# [control_surfaces.hinge]     # H = (ch0 + ch_alpha a + ch_delta d) q S c, TE down positive
+# ch_alpha_per_rad = -0.10
+# ch_delta_per_rad = -0.60
+# cn_alpha_per_rad = 3.0       # optional pair: normal force N = (cn0 + cn_alpha a + cn_delta d) q S
+# cn_delta_per_rad = 2.0
+# [control_surfaces.hinge.trim_tab]   # 23.407, 25.407
+# ch_delta_per_rad = -0.20
+# max_deflection_deg = 10.0
+# [[control_surfaces.conditions]]     # your trim / manoeuvre / gust results (ailerons also get
+# name = "pull-up at VA"              # the 23.455 deflections from [aileron])
+# v_eas_ms = 63.0
+# alpha_deg = 5.0
+# delta_deg = 15.0
+#
+# [[control_surfaces]]         # a tab (23.409, 25.409)
+# name = "elevator trim tab"
+# kind = "tab"
+# parent = "htail"
+# area_m2 = 0.05
+# mean_chord_m = 0.08
+# [control_surfaces.tab]
+# function = "trim"            # trim | balance | servo (the last two: primary, deflection_ratio)
+# cn_delta_per_rad = 2.0
+# ch_delta_per_rad = -0.5
+# max_deflection_deg = 10.0
+#
+# [[control_systems]]          # one per aileron, elevator, rudder (23.395-23.399, 25.395-25.415)
+# name = "pitch"
+# kind = "elevator"
+# pilot_control = "stick"      # stick | wheel | pedals
+# gearing_m = 0.20             # total surface hinge moment (N m) per newton of pilot force
+# dual = true
+# gust_lock = true
+#
+# [[secondary_controls]]       # 23.405, 25.405
+# name = "flap lever"
+# device = "lever"             # lever | twist | push_pull
+# radius_m = 0.25              # Part 25 formula; Part 23 needs force_n
+# force_n = 250.0
+
+# Seaplanes and amphibians only: water loads, 14 CFR 23.521-23.537 / 25.521-25.537 (`alder water`,
+# schema 0.24). Also give speeds.vs0_eas_ms. All geometry is yours; ALDER estimates none of it.
+# [water]
+# arrangement = "hull"                 # hull | single_float | twin_float ([water.hull] = one float)
+# design_landing_mass_kg = 1900.0      # default: aircraft.max_landing_mass_kg, else mtow_kg
+# takeoff_mass_kg = 2000.0             # maximum for water taxi and take-off run; default mtow_kg
+# vs1_takeoff_eas_ms = 33.0            # take-off flaps; default speeds.vs1_eas_ms
+# pitch_radius_of_gyration_m = 1.9     # default: longitudinal.iyy_kgm2, else mass.items (flagged)
+# roll_radius_of_gyration_m = 2.2      # for auxiliary floats; default: directional.ixx_kgm2
+# water_density_kgm3 = 1025.0          # default 1025 (sea water, assumed)
+# [water.hull]
+# bow_x_m = -2.0
+# step_x_m = 1.2
+# stern_x_m = 5.0
+# [[water.hull.stations]]              # bow to stern; cover bow + 1/5 forebody to 85 % afterbody
+# x_m = -2.0
+# deadrise_deg = 40.0                  # beta, Appendix I figure 1
+# keel_deadrise_deg = 45.0             # beta_k, flared bottoms only
+# keel_z_m = -0.7                      # optional: keel line
+# chine_half_beam_m = 0.25             # optional, with chine_z_m: where side loads act
+# chine_z_m = -0.49
+# [water.aux_float]                    # one of the pair of tip floats
+# y_m = 5.0
+# volume_m3 = 0.25
+# bow_x_m = 0.0
+# step_x_m = 1.4
+# deadrise_deg = 20.0                  # at 3/4 of bow to step
+# flared = false
+# step_keel_angle_deg = 0.0            # optional, positive rising aft
+# bow_keel_angle_deg = -5.0            # optional, at 1/4 of bow to step
+# submergence_factor = 0.8             # K of 23.535(f)
+# [[water.seawing_loads]]              # 23.537: from tests only
+# name = "seawing"
+# source = "test report"
+# force_n = [0.0, 0.0, 10000.0]
+# point_m = [0.5, 1.0, -0.8]

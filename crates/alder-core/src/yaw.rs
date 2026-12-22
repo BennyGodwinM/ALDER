@@ -12,7 +12,7 @@
 use crate::contract::{Category, Contract, Issue, Rudder, Severity, Surface, SurfaceKind};
 use crate::loading::{conditions, Condition};
 use crate::tail::{helmbold_slope, TailCase};
-use crate::vn::VnResult;
+use crate::vn::{gust_velocity_fps, VnResult};
 use std::f64::consts::PI;
 
 /// 23.441(a)(3) yaw angle, degrees.
@@ -185,7 +185,10 @@ pub(crate) fn commuter_gusts(
             .find(|p| p.label.starts_with('B'))
             .map(|p| p.v_eas_ms)
     });
-    for (name, v, ude) in [("VB", vb, 66.0), ("VF", c.speeds.vf_eas_ms, 25.0)] {
+    for (name, v, ude, ude_50k) in [
+        ("VB", vb, 66.0, 38.0),
+        ("VF", c.speeds.vf_eas_ms, 25.0, 25.0),
+    ] {
         let Some(v) = v else {
             issues.push(issue(
                 Severity::Warning,
@@ -201,8 +204,12 @@ pub(crate) fn commuter_gusts(
             c,
             vt,
             conds,
-            (v, ude),
-            (v, ude),
+            v,
+            v,
+            &|ft| {
+                let u = gust_velocity_fps(ude, ude_50k, ft);
+                (u, u)
+            },
             "23.443(b), (c)",
             &mut tmp,
             &mut Vec::new(),

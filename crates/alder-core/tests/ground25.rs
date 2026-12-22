@@ -16,7 +16,8 @@ fn level_landing_ground_reaction_is_n_minus_lift_and_drag_is_a_quarter() {
     let k = case(&g, "level landing, nose wheel just clear");
     let v: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
     let d: f64 = k.legs.iter().map(|l| l.drag_n).sum();
-    assert!((v / g.weight_n - 1.5).abs() < 1e-9); // lift = W
+    // lift = W, at the design landing weight (aircraft.max_landing_mass_kg = 17 000 kg).
+    assert!((v / (17_000.0 * G0) - 1.5).abs() < 1e-9);
     assert!((d / v - 0.25).abs() < 1e-9); // 25.479(d)(1)
 }
 
@@ -42,7 +43,7 @@ fn braked_roll_uses_1_2_and_a_drag_of_0_8() {
     let k = case(&g, "braked roll, main wheels only");
     let v: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
     let d: f64 = k.legs.iter().map(|l| l.drag_n).sum();
-    assert!((v / g.weight_n - 1.2).abs() < 1e-9);
+    assert!((v / (17_000.0 * G0) - 1.2).abs() < 1e-9);
     assert!((d / v - 0.8).abs() < 1e-9);
 }
 
@@ -184,11 +185,11 @@ fn four_wheel_mains() -> Contract {
 
 #[test]
 fn braked_roll_with_deflated_tires_25_511_e() {
-    // Hand calculation, W = 20 000 kg * G0. Main-wheels-only braked roll: 1.2 W split over two mains,
+    // Hand calculation, W = design landing weight 17 000 kg * G0. Main-wheels-only braked roll: 1.2 W split over two mains,
     // each 0.6 W, drag 0.8 of that. One or two deflated tires: vertical factor max(0.6*1.2, 1.0) = 1.0 (not below 1 g),
     // so each main carries 0.5 W; drag per inflated tire is unchanged, so the unit drag is
     // 0.48 W * 3/4 and 0.48 W * 2/4.
-    let w = 20_000.0 * G0;
+    let w = 17_000.0 * G0;
     let g = compute(&four_wheel_mains(), Some(2.5)).unwrap();
     let one = case(&g, "braked roll, main wheels only, 1 tire deflated");
     let two = case(&g, "braked roll, main wheels only, 2 tires deflated");
@@ -225,4 +226,150 @@ fn jacking_25_519_b_1_is_1_33_vertical_with_0_33_horizontal() {
     let lat = case(&g, "jacking at main right, with horizontal lateral");
     assert!((lat.legs[0].side_n - 0.33 * main).abs() < 1.0);
     assert_eq!(v.clause, "25.519(b)(1)");
+}
+
+// Hand values for transport_far25: full load 20 000 kg with CG x = 7.11 m and z = -520/20 000 = -0.026 m,
+// nose at x = 1.0, mains at x = 8.8, y = +-2.6, ground z = -2.6.
+const W: f64 = 20_000.0 * G0;
+const E: f64 = -0.026 + 2.6;
+
+#[test]
+fn braked_roll_all_wheels_includes_the_braking_pitching_moment_25_493_b_1() {
+    // V_M (A + B + mu E) = n W A, with A = 6.11, B = 1.69, mu = 0.8 and n W = 1.2 x 17 000 kg.
+    let g = compute(&c25(), Some(2.5)).unwrap();
+    let k = case(&g, "braked roll, all wheels");
+    let nw = 1.2 * 17_000.0 * G0;
+    let vm = nw * 6.11 / (7.8 + 0.8 * E);
+    assert!((k.legs[0].vertical_n - vm / 2.0).abs() < 1e-6);
+    assert!((k.legs[0].drag_n - 0.4 * vm).abs() < 1e-6);
+    assert!((k.legs[2].vertical_n - (nw - vm)).abs() < 1e-6 && k.legs[2].drag_n == 0.0);
+    // No pitching acceleration: the moment of the ground loads about the CG vanishes.
+    let i = g.cases.iter().position(|c| c.label == k.label).unwrap();
+    assert!(g.balance[i].moment_nm[1].abs() < 1e-3);
+}
+
+#[test]
+fn turning_moves_load_to_the_outer_main_wheel_25_495() {
+    let g = compute(&c25(), Some(2.5)).unwrap();
+    let k = case(&g, "turning, side reactions +y");
+    let mains = W * 6.11 / 7.8;
+    let shift = 0.5 * W * E / 5.2;
+    // Ground side loads toward +y, the airplane inertia outward toward -y: the left (-y) wheel is outer.
+    assert!((k.legs[0].vertical_n - (mains / 2.0 + shift)).abs() < 1e-6);
+    assert!((k.legs[1].vertical_n - (mains / 2.0 - shift)).abs() < 1e-6);
+    let side: f64 = k.legs.iter().map(|l| l.side_n).sum();
+    let v: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
+    assert!((side - 0.5 * W).abs() < 1e-6 && (v - W).abs() < 1e-6);
+    for l in &k.legs {
+        assert!((l.side_n - 0.5 * l.vertical_n).abs() < 1e-9);
+    }
+    // Roll is balanced: the side loads at E below the CG and the vertical difference cancel.
+    let i = g.cases.iter().position(|c| c.label == k.label).unwrap();
+    assert!(g.balance[i].moment_nm[0].abs() < 1e-3);
+    let m = case(&g, "turning, side reactions -y");
+    assert!((m.legs[1].vertical_n - k.legs[0].vertical_n).abs() < 1e-9);
+}
+
+#[test]
+fn six_fps_case_at_take_off_weight_25_473_a_3() {
+    // v = 6 ft/s = 1.8288 m/s, main stroke 0.5 m: n = v^2/(2 g 0.7 0.5) + 1.
+    let n6 = 1.828_8_f64.powi(2) / (2.0 * G0 * 0.7 * 0.5) + 1.0;
+    let g = compute(&c25(), Some(2.5)).unwrap();
+    let k = case(
+        &g,
+        "level landing, nose wheel just clear, 6 fps at take-off weight",
+    );
+    let v: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
+    assert!((v - (n6 - 1.0) * W).abs() < 1e-6);
+    // Without a landing mass the design landing weight is the condition mass and the case is covered.
+    let mut c = c25();
+    c.aircraft.max_landing_mass_kg = None;
+    let g = compute(&c, Some(2.5)).unwrap();
+    assert!(g.cases.iter().all(|k| !k.label.contains("6 fps")));
+    assert!(g.assumptions.iter().any(|a| a.contains("6 fps")));
+}
+
+#[test]
+fn every_loading_condition_is_run_25_471_b() {
+    // Without the payload (2 000 kg at x = 8.0) the CG moves forward to (142 200 - 16 000)/18 000 =
+    // 7.011 m, which puts more of the braked-roll load on the nose wheel than the full load does.
+    let g = compute(&c25(), Some(2.5)).unwrap();
+    let full = case(&g, "braked roll, all wheels").legs[2].vertical_n;
+    let fwd = case(&g, "braked roll, all wheels, condition no payload").legs[2].vertical_n;
+    assert!(fwd > full);
+}
+
+#[test]
+fn landing_loads_act_at_the_axle_when_given_25_479_d_3() {
+    let base = compute(&c25(), Some(2.5)).unwrap();
+    assert!(base
+        .issues
+        .iter()
+        .any(|i| i.message.contains("axle_height_m")));
+    let mut c = c25();
+    for l in &mut c.gear.as_mut().unwrap().legs {
+        l.axle_height_m = Some(0.5);
+    }
+    let g = compute(&c, Some(2.5)).unwrap();
+    let i = g
+        .cases
+        .iter()
+        .position(|k| k.label == "level landing, nose wheel just clear")
+        .unwrap();
+    assert!((g.balance[i].points_m[0][2] - (-2.1)).abs() < 1e-12);
+    // Pitching moment about the CG (+ nose up): V acts (8.8 - 7.11) m aft, the drag E - 0.5 m below.
+    let v: f64 = g.cases[i].legs.iter().map(|l| l.vertical_n).sum();
+    let my = -1.69 * v - (E - 0.5) * 0.25 * v;
+    assert!((g.balance[i].moment_nm[1] - my).abs() < 1e-3);
+    // Braking stays at the ground contact point (25.493).
+    let j = g
+        .cases
+        .iter()
+        .position(|k| k.label == "braked roll, main wheels only")
+        .unwrap();
+    assert!((g.balance[j].points_m[0][2] - (-2.6)).abs() < 1e-12);
+}
+
+fn tail_wheel() -> Contract {
+    let mut c = c25();
+    let g = c.gear.as_mut().unwrap();
+    g.kind = alder_core::contract::GearType::Taildragger;
+    g.legs[0].name = "tail".into();
+    g.legs[0].position_m = [16.0, 0.0, -2.0];
+    g.legs[1].position_m[0] = 6.0;
+    g.legs[2].position_m[0] = 6.0;
+    c
+}
+
+#[test]
+fn tail_wheel_reaction_at_45_degrees_25_481_b() {
+    let g = compute(&tail_wheel(), Some(2.5)).unwrap();
+    let v = case(&g, "tail-down landing");
+    let a = case(
+        &g,
+        "tail-down landing, tail wheel reaction 45 deg up and aft",
+    );
+    assert!(v.legs[2].drag_n == 0.0);
+    assert!((a.legs[2].drag_n - a.legs[2].vertical_n).abs() < 1e-9);
+    assert!((a.legs[2].vertical_n - v.legs[2].vertical_n).abs() < 1e-9);
+    assert!(case(&g, "braked roll, main wheels only").clause == "25.493(a)");
+    assert!(g.cases.iter().any(|k| k.clause == "25.495"));
+}
+
+#[test]
+fn gear_kinds_25_477() {
+    use alder_core::contract::GearType;
+    let kind = |k: GearType| {
+        let mut c = c25();
+        c.gear.as_mut().unwrap().kind = k;
+        compute(&c, Some(2.5))
+    };
+    // Retractable: the arrangement follows from the leg positions, here a nose wheel.
+    let r = kind(GearType::Retractable).unwrap();
+    assert!(r.cases.iter().any(|k| k.label == "nose wheel yaw"));
+    assert!(r.issues.iter().any(|i| i.path == "gear.kind"));
+    for k in [GearType::Bicycle, GearType::Skid, GearType::None] {
+        let e = kind(k).unwrap_err();
+        assert!(e[0].path == "gear.kind" && e[0].message.contains("not computed"));
+    }
 }

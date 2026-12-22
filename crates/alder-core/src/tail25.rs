@@ -113,14 +113,16 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
     }];
     if let Some(vt) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) {
         let conds = crate::loading::conditions(c);
-        let alt_ft = crate::units::m_to_ft(c.speeds.design_altitude_m);
-        let uref = crate::vn25::uref_fps(0.0).max(crate::vn25::uref_fps(alt_ft));
         crate::tail::vertical_gust_cases(
             c,
             vt,
             &conds,
-            (c.speeds.vc_eas_ms, uref),
-            (c.speeds.vd_eas_ms, 0.5 * uref),
+            c.speeds.vc_eas_ms,
+            c.speeds.vd_eas_ms,
+            &|ft| {
+                let u = crate::vn25::uref_fps(ft);
+                (u, 0.5 * u)
+            },
             "23.443(c) formula with the 25.341(a)(5) reference gust velocity (preliminary, rigid quasi-static)",
             &mut cases,
             &mut issues,
