@@ -72,6 +72,123 @@ fn major(v: &str) -> Option<&str> {
     v.split('.').next()
 }
 
+/// Ranges of the cabin pressure, emergency landing, truss and failure-condition inputs.
+fn special_checks(c: &Contract, v: &mut V) {
+    let non_negative = |path: String, x: f64, v: &mut V| {
+        if !(x.is_finite() && x >= 0.0) {
+            v.err(
+                path,
+                "must be zero or positive",
+                "Check the value and its unit.",
+            );
+        }
+    };
+    if let Some(p) = &c.cabin_pressure {
+        for (name, x) in [
+            ("operating_delta_p_pa", p.operating_delta_p_pa),
+            ("landing_delta_p_pa", p.landing_delta_p_pa),
+        ] {
+            if let Some(x) = x {
+                non_negative(format!("cabin_pressure.{name}"), x, v);
+            }
+        }
+        for (k, e) in p.external.iter().enumerate() {
+            let values = [e.x_m, e.min_pa, e.max_pa, e.one_g_pa.unwrap_or(0.0)];
+            if values.iter().any(|x| !x.is_finite()) || e.min_pa > e.max_pa {
+                v.err(
+                    format!("cabin_pressure.external[{k}]"),
+                    "needs finite values with min_pa not above max_pa",
+                    "Pressures are relative to ambient; suction is negative.",
+                );
+            }
+        }
+        for (k, q) in p.partitions.iter().enumerate() {
+            v.pos(
+                &format!("cabin_pressure.partitions[{k}].area_m2"),
+                q.area_m2,
+                "m2",
+            );
+            if let Some(x) = q.delta_p_pa {
+                non_negative(format!("cabin_pressure.partitions[{k}].delta_p_pa"), x, v);
+            }
+        }
+    }
+    if let Some(e) = &c.emergency_landing {
+        if let Some(x) = e.turnover_contact_m {
+            v.finite3("emergency_landing.turnover_contact_m", x);
+        }
+        for (field, names) in [
+            ("fuselage_engines", &e.fuselage_engines),
+            ("engines_aft_of_cabin", &e.engines_aft_of_cabin),
+        ] {
+            for n in names {
+                if !c.propulsion.iter().any(|p| &p.name == n) {
+                    v.err(
+                        format!("emergency_landing.{field}"),
+                        format!("no [[propulsion]] entry named '{n}'"),
+                        "Use the engine names of [[propulsion]].",
+                    );
+                }
+            }
+        }
+        for n in &e.frequently_removed {
+            if !c.mass.items.iter().any(|i| &i.name == n) {
+                v.err(
+                    "emergency_landing.frequently_removed",
+                    format!("no mass item named '{n}'"),
+                    "Use the names of [[mass.items]].",
+                );
+            }
+        }
+    }
+    if let Some(t) = &c.rear_lift_truss {
+        let fr = [t.front_spar_frac, t.rear_spar_frac];
+        if !(fr.iter().all(|x| (0.0..=1.0).contains(x)) && t.front_spar_frac < t.rear_spar_frac) {
+            v.err(
+                "rear_lift_truss",
+                "spar fractions must lie between 0 and 1 with the front spar ahead of the rear",
+                "Give front_spar_frac and rear_spar_frac as fractions of chord.",
+            );
+        }
+        v.pos("rear_lift_truss.attach_y_m", t.attach_y_m, "m");
+        v.finite3("rear_lift_truss.strut_lower_m", t.strut_lower_m);
+        if t.attach_y_m <= t.strut_lower_m[1].abs() {
+            v.err(
+                "rear_lift_truss.attach_y_m",
+                "must be outboard of the strut's lower end",
+                "Check attach_y_m and strut_lower_m.",
+            );
+        }
+    }
+    if let Some(d) = c.damage_tolerance.as_ref().and_then(|d| d.discrete_source) {
+        if !(d.n_pos.is_finite() && d.n_neg.is_finite() && d.n_neg <= d.n_pos) {
+            v.err(
+                "damage_tolerance.discrete_source",
+                "needs finite load factors with n_neg not above n_pos",
+                "Give the load factors expected after the damage.",
+            );
+        }
+    }
+    for (k, f) in c.failure_conditions.iter().enumerate() {
+        let p = format!("failure_conditions[{k}]");
+        if !(f.probability_per_fh > 0.0 && f.probability_per_fh <= 1.0) {
+            v.err(
+                format!("{p}.probability_per_fh"),
+                "must be above 0 and at most 1",
+                "Give Pj per flight hour.",
+            );
+        }
+        if let Some(t) = f.time_in_condition_h {
+            v.pos(&format!("{p}.time_in_condition_h"), t, "h");
+        }
+        for l in f.occurrence_loads.iter().chain(&f.continuation_loads) {
+            if !l.limit.is_finite() {
+                v.err(p.clone(), "load values must be finite", "Check the loads.");
+            }
+        }
+    }
+}
+
 /// Checks of the hinge, tab, control system, secondary control and special device data.
 fn validate_controls(c: &Contract, v: &mut V) {
     let finite = |v: &mut V, path: String, x: f64| {
@@ -1045,10 +1162,22 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                 "kg m2",
             ),
             ("max_rotor_rpm", p.max_rotor_rpm, "rpm"),
+            ("limit_torque_factor", p.limit_torque_factor, "-"),
+            ("prop_normal_force_n", p.prop_normal_force_n, "N"),
         ] {
             if let Some(x) = x {
                 v.pos(&format!("propulsion[{i}].{field}"), x, unit);
             }
+        }
+        for (k, l) in p.failure_loads.iter().enumerate() {
+            v.finite3(
+                &format!("propulsion[{i}].failure_loads[{k}].force_n"),
+                l.force_n,
+            );
+            v.finite3(
+                &format!("propulsion[{i}].failure_loads[{k}].moment_nm"),
+                l.moment_nm,
+            );
         }
         // Part 25 turbine engines: torque (25.361), failure (25.362) and gyroscopic (25.371) data.
         if c.aircraft.cert_basis == CertBasis::Far25 && p.kind.is_turbine() {
@@ -1129,6 +1258,8 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+
+    special_checks(c, &mut v);
 
     // Structure.
     if let Some(st) = &c.structure {
