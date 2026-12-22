@@ -24,6 +24,7 @@ pub mod import;
 pub mod jssg;
 pub mod loading;
 pub mod manifest;
+pub mod massprops;
 pub mod milspec;
 pub mod milspec_check;
 pub mod milspec_crack;
@@ -61,6 +62,7 @@ pub mod vn_user;
 pub mod water;
 pub mod wing;
 pub mod wingbox;
+pub mod yaw;
 
 /// The crate version, single source of truth for the CLI and the run manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

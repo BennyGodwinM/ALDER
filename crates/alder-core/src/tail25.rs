@@ -141,59 +141,14 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
             }),
         }
     }
-    // 25.445(b): outboard fins above and below the horizontal surface. The critical vertical-surface loading per unit
-    // area (here: the largest lateral load of the vertical-tail cases of the condition divided by the fin area) acts
-    // 100 % on the fins on one side of the horizontal surface and 80 % on the fins on the other.
-    if let Some(ht) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail) {
-        let (a_up, a_dn) = (
-            ht.fin_above_m2.unwrap_or(0.0),
-            ht.fin_below_m2.unwrap_or(0.0),
-        );
-        if let (true, Some(vt)) = (
-            a_up + a_dn > 0.0,
-            c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail),
-        ) {
-            let lateral: Vec<TailCase> = cases
-                .iter()
-                .filter(|k| k.surface == vt.name)
-                .cloned()
-                .collect();
-            for cond in crate::loading::conditions(c) {
-                let Some(k) = lateral
-                    .iter()
-                    .filter(|k| k.condition == cond.name)
-                    .max_by(|a, b| a.total_n.abs().partial_cmp(&b.total_n.abs()).unwrap())
-                else {
-                    continue;
-                };
-                let p = k.total_n.abs() / vt.area_m2;
-                for (tag, full, part) in [
-                    ("above 100 %, below 80 %", a_up, a_dn),
-                    ("below 100 %, above 80 %", a_dn, a_up),
-                ] {
-                    let total = p * (full + 0.8 * part);
-                    cases.push(TailCase {
-                        label: format!("{} / outboard fins {tag}", cond.name),
-                        surface: ht.name.clone(),
-                        condition: cond.name.clone(),
-                        clause: "25.445(b)".into(),
-                        v_eas_ms: k.v_eas_ms,
-                        n: 1.0,
-                        balancing_n: 0.0,
-                        increment_n: total,
-                        total_n: total,
-                        side_loaded_n: 0.0,
-                        side_opposite_n: 0.0,
-                    });
-                }
-            }
-            extra.push("25.445(b): the loading per unit area of the vertical surface is taken from the largest lateral load of the vertical-tail cases in each condition (ALDER's reading of the 'critical vertical surface loading'); the total lateral force on the outboard fins is given, 100 % on one side of the horizontal surface and 80 % on the other. 25.445(a), the aerodynamic interference, is not modelled.".into());
-        } else if a_up + a_dn > 0.0 {
+    crate::yaw::outboard_fins(c, "25.445(b)", &mut cases, &mut issues, &mut extra);
+    if let Some(r) = &c.rudder {
+        if r.powered != Some(false) {
             issues.push(Issue {
                 severity: Severity::Warning,
-                path: "surfaces".into(),
-                message: "outboard fins given on the horizontal tail but there is no vertical tail to take the loading from; 25.445(b) skipped".into(),
-                action: "Add the vertical tail ([[surfaces]] kind = \"vtail\").".into(),
+                path: "rudder.powered".into(),
+                message: "25.353 rudder reversal loads are ultimate and are not in these limit cases".into(),
+                action: "Run `alder yaw <contract>` (needs rudder.powered = true and the damping ratio).".into(),
             });
         }
     }

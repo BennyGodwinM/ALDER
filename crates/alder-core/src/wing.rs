@@ -556,8 +556,9 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             comps.push(("wing aerodynamic lift".into(), lift));
             comps.push(("wing section pitching moment".into(), pitch));
             for (i, name, cum) in &inertia {
-                if cond.item_indices.contains(i) {
-                    comps.push((format!("inertia: {name}"), cum.scaled(p.n)));
+                let share = cond.fraction(c, *i);
+                if share > 0.0 {
+                    comps.push((format!("inertia: {name}"), cum.scaled(p.n * share)));
                 }
             }
             for (_, cum) in &comps {
@@ -570,14 +571,12 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
                 }
             }
             for (i, _, cum) in &inertia_left {
-                if cond.item_indices.contains(i) {
-                    total_left.add(&cum.scaled(p.n));
-                }
+                total_left.add(&cum.scaled(p.n * cond.fraction(c, *i)));
             }
             // Spanwise items are shared by both wings; their inertia is already in the right-wing sum.
             for (i, _, cum) in &inertia {
-                if cond.item_indices.contains(i) && c.mass.items[*i].spanwise.is_some() {
-                    total_left.add(&cum.scaled(p.n));
+                if c.mass.items[*i].spanwise.is_some() {
+                    total_left.add(&cum.scaled(p.n * cond.fraction(c, *i)));
                 }
             }
             let root_left = fr.resultant(&total_left, 0);

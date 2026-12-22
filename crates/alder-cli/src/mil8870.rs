@@ -35,7 +35,15 @@ fn input_path<'a>(args: &'a [String], command: &str) -> &'a str {
     }
 }
 
+/// The flags of a flags-only run, for the report's record of inputs.
+fn pairs(args: &[String]) -> Vec<(String, String)> {
+    args.chunks(2)
+        .filter_map(|c| Some((c.first()?.clone(), c.get(1)?.clone())))
+        .collect()
+}
+
 fn fail(e: &str) -> i32 {
+    crate::collect::message(e);
     eprintln!("Error: {e}");
     1
 }
@@ -65,6 +73,13 @@ pub fn exposure_cmd(args: &[String]) -> i32 {
         Ok(e) => e,
         Err(e) => return fail(&e),
     };
+    if crate::collect::active() {
+        let warning = vb::flight_time_warning(service, &e);
+        let mut a = alder_report::analyses::mil_exposure(&e, flight.len(), warning.as_deref());
+        a.inputs = pairs(args);
+        crate::collect::push(a);
+        return 0;
+    }
     println!("MIL-A-8870C(AS) 3.1.2.1 vibroacoustic exposure time (Navy version); 3.1.2.2b scatter factor 2 for demonstration");
     println!("\n  condition       clause     service h   demonstrate h   basis");
     for x in &e {
@@ -97,6 +112,10 @@ pub fn sonic_cmd(args: &[String]) -> i32 {
         Ok(x) => x,
         Err(e) => return fail(&e),
     };
+    if crate::collect::active() {
+        crate::collect::push(alder_report::analyses::mil_sonic(&input, &r));
+        return 0;
+    }
     println!(
         "ESTIMATE: sonic fatigue of panel '{}' {}",
         input.panel.name,
@@ -159,6 +178,10 @@ pub fn divergence_cmd(args: &[String]) -> i32 {
         Ok(x) => x,
         Err(e) => return fail(&e),
     };
+    if crate::collect::active() {
+        crate::collect::push(alder_report::analyses::mil_divergence(&input, &r));
+        return 0;
+    }
     println!("ESTIMATE: torsional divergence of '{}' by strip theory (MIL-A-8870C(AS) 3.1.1a and 4.2.1.2, Navy version; method is ALDER's choice)", input.name);
     println!(
         "lift-curve slope used {:.3} /rad{}",
@@ -223,6 +246,10 @@ pub fn stores_cmd(args: &[String]) -> i32 {
         Err(e) => return fail(&e),
     };
     let v = input.limit_speed_with_stores_eas_mps;
+    if crate::collect::active() {
+        crate::collect::push(alder_report::analyses::mil_stores(v, &e, &status));
+        return 0;
+    }
     println!("MIL-A-8870C(AS) 3.2.1.2 store carriage configurations (Navy version): VL with stores {v:.1} m/s EAS, required flutter speed {:.1} m/s (15 %), damping g >= {}", (1.0 + st::MARGIN) * v, st::MIN_DAMPING);
     print!("\n{}", st::listing_csv(&e.configurations, &status));
     let mut n = [0usize; 4];

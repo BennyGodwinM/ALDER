@@ -16,8 +16,9 @@
 //! * 23.421(b), 23.425(a)(2), (c) with 23.345(a) (printed pp. 220-221): flaps fully extended at VF, balancing
 //!   loads at n = 1 and 2.0, and gusts of 25 ft/s added to the 1 g balancing load, with `aero.cm_ac_flaps`.
 //!
-//! Not modelled: the rudder and yaw manoeuvres of 23.441 (they need control-surface effectiveness data) and
-//! 23.445 fins.
+//! * 23.441 yawing manoeuvres, 23.443(b) commuter gusts and 23.445(b) outboard fins: [`crate::yaw`].
+//!
+//! Not modelled: 23.445(a), (c), (d) (induced loads and end-plate effects of outboard fins).
 //! Estimates that are not in the regulation are listed in `assumptions` and as warnings.
 
 use crate::atmosphere::isa;
@@ -71,18 +72,18 @@ pub fn helmbold_slope(ar: f64) -> f64 {
 /// (own inertia where given, otherwise point masses, which under-estimates).
 pub fn inertias(c: &Contract, cond: &Condition) -> (f64, f64) {
     let (mut iyy, mut izz) = (0.0, 0.0);
-    for &i in &cond.item_indices {
+    for &(i, mass) in &cond.items {
         let it = &c.mass.items[i];
         let d = [
             it.position_m[0] - cond.cg_m[0],
             it.position_m[1] - cond.cg_m[1],
             it.position_m[2] - cond.cg_m[2],
         ];
-        iyy += it.mass_kg * (d[0] * d[0] + d[2] * d[2]);
-        izz += it.mass_kg * (d[0] * d[0] + d[1] * d[1]);
+        iyy += mass * (d[0] * d[0] + d[2] * d[2]);
+        izz += mass * (d[0] * d[0] + d[1] * d[1]);
         if let Some(own) = it.inertia_kgm2 {
-            iyy += own[1];
-            izz += own[2];
+            iyy += own[1] * cond.fraction(c, i);
+            izz += own[2] * cond.fraction(c, i);
         }
     }
     (iyy, izz)
@@ -213,8 +214,8 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
     let mut issues = vec![issue(
         Severity::Warning,
         "tail",
-        "23.441 rudder and yaw manoeuvres and 23.445 fins are not modelled",
-        "These need control-surface effectiveness and rudder data that the contract does not carry yet.",
+        "23.445(a), (c) and (d) (induced loads and end-plate effects of outboard fins) are not modelled",
+        "Add them from your aerodynamic analysis.",
     )];
     let mut assumptions = vec![
         "Loads are limit loads. Horizontal loads are positive up, vertical loads toward +y.".to_string(),
@@ -460,6 +461,9 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
             &mut cases,
             &mut issues,
         );
+        crate::yaw::commuter_gusts(c, vt, vn, &conds, &mut cases, &mut issues);
+        crate::yaw::manoeuvres_23_441(c, vt, &mut cases, &mut issues, &mut assumptions);
+        crate::yaw::outboard_fins(c, "23.445(b)", &mut cases, &mut issues, &mut assumptions);
         assumptions.push("Vertical gust: K is the yaw radius of gyration from the mass items, l_vt the CG to fin quarter-chord distance; fin slope uses AR = height^2/area (no fuselage end-plate effect).".to_string());
     } else {
         issues.push(issue(

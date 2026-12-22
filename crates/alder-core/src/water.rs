@@ -23,7 +23,7 @@
 use crate::contract::{
     BottomStation, CertBasis, Contract, Issue, Severity, Water, WaterArrangement,
 };
-use crate::loading::{conditions, Condition};
+use crate::loading::{full_load_first, Condition};
 use crate::units::*;
 
 const LB_PER_KG: f64 = 2.204_622_621_848_776;
@@ -357,13 +357,14 @@ fn pitch_radius(
         return Ok(k);
     }
     let i: f64 = full
-        .item_indices
+        .items
         .iter()
-        .map(|&n| {
+        .map(|&(n, mass_kg)| {
             let it = &c.mass.items[n];
             let dx = it.position_m[0] - full.cg_m[0];
             let dz = it.position_m[2] - full.cg_m[2];
-            it.mass_kg * (dx * dx + dz * dz) + it.inertia_kgm2.map_or(0.0, |v| v[1])
+            mass_kg * (dx * dx + dz * dz)
+                + it.inertia_kgm2.map_or(0.0, |v| v[1]) * full.fraction(c, n)
         })
         .sum();
     let k = (i / full.mass_kg).sqrt();
@@ -423,7 +424,7 @@ pub fn compute(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
             "Give speeds.vs0_eas_ms.",
         ));
     };
-    let derived = conditions(c);
+    let derived = full_load_first(c);
     let Some(full) = derived.first() else {
         return Err(error("mass", "no mass items", "Add [[mass.items]]."));
     };
