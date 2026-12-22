@@ -158,10 +158,10 @@ An optional `[longitudinal]` table (contract 0.19; an empty table is enough) add
 `alder turbulence`. The pitch angle `theta` (nose up) is a degree of freedom with inertia `iyy_kgm2` (otherwise summed from the mass items, which under-estimates it, with a warning); it
 gives the wing and tail strips an angle of attack and, through the pitch rate, a vertical velocity at their distance from the CG. The horizontal tail is cut into ten strips
 with the same indicial lift as the wing, meets the gust after the wing's aerodynamic centre (AC 25.341-1 para 7.4.3, the time to fly the distance) and sees the wing's downwash
-as a fraction `d(epsilon)/d(alpha)` of the wing's wash (`downwash_gradient`, default `2a/(pi AR)` of the wing, flagged). In the indicial model (`alder gust`) the wash from the wing's heave and pitch reaches the tail one travel time later (wing aerodynamic centre to tail, `epsilon(t) = e alpha(t - l/V)`, the delay a second order Pade approximation, good to about `omega l/V` = 2) and the gust part of it arrives with the delayed gust; the quasi-steady runs (`--quasi-steady`) and `alder turbulence` keep the instantaneous downwash. The wing's wash is its kinematic angle of attack (not its lagged lift or elastic modes). Tail lift-curve slope: `htail_lift_slope_per_rad` or the
+as a fraction `d(epsilon)/d(alpha)` of the wing's wash (`downwash_gradient`, default `2a/(pi AR)` of the wing, flagged). In the indicial model (`alder gust`) the wash from the wing's heave and pitch reaches the tail one travel time later (wing aerodynamic centre to tail, `epsilon(t) = e alpha(t - l/V)`, the delay a second order Pade approximation, good to about `omega l/V` = 2) and the gust part of it arrives with the delayed gust; `alder turbulence` uses the same model, so it has the lag too; only the quasi-steady runs (`--quasi-steady`) keep the instantaneous downwash. The wing's wash is its kinematic angle of attack (not its lagged lift or elastic modes). Tail lift-curve slope: `htail_lift_slope_per_rad` or the
 Helmbold estimate, times `htail_dynamic_pressure_ratio` (default 1.0). The result gains three channels per speed point, `pitch_accel`, `tail_load` (net, both halves) and `tail_bending` (one tail root), and the
 load factor and wing loads include the pitch-heave coupling. **Fuselage pitch moment (contract 0.22).** Give `fuselage_normal_force_slope_per_rad` (`dCN/dalpha` of the fuselage and other bodies, based on the wing area) and `fuselage_ac_x_m` (the x position of the centre of that force) together to add the fuselage normal force: it sees the gust and the airplane's heave and pitch like the wing but with no downwash, quasi-steady, and meets the gust no earlier than the wing (a fuselage force ahead of the CG is destabilising and its true earlier arrival is not modelled). Both values are designer inputs (wind tunnel, Multhopp or similar), not estimated by ALDER; absent, the fuselage adds no moment. The airplane must be statically stable on the wing, tail and this force: where the CG is at or behind their neutral point that condition is
-skipped with an error that says so. Check: heave, pitch, tail and the fuselage force match an independent RK4 of the strip forces to 0.4 %. **Still not a compliance method** (no tail flexibility; the fuselage force is a single quasi-steady lump; downwash lag only in `alder gust`; the lag was checked for consistency, not against a published case). Example `examples/transport_far25_pitch.toml` (synthetic).
+skipped with an error that says so. Check: heave, pitch, tail and the fuselage force match an independent RK4 of the strip forces to 0.4 %. **Still not a compliance method** (no tail flexibility; the fuselage force is a single quasi-steady lump; downwash lag only with indicial lift; the delay is checked against the published lag-in-downwash formula, not against a measured airplane, see the validation pages). Example `examples/transport_far25_pitch.toml` (synthetic).
 
 ### Lateral gust: `alder gust --lateral`
 
@@ -175,7 +175,10 @@ strips over its height; a strip at distance `l` ahead of the CG and height `z` a
 flow `U - y' - l psi' + V psi - z phi'`, so the yaw motion gives the weathercock stiffness and the damping of the tail
 and the roll motion its coupling. The wing (40 strips, right wing with the antisymmetric pairing of the left) sees a
 vertical flow of `-Gamma` times the lateral flow (the dihedral effect, `Gamma` the effective dihedral) plus
-the flow of its roll and elastic motion, which gives the roll moment of the gust and the roll damping. The lift of
+the flow of its roll and elastic motion, which gives the roll moment of the gust and the roll damping; because
+that loading is antisymmetric, the wing lift-curve slope is reduced by `(A + 2 cos L) / (A + 4 cos L)`
+(aspect ratio `A`, quarter-chord sweep `L`; NACA TN 1581). Comparisons with published data, and what they
+do not cover, are in [Validation: lateral gust](../validation/lateral.md). The lift of
 the fin and the wing lags behind as the Wagner and Kuessner indicial functions of AC 25.341-1 para 7.4.2 (`--quasi-steady`
 turns the lag and the delay off), and the gust reaches each surface later than the most forward one by the time to fly the
 distance between them (AC 25.341-1 para 7.4.3). Per loading condition and at VB, VC and VD, ALDER reports at the
@@ -261,7 +264,8 @@ the contract has them) and gives the limit increment `U_sigma A_bar` of the late
 roll acceleration, the fin shear, bending and torque and the wing root shear and bending. The rule gives
 one spectrum and no separate transverse form, so the same one is used; the run does not compute the
 discrete lateral rows. Check: the fin shear `A_bar` is a fraction of, and below, the steady gain of the
-fin lift to a side gust. Not independently verified; the limits of the lateral gust model apply.
+fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 3741
+([Validation: lateral gust](../validation/lateral.md)). The limits of the lateral gust model apply.
 
 ### What is not covered yet
 
