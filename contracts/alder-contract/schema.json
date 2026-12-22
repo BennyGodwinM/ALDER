@@ -976,6 +976,119 @@
       ],
       "type": "object"
     },
+    "FlickManoeuvre": {
+      "additionalProperties": false,
+      "description": "Loads of one flick (snap roll) manoeuvre, from flight test or analysis (23.347(b)).",
+      "properties": {
+        "htail_left_n": {
+          "description": "Airload on the left and right half of the horizontal tail (N, up positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "htail_right_n": {
+          "format": "double",
+          "type": "number"
+        },
+        "n": {
+          "description": "Load factor during the manoeuvre.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "description": "Flight-test report or analysis the values come from.",
+          "type": "string"
+        },
+        "v_eas_ms": {
+          "description": "Speed at entry (m/s EAS).",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_left_n": {
+          "description": "Airload on the left and right semi-wing (N, up positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_right_n": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "v_eas_ms",
+        "n",
+        "wing_left_n",
+        "wing_right_n",
+        "htail_left_n",
+        "htail_right_n",
+        "source"
+      ],
+      "type": "object"
+    },
+    "ForwardSurface": {
+      "additionalProperties": false,
+      "description": "The forward lifting surface of a canard or tandem wing airplane and its mutual interference with\nthe aft wing. Every value is the designer's (wind tunnel, CFD, flight test or analysis).",
+      "properties": {
+        "aft_lift_slope_per_rad": {
+          "description": "Lift-curve slope of the aft wing per radian, on its own area, out of the forward surface's influence.",
+          "format": "double",
+          "type": "number"
+        },
+        "data_source": {
+          "description": "Where the data come from. 23.301(b): methods for canard and tandem loads must be validated by\nflight test unless shown to be reliable or conservative.",
+          "type": "string"
+        },
+        "downwash_gradient_aft": {
+          "description": "Downwash gradient d(epsilon)/d(alpha) at the aft wing from the forward surface (0 to 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "flight_test_validated": {
+          "default": false,
+          "description": "The load methods have been validated by flight-test measurement (23.301(b)).",
+          "type": "boolean"
+        },
+        "lift_slope_per_rad": {
+          "description": "Lift-curve slope of the forward surface per radian, on its own area, out of the aft surface's influence.",
+          "format": "double",
+          "type": "number"
+        },
+        "pitch_control": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SurfacePitchControl"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pitch control for the manoeuvres of 23.423, on either surface."
+        },
+        "surface": {
+          "description": "Name in `[[surfaces]]` of the forward surface: a `canard`, or the forward `wing` of a tandem pair.",
+          "type": "string"
+        },
+        "upwash_gradient_forward": {
+          "description": "Upwash gradient at the forward surface from the aft wing (0 or more). Absent: none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "surface",
+        "lift_slope_per_rad",
+        "aft_lift_slope_per_rad",
+        "downwash_gradient_aft",
+        "data_source"
+      ],
+      "type": "object"
+    },
     "Frame": {
       "additionalProperties": false,
       "properties": {
@@ -2651,6 +2764,38 @@
       ],
       "type": "string"
     },
+    "SurfacePitchControl": {
+      "additionalProperties": false,
+      "description": "The pitch control of a canard or tandem airplane (23.423).",
+      "properties": {
+        "cl_delta_per_rad": {
+          "description": "Lift coefficient per radian of control deflection, on that surface's area.",
+          "format": "double",
+          "type": "number"
+        },
+        "nose_down_deg": {
+          "description": "Deflection at VA that lowers the nose (degrees, positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "nose_up_deg": {
+          "description": "Deflection at VA that raises the nose, up to the stop or the pilot-effort limit (degrees, positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "surface": {
+          "description": "Name in `[[surfaces]]` of the surface that carries the control (the forward surface or the aft wing).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "cl_delta_per_rad",
+        "nose_up_deg",
+        "nose_down_deg"
+      ],
+      "type": "object"
+    },
     "TabData": {
       "additionalProperties": false,
       "description": "Data of a tab (a `[[control_surfaces]]` entry of kind \"tab\"); area and chord are the tab's own.",
@@ -3161,6 +3306,24 @@
       },
       "type": "array"
     },
+    "flick_manoeuvres": {
+      "description": "Designer's flick (snap roll) manoeuvre loads for acrobatic category airplanes (23.347(b)).",
+      "items": {
+        "$ref": "#/$defs/FlickManoeuvre"
+      },
+      "type": "array"
+    },
+    "forward_surface": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForwardSurface"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Rational aerodynamic data for a canard or tandem wing airplane (23.302, 23.341(b), 23.423),\nfor `alder special`."
+    },
     "frame": {
       "$ref": "#/$defs/Frame",
       "default": {
@@ -3326,5 +3489,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.30"
+  "x-schema-version": "0.31"
 }

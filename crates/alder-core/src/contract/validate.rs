@@ -141,6 +141,121 @@ fn special_checks(c: &Contract, v: &mut V) {
             }
         }
     }
+    if let Some(f) = &c.forward_surface {
+        let find = |name: &str| c.surfaces.iter().find(|s| s.name == name);
+        match find(&f.surface).map(|s| s.kind) {
+            Some(SurfaceKind::Canard) => {
+                if !c.surfaces.iter().any(|s| s.kind == SurfaceKind::Wing) {
+                    v.err(
+                        "forward_surface",
+                        "a canard needs an aft wing in [[surfaces]]",
+                        "Add the wing.",
+                    );
+                }
+            }
+            Some(SurfaceKind::Wing) => {
+                if c.surfaces
+                    .iter()
+                    .filter(|s| s.kind == SurfaceKind::Wing)
+                    .count()
+                    < 2
+                {
+                    v.err(
+                        "forward_surface.surface",
+                        "a tandem arrangement needs two wing surfaces",
+                        "Add the second wing, or name a canard surface.",
+                    );
+                }
+            }
+            _ => v.err(
+                "forward_surface.surface",
+                format!("'{}' is not a canard or wing surface", f.surface),
+                "Name a canard or wing in [[surfaces]].",
+            ),
+        }
+        v.pos(
+            "forward_surface.lift_slope_per_rad",
+            f.lift_slope_per_rad,
+            "per radian",
+        );
+        v.pos(
+            "forward_surface.aft_lift_slope_per_rad",
+            f.aft_lift_slope_per_rad,
+            "per radian",
+        );
+        if !(0.0..1.0).contains(&f.downwash_gradient_aft) {
+            v.err(
+                "forward_surface.downwash_gradient_aft",
+                "must be from 0 to below 1",
+                "Give d(epsilon)/d(alpha) at the aft wing.",
+            );
+        }
+        if let Some(u) = f.upwash_gradient_forward {
+            if !(u.is_finite() && u >= 0.0) {
+                v.err(
+                    "forward_surface.upwash_gradient_forward",
+                    "must be zero or more",
+                    "Give the upwash gradient, or leave it out.",
+                );
+            }
+        }
+        if f.data_source.trim().is_empty() {
+            v.err(
+                "forward_surface.data_source",
+                "must say where the data come from",
+                "Name the wind-tunnel, CFD or flight-test report.",
+            );
+        }
+        if let Some(p) = &f.pitch_control {
+            if find(&p.surface).is_none() {
+                v.err(
+                    "forward_surface.pitch_control.surface",
+                    format!("no surface named '{}'", p.surface),
+                    "Name the forward surface or the aft wing.",
+                );
+            }
+            v.pos(
+                "forward_surface.pitch_control.cl_delta_per_rad",
+                p.cl_delta_per_rad,
+                "per radian",
+            );
+            v.pos(
+                "forward_surface.pitch_control.nose_up_deg",
+                p.nose_up_deg,
+                "degrees",
+            );
+            v.pos(
+                "forward_surface.pitch_control.nose_down_deg",
+                p.nose_down_deg,
+                "degrees",
+            );
+        }
+    }
+    for (i, m) in c.flick_manoeuvres.iter().enumerate() {
+        let p = format!("flick_manoeuvres[{i}]");
+        v.pos(&format!("{p}.v_eas_ms"), m.v_eas_ms, "m/s");
+        let loads = [
+            m.n,
+            m.wing_left_n,
+            m.wing_right_n,
+            m.htail_left_n,
+            m.htail_right_n,
+        ];
+        if loads.iter().any(|x| !x.is_finite()) {
+            v.err(
+                p.clone(),
+                "has a non-finite load or load factor",
+                "Give numbers.",
+            );
+        }
+        if m.source.trim().is_empty() {
+            v.err(
+                format!("{p}.source"),
+                "must say where the loads come from",
+                "Name the flight-test report or analysis.",
+            );
+        }
+    }
     if let Some(t) = &c.rear_lift_truss {
         let fr = [t.front_spar_frac, t.rear_spar_frac];
         if !(fr.iter().all(|x| (0.0..=1.0).contains(x)) && t.front_spar_frac < t.rear_spar_frac) {

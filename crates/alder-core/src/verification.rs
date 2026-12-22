@@ -105,6 +105,14 @@ pub fn lookup(clause: &str) -> Option<Verification> {
             checked: DATE_CONTROLS,
         });
     }
+    // Appendix A flight, load factor and engine-mount conditions (A23.1 to A23.9).
+    if clause.contains("A23.") {
+        return Some(Verification {
+            document: CFR23,
+            pages: "PDF pp. 164-174 (printed 340-350), Figures A1 to A4 and Table 1",
+            checked: "2026-12-22",
+        });
+    }
     if let Some((document, pages)) = first_section(clause).and_then(water_pages) {
         return Some(Verification {
             document,
@@ -114,6 +122,19 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     }
     let section = first_section(clause)?;
     // Pitch manoeuvres, flap tail loads: pages read again for them.
+    let special_pages = match section {
+        "23.302" => Some((CFR23, "PDF p. 40 (printed 216)")),
+        "23.341" if clause.contains("(b)") => Some((CFR23, "PDF p. 44 (printed 220)")),
+        "23.347" if clause.contains("(b)") => Some((CFR23, "PDF p. 45 (printed 221)")),
+        _ => None,
+    };
+    if let Some((document, pages)) = special_pages {
+        return Some(Verification {
+            document,
+            pages,
+            checked: "2026-12-22",
+        });
+    }
     let pitch_pages = match section {
         "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),
         "25.331" => Some((CFR25, "PDF pp. 40-42 (printed 423-425)")),

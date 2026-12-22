@@ -64,6 +64,13 @@ pub struct Contract {
     /// Geometry of a rear lift truss (23.369).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rear_lift_truss: Option<RearLiftTruss>,
+    /// Rational aerodynamic data for a canard or tandem wing airplane (23.302, 23.341(b), 23.423),
+    /// for `alder special`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward_surface: Option<ForwardSurface>,
+    /// Designer's flick (snap roll) manoeuvre loads for acrobatic category airplanes (23.347(b)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flick_manoeuvres: Vec<FlickManoeuvre>,
     /// Damage-tolerance inputs for the residual-strength load sets of 23.571-23.573 and 25.571.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_tolerance: Option<DamageTolerance>,
@@ -504,6 +511,66 @@ pub struct NamedLoad {
     pub name: String,
     pub limit: f64,
     pub unit: String,
+}
+
+/// The forward lifting surface of a canard or tandem wing airplane and its mutual interference with
+/// the aft wing. Every value is the designer's (wind tunnel, CFD, flight test or analysis).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ForwardSurface {
+    /// Name in `[[surfaces]]` of the forward surface: a `canard`, or the forward `wing` of a tandem pair.
+    pub surface: String,
+    /// Lift-curve slope of the forward surface per radian, on its own area, out of the aft surface's influence.
+    pub lift_slope_per_rad: f64,
+    /// Lift-curve slope of the aft wing per radian, on its own area, out of the forward surface's influence.
+    pub aft_lift_slope_per_rad: f64,
+    /// Downwash gradient d(epsilon)/d(alpha) at the aft wing from the forward surface (0 to 1).
+    pub downwash_gradient_aft: f64,
+    /// Upwash gradient at the forward surface from the aft wing (0 or more). Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upwash_gradient_forward: Option<f64>,
+    /// Pitch control for the manoeuvres of 23.423, on either surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_control: Option<SurfacePitchControl>,
+    /// Where the data come from. 23.301(b): methods for canard and tandem loads must be validated by
+    /// flight test unless shown to be reliable or conservative.
+    pub data_source: String,
+    /// The load methods have been validated by flight-test measurement (23.301(b)).
+    #[serde(default)]
+    pub flight_test_validated: bool,
+}
+
+/// The pitch control of a canard or tandem airplane (23.423).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SurfacePitchControl {
+    /// Name in `[[surfaces]]` of the surface that carries the control (the forward surface or the aft wing).
+    pub surface: String,
+    /// Lift coefficient per radian of control deflection, on that surface's area.
+    pub cl_delta_per_rad: f64,
+    /// Deflection at VA that raises the nose, up to the stop or the pilot-effort limit (degrees, positive).
+    pub nose_up_deg: f64,
+    /// Deflection at VA that lowers the nose (degrees, positive).
+    pub nose_down_deg: f64,
+}
+
+/// Loads of one flick (snap roll) manoeuvre, from flight test or analysis (23.347(b)).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlickManoeuvre {
+    pub name: String,
+    /// Speed at entry (m/s EAS).
+    pub v_eas_ms: f64,
+    /// Load factor during the manoeuvre.
+    pub n: f64,
+    /// Airload on the left and right semi-wing (N, up positive).
+    pub wing_left_n: f64,
+    pub wing_right_n: f64,
+    /// Airload on the left and right half of the horizontal tail (N, up positive).
+    pub htail_left_n: f64,
+    pub htail_right_n: f64,
+    /// Flight-test report or analysis the values come from.
+    pub source: String,
 }
 
 /// Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.
