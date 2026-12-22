@@ -32,6 +32,44 @@ const DATE: &str = "2026-12-13";
 /// Date of the control surface and Appendix A checks (issue 198).
 const DATE_CONTROLS: &str = "2026-12-22";
 
+/// Water load pages (`water.rs`).
+const WATER_DATE: &str = "2026-12-22";
+
+/// The water load sections and their appendix figures.
+fn water_pages(section: &str) -> Option<(&'static str, &'static str)> {
+    Some(match section {
+        "23.521" | "23.523" => (CFR23, "PDF p. 58 (printed 234)"),
+        "23.525" => (CFR23, "PDF pp. 58-59 (printed 234-235)"),
+        "23.527" => (
+            CFR23,
+            "PDF p. 59 (printed 235) and Appendix I figure 2, PDF p. 191 (printed 367)",
+        ),
+        "23.529" => (CFR23, "PDF pp. 59-60 (printed 235-236)"),
+        "23.531" => (CFR23, "PDF p. 60 (printed 236)"),
+        "23.533" => (
+            CFR23,
+            "PDF pp. 60-61 (printed 236-237) and Appendix I, PDF pp. 190-191 (printed 366-367)",
+        ),
+        "23.535" => (CFR23, "PDF pp. 61-62 (printed 237-238)"),
+        "23.537" => (CFR23, "PDF p. 62 (printed 238)"),
+        "25.521" | "25.523" => (CFR25, "PDF pp. 61-62 (printed 444-445)"),
+        "25.525" => (CFR25, "PDF p. 62 (printed 445)"),
+        "25.527" => (
+            CFR25,
+            "PDF p. 62 (printed 445) and Appendix B figure 2, PDF p. 188 (printed 571)",
+        ),
+        "25.529" => (CFR25, "PDF pp. 62-63 (printed 445-446)"),
+        "25.531" => (CFR25, "PDF p. 63 (printed 446)"),
+        "25.533" => (
+            CFR25,
+            "PDF pp. 63-64 (printed 446-447) and Appendix B, PDF pp. 187-189 (printed 570-572)",
+        ),
+        "25.535" => (CFR25, "PDF pp. 64-65 (printed 447-448)"),
+        "25.537" => (CFR25, "PDF p. 65 (printed 448)"),
+        _ => return None,
+    })
+}
+
 /// Section number such as `23.337` from a clause string like `23.337(a)`, `14 CFR 25.333(b), 25.335(c)`.
 fn first_section(clause: &str) -> Option<&str> {
     let b = clause.as_bytes();
@@ -61,6 +99,13 @@ pub fn lookup(clause: &str) -> Option<Verification> {
             document: CFR23,
             pages: "PDF pp. 164-174 (printed 340-350), Table 2 on printed p. 344",
             checked: DATE_CONTROLS,
+        });
+    }
+    if let Some((document, pages)) = first_section(clause).and_then(water_pages) {
+        return Some(Verification {
+            document,
+            pages,
+            checked: WATER_DATE,
         });
     }
     let (document, pages) = match first_section(clause)? {

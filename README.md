@@ -64,7 +64,7 @@ loads are reported **per component**, not only as a total.
 
 | Area | State |
 |---|---|
-| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.23) |
+| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.24) |
 | AVIDES and ORION importers | Implemented |
 | V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25 (CS-23 and CS-25 not implemented) (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (0.1.0) (`alder vn`) |
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (0.1.0) (`alder loads`) |
@@ -72,9 +72,10 @@ loads are reported **per component**, not only as a total.
 | Fuselage shear, bending and torsion by station with per-component breakdown, cabin pressure (23.365(d), 25.365(d)), emergency landing (23.561(b), 25.561) | Implemented (0.1.0) (`alder fuselage`) |
 | FEA export (`alder fea`): neutral nodal-load model for wing, horizontal tail and fuselage; Nastran BDF, CalculiX, Abaqus, ANSYS APDL | Implemented (0.1.0). Checked in open-source solvers (MYSTRAN, CalculiX within 1 %, Code_Aster). Not run in Abaqus or ANSYS: the Abaqus file is solved by CalculiX and the ANSYS file is read by Ansys's PyMAPDL library |
 | Wing box section stresses and margins of safety from the critical-case loads, for a user-defined two-spar box and your allowables, clearly preliminary sizing | Implemented (0.1.0) (`alder box`, contract 0.16) |
-| Control surface and system loads (`alder controls`) | Implemented (0.1.0); flight-condition hinge moments, tabs and tie-down not modelled |
+| Control surface and system loads (`alder controls`) | Implemented (0.1.0). On `main`: flight-condition hinge moments from your derivatives, control system loads, secondary controls and tabs; tie-down point loads not modelled |
 | Part 25 dynamic gust: flexible modes, continuous turbulence, lateral, round-the-clock, and mode import from Nastran F06 (`alder import modes`) | Implemented (0.1.0). On `main`: gust penetration delay, time-correlated loads, nacelle loads, downwash lag, fuselage pitch moment, and punch and OP2 mode import with a symmetric/antisymmetric split. Preliminary methods, not validated against published cases; MSC/NX Nastran files are unverified |
 | MIL requirements as user-defined, labelled cases: MIL-A-8861B(AS) (`--mil-class`, `pitch`, `mil-translate`, `yaw`, `oei`, `spin`), MIL-A-8863C(AS) (`mil-ground`, `mil-gear`, `mil-landing`), MIL-A-8870C(AS) and MIL-A-8866C(AS) records (`mil-check`) and the MIL-A-8866C fatigue usage spectrum (`mil-spectrum`) and damage tolerance crack growth (`mil-crack`), vibroacoustics, divergence and stores (`mil-exposure`, `mil-sonic`, `mil-divergence`, `mil-stores`), JSSG-2006 blanks (`jssg`) | Implemented, Navy versions, partly estimates (the `mil-ground`, `mil-gear`, `mil-field`, `mil-supplement`, `mil-spectrum`, `mil-flutter`, `mil-balance` and `jssg` commands are on `main`, after 0.1.0); each command states what it does not model. ASTM F3116/F3114 are not started (program-specific; companies add them as plugins) |
+| Seaplane and amphibian water loads (`alder water`): 23.521-23.537 with Appendix I, 25.521-25.537 with Appendix B, from your hull and float geometry | On main, not yet released |
 | Local app (`alder ui`): project editor, import, V-n, load cases, margins, spanwise, gust, report and FEA export, traceability, plugins, in-app update | Implemented (0.1.0; margins and gust screens on `main`) |
 | The same app in the browser (WebAssembly, no server): <https://bennygodwinm.github.io/ALDER/app/> | Implemented on `main`. Not verified on real iPad or Safari hardware |
 | Detailed weight and balance (AVIDES keeps the basic version) | Planned |

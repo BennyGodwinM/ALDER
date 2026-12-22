@@ -48,6 +48,10 @@ pub struct Contract {
     pub propulsion: Vec<Propulsor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gear: Option<Gear>,
+    /// Hull or float geometry for the seaplane water loads of 14 CFR 23.521-23.537 and
+    /// 25.521-25.537 (`alder water`). Absent: a landplane, no water loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water: Option<Water>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<Structure>,
     /// Designer-supplied angular-velocity conditions for the gyroscopic loads of 23.371 and 25.371
@@ -1107,4 +1111,138 @@ pub struct Stiffener {
     pub area_m2: f64,
     /// Thickness of the stringer material, m (constant thickness assumed).
     pub thickness_m: f64,
+}
+
+/// How the airplane meets the water. A hull and a single main float are treated alike
+/// (14 CFR 23.529(b)); a twin float airplane follows 23.525(c) and 23.529(c).
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WaterArrangement {
+    #[default]
+    Hull,
+    SingleFloat,
+    TwinFloat,
+}
+
+/// Designer data for the water loads (contract 0.24). All values are the designer's: ALDER does
+/// not estimate hull or float geometry. Positions are in the contract frame.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Water {
+    #[serde(default)]
+    pub arrangement: WaterArrangement,
+    /// The hull, or ONE main float for a twin float airplane.
+    pub hull: HullBottom,
+    /// Design landing mass on water (kg). Default: `aircraft.max_landing_mass_kg`, else `mtow_kg`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design_landing_mass_kg: Option<f64>,
+    /// Design water take-off mass (kg), the maximum for water taxi and take-off run
+    /// (23.523(a)). Default: `mtow_kg` (flagged as assumed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeoff_mass_kg: Option<f64>,
+    /// VS1 (EAS, m/s) at the design water take-off weight with take-off flaps (23.531, 23.533).
+    /// Default: `speeds.vs1_eas_ms` (flagged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vs1_takeoff_eas_ms: Option<f64>,
+    /// Radius of gyration of the airplane in pitch (m), for rx of 23.527(b)(7). Default: from
+    /// `longitudinal.iyy_kgm2`, else from `mass.items` (flagged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_radius_of_gyration_m: Option<f64>,
+    /// Radius of gyration of the airplane in roll (m), for ry of 23.535(b). Default: from
+    /// `directional.ixx_kgm2`; without either the auxiliary float loads are not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roll_radius_of_gyration_m: Option<f64>,
+    /// Mass density of the water (kg/m3) for 23.535(b) and (f). Default 1025 (sea water, assumed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water_density_kgm3: Option<f64>,
+    /// Auxiliary (wing tip) float, one of a symmetric pair (23.535).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aux_float: Option<AuxFloat>,
+    /// Seawing design loads from test data (23.537). ALDER only records them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seawing_loads: Vec<SeawingLoad>,
+}
+
+/// Bottom of a hull or main float: the longitudinal positions of figure 1 of Appendix I to
+/// Part 23 (Appendix B to Part 25) and the dead rise along it.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HullBottom {
+    /// x of the bow (m); the forebody runs from here to the step.
+    pub bow_x_m: f64,
+    /// x of the main step (m).
+    pub step_x_m: f64,
+    /// x of the stern post (m); the afterbody runs from the step to here.
+    pub stern_x_m: f64,
+    /// Bottom stations, strictly increasing in x. Values are interpolated linearly in x. They
+    /// must cover the step and the load points at 1/5 of the forebody and 85 % of the afterbody.
+    pub stations: Vec<BottomStation>,
+}
+
+/// One bottom station of a hull or main float.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BottomStation {
+    pub x_m: f64,
+    /// Angle of dead rise beta (deg), figure 1.
+    pub deadrise_deg: f64,
+    /// Angle of dead rise at the keel beta_k (deg), only for a flared bottom (figure 1). Giving it
+    /// marks the station as flared (23.533(b)(2)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keel_deadrise_deg: Option<f64>,
+    /// z of the keel (m). Gives the keel line, so loads can be resolved and moments about the CG
+    /// include the fore-and-aft component.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keel_z_m: Option<f64>,
+    /// Half breadth at the chine (m), measured from the plane of symmetry of the hull or float.
+    /// With `chine_z_m` and `keel_z_m` it places the side loads of 23.529(b) and (c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chine_half_beam_m: Option<f64>,
+    /// z of the chine (m).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chine_z_m: Option<f64>,
+}
+
+/// One auxiliary float of a symmetric pair (23.535).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AuxFloat {
+    /// y of the plane of symmetry of the float (m), figure 1. Either sign.
+    pub y_m: f64,
+    /// Volume of the float (m3).
+    pub volume_m3: f64,
+    /// x of the float bow (m).
+    pub bow_x_m: f64,
+    /// x of the float step (m).
+    pub step_x_m: f64,
+    /// Dead rise (deg) at 3/4 of the distance from the float bow to its step (beta_s).
+    pub deadrise_deg: f64,
+    /// The float bottom is flared (chine pressure by 23.533(b)(2)).
+    #[serde(default)]
+    pub flared: bool,
+    /// Angle of the keel line (deg, positive rising aft) at the step loading point, 3/4 of the
+    /// way from bow to step. Without it the load direction is only stated in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_keel_angle_deg: Option<f64>,
+    /// Angle of the tangent to the keel line (deg, positive rising aft) at the bow loading point,
+    /// 1/4 of the way from bow to step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bow_keel_angle_deg: Option<f64>,
+    /// K of 23.535(f). Default 0.8; a lower value only if the floats are shown unable to submerge
+    /// at 0.8 VS0 in normal operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submergence_factor: Option<f64>,
+}
+
+/// One seawing design load taken from tests (23.537).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SeawingLoad {
+    pub name: String,
+    /// Test report the load comes from.
+    pub source: String,
+    /// Limit force (N) in the contract axes.
+    pub force_n: [f64; 3],
+    /// Point of application (m).
+    pub point_m: [f64; 3],
 }
