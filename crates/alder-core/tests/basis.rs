@@ -66,6 +66,8 @@ fn run_all(c: &Contract) -> usize {
     let vn = check!("vn", alder_core::vn::compute(c));
     check!("flaps", alder_core::flaps::compute(c));
     check!("controls", alder_core::controls::compute(c));
+    check!("water", alder_core::water::compute(c));
+    check!("truss", alder_core::truss::compute(c));
     check!(
         "ground",
         match c.aircraft.cert_basis.is_part25() {
@@ -351,4 +353,81 @@ fn cs25_adds_discrete_ground_loads_and_side_stick_forces() {
     let far = contract(FAR25, CertBasis::Far25, "Amdt 25-141");
     let g = alder_core::ground25::compute(&far, None).unwrap();
     assert!(g.cases.iter().all(|k| !k.clause.contains("25.491")));
+}
+
+const AMPHIBIAN: &str = include_str!("../../../examples/amphibian_far23.toml");
+
+#[test]
+fn water_loads_on_cs23_match_far23_and_cs25_has_none() {
+    let far =
+        alder_core::water::compute(&contract(AMPHIBIAN, CertBasis::Far23, "Amdt 23-48")).unwrap();
+    for amendment in ["Amdt 4", "Amdt 6"] {
+        let c = contract(AMPHIBIAN, CertBasis::Cs23, amendment);
+        let cs = alder_core::water::compute(&c).unwrap();
+        assert_cites_cs("water", &cs);
+        assert_eq!(cs.landing.len(), far.landing.len());
+        for (a, b) in cs.landing.iter().zip(&far.landing) {
+            assert_eq!(a.up_n, b.up_n);
+        }
+        if let (Some(a), Some(b)) = (&cs.aux_float, &far.aux_float) {
+            // CS 23.535(d) prints 3.25 where the 2017 print of 14 CFR 23.535(d) has 0.025.
+            assert!((a.printed_d_side_n / b.printed_d_side_n - 130.0).abs() < 1e-9);
+        }
+    }
+    let err =
+        alder_core::water::compute(&contract(AMPHIBIAN, CertBasis::Cs25, "Amdt 28")).unwrap_err();
+    assert!(err.iter().any(
+        |i| i.message.contains("CS-25 has no water load requirements")
+            && i.action.contains("far25")
+    ));
+}
+
+#[test]
+fn rear_lift_truss_runs_on_cs23_and_cites_it() {
+    let mut c = contract(FAR23, CertBasis::Cs23, "Amdt 4");
+    c.rear_lift_truss = Some(alder_core::contract::RearLiftTruss {
+        front_spar_frac: 0.15,
+        rear_spar_frac: 0.65,
+        attach_y_m: 2.0,
+        strut_lower_m: [3.0, 0.5, -1.0],
+    });
+    let t = alder_core::truss::compute(&c).unwrap();
+    assert_cites_cs("truss", &t);
+}
+
+#[test]
+fn residual_strength_runs_on_cs_and_cs25_cites_appendix_k() {
+    use alder_core::contract::{DamageTolerance, FailureCondition, NamedLoad};
+    for (text, basis, amendment, clause) in [
+        (FAR23, CertBasis::Cs23, "Amdt 4", "CS 23.57"),
+        (FAR25, CertBasis::Cs25, "Amdt 28", "CS 25.571"),
+    ] {
+        let mut c = contract(text, basis, amendment);
+        c.damage_tolerance = Some(DamageTolerance::default());
+        if basis == CertBasis::Cs25 {
+            c.failure_conditions = vec![FailureCondition {
+                name: "yaw damper hardover".into(),
+                probability_per_fh: 1e-6,
+                time_in_condition_h: Some(1.0),
+                single_failure: false,
+                extremely_improbable: false,
+                occurrence_loads: vec![NamedLoad {
+                    name: "fin root moment".into(),
+                    limit: 1000.0,
+                    unit: "N m".into(),
+                }],
+                continuation_loads: vec![],
+            }];
+        }
+        let vn = alder_core::vn::compute(&c).unwrap();
+        let wing = alder_core::wing::compute(&c, &vn).unwrap();
+        let tail = alder_core::tail::compute(&c, &vn, &wing).unwrap();
+        let r = alder_core::residual::compute(&c, &wing, Some(&tail)).unwrap();
+        assert_cites_cs("residual", &r);
+        assert!(r.rows.iter().all(|k| k.clause.starts_with(clause)));
+        if basis == CertBasis::Cs25 {
+            assert!(r.assumptions.iter().any(|a| a.contains("Appendix K25.2")));
+            assert_eq!(r.failure_loads.len(), 1);
+        }
+    }
 }
