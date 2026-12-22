@@ -93,3 +93,52 @@ fn gust_without_project_or_with_bad_query_is_an_error() {
     assert_eq!(status, 400);
     assert!(body.contains("Unknown analysis"), "{body}");
 }
+
+fn stop(port: u16, token: &str, run: &str) -> String {
+    let body = format!(r#"{{"run":"{run}"}}"#);
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        s,
+        "POST /api/stop HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nX-Alder-Token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn stop_ends_the_computation_on_the_server() {
+    let path = example("transport_far25_flexible.toml");
+    let (app, server) = App::bind(Ctx::from_env(Some(path)), 0).unwrap();
+    let (port, token) = (app.port, app.token.clone());
+    std::thread::spawn(move || app.serve(server));
+    // The full dynamic analysis takes many seconds, so it is still running when Stop arrives. A 409
+    // can only come from a checkpoint inside it: a run that finishes answers 200.
+    let request =
+        std::thread::spawn(move || get(port, "/api/gust?kind=gust&axis=vertical&run=abc"));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(&stop(port, &token, "abc")[9..12], "200");
+    let (status, body) = request.join().unwrap();
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("\"stopped\":true"), "{body}");
+    // The same id can be used again; the old Stop does not carry over.
+    let (status, body) = get(
+        port,
+        "/api/gust?kind=gust&axis=vertical&quasi_steady=1&run=abc",
+    );
+    assert_eq!(status, 200, "{body}");
+}
+
+#[test]
+fn a_stop_that_arrives_first_still_stops_the_run() {
+    let path = example("transport_far25_flexible.toml");
+    let (app, server) = App::bind(Ctx::from_env(Some(path)), 0).unwrap();
+    let (port, token) = (app.port, app.token.clone());
+    std::thread::spawn(move || app.serve(server));
+    assert_eq!(&stop(port, &token, "early")[9..12], "200");
+    let (status, body) = get(port, "/api/gust?kind=turbulence&axis=lateral&run=early");
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(&stop(port, "wrong", "x")[9..12], "403");
+}

@@ -2,19 +2,94 @@
 //! carry the expected Host header (blocks DNS rebinding), and every POST must carry the per-run
 //! token that is embedded in the page (blocks other web pages from driving it). Routing is in
 //! [`crate::app`].
+//!
+//! One thread per connection and one request per connection. It is deliberately this small: the
+//! server used before (`tiny_http` 0.12) could leave a connection waiting in its thread pool when
+//! the browser opened several at once, so the page sometimes never finished loading.
 
 pub use crate::app::App;
 use crate::app::Request as AppRequest;
 use crate::service::Ctx;
 use serde_json::json;
-use std::io::Read;
-use tiny_http::{Header, Request, Response, Server};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::time::Duration;
 
-fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
-    req.headers()
-        .iter()
-        .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
-        .map(|h| h.value.as_str())
+/// The listening socket, made by [`App::bind`] and run by [`App::serve`].
+pub struct Server(TcpListener);
+
+/// Longest request line and headers accepted.
+const MAX_HEAD: u64 = 32 * 1024;
+/// A browser may open a connection ahead of time and send nothing; let go of it after this.
+const IDLE: Duration = Duration::from_secs(30);
+
+struct Head {
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+}
+
+impl Head {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// The request line and headers; `None` for a closed, idle or unreadable connection.
+fn read_head(r: &mut impl BufRead) -> Option<Head> {
+    let mut r = r.take(MAX_HEAD);
+    let mut line = || -> Option<String> {
+        let mut l = String::new();
+        r.read_line(&mut l).ok()?;
+        l.ends_with('\n').then(|| l.trim_end().to_string())
+    };
+    let first = line()?;
+    let mut parts = first.split(' ');
+    let (method, url) = (parts.next()?.to_string(), parts.next()?.to_string());
+    parts.next().filter(|v| v.starts_with("HTTP/1."))?;
+    let mut headers = Vec::new();
+    loop {
+        let l = line()?;
+        if l.is_empty() {
+            break;
+        }
+        let (n, v) = l.split_once(':')?;
+        headers.push((n.trim().to_string(), v.trim().to_string()));
+    }
+    Some(Head {
+        method,
+        url,
+        headers,
+    })
+}
+
+fn send(mut to: &TcpStream, status: u16, content_type: &str, body: &[u8], page: bool) {
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        411 => "Length Required",
+        _ => "Error",
+    };
+    let mut head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n",
+        body.len()
+    );
+    if page {
+        head.push_str("Content-Security-Policy: default-src 'self' 'unsafe-inline' data:; connect-src 'self' https://api.github.com\r\nX-Frame-Options: DENY\r\n");
+    }
+    head.push_str("\r\n");
+    // The browser may have gone away (Stop, reload); there is nobody to tell.
+    let _ = to
+        .write_all(head.as_bytes())
+        .and_then(|()| to.write_all(body))
+        .and_then(|()| to.flush());
+    let _ = to.shutdown(Shutdown::Write);
 }
 
 impl App {
@@ -26,82 +101,78 @@ impl App {
         } else {
             1
         };
-        let mut server = Server::http(("127.0.0.1", port));
+        let mut listener = TcpListener::bind(("127.0.0.1", port));
         for _ in 1..tries {
-            if server.is_ok() {
+            if listener.is_ok() {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(250));
-            server = Server::http(("127.0.0.1", port));
+            std::thread::sleep(Duration::from_millis(250));
+            listener = TcpListener::bind(("127.0.0.1", port));
         }
-        let server = server.map_err(|e| {
+        let listener = listener.map_err(|e| {
             format!("cannot listen on 127.0.0.1:{port}: {e}. Choose another port with --port.")
         })?;
-        let port = server
-            .server_addr()
-            .to_ip()
-            .map(|a| a.port())
-            .unwrap_or(port);
-        Ok((App::new(ctx, port), server))
+        let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+        Ok((App::new(ctx, port), Server(listener)))
     }
 
-    fn host_ok(&self, req: &Request) -> bool {
-        matches!(header(req, "Host"), Some(h)
+    fn host_ok(&self, host: Option<&str>) -> bool {
+        matches!(host, Some(h)
             if h == format!("127.0.0.1:{}", self.port) || h == format!("localhost:{}", self.port))
     }
 
-    /// Handle one request.
-    pub fn handle(&self, mut req: Request) {
-        let respond = |req: Request, status: u16, ct: &str, body: Vec<u8>, extra: bool| {
-            let mut r = Response::from_data(body)
-                .with_status_code(status)
-                .with_header(Header::from_bytes("Content-Type", ct).expect("header"))
-                .with_header(Header::from_bytes("Cache-Control", "no-store").expect("header"));
-            if extra {
-                r = r
-                    .with_header(
-                        Header::from_bytes(
-                            "Content-Security-Policy",
-                            "default-src 'self' 'unsafe-inline' data:; connect-src 'self' https://api.github.com",
-                        )
-                        .expect("header"),
-                    )
-                    .with_header(Header::from_bytes("X-Frame-Options", "DENY").expect("header"));
-            }
-            let _ = req.respond(r);
-        };
-        if !self.host_ok(&req) {
-            let body =
-                json!({"error": "Wrong Host header. Open the address printed by 'alder ui'."});
-            respond(
-                req,
-                403,
-                "application/json",
-                body.to_string().into_bytes(),
-                false,
-            );
+    /// Answer the one request of a connection.
+    fn handle(&self, stream: TcpStream) {
+        let _ = stream.set_read_timeout(Some(IDLE));
+        let _ = stream.set_write_timeout(Some(IDLE));
+        let mut reader = BufReader::new(&stream);
+        let Some(head) = read_head(&mut reader) else {
             return;
+        };
+        let error = |status: u16, message: &str| {
+            let body = json!({ "error": message }).to_string();
+            send(&stream, status, "application/json", body.as_bytes(), false);
+        };
+        if head.header("Transfer-Encoding").is_some() {
+            return error(411, "Send the request with a Content-Length.");
         }
-        let url = req.url().to_string();
-        let method = req.method().as_str().to_string();
-        let token = header(&req, "X-Alder-Token").map(String::from);
-        let file_name = header(&req, "X-File-Name").map(String::from);
+        let length: u64 = head
+            .header("Content-Length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
         let mut body = Vec::new();
-        if method == "POST" {
+        if length > 0 {
+            if head
+                .header("Expect")
+                .is_some_and(|v| v.eq_ignore_ascii_case("100-continue"))
+            {
+                let _ = (&stream).write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+            }
             let limit = crate::service::MAX_UPLOAD as u64 + 1;
-            let _ = req.as_reader().take(limit).read_to_end(&mut body);
+            let mut rest = (&mut reader).take(length);
+            if (&mut rest).take(limit).read_to_end(&mut body).is_err() {
+                return;
+            }
+            // Read what is over the limit too: closing on unread data would lose the answer.
+            let _ = std::io::copy(&mut rest, &mut std::io::sink());
+        }
+        if !self.host_ok(head.header("Host")) {
+            return error(
+                403,
+                "Wrong Host header. Open the address printed by 'alder ui'.",
+            );
         }
         let r = self.respond(&AppRequest {
-            method: &method,
-            url: &url,
-            token: token.as_deref(),
-            file_name: file_name.as_deref(),
+            method: &head.method,
+            url: &head.url,
+            token: head.header("X-Alder-Token"),
+            file_name: head.header("X-File-Name"),
             body: &body,
         });
-        let is_page = method == "GET" && url == "/";
-        respond(req, r.status, &r.content_type, r.body, is_page);
+        let is_page = head.method == "GET" && head.url == "/";
+        send(&stream, r.status, &r.content_type, &r.body, is_page);
         if r.status == 200
-            && url == "/api/update/install"
+            && head.url == "/api/update/install"
             && self
                 .restart_after_update
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -113,26 +184,34 @@ impl App {
     /// Start the (new) binary with the same project and port, then exit this process.
     fn restart(&self) {
         let Some(exe) = &self.exe else { return };
-        let mut args: Vec<std::ffi::OsString> = vec!["ui".into()];
-        if let Some(c) = self.ctx().contract {
-            args.push(c.into_os_string());
-        }
-        args.extend(["--port".into(), self.port.to_string().into()]);
         // On Windows a child started directly inherits this process's open sockets (accepted
         // connections are inheritable), so the browser's keep-alive connections to the old server
         // stay open forever and the page hangs. `cmd /c start` launches it without inheriting.
+        // The paths go through environment variables inside quotes, so that cmd does not read
+        // `&`, `^` or `%` in a folder name as part of the command.
         #[cfg(windows)]
         let mut cmd = {
             use std::os::windows::process::CommandExt;
             let mut c = std::process::Command::new("cmd");
-            c.args(["/c", "start", "", "/B"]).arg(exe).args(&args);
+            let mut line = String::from(r#"/d /v:off /c start "" /B "%ALDER_RESTART_EXE%" ui"#);
+            c.env("ALDER_RESTART_EXE", exe);
+            if let Some(contract) = self.ctx().contract {
+                line.push_str(r#" "%ALDER_RESTART_CONTRACT%""#);
+                c.env("ALDER_RESTART_CONTRACT", contract);
+            }
+            line.push_str(&format!(" --port {}", self.port));
+            c.raw_arg(line);
             c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
             c
         };
         #[cfg(not(windows))]
         let mut cmd = {
             let mut c = std::process::Command::new(exe);
-            c.args(&args);
+            c.arg("ui");
+            if let Some(contract) = self.ctx().contract {
+                c.arg(contract);
+            }
+            c.args(["--port", &self.port.to_string()]);
             c
         };
         cmd.env("ALDER_RESTARTED", "1");
@@ -145,10 +224,16 @@ impl App {
     }
 
     pub fn serve(&self, server: Server) {
-        // One thread per request, so a long update download does not block the page or Cancel.
+        // One thread per connection, so a long update download does not block the page or Cancel.
         std::thread::scope(|sc| {
-            for req in server.incoming_requests() {
-                sc.spawn(|| self.handle(req));
+            for stream in server.0.incoming() {
+                match stream {
+                    Ok(stream) => {
+                        sc.spawn(|| self.handle(stream));
+                    }
+                    // For example out of file handles: wait for connections to finish.
+                    Err(_) => std::thread::sleep(Duration::from_millis(100)),
+                }
             }
         });
     }

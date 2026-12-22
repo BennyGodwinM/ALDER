@@ -4,6 +4,9 @@
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use alder_core::manifest::RunManifest;
 
+mod mil_crack;
+mod mil_translate;
+
 const USAGE: &str = "Usage:
   alder --version
   alder new <contract.toml>   write a commented starter file
@@ -32,6 +35,8 @@ const USAGE: &str = "Usage:
   alder mil-supplement [--strut-pa <p> --oil <v> --tire-pa <p>] [--vpa-kn <kn>] [--barricade-drag-n <N>] [--bumper-landing-n <N> [--bumper-skid]] [--seat-g <n>]   (MIL-A-8863C(AS) 3.8 servicing, 3.11.3.3 free-flight engagement, 3.11.3.10 barricade, 3.14.5.1 bumper landing, 3.14.6 occupant factor)
   alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>] [--hook-z-m <z>] [--bumper-x-m <x> --bumper-z-m <z> [--bumper-skid]] [--thrust-cold-n <N>]   (MIL-A-8863C(AS) taxi-in, tail bumper tipback, frozen ski, drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
   alder mil-spectrum --landings <n> [--kind flared|non-flared] [--vv-fps <v> --sigma-fps <s> | --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>] [--taxi-runs <n>] [--catapults <n>] [--arrestments <n>] [--touch-and-go <n>] [--gag-cycles <n>] [--transport] [--life-hours <h> --exceedance <csv> [--flight-hours <h>] [--seed <n>] [--sequence-csv <out>]] [--vh-fraction <f>] [--json <out>]   (MIL-A-8866C(AS) fatigue usage spectrum: Table I and II ground cycles, 3.7 per-event counts, exceedance table to flight-by-flight spectrum)
+  alder mil-crack <case.toml> <spectrum.csv> [--max-lifetimes <n>] [--csv <out>]   (MIL-A-8866C(AS) 3.4 damage tolerance: Paris/Walker/Forman crack growth from your data; or --sequence <seq.csv> --stress-per-g-mpa|ksi <s> [--ground-stress-mpa|ksi <s>] instead of the spectrum; exit 1 if it does not pass)
+  alder mil-translate <contract.toml|.json> --mil-class <class> [--dlc-dcl <dCL>] [--dlc-dcl-down <dCL>] [--dlc-x-m <x>] [--tvc-n <N>] [--tvc-down-n <N>] [--tvc-x-m <x>] [--ramp-s <s>]   (MIL-A-8861B(AS) 3.2.2.2 vertical translation with direct lift control or thrust vectoring, ESTIMATE)
   alder mil-flutter <envelope.csv> [--aeroacoustic-pa <Pa> --vibro-hours <h>]   (MIL-A-8870C(AS) required flutter boundary from your VL/ML envelope: 15 % at constant Mach and at constant altitude, damping g >= 0.03; checks flutter results you add; exit 1 if any fails)
   alder mil-balance --mass-kg <kg> [--mode-hz <Hz>]   (MIL-A-8870C(AS) 3.2.1.1.1.2/3 balance-weight design loads and minimum attachment frequency)
   alder jssg <program.toml> [--json <out.json>]   (JSSG-2006 record of the program blanks you filled, load factors and 3.2.10.3 landing attitude combinations; ALDER holds no JSSG values)
@@ -151,7 +156,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
         }
         println!("  3.2.2.1 says V_e is either speed; compare your VA with both.");
     }
-    println!("\n3.2.2.2 vertical translation (DLC or thrust vectoring) is not computed: apply your own control-system loads if the airplane has such controls.");
+    println!("\n3.2.2.2 vertical translation (DLC or thrust vectoring) is not part of this command: see `alder mil-translate`.");
     for a in &r.assumptions {
         println!("\nAssumption: {a}");
     }
@@ -3628,6 +3633,8 @@ fn main() {
         Some("spin") => std::process::exit(spin_cmd(&args[1..])),
         Some("yaw") => std::process::exit(yaw_cmd(&args[1..])),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
+        Some("mil-crack") => std::process::exit(mil_crack::run(&args[1..])),
+        Some("mil-translate") => std::process::exit(mil_translate::run(&args[1..])),
         Some("mil-field") => std::process::exit(mil_field_cmd(&args[1..])),
         Some("mil-supplement") => std::process::exit(mil_supplement_cmd(&args[1..])),
         Some("mil-gear") => std::process::exit(mil_gear_cmd(&args[1..])),

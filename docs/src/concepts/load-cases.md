@@ -712,7 +712,7 @@ when you use `--mil-class`). The clauses that carry inputs, and where they go:
 | 3.2.9.1, 3.2.9.2 | Maximum and minimum load factors at basic and maximum weight | `--n-pos`, `--n-neg`, `--n-vd-neg`, or `--mil-class` |
 | 3.2.9.3, 3.2.9.4 | Take-off, approach, landing and high-drag load factors | not modelled (flap and drag-device airloads) |
 | 3.2.12 | Factors of uncertainty for ultimate loads | `structure.ultimate_factor` (default 1.5) |
-| 3.2.14.7 | Design damage tolerance spectrum | not modelled (see MIL-A-8866C, record only) |
+| 3.2.14.7 | Design damage tolerance spectrum | your stress spectrum for `alder mil-crack` (MIL-A-8866C(AS) 3.4) |
 
 Citing a JSSG clause in a report means "the program specification filled this clause with the value shown"; it does not
 mean ALDER checked the value against JSSG, because JSSG has none.
@@ -799,8 +799,56 @@ and test to use, per service life, with the 4-life (analysis) and 2-life (test) 
 - **3.6** `--vh-fraction` checks the 4 percent of life at VH at sea level (exit 1 if short).
 
 The result is a usage spectrum, not a life: feed it to your fatigue analysis (MIL-A-8868 and the tests of MIL-A-8867 are not
-in ALDER). Gust spectra from turbulence PSD (3.6), catapult and arrestment load magnitudes (MIL-A-8863, MIL-STD-2066), the
+in ALDER; crack growth of an assumed flaw is `alder mil-crack`, below). Gust spectra from turbulence PSD (3.6), catapult and arrestment load magnitudes (MIL-A-8863, MIL-STD-2066), the
 load-sequence effects and truncation (3.3.1) are not computed. Example numbers are SYNTHETIC.
+
+### MIL-A-8866C(AS) damage tolerance: crack growth (`alder mil-crack`)
+
+    alder mil-crack examples/mil/crack_case_SYNTHETIC.toml examples/mil/crack_spectrum_SYNTHETIC.csv --csv inspection.csv
+
+A linear elastic crack growth **estimate** for metals (3.4.1, 3.4.2.1; read from the page images, printed pp. 4 and 5).
+Every material value and the geometry factor are yours; the example files are SYNTHETIC and must not be used as data.
+
+**The requirement.** Crack growth shall not let initial flaws reach critical size at the residual strength requirement load
+within one lifetime; the initial flaw is "0.010 inches minimum in metals, and at failure not smaller than 0.25 inches
+(surface length)". ALDER reads the last sentence as two floors: the assumed initial flaw is at least 0.010 in, and the
+critical flaw at failure must be at least 0.25 in long on the surface. A design whose critical surface length is smaller
+does not pass. The sentence does not say which dimension the 0.010 in is; ALDER applies it to the growth dimension `a`
+(surface flaw depth, half length of a two-tip through crack), the larger flaw of the two readings. Check this reading with
+your acquiring activity.
+
+**Spectrum.** A CSV of one lifetime, applied in the order given and repeated: the header `min_mpa,max_mpa,cycles` or
+`min_ksi,max_ksi,cycles` states the unit; `#` lines are comments. Instead of it,
+`--sequence seq.csv --stress-per-g-mpa 30 [--ground-stress-mpa -20]` (or `-ksi`) takes the maneuver sequence written by
+`alder mil-spectrum --sequence-csv`: stress proportional to load factor, one cycle from 1 g per event and, with a ground
+stress, one ground-air-ground cycle per flight from the ground stress to the flight peak. These are ALDER assumptions, and
+the sequence holds **maneuvers only**: gust, landing and ground loads are not in it, so a result from it is not for the full usage.
+
+**Case file** (TOML). `[material]`: `name`, `source` (required: where the data come from), `k_unit` with `growth_unit`
+(`MPa*sqrt(m)` with `m/cycle` or `mm/cycle`; `ksi*sqrt(in)` with `in/cycle`), `law` (`paris`, `walker`, `forman`), `c`,
+`m`, `gamma` (Walker), `forman_kc` (Forman, default the toughness), `threshold_dk` (optional), `toughness_kc`,
+`yield_mpa` or `yield_ksi`. `[crack]`: `type` (`surface`, `through` with two tips, `edge` with one), `a_over_c` (surface),
+`initial_flaw_mm` or `_in` (default 0.010 in), `thickness_mm` or `_in` (optional), `residual_stress_mpa` or `_ksi`, and
+`beta` (constant) or `[crack.beta_table]` with `a_mm` or `a_in` and `beta`.
+
+**Model.** `K = beta(a) sigma sqrt(pi a)`. Paris `C dK^m`, Walker `C (dK / (1-R)^(1-gamma))^m`, Forman
+`C dK^m / ((1-R) Kc - dK)`. For `R < 0` only the tensile part counts; no growth at or below the threshold (one value at
+every `R`). Fourth-order Runge-Kutta in cycles with the crack growing at most 0.2 percent per step, checked against the
+closed-form Paris solution. The critical size is where `K` at the residual strength stress reaches the toughness; a
+spectrum stress that fractures the crack earlier ends the life there.
+
+**Result.** Life in lifetimes (up to `--max-lifetimes`, default 20), the critical size and its surface length, PASS or FAIL
+for each of the two criteria (exit 1 on FAIL), and with `--csv` the size-against-life table for inspection planning
+(ALDER does not set inspection intervals). With a thickness it also says plane strain (`B >= 2.5 (Kc/Fty)^2`), plane
+stress (`B <= (Kc/Fty)^2 / pi`) or mixed, a textbook indicator for the identification 3.4.2.1 asks for. A surface flaw
+that breaks through the thickness within one lifetime does not pass (NOT SHOWN), because ALDER does not continue it as a through crack: run it
+again as one. No extrapolation of the `beta` table.
+
+**Not modelled:** load interaction (overload retardation, underload acceleration), sustained-load and environmental growth,
+net-section yielding, `beta` from `a/c` (give `beta` including the shape and free-surface factors; `a/c` is held constant
+and used only for the surface length), crack shape change, and the statistical basis of the toughness (yours, ASTM E399).
+**Composites (3.4.2.2)** are shown by test (damage up to clearly visible: ultimate load and no growth for one service
+lifetime); ALDER computes nothing for them.
 
 ### MIL-A-8861B(AS) rolling cases (3.3.1)
 
@@ -843,7 +891,7 @@ negative limit, for every loading condition (clause 3.2.2c names the maximum-aft
 the hold time, the load factor reached, the peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia
 part; add the balancing load). "NO (stops)" means the stops cannot reach the load factor in the model (for shape (c) the
 load factor at the end moment, which can be below the peak shown). The deflection is the surface deflection: pilot force and the control
-system are not modelled, nor 3.2.2.2 (DLC and thrust vectoring: apply your own control-system loads) and 3.2.2e augmented controls.
+system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust vectoring) is `alder mil-translate`, below.
 
 Two more tables follow. **3.2.2d recovery**: from the moment of the largest load factor of each 3.2.2a case the opposite stop is
 applied in 0.2 s (the clause says abrupt and gives no time); the table gives the load factor at the far end (capped at
@@ -851,6 +899,31 @@ applied in 0.2 s (the clause says abrupt and gives no time); the table gives the
 of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K = 1.25 (M below 0.6) and CN_max taken as
 `cl_max_clean`, and by (b) the least speed at which the stop applied in 0.5 s reaches the limit load factor in the model, with the same
 stall cap. The clause says V_e is either speed; the table puts both next to your `va_eas_ms`.
+
+### MIL-A-8861B(AS) vertical translation (3.2.2.2): `alder mil-translate`
+
+    alder mil-translate aircraft.toml --mil-class VF --dlc-dcl 0.3 --dlc-dcl-down -0.2 --dlc-x-m 6.0 \
+        --tvc-n 20000 --tvc-x-m 9.0
+
+The clause (printed p. 14) asks for strength under an abrupt application of direct lift control (DLC) or vertical thrust
+vectoring (TVC) "at load factor up to design, within 0.5 seconds at all speeds up to VH". It gives no method, so this is an
+**estimate**. You give the DLC lift coefficient increment (`--dlc-dcl`, `--dlc-dcl-down` negative) and station
+(`--dlc-x-m`), and/or the TVC vertical thrust (`--tvc-n`, `--tvc-down-n` negative) and station (`--tvc-x-m`), x aft in the
+contract axes; `--ramp-s` is the application time (default and largest 0.5 s). It needs a horizontal tail and uses the class
+limit factors (and `--mil-basic-kg`) as `alder pitch` does.
+
+For VS1, VA and VH (the contract VC) and every loading condition ALDER gives: the control force (`qbar S dCL`, or your
+thrust); the pitching moment about the CG; the incremental tail load `F (x_cg - x_c) / (x_t - x_cg)` that holds the pitch
+attitude (add it to the 1 g balancing load); the incremental load factor instantaneously (`(F + F_tail) / W`, an upper
+bound) and at the end of the ramp with the airplane free to heave (`dn tau/t_r (1 - exp(-t_r/tau))`,
+`tau = m V / (qbar S CL_alpha)`; `CL_alpha` from `[pitch_control]` or the Helmbold estimate); and `n = 1 + dn` capped at the
+design limit factor. Forces are **not** reduced when `n` is capped. A case whose lift lies beyond `K CN_max` (with `[aero]`)
+is flagged.
+
+Assumptions: the manoeuvre starts from 1 g level flight; "at load factor up to design" is read as a limit on the load
+factor reached (not as a set of starting load factors); the tail holds the attitude instantly. Not modelled: pitch response,
+the pitch moment of the heave-induced lift, thrust vectoring axial force, control system dynamics, flexibility, and the
+wing and fuselage distribution of these loads.
 
 ### MIL-A-8861B(AS) engine-out cases (3.3.3.5, 3.3.3.6)
 

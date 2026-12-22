@@ -1,0 +1,25 @@
+# SYNTHETIC: every number here is made up to show the format. Use your own test data.
+[material]
+name = "SYNTHETIC aluminium alloy"
+source = "made up for the example, not test data"
+k_unit = "MPa*sqrt(m)"       # or "ksi*sqrt(in)"
+growth_unit = "m/cycle"      # or "mm/cycle"; "in/cycle" with ksi*sqrt(in)
+law = "walker"               # paris, walker or forman
+c = 1.0e-10
+m = 3.0
+gamma = 0.6                  # walker only
+threshold_dk = 2.0           # optional, in k_unit
+toughness_kc = 35.0          # in k_unit
+yield_mpa = 450.0            # or yield_ksi
+
+[crack]
+type = "surface"             # surface, through (two tips) or edge (one tip)
+a_over_c = 1.0               # surface only
+initial_flaw_in = 0.010      # or initial_flaw_mm; not below 0.010 in
+thickness_mm = 10.0          # optional
+residual_stress_mpa = 260.0  # or residual_stress_ksi
+
+# beta must include the flaw shape and free-surface factors. A constant `beta = 0.75` also works.
+[crack.beta_table]
+a_mm = [0.25, 2.0, 5.0, 10.0]
+beta = [0.73, 0.74, 0.78, 0.90]
