@@ -29,6 +29,9 @@ impl Verification {
 const CFR23: &str = "14 CFR Part 23, 1 Jan 2017 edition (govinfo PDF, Amdt 23-48 text)";
 const CFR25: &str = "14 CFR Part 25, 1 Jan 2017 edition (govinfo PDF)";
 const DATE: &str = "2026-12-13";
+const CS23: &str = "EASA CS-23 Amendment 4";
+const CS25: &str = "EASA CS-25 Amendment 28";
+const CS_DATE: &str = "2026-12-22";
 const FR302: &str =
     "14 CFR 25.302 as added by 89 FR 68732 (Federal Register, 27 Aug 2024, govinfo PDF)";
 /// Pages read again for the gust altitudes and the ground loads.
@@ -90,12 +93,93 @@ fn first_section(clause: &str) -> Option<&str> {
     None
 }
 
+/// The recorded check of a CS paragraph.
+fn lookup_cs(section: &str) -> Option<Verification> {
+    let (document, pages) = match section {
+        "23.301" | "23.303" => (CS23, "PDF p. 30"),
+        "23.321" | "23.331" => (CS23, "PDF pp. 30-31"),
+        "23.333" => (CS23, "PDF pp. 31-32"),
+        "23.335" => (CS23, "PDF pp. 32-33"),
+        "23.337" => (CS23, "PDF p. 33"),
+        "23.341" => (CS23, "PDF pp. 33-34"),
+        "23.343" | "23.345" => (CS23, "PDF p. 34"),
+        "23.347" | "23.349" | "23.351" => (CS23, "PDF pp. 34-35"),
+        "23.361" | "23.363" => (CS23, "PDF pp. 35-36"),
+        "23.365" => (CS23, "PDF p. 36"),
+        "23.371" => (CS23, "PDF pp. 36-37"),
+        "23.391" | "23.393" | "23.395" => (CS23, "PDF p. 37"),
+        "23.397" => (CS23, "PDF pp. 37-38"),
+        "23.399" | "23.405" | "23.407" | "23.409" => (CS23, "PDF p. 38"),
+        "23.415" => (CS23, "PDF pp. 38-39"),
+        "23.421" | "23.423" => (CS23, "PDF pp. 39-40"),
+        "23.425" => (CS23, "PDF p. 40"),
+        "23.427" => (CS23, "PDF pp. 40-41"),
+        "23.441" => (CS23, "PDF p. 41"),
+        "23.443" => (CS23, "PDF pp. 41-42"),
+        "23.445" | "23.455" | "23.459" => (CS23, "PDF p. 42"),
+        "23.471" | "23.473" | "23.477" => (CS23, "PDF pp. 42-43"),
+        "23.479" | "23.481" | "23.483" | "23.485" | "23.493" | "23.497" => (CS23, "PDF pp. 43-44"),
+        "23.499" => (CS23, "PDF p. 45"),
+        "23.561" => (CS23, "PDF pp. 50-51"),
+        "25.321" => (CS25, "p. 195"),
+        "25.331" => (CS25, "pp. 196-198"),
+        "25.333" => (CS25, "p. 199"),
+        "25.335" => (CS25, "pp. 200-202"),
+        "25.337" => (CS25, "p. 205"),
+        "25.341" => (CS25, "pp. 206-209"),
+        "25.345" => (CS25, "pp. 227-228"),
+        "25.349" => (CS25, "pp. 228-229"),
+        "25.351" => (CS25, "pp. 229-230"),
+        "25.353" => (CS25, "pp. 230-233"),
+        "25.361" => (CS25, "pp. 234-235"),
+        "25.362" => (CS25, "pp. 235-239"),
+        "25.363" => (CS25, "p. 239"),
+        "25.365" => (CS25, "pp. 239-240"),
+        "25.371" => (CS25, "p. 241"),
+        "25.391" | "25.393" | "25.395" => (CS25, "pp. 242-243"),
+        "25.397" => (CS25, "p. 243"),
+        "25.399" => (CS25, "p. 244"),
+        "25.405" | "25.407" | "25.409" => (CS25, "pp. 244-245"),
+        "25.415" => (CS25, "pp. 245-247"),
+        "25.427" => (CS25, "pp. 247-248"),
+        "25.445" => (CS25, "p. 248"),
+        "25.473" => (CS25, "pp. 249-250"),
+        "25.479" => (CS25, "pp. 250-251"),
+        "25.481" | "25.483" => (CS25, "p. 251"),
+        "25.485" => (CS25, "pp. 251-252"),
+        "25.487" | "25.489" => (CS25, "p. 252"),
+        "25.491" => (CS25, "pp. 252-255"),
+        "25.493" => (CS25, "pp. 267-268"),
+        "25.495" | "25.497" => (CS25, "p. 268"),
+        "25.499" => (CS25, "pp. 268-269"),
+        "25.503" | "25.507" => (CS25, "p. 269"),
+        "25.509" => (CS25, "pp. 269-272"),
+        "25.511" => (CS25, "pp. 272-273"),
+        "25.519" => (CS25, "pp. 273-274"),
+        "25.561" => (CS25, "pp. 275-276"),
+        _ => return None,
+    };
+    Some(Verification {
+        document,
+        pages,
+        checked: CS_DATE,
+    })
+}
+
 /// The recorded check for the first section named in `clause`, if there is one.
 pub fn lookup(clause: &str) -> Option<Verification> {
     // Plugin-declared clauses are never page-checked by ALDER, whatever section numbers their
     // citation text happens to contain.
     if clause.trim_start().starts_with("plugin ") {
         return None;
+    }
+    let cs = clause.contains("CS-23") || clause.starts_with("CS ");
+    if cs && clause.contains("A23.11") {
+        return Some(Verification {
+            document: CS23,
+            pages: "PDF pp. 140-149 (App A-1 to A-10)",
+            checked: CS_DATE,
+        });
     }
     // Appendix A to Part 23 (A23.11, Figures A5-A7): the clause numbers have two digits after the dot.
     if clause.contains("A23.11") {
@@ -113,6 +197,9 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         });
     }
     let section = first_section(clause)?;
+    if clause.contains(&format!("CS {section}")) || clause.contains(&format!("AMC {section}")) {
+        return lookup_cs(section);
+    }
     // Pitch manoeuvres, flap tail loads: pages read again for them.
     let pitch_pages = match section {
         "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),
@@ -231,6 +318,19 @@ mod tests {
         assert_eq!(first_section("14 CFR 23.337(a), formulas"), Some("23.337"));
         assert_eq!(first_section("25.333(b), 25.335(c)"), Some("25.333"));
         assert_eq!(first_section("statics (definition)"), None);
+    }
+
+    #[test]
+    fn cs_paragraphs_point_at_the_easa_documents() {
+        let v = lookup("CS 23.337(a)").unwrap();
+        assert!(v.document.contains("CS-23") && v.pages.contains("33"));
+        let v = lookup("CS 25.365(d)").unwrap();
+        assert!(v.document.contains("CS-25") && v.pages.contains("239"));
+        assert!(lookup("CS-23 A23.11(c)")
+            .unwrap()
+            .document
+            .contains("CS-23"));
+        assert!(lookup("AMC 25.491 5.a").is_some());
     }
 
     #[test]

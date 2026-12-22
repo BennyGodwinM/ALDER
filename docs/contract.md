@@ -72,6 +72,7 @@ or unreadable, 2 bad invocation.
 
 ## Changes in 0.7 (additive)
 
+- `[[propulsion]].propeller_blades` (contract 0.31, at least 2): under `cs23`, AMC 23.371 doubles the gyroscopic couples of a two-blade propeller. Without it ALDER assumes two blades and says so.
 - `[[propulsion]].prop_polar_inertia_kgm2`, `max_continuous_rpm` and `rotation_sense` (`"clockwise"` or `"counterclockwise"`, seen from behind, the pilot's view): with them `alder engine` gives the gyroscopic moments of 23.371. `alder validate` warns, for each propeller engine (piston, turboprop, electric) of a `far23` contract, about every one that is missing. The polar inertia is that of the propeller plus any part turning with it (refer geared parts to propeller speed); `max_continuous_rpm` is separate from `rpm`, which is the speed at the power rating used for the torque cases.
 
 ## Changes in 0.8 (additive)

@@ -273,7 +273,7 @@ fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 374
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The
   envelope is the same shape, but ALDER warns when the contract names a later amendment: confirm
   your accepted means of compliance.
-- CS-23 and CS-25 bases are refused with a message; flaps (23.345) are not included.
+- CS-23 and CS-25 bases are computed; see [EASA CS-23 and CS-25](easa.md) for what differs.
 - CN max is taken equal to CL max; the gust slope `a` is the whole-aircraft lift-curve slope.
 
 ## Wing root shear, bending and torque
@@ -360,7 +360,7 @@ overswing angle is 22.5 deg. Sources: printed Part 23 pp. 227-229.
 
     alder yaw aircraft.toml [--json out.json]
 
-For `far25` with `rudder.powered = true`. **The loads are ultimate**: they are listed apart from the limit cases of
+For `far25` with `rudder.powered = true`, and for `cs25` with any rudder (CS 25.353 has no powered-surface limit). **The loads are ultimate**: they are listed apart from the limit cases of
 `alder tail`, and are not to be multiplied by 1.5. 25.353 (Amdt 25-147, 2022) is later than the 2017 printed edition
 ALDER otherwise checks against; its text was read from the eCFR XML only.
 
@@ -541,7 +541,7 @@ For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
 
 ## High-lift and speed-control devices (14 CFR 23.345, 23.373, 25.335(e)-(f), 25.345, 25.373, 25.457)
 
-`alder highlift <contract>` needs `[high_lift]` (contract 0.31): `flap_settings` (name, phase, design speed, `cl_max`,
+`alder highlift <contract>` needs `[high_lift]` (contract 0.32): `flap_settings` (name, phase, design speed, `cl_max`,
 lift increment `delta_cl`, `cm_ac`; optional operating speed, lift slope, flap `cn_flap` and centre of pressure), the
 `flap` geometry of one side and `speed_devices` (design speed, `delta_cl`, `cm_ac`, span). All coefficients are yours.
 Without the block, or without a value a clause needs, the output says what is not computed.

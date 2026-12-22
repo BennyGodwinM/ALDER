@@ -582,7 +582,8 @@ pub struct Rudder {
     /// an undamped response (factor 2, conservative).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yaw_damping_ratio: Option<f64>,
-    /// The rudder surface is powered: 25.353 then applies. Absent: not stated, and 25.353 is not computed.
+    /// The rudder surface is powered: 14 CFR 25.353 then applies. Absent: not stated, and 14 CFR 25.353
+    /// is not computed. CS 25.353 applies whether or not the rudder is powered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub powered: Option<bool>,
     /// Deflection reached with 200 lb at VA and VMC (25.353); at most the stop. Absent: the stop.
@@ -1249,6 +1250,10 @@ pub struct Propulsor {
     /// speed (refer geared parts to propeller speed); the gyroscopic loads of 23.371 need it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prop_polar_inertia_kgm2: Option<f64>,
+    /// Number of propeller blades. AMC 23.371 (CS-23) doubles the gyroscopic couple of a
+    /// two-bladed propeller; absent is taken as two under CS-23.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub propeller_blades: Option<u32>,
     /// Maximum continuous propeller speed (rpm), the speed 23.371(a) prescribes for the gyroscopic loads.
     /// `rpm` stays the speed at the power rating used for the torque cases.
     #[serde(default, skip_serializing_if = "Option::is_none")]
