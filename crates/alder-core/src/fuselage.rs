@@ -125,7 +125,7 @@ pub struct FuselageLoads {
     pub pressure_delta_p_pa: Option<f64>,
     /// Factor on the relief setting and the clause it comes from (23.365(d) or 25.365(d)).
     pub pressure_factor: f64,
-    pub pressure_clause: &'static str,
+    pub pressure_clause: String,
     /// Maximum sudden-release opening Ho in m2 (25.365(e)(2)), Part 25 only.
     pub decompression_opening_m2: Option<f64>,
     pub pressure: Vec<PressureStation>,
@@ -380,6 +380,14 @@ pub fn compute(
     wing: &WingLoads,
     tail: Option<&TailLoads>,
 ) -> Result<FuselageLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, wing, tail))
+}
+
+fn compute_rules(
+    c: &Contract,
+    wing: &WingLoads,
+    tail: Option<&TailLoads>,
+) -> Result<FuselageLoads, Vec<Issue>> {
     let Some(fus) = &c.fuselage else {
         return Err(vec![issue(
             Severity::Error,
@@ -570,11 +578,11 @@ pub fn compute(
         assumptions.push(
             "Lateral cases: rigid body accelerated in sway, yaw and roll by the vertical-tail load, point masses, no aerodynamic damping or sideslip moments; the fuselage axis is taken at the CG height.".into(),
         );
-    } else if c.aircraft.cert_basis == CertBasis::Far25 {
+    } else if c.aircraft.cert_basis.is_part25() {
         issues.push(issue(
             Severity::Warning,
             "aircraft.cert_basis",
-            "no lateral fuselage cases: no vertical-tail loads (needs a vtail surface and far23 or far25)",
+            "no lateral fuselage cases: no vertical-tail loads (needs a vtail surface and a Part 23 or Part 25 basis)",
             "Add a surface of kind \"vtail\"; for Part 25 add [rudder] too, so the 25.351 yaw manoeuvre cases are included.",
         ));
     }
@@ -587,15 +595,17 @@ pub fn compute(
     let mut opening = None;
     if fus.pressurised {
         match (fus.delta_p_pa, c.aircraft.cert_basis) {
-            (Some(dp), basis @ (CertBasis::Far23 | CertBasis::Far25)) => {
-                let part25 = basis == CertBasis::Far25;
+            (Some(dp), basis) if basis.is_part23() || basis.is_part25() => {
+                let part25 = basis.is_part25();
+                // CS 25.365(d) has one factor; the 1.67 above 45,000 ft is 14 CFR 25 only.
+                let far25 = basis == CertBasis::Far25;
                 // 25.365(d): 1.33 up to 45,000 ft, 1.67 above. The contract has no maximum operating
                 // altitude, so the design cruise altitude stands in for it (flagged below).
                 let alt_m = c
                     .speeds
                     .max_operating_altitude_m
                     .unwrap_or(c.speeds.design_altitude_m);
-                let high = part25 && alt_m > 45_000.0 * 0.3048;
+                let high = far25 && alt_m > 45_000.0 * 0.3048;
                 factor = if high { 1.67 } else { 1.33 };
                 clause = if part25 { "25.365(d)" } else { "23.365(d)" };
                 let dp_d = factor * dp;
@@ -626,7 +636,7 @@ pub fn compute(
                     let ho_ft2 = ((a_s / 6240.0 + 0.024) * a_s).min(20.0);
                     opening = Some(ho_ft2 * 0.092_903_04);
                     assumptions.push(format!("25.365(e)(2) sudden-release opening Ho = P As with P = As/6240 + 0.024, As the largest cross-section area, not above 20 ft2: {:.2} m2. Decompression loads on floors and bulkheads come from cabin_pressure.partitions.", ho_ft2 * 0.092_903_04));
-                    if c.speeds.max_operating_altitude_m.is_none() {
+                    if far25 && c.speeds.max_operating_altitude_m.is_none() {
                         assumptions.push("The design cruise altitude stands in for the maximum operating altitude (set speeds.max_operating_altitude_m) when choosing 1.33 or 1.67 in 25.365(d).".into());
                     }
                 }
@@ -640,8 +650,8 @@ pub fn compute(
             (Some(_), _) => issues.push(issue(
                 Severity::Warning,
                 "aircraft.cert_basis",
-                "pressure loads are implemented for 14 CFR 23.365 and 25.365 only",
-                "Use far23 or far25, or take the pressure case from the structural criteria.",
+                "pressure loads are implemented for 14 CFR / CS 23.365 and 25.365 only",
+                "Use far23, cs23, far25 or cs25, or take the pressure case from the structural criteria.",
             )),
         }
     }
@@ -651,8 +661,8 @@ pub fn compute(
     // 3. Emergency landing, 23.561(b).
     let mut crash_items = Vec::new();
     let mut crash_axial = Vec::new();
-    if matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) {
-        let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+    if c.aircraft.cert_basis.is_part23() || c.aircraft.cert_basis.is_part25() {
+        let part25 = c.aircraft.cert_basis.is_part25();
         let acro = c.aircraft.category == Category::GaAerobatic;
         let up_occ = if acro { 4.5 } else { 3.0 };
         let landing = c.emergency_landing.clone().unwrap_or_default();
@@ -768,7 +778,7 @@ pub fn compute(
         cases,
         pressure_delta_p_pa: dp_out,
         pressure_factor: factor,
-        pressure_clause: clause,
+        pressure_clause: clause.into(),
         decompression_opening_m2: opening,
         pressure,
         crash_items,
@@ -833,6 +843,13 @@ pub fn to_json(f: &FuselageLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    FuselageCase { label, condition, clause }
+    CrashItem { clause }
+    FuselageLoads { cases, pressure_clause, crash_items, cabin, assumptions, issues }
+}
+crate::cs_result!(FuselageLoads);
 
 #[cfg(test)]
 mod tests {

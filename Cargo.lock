@@ -17,7 +17,9 @@ dependencies = [
  "alder-plugin",
  "alder-report",
  "alder-ui",
+ "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

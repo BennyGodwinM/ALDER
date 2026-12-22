@@ -2,8 +2,13 @@
 //! 2 invalid invocation. stdout carries parseable output; diagnostics go to stderr.
 
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
-use alder_core::manifest::RunManifest;
+use alder_core::manifest::{ResultRecord, RunManifest};
 
+mod collect;
+
+mod mil8860;
+mod mil8863;
+mod mil8865;
 mod mil8870;
 mod mil_crack;
 mod mil_translate;
@@ -43,9 +48,18 @@ const USAGE: &str = "Usage:
   alder mil-field <contract.toml|.json> [--type cb|lb|lbt|stol|ski] [--max-speed-ms <v> --tire-k-npm <k> --strut-k-npm <k> [--strut-c-nspm <c>] [--stroke-time-s <s>] [--skew-deg <a>]...]   (MIL-A-8863C(AS) field roughness Figure 1, take-off and roll-out, obstructions; user-driven estimate)
   alder mil-supplement [--strut-pa <p> --oil <v> --tire-pa <p>] [--vpa-kn <kn>] [--barricade-drag-n <N>] [--bumper-landing-n <N> [--bumper-skid]] [--seat-g <n>]   (MIL-A-8863C(AS) 3.8 servicing, 3.11.3.3 free-flight engagement, 3.11.3.10 barricade, 3.14.5.1 bumper landing, 3.14.6 occupant factor)
   alder mil-gear <contract.toml|.json> [--n-ground <n>] [--steering-torque-nm <Nm>] [--hook-n <N>] [--carrier] [--thrust-n <N> --holdback-deg <deg>] [--tow-n <N>] [--hook-z-m <z>] [--bumper-x-m <x> --bumper-z-m <z> [--bumper-skid]] [--thrust-cold-n <N>]   (MIL-A-8863C(AS) taxi-in, tail bumper tipback, frozen ski, drift landing, arrested runs, catapult holdback, dual-wheel and flat-tire cases)
+  alder mil-deck --area catapult|carrier|amphibious --rated-load-n <N> --tire-pa <p> --rated-tire-pa <p> [--dual-spacing-m <b>] [--load-n [name=]<N>]...   (MIL-A-8863C(AS) allowable deck reactions, Figures 2, 3, 5, 6, 7, digitised; exit 1 if a load exceeds it)
+  alder mil-ski --length-m <X> --width-m <b> [--vertical-n <N>] [--drag-n <N>] [--side-n <N>] [--pivot-m <x>] [--treadwise-ratio 2|3]   (MIL-A-8863C(AS) 3.14.4 ski load distributions, Figures 11 and 12)
+  alder mil-barricade --drag-n <N> --sweep-deg <deg> --span-m <b> --inboard-m <y> [--straps-per-side <n>]   (MIL-A-8863C(AS) 3.11.3.10 wing leading-edge strap loads, Figure 9)
+  alder mil-drop <contract.toml|.json> --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn> [--alpha-tail-down-deg <deg> | --cl-max-pa <cl> --cl-alpha-pa <1/rad> --alpha0-pa-deg <deg>] [--three-point-deg <deg>] [--landing-kg <kg>] [--reduced-sigma]   (MIL-A-8863C(AS) 3.11.3.2 drop test conditions and energy per gear)
+  alder mil-retract [--cda-m2 <m2> --limit-speed-ms <v>] [--gear-mass-kg <kg> --n-max <n> --n-min <n> --accel-rad-s2 <a> --cg-radius-m <r> --pivot-inertia-kgm2 <I>] [--vs-ms <v> --rolling-radius-m <R> --wheel-inertia-kgm2 <I> --rate-rad-s <w> --brake-torque-nm <T> --wheels <n> --mode-hz <Hz>]   (MIL-A-8863C(AS) 3.14.1.2 retraction and 3.14.1.3 braking wheels in air, one leg)
+  alder mil-hook --inertia-kgm2 <I> --mass-kg <kg> --cg-radius-m <r> --up-deg <a> --down-deg <a> --drive-torque-nm <T> --stop-travel-deg <a> --stop-efficiency <eta> [--stop-arm-m <l>]   (MIL-A-8863C(AS) 3.14.2 arresting hook sudden extension stop load)
+  alder mil-bumper <contract.toml|.json> --cl0 <cl> --takeoff-speed-ms <v> --bumper-x-m <x> --bumper-z-m <z> [--bumper-skid] [--stroke-m <s> --efficiency <eta>] [--cm0 <cm>] [--cl-max <cl>] [--speed-step-ms <v>] [--thrust-n <N> --thrust-arm-m <d>]   (MIL-A-8863C(AS) 3.14.5.2 over-rotation on take-off, ESTIMATE, needs [pitch_control] and tricycle [gear])
   alder mil-spectrum --landings <n> [--kind flared|non-flared] [--vv-fps <v> --sigma-fps <s> | --type <cb-a|cb-bc|cb-d|flared|lbt|stol> --vpa-kn <kn>] [--taxi-runs <n>] [--catapults <n>] [--arrestments <n>] [--touch-and-go <n>] [--gag-cycles <n>] [--transport] [--life-hours <h> --exceedance <csv> [--flight-hours <h>] [--seed <n>] [--sequence-csv <out>]] [--vh-fraction <f>] [--json <out>]   (MIL-A-8866C(AS) fatigue usage spectrum: Table I and II ground cycles, 3.7 per-event counts, exceedance table to flight-by-flight spectrum)
   alder mil-crack <case.toml> <spectrum.csv> [--max-lifetimes <n>] [--csv <out>]   (MIL-A-8866C(AS) 3.4 damage tolerance: Paris/Walker/Forman crack growth from your data; or --sequence <seq.csv> --stress-per-g-mpa|ksi <s> [--ground-stress-mpa|ksi <s>] instead of the spectrum; exit 1 if it does not pass)
   alder mil-translate <contract.toml|.json> --mil-class <class> [--dlc-dcl <dCL>] [--dlc-dcl-down <dCL>] [--dlc-x-m <x>] [--tvc-n <N>] [--tvc-down-n <N>] [--tvc-x-m <x>] [--ramp-s <s>]   (MIL-A-8861B(AS) 3.2.2.2 vertical translation with direct lift control or thrust vectoring, ESTIMATE)
+  alder mil-misc <input.toml> [--json <path>]   (MIL-A-8865B(AS): crash, assisted takeoff, ditching, floor, pilot, tail-to-wind, refuelling, store and drag parachute loads)
+  alder mil-general <input.toml> [--json <path>]   (MIL-A-8860B(AS): design gross weights, takeoff and landing limit speed, casting, composite and fail-safe checks)
   alder mil-flutter <envelope.csv> [--aeroacoustic-pa <Pa> --vibro-hours <h>]   (MIL-A-8870C(AS) required flutter boundary from your VL/ML envelope: 15 % at constant Mach and at constant altitude, damping g >= 0.03; checks flutter results you add; exit 1 if any fails)
   alder mil-balance --mass-kg <kg> [--mode-hz <Hz>]   (MIL-A-8870C(AS) 3.2.1.1.1.2/3 balance-weight design loads and minimum attachment frequency)
   alder mil-exposure --flight-hours <h> --catapults <n> [--jbd <n>] [--condition <name>=<h>]...   (MIL-A-8870C(AS) 3.1.2.1 vibroacoustic exposure times, scatter factor 2)
@@ -70,9 +84,32 @@ const USAGE: &str = "Usage:
              --cert-amendment <text>
   alder fea <contract.toml|.json> --out <dir> [--format nastran,optistruct,calculix,abaqus,ansys,csv|all] [--level limit|ultimate]
             [--part wing|fuselage|htail] [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
-  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--format md,html,pdf,xlsx,csv,json,tex|all]
+  alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--analyses <analyses.toml>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]
-               [--fea nastran,optistruct,calculix,abaqus,ansys,csv|all] [--fea-level limit|ultimate]";
+               [--fea nastran,optistruct,calculix,abaqus,ansys,csv|all] [--fea-level limit|ultimate]
+               (--analyses lists MIL, JSSG and other load commands with their flags to add to the report)";
+
+/// Set once a contract on a CS basis is loaded, so that fixed text printed here cites CS
+/// paragraphs as the results do.
+static CS_BASIS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn cited(s: String) -> String {
+    if CS_BASIS.load(std::sync::atomic::Ordering::Relaxed) {
+        alder_core::basis::cs_text(&s)
+    } else {
+        s
+    }
+}
+
+/// `println!` that cites CS paragraphs on a CS basis.
+macro_rules! println {
+    () => {
+        std::println!()
+    };
+    ($($arg:tt)*) => {
+        std::println!("{}", cited(format!($($arg)*)))
+    };
+}
 
 /// `alder mil-check`: compare flutter, freeplay and fatigue numbers with MIL-A-8870C(AS) and
 /// MIL-A-8866C(AS) limits. ALDER computes none of them.
@@ -117,6 +154,10 @@ fn civil_pitch_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::pitch_manoeuvres(&p));
+        return 0;
+    }
     print_issues(&p.issues);
     println!("Pitch manoeuvres, 14 CFR 23.423(a) / 25.331(c), limit horizontal tail loads (linear short-period model, designer's derivatives)");
     println!("\n  condition              clause        dir   V    alt m  w rad/s  hold s  scale  d deg  n ext  q max  q' max  tail up N  tail down N  reached");
@@ -156,6 +197,7 @@ fn civil_pitch_cmd(args: &[String]) -> i32 {
 }
 
 fn pitch_cmd(args: &[String]) -> i32 {
+    let given = args;
     let (mut args, _) = extract_limits(args);
     let mut cm_alpha_dot = None;
     if let Some(k) = args.iter().position(|a| a == "--cm-alpha-dot") {
@@ -179,7 +221,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
     if args.len() > 1 {
         usage_error(&format!("unknown argument '{}'", args[1]));
     }
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("pitch needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };
     let contract = match load_contract(path) {
@@ -193,7 +235,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
         return 1;
     }
     let t1 = class.table_i().t1_s;
-    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get().copied());
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get());
     let r = match alder_core::milspec_pitch::compute_with(&contract, t1, &lim, true, cm_alpha_dot) {
         Ok(r) => r,
         Err(issues) => {
@@ -201,6 +243,11 @@ fn pitch_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        let a = alder_report::analyses::pitch(&r, MIL_BASIC_KG.get());
+        collect::push(with_inputs(a, given));
+        return 0;
+    }
     print_issues(&r.issues);
     let force = |x: Option<f64>| x.map_or_else(|| "-".into(), |x| format!("{x:.0}"));
     println!("MIL-A-8861B(AS) 3.2.2 accelerated pitch manoeuvres (ESTIMATE: linear short-period model, designer's derivatives)");
@@ -273,6 +320,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
 }
 
 fn oei_cmd(args: &[String]) -> i32 {
+    let given = args;
     let (args, _) = extract_limits(args);
     let Some(path) = args.first() else {
         usage_error("oei needs a contract file")
@@ -280,7 +328,7 @@ fn oei_cmd(args: &[String]) -> i32 {
     if args.len() > 1 {
         usage_error(&format!("unknown argument '{}'", args[1]));
     }
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("oei needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };
     let contract = match load_contract(path) {
@@ -293,7 +341,7 @@ fn oei_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get().copied());
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get());
     let r = match alder_core::milspec_oei::compute(&contract, &lim) {
         Ok(r) => r,
         Err(issues) => {
@@ -301,6 +349,11 @@ fn oei_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        let a = alder_report::analyses::oei(&r, MIL_BASIC_KG.get());
+        collect::push(with_inputs(a, given));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "MIL-A-8861B(AS) 3.3.3.5 and 3.3.3.6 engine-out vertical-tail loads, limit (ESTIMATE)"
@@ -328,6 +381,7 @@ fn oei_cmd(args: &[String]) -> i32 {
 }
 
 fn spin_cmd(args: &[String]) -> i32 {
+    let given = args;
     let (args, _) = extract_limits(args);
     let Some(path) = args.first() else {
         usage_error("spin needs a contract file")
@@ -347,7 +401,7 @@ fn spin_cmd(args: &[String]) -> i32 {
         }
         i += 2;
     }
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("spin needs --mil-class <VF|VT|VO|VU>")
     };
     let contract = match load_contract(path) {
@@ -361,7 +415,7 @@ fn spin_cmd(args: &[String]) -> i32 {
         return 1;
     }
     let wing_mounted = engines.unwrap_or_else(|| alder_core::milspec_spin::wing_mounted(&contract));
-    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get().copied());
+    let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get());
     let r = match alder_core::milspec_spin::compute(&contract, class, wing_mounted, &lim) {
         Ok(r) => r,
         Err(issues) => {
@@ -369,6 +423,12 @@ fn spin_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        let a =
+            alder_report::analyses::spin(&r, wing_mounted, engines.is_some(), MIL_BASIC_KG.get());
+        collect::push(with_inputs(a, given));
+        return 0;
+    }
     print_issues(&r.issues);
     println!("MIL-A-8861B(AS) 3.4 spins, Table II parameters (INERTIA values only: airloads are input-driven)");
     println!(
@@ -453,6 +513,7 @@ fn civil_yaw_cmd(args: &[String]) -> i32 {
 }
 
 fn yaw_cmd(args: &[String]) -> i32 {
+    let given = args;
     let (args, _) = extract_limits(args);
     if MIL_CLASS.get().is_none() {
         return civil_yaw_cmd(&args);
@@ -463,7 +524,7 @@ fn yaw_cmd(args: &[String]) -> i32 {
     if args.len() > 1 {
         usage_error(&format!("unknown argument '{}'", args[1]));
     }
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("yaw needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };
     let contract = match load_contract(path) {
@@ -484,6 +545,11 @@ fn yaw_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        let a = alder_report::analyses::yaw(&cases, &assumptions, &issues);
+        collect::push(with_inputs(a, given));
+        return 0;
+    }
     print_issues(&issues);
     println!("MIL-A-8861B(AS) 3.3.3 sideslip and yaw cases, vertical tail, limit (ESTIMATE: 25.351 rudder model, sudden control, n = 1)");
     println!("\n  case                                                       V m/s   side force N  clause");
@@ -529,6 +595,11 @@ fn mil_check_cmd(args: &[String]) -> i32 {
         test_life: num("--test-life"),
     };
     let checks = mc::run(&input).unwrap_or_else(|e| usage_error(&e));
+    if collect::active() {
+        let a = alder_report::analyses::mil_check(&checks);
+        collect::push(with_inputs(a, args));
+        return 0;
+    }
     let mut failed = 0;
     for c in &checks {
         println!(
@@ -594,6 +665,10 @@ fn mil_field_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(with_inputs(alder_report::analyses::mil_field(&r), args));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("MIL-A-8863C(AS) field roughness, Figure 1 (Navy version)");
     println!("\n  class                    wavelength m   height from m   height to m");
@@ -680,6 +755,27 @@ fn mil_supplement_cmd(args: &[String]) -> i32 {
         seat_g: get("--seat-g"),
     })
     .unwrap_or_else(|e| usage_error(&e));
+    if collect::active() {
+        let notes = [
+            (r.barricade_drag_n.is_some(), m::BARRICADE_NOTE),
+            (r.bumper.is_some(), m::BUMPER_NOTE),
+            (r.occupant.is_some(), m::OCCUPANT_NOTE),
+        ]
+        .iter()
+        .filter(|(run, _)| *run)
+        .map(|(_, n)| (*n).to_string())
+        .collect();
+        let a = alder_report::analyses::mil_supplement(&alder_report::analyses::MilSupplement {
+            servicing: r.servicing,
+            free_flight: r.free_flight,
+            barricade: r.barricade_drag_n.map(|d| (d, r.barricade)),
+            bumper: r.bumper,
+            seat: r.occupant,
+            notes,
+        });
+        collect::push(with_inputs(a, args));
+        return 0;
+    }
     println!("MIL-A-8863C(AS) supplemental cases (Navy version)");
     if !r.servicing.is_empty() {
         println!("\n  3.8 servicing variations (your recommended values, all 8 combinations; attainability of +15 % oil and temperature effects not checked)");
@@ -796,6 +892,10 @@ fn mil_gear_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(with_inputs(alder_report::analyses::mil_gear(&r), args));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "MIL-A-8863C(AS) supplemental gear, arresting and catapult loads, limit (Navy version)"
@@ -849,17 +949,31 @@ fn mil_flutter_cmd(args: &[String]) -> i32 {
         Ok(t) => t,
         Err(e) => {
             eprintln!("Error: could not read '{path}': {e}. Check the path.");
+            collect::message(&format!("could not read the envelope CSV: {e}"));
             return 1;
         }
     };
-    let res = f::parse_points(&text).and_then(|p| f::envelope(&p));
-    let rows = match res {
+    let res = f::parse_points(&text).and_then(|p| f::envelope(&p).map(|r| (p, r)));
+    let (points, rows) = match res {
         Ok(r) => r,
         Err(e) => {
             eprintln!("Error: {e}");
+            collect::message(&e);
             return 1;
         }
     };
+    let vibro = match (get("--aeroacoustic-pa"), get("--vibro-hours")) {
+        (Some(p), Some(h)) => match (p.parse::<f64>(), h.parse::<f64>()) {
+            (Ok(p), Ok(h)) => Some(f::vibroacoustic(p, h)),
+            _ => usage_error("--aeroacoustic-pa and --vibro-hours need numbers"),
+        },
+        _ => None,
+    };
+    if collect::active() {
+        let a = alder_report::analyses::mil_flutter(&points, &rows, vibro);
+        collect::push(with_inputs(a, args));
+        return 0;
+    }
     println!("MIL-A-8870C(AS) 3.1.1 required flutter boundary (Navy version): 15 % equivalent-airspeed margin, damping g >= 0.03");
     println!("\n  point         VL Ve m/s  req Ve @ const M  req M @ const alt  req Ve @ const alt   margin @ M   margin @ alt  damping  result");
     let mut fail = false;
@@ -887,14 +1001,8 @@ fn mil_flutter_cmd(args: &[String]) -> i32 {
             res
         );
     }
-    if let (Some(p), Some(h)) = (get("--aeroacoustic-pa"), get("--vibro-hours")) {
-        match (p.parse::<f64>(), h.parse::<f64>()) {
-            (Ok(p), Ok(h)) => {
-                let (dp, eh) = f::vibroacoustic(p, h);
-                println!("\n  3.1.2.2: design aeroacoustic pressure {dp:.1} Pa (factor 1.5), vibroacoustic fatigue exposure to demonstrate {eh:.1} h (scatter factor 2)");
-            }
-            _ => usage_error("--aeroacoustic-pa and --vibro-hours need numbers"),
-        }
+    if let Some((dp, eh)) = vibro {
+        println!("\n  3.1.2.2: design aeroacoustic pressure {dp:.1} Pa (factor 1.5), vibroacoustic fatigue exposure to demonstrate {eh:.1} h (scatter factor 2)");
     }
     eprintln!("note: {}", f::NOTE);
     i32::from(fail)
@@ -918,6 +1026,11 @@ fn mil_balance_cmd(args: &[String]) -> i32 {
     });
     match f::balance_weight(m, hz) {
         Ok(b) => {
+            if collect::active() {
+                let a = alder_report::analyses::mil_balance(m, &b);
+                collect::push(with_inputs(a, args));
+                return 0;
+            }
             println!("MIL-A-8870C(AS) 3.2.1.1.1.3 balance-weight attachment design loads for {m} kg (Navy version)");
             println!("  normal to the control surface plane: limit {:.0} N (100 g), repeated {:.0} N (60 g) for {:.0} cycles", b.normal_limit_n, b.normal_repeated_n, b.repeated_cycles);
             println!("  in the other two directions:         limit {:.0} N (50 g), repeated {:.0} N (30 g) for {:.0} cycles", b.inplane_limit_n, b.inplane_repeated_n, b.repeated_cycles);
@@ -928,6 +1041,7 @@ fn mil_balance_cmd(args: &[String]) -> i32 {
         }
         Err(e) => {
             eprintln!("Error: {e}");
+            collect::message(&e);
             1
         }
     }
@@ -985,10 +1099,16 @@ fn mil_spectrum_cmd(args: &[String]) -> i32 {
             Ok(t) => inp.exceedance = Some((format!("'{path}'"), t)),
             Err(e) => {
                 eprintln!("Error: could not read '{path}': {e}. Check the path.");
+                let name = std::path::Path::new(path)
+                    .file_name()
+                    .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+                collect::message(&format!("could not read '{name}': {e}"));
                 return 1;
             }
         }
-        if get("--sequence-csv").is_some() {
+        // the report summarises the dealing; on the command line it is only made to be written
+        if get("--sequence-csv").is_some() || (collect::active() && get("--flight-hours").is_some())
+        {
             inp.sequence = true;
             inp.flight_hours = num("--flight-hours");
             inp.seed = num("--seed");
@@ -1000,13 +1120,47 @@ fn mil_spectrum_cmd(args: &[String]) -> i32 {
         Err(f::SpectrumError::Input(e)) => usage_error(&e),
         Err(f::SpectrumError::Usage(e)) => {
             eprintln!("Error: {e}");
+            collect::message(&e);
             return 2;
         }
         Err(f::SpectrumError::Data(e)) => {
             eprintln!("Error: {e}");
+            let e = match get("--exceedance") {
+                Some(path) => {
+                    let name = std::path::Path::new(path)
+                        .file_name()
+                        .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+                    e.replace(path.as_str(), &name)
+                }
+                None => e,
+            };
+            collect::message(&e);
             return 1;
         }
     };
+    if collect::active() {
+        let a = alder_report::analyses::mil_spectrum(&alder_report::analyses::MilSpectrum {
+            rows: &r.rows,
+            notes: &r.notes,
+            bands: &r.bands,
+            life_hours: r.life_hours,
+            sequence: r.sequence.as_ref().map(|q| {
+                // one CSV line per event, "flight,event,nz"
+                let mut per_flight = std::collections::BTreeMap::<&str, usize>::new();
+                for line in q.csv.lines().skip(1) {
+                    *per_flight
+                        .entry(line.split(',').next().unwrap_or(""))
+                        .or_default() += 1;
+                }
+                let events = per_flight.values().sum();
+                let most = per_flight.values().copied().max().unwrap_or(0);
+                (q.flights, q.seed, events, most)
+            }),
+            gust: r.gust.clone(),
+        });
+        collect::push(with_inputs(a, args));
+        return 0;
+    }
     println!("MIL-A-8866C(AS) usage spectrum per service life (Navy version); analysis runs 4 lives, test 2 lives (3.3.2)");
     println!("\n  clause            event                                                        level                                             cycles/life    x4 (analysis)   x2 (test)  note");
     for x in &r.rows {
@@ -1080,6 +1234,10 @@ fn jssg_cmd(args: &[String]) -> i32 {
         }
     };
     let r = alder_core::jssg::compute(&spec);
+    if collect::active() {
+        collect::push(alder_report::analyses::jssg(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "JSSG-2006 program record{}",
@@ -1171,6 +1329,10 @@ fn mil_ground_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(with_inputs(alder_report::analyses::mil_ground(&r), args));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "MIL-A-8863C(AS) ground maneuvering and handling, limit loads (Navy version): maximum design weight {:.0} N, landing design weight {:.0} N",
@@ -1215,6 +1377,12 @@ fn mil_landing_cmd(args: &[String]) -> i32 {
     use alder_core::milspec_landing as l;
     let v_td = l::touchdown_kn(vpa);
     let s = l::sink_speed(t, v_td);
+    if collect::active() {
+        let name = get("--type").map_or("", |s| s.as_str());
+        let a = alder_report::analyses::mil_landing(name, v_td, &s, s.design_fps * 0.3048);
+        collect::push(with_inputs(a, args));
+        return 0;
+    }
     println!(
         "MIL-A-8863C(AS) Table I (Navy version), 3.11.3.1: mean touchdown speed 1.05 VPA = {:.1} kn",
         v_td
@@ -1312,10 +1480,22 @@ fn load_contract(path: &str) -> Result<Contract, String> {
     } else {
         Contract::from_toml_str(&text)
     };
-    parsed.map_err(|e| format!("{e}. Fix the file and run 'alder validate' again."))
+    let c = parsed.map_err(|e| format!("{e}. Fix the file and run 'alder validate' again."))?;
+    CS_BASIS.store(
+        c.aircraft.cert_basis.is_easa(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    Ok(c)
+}
+
+/// A result for the report, with the values the command line gave.
+fn with_inputs(mut a: alder_report::Analysis, args: &[String]) -> alder_report::Analysis {
+    a.inputs = alder_report::analyses::flag_inputs(args);
+    a
 }
 
 fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
+    collect::issues(issues);
     let mut errors = 0;
     for i in issues {
         let tag = if i.severity == Severity::Error {
@@ -1324,7 +1504,13 @@ fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
         } else {
             "warning"
         };
-        println!("{tag}: {}: {} -> {}", i.path, i.message, i.action);
+        let line = format!("{tag}: {}: {} -> {}", i.path, i.message, i.action);
+        // stdout of `alder report` lists only the files it wrote
+        if collect::active() {
+            eprintln!("{line}");
+        } else {
+            println!("{line}");
+        }
     }
     errors
 }
@@ -1336,8 +1522,32 @@ fn extract_limits(args: &[String]) -> (Vec<String>, Option<alder_core::vn_user::
     (rest, lim)
 }
 
-static MIL_CLASS: std::sync::OnceLock<alder_core::milspec::MilClass> = std::sync::OnceLock::new();
-static MIL_BASIC_KG: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+/// `--mil-class` and `--mil-basic-kg` of the command being run. Reset between the commands that
+/// `alder report` runs, so one never inherits another's.
+static MIL_CLASS: Setting<alder_core::milspec::MilClass> = Setting::new();
+static MIL_BASIC_KG: Setting<f64> = Setting::new();
+
+struct Setting<T>(std::sync::Mutex<Option<T>>);
+
+impl<T: Copy> Setting<T> {
+    const fn new() -> Self {
+        Setting(std::sync::Mutex::new(None))
+    }
+    fn set(&self, v: T) {
+        *self.0.lock().expect("setting lock") = Some(v);
+    }
+    fn get(&self) -> Option<T> {
+        *self.0.lock().expect("setting lock")
+    }
+    fn clear(&self) {
+        *self.0.lock().expect("setting lock") = None;
+    }
+}
+
+fn reset_mil_class() {
+    MIL_CLASS.clear();
+    MIL_BASIC_KG.clear();
+}
 
 /// Like [`extract_limits`], plus `--mil-class <VF|VT|VO|VU|VS|VP>`: MIL-A-8861B(AS) Table I limits.
 fn extract_limits_mil(
@@ -1363,7 +1573,7 @@ fn extract_limits_mil(
                 .and_then(|v| v.parse::<f64>().ok())
                 .filter(|v| *v > 0.0)
                 .unwrap_or_else(|| usage_error("--mil-basic-kg needs a positive number (kg)"));
-            let _ = MIL_BASIC_KG.set(v);
+            MIL_BASIC_KG.set(v);
             k += 2;
         } else {
             filtered.push(args[k].clone());
@@ -1371,7 +1581,7 @@ fn extract_limits_mil(
         }
     }
     if let Some(c) = mil {
-        let _ = MIL_CLASS.set(c);
+        MIL_CLASS.set(c);
     }
     let args = &filtered[..];
     let mut rest = Vec::new();
@@ -1430,7 +1640,7 @@ fn compute_vn(
         }
         (alder_core::contract::CertBasis::None, Some(l)) => {
             if let Some(mc) = MIL_CLASS.get() {
-                alder_core::milspec::vn(c, *mc, l, MIL_BASIC_KG.get().copied())
+                alder_core::milspec::vn(c, mc, l, MIL_BASIC_KG.get())
             } else {
                 alder_core::vn_user::compute(c, l)
             }
@@ -1688,6 +1898,7 @@ fn report_cmd(args: &[String]) -> i32 {
     let mut opts = alder_report::Options::default();
     let mut fea: Option<String> = None;
     let mut fea_level = alder_fea::Level::Limit;
+    let mut analyses_file: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         let val = |i: usize| -> &String {
@@ -1697,6 +1908,7 @@ fn report_cmd(args: &[String]) -> i32 {
         match args[i].as_str() {
             "--out" => out = Some(val(i).clone()),
             "--results" => results = Some(val(i).clone()),
+            "--analyses" => analyses_file = Some(val(i).clone()),
             "--format" => formats = val(i).clone(),
             "--author" => opts.author = Some(val(i).clone()),
             "--date" => opts.date = Some(val(i).clone()),
@@ -1759,6 +1971,16 @@ fn report_cmd(args: &[String]) -> i32 {
             }
         },
     };
+    let (requests, requests_input) = match &analyses_file {
+        None => (Vec::new(), None),
+        Some(f) => match collect::read_requests(f) {
+            Ok((r, input)) => (r, Some(input)),
+            Err(e) => {
+                eprintln!("Error: {e}.");
+                return 1;
+            }
+        },
+    };
     let mut manifest = RunManifest::new(&bytes, SCHEMA_VERSION);
     let mut contract = contract;
     print_issues_to_stderr(&alder_plugin::runtime::apply_factors(
@@ -1811,15 +2033,16 @@ fn report_cmd(args: &[String]) -> i32 {
                                 }
                             }
                         }
-                        if !contract.flexible.is_empty()
-                            && contract.aircraft.cert_basis
-                                == alder_core::contract::CertBasis::Far25
+                        if !contract.flexible.is_empty() && contract.aircraft.cert_basis.is_part25()
                         {
                             match alder_core::gust25::compute(&contract) {
                                 Ok(g) => {
-                                    manifest
-                                        .results
-                                        .extend(alder_report::gust_dynamic_manifest_records(est));
+                                    let mut records =
+                                        alder_report::gust_dynamic_manifest_records(est);
+                                    if contract.aircraft.cert_basis.is_easa() {
+                                        alder_core::basis::Cite::cite(&mut records);
+                                    }
+                                    manifest.results.extend(records);
                                     alder_report::add_gust_dynamic(&mut loads, &g);
                                 }
                                 Err(issues) => {
@@ -1888,6 +2111,45 @@ fn report_cmd(args: &[String]) -> i32 {
             }
         }
     }
+    // The other load commands. A results file that already holds them wins, unless asked for more.
+    if loads.analyses.is_empty() && loads.coverage.is_empty() || analyses_file.is_some() {
+        let base = analyses_file
+            .as_deref()
+            .and_then(|f| std::path::Path::new(f).parent())
+            .unwrap_or_else(|| std::path::Path::new(""));
+        let got = collect::collect(&contract, path, &requests, base);
+        loads.analyses = got.analyses;
+        loads.coverage = got.coverage;
+        manifest.extra_inputs.extend(requests_input);
+        manifest.extra_inputs.extend(got.extra_inputs);
+    }
+    let estimated_inputs = contract.provenance.iter().any(|p| {
+        matches!(
+            p.basis,
+            alder_core::contract::Basis::Estimated | alder_core::contract::Basis::Digitised
+        )
+    });
+    manifest.results.extend(
+        loads
+            .analyses
+            .iter()
+            .filter(|a| a.not_computed.is_none())
+            .map(|a| {
+                let clauses = a.clauses();
+                ResultRecord {
+                    id: format!("analysis.{}", a.id),
+                    source: if clauses.is_empty() {
+                        a.basis.clone()
+                    } else {
+                        format!("{} [{}]", a.basis, clauses.join(", "))
+                    },
+                    uses_estimated_inputs: estimated_inputs || a.estimated,
+                    verification: format!("computed by alder {}; {}", a.command, a.verification)
+                        .trim_end_matches("; ")
+                        .to_string(),
+                }
+            }),
+    );
     let report = alder_report::build(
         &alder_report::Input {
             contract: &contract,
@@ -2113,8 +2375,15 @@ fn flaps_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        let far25 = contract.aircraft.cert_basis.is_part25();
+        for a in alder_report::analyses::flaps(&r, far25) {
+            collect::push(a);
+        }
+        return 0;
+    }
     let errors = print_issues(&r.issues);
-    if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+    if contract.aircraft.cert_basis.is_part25() {
         println!("Flaps-extended conditions, 25.345 (VF is the given value; see the 25.335(e) checks above)");
     } else {
         println!(
@@ -2173,6 +2442,10 @@ fn turbulence_lateral_cmd(
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::turbulence_lateral(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("{}", r.clause_set);
     println!("Lateral continuous turbulence, 25.341(b): von Karman spectrum, sway, yaw and roll model ({}); P = P_1g +/- U_sigma A_bar", if r.unsteady { "indicial unsteady lift, gust delay" } else { "quasi-steady lift" });
@@ -2254,8 +2527,8 @@ fn turbulence_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
-        eprintln!("Error: alder turbulence applies to cert_basis = \"far25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" in the contract.");
+    if !contract.aircraft.cert_basis.is_part25() {
+        eprintln!("Error: alder turbulence applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
         return 1;
     }
     if lateral {
@@ -2268,6 +2541,14 @@ fn turbulence_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::turbulence(
+            &r,
+            !quasi_steady,
+            correlated,
+        ));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("{}", r.clause_set);
     println!(
@@ -2359,8 +2640,8 @@ fn gust_lateral_cmd(
     round_clock: bool,
     json_out: Option<String>,
 ) -> i32 {
-    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
-        eprintln!("Error: alder gust --lateral applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
+    if !contract.aircraft.cert_basis.is_part25() {
+        eprintln!("Error: alder gust --lateral applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
         return 1;
     }
     let r = match if round_clock {
@@ -2378,6 +2659,10 @@ fn gust_lateral_cmd(
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::gust_lateral(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("{}", r.clause_set);
     println!(
@@ -2511,8 +2796,8 @@ fn gust_cmd(args: &[String]) -> i32 {
     if lateral {
         return gust_lateral_cmd(&contract, quasi_steady, multi_axis, round_clock, json_out);
     }
-    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
-        eprintln!("Error: alder gust applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
+    if !contract.aircraft.cert_basis.is_part25() {
+        eprintln!("Error: alder gust applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
         return 1;
     }
     let r = match if quasi_steady {
@@ -2526,6 +2811,10 @@ fn gust_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::gust(&r, quasi_steady, correlated));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("{}", r.clause_set);
     println!(
@@ -2691,7 +2980,7 @@ fn roll_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let class = MIL_CLASS.get().copied();
+    let class = MIL_CLASS.get();
     let mil_only = alder_core::rolling::mil_only(&contract, class);
     let r = if mil_only {
         alder_core::rolling::RollingLoads {
@@ -2708,11 +2997,60 @@ fn roll_cmd(args: &[String]) -> i32 {
             }
         }
     };
+    let far25_roll = contract.aircraft.cert_basis.is_part25();
+    let manoeuvres = alder_core::rolling::steady_roll_cases(&contract, &w, class);
+    let torsion =
+        aileron.map(|(e0, e1, d)| alder_core::rolling::aileron_increment(&contract, &w, e0, e1, d));
+    if collect::active() {
+        let mut found = Vec::new();
+        if !mil_only {
+            found.push(alder_report::analyses::rolling(&r, far25_roll));
+        }
+        match &manoeuvres {
+            Some(Ok(m)) => found.push(alder_report::analyses::roll_manoeuvres(m, !far25_roll)),
+            Some(Err(issues)) => {
+                print_issues(issues);
+                return 1;
+            }
+            None => {}
+        }
+        match (&torsion, aileron) {
+            (Some(Ok(a)), Some((e0, e1, d))) => {
+                found.push(alder_report::analyses::aileron_torsion(a, e0, e1, d))
+            }
+            (Some(Err(issues)), _) => {
+                print_issues(issues);
+                return 1;
+            }
+            _ => {}
+        }
+        if found.is_empty() {
+            found.push(alder_report::analyses::not_computed(
+                alder_report::AnalysisGroup::Military,
+                "MIL rolling manoeuvres",
+                "MIL-A-8861B(AS) 3.3.1",
+                "The contract has no [aileron] data.",
+            ));
+        }
+        // `--mil-class` only shapes a "none" certification basis.
+        let none = contract.aircraft.cert_basis == alder_core::contract::CertBasis::None;
+        for mut x in found {
+            if let Some(mc) = MIL_CLASS.get().filter(|_| none) {
+                let class = format!("{mc:?}").to_uppercase();
+                x.inputs.push(("--mil-class".into(), class));
+            }
+            if let Some(kg) = MIL_BASIC_KG.get().filter(|_| none) {
+                x.inputs.push(("--mil-basic-kg".into(), format!("{kg} kg")));
+            }
+            collect::push(x);
+        }
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     if !mil_only {
         println!(
             "Unsymmetrical (rolling) wing loads, limit, {}",
-            if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+            if contract.aircraft.cert_basis.is_part25() {
                 "25.349(b) unsymmetrical gust"
             } else {
                 "23.349(a)"
@@ -2734,8 +3072,7 @@ fn roll_cmd(args: &[String]) -> i32 {
         }
     }
     let mut man_json = None;
-    let far25_roll = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
-    if let Some(res) = alder_core::rolling::steady_roll_cases(&contract, &w, class) {
+    if let Some(res) = manoeuvres {
         match res {
             Ok(m) => {
                 if far25_roll {
@@ -2769,8 +3106,8 @@ fn roll_cmd(args: &[String]) -> i32 {
         }
     }
     let mut ail_json = None;
-    if let Some((e0, e1, d)) = aileron {
-        match alder_core::rolling::aileron_increment(&contract, &w, e0, e1, d) {
+    if let (Some((e0, e1, d)), Some(res)) = (aileron, torsion) {
+        match res {
             Ok(a) => {
                 println!("\n  23.349(b) aileron torsion increment (dCm = -0.01 delta, delta = {d} deg, span {e0}..{e1} of the semi-span)");
                 for k in &a {
@@ -2863,6 +3200,13 @@ fn engine_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        let far25 = contract.aircraft.cert_basis.is_part25();
+        for a in alder_report::analyses::engine(&e, far25, cylinders) {
+            collect::push(a);
+        }
+        return 0;
+    }
     let errors = print_issues(&e.issues);
     println!(
         "Engine mount loads, limit unless the case says ULTIMATE (condition A n = {:.3})",
@@ -3010,8 +3354,16 @@ fn ground_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::ground(
+            &g,
+            contract.aircraft.cert_basis.is_part25(),
+            n_inertia,
+        ));
+        return 0;
+    }
     let errors = print_issues(&g.issues);
-    let (part, k_text) = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+    let (part, k_text) = if contract.aircraft.cert_basis.is_part25() {
         ("25.473", "aft drag 25 % of vertical".to_string())
     } else {
         ("23.473(d)", format!("K = {:.3}", g.k))
@@ -3054,8 +3406,18 @@ fn ground_cmd(args: &[String]) -> i32 {
     }
     if !g.tie_down.is_empty() {
         println!(
-            "\n  tie-down in a 65 knot wind, 23.415(c)\n  {:<20} {:<52} {:>6} {:>14} {:>14} {:>7}",
-            "surface", "position", "K", "hinge N m", "system N m", "pieces"
+            "\n  tie-down in a {} wind, 23.415(c)\n  {:<20} {:<52} {:>6} {:>14} {:>14} {:>7}",
+            if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Cs23 {
+                "120 km/h"
+            } else {
+                "65 knot"
+            },
+            "surface",
+            "position",
+            "K",
+            "hinge N m",
+            "system N m",
+            "pieces"
         );
         for t in &g.tie_down {
             println!(
@@ -3118,6 +3480,10 @@ fn water_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::water(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "Water loads, 14 CFR Part {} (limit; ultimate = limit x 1.5)",
@@ -3270,8 +3636,20 @@ fn tail_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::tail(
+            &t,
+            contract.aircraft.cert_basis.is_part25(),
+        ));
+        return 0;
+    }
     let errors = print_issues(&t.issues);
-    println!("Tail loads, limit (ultimate = limit x factor, 23.303)");
+    let factor_clause = if contract.aircraft.cert_basis.is_part25() {
+        "25.303"
+    } else {
+        "23.303"
+    };
+    println!("Tail loads, limit (ultimate = limit x factor, {factor_clause})");
     println!("\n  case                                         V m/s      n  balancing N  increment N     total N  clause");
     for k in &t.cases {
         println!(
@@ -3585,6 +3963,10 @@ fn controls_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::controls(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "Control surface and system loads, 14 CFR Part {} (limit; ultimate = limit x 1.5)",
@@ -3881,6 +4263,10 @@ fn fuselage_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::cabin(&f));
+        return 0;
+    }
     let errors = print_issues(&f.issues);
     println!(
         "Fuselage loads, limit (ultimate = limit x factor, {}); x from {:.2} to {:.2} m",
@@ -4012,6 +4398,10 @@ fn truss_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::truss(&t));
+        return 0;
+    }
     print_issues(&t.issues);
     println!("Rear lift truss, reversed airflow (23.369), limit, air load only");
     println!(
@@ -4062,6 +4452,10 @@ fn residual_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::residual(&r));
+        return 0;
+    }
     print_issues(&r.issues);
     println!(
         "Residual-strength load sets (loads only; the strength showing is your analysis or test)"
@@ -4582,9 +4976,18 @@ fn main() {
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-crack") => std::process::exit(mil_crack::run(&args[1..])),
         Some("mil-translate") => std::process::exit(mil_translate::run(&args[1..])),
+        Some("mil-misc") => std::process::exit(mil8865::run(&args[1..])),
+        Some("mil-general") => std::process::exit(mil8860::run(&args[1..])),
         Some("mil-field") => std::process::exit(mil_field_cmd(&args[1..])),
         Some("mil-supplement") => std::process::exit(mil_supplement_cmd(&args[1..])),
         Some("mil-gear") => std::process::exit(mil_gear_cmd(&args[1..])),
+        Some("mil-deck") => std::process::exit(mil8863::deck(&args[1..])),
+        Some("mil-ski") => std::process::exit(mil8863::ski(&args[1..])),
+        Some("mil-barricade") => std::process::exit(mil8863::barricade(&args[1..])),
+        Some("mil-drop") => std::process::exit(mil8863::drop_test(&args[1..])),
+        Some("mil-retract") => std::process::exit(mil8863::retract(&args[1..])),
+        Some("mil-hook") => std::process::exit(mil8863::hook(&args[1..])),
+        Some("mil-bumper") => std::process::exit(mil8863::bumper(&args[1..])),
         Some("mil-spectrum") => std::process::exit(mil_spectrum_cmd(&args[1..])),
         Some("mil-flutter") => std::process::exit(mil_flutter_cmd(&args[1..])),
         Some("mil-balance") => std::process::exit(mil_balance_cmd(&args[1..])),

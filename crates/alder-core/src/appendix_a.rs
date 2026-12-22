@@ -157,7 +157,13 @@ fn mac_ac(s: &Surface) -> (f64, f64) {
 /// tip devices, T, V and cruciform tails are not visible in the contract and are not checked.
 pub fn misfits(c: &Contract) -> Vec<String> {
     let mut why = Vec::new();
-    if c.aircraft.mtow_kg / KG_PER_LB > 6000.0 {
+    // CS-23 A23.1 prints the limit as 2,722 kg (6,000 lb).
+    let too_heavy = if c.aircraft.cert_basis == CertBasis::Cs23 {
+        c.aircraft.mtow_kg > 2722.0
+    } else {
+        c.aircraft.mtow_kg / KG_PER_LB > 6000.0
+    };
+    if too_heavy {
         why.push(format!(
             "maximum weight {:.0} lb exceeds 6,000 lb",
             c.aircraft.mtow_kg / KG_PER_LB

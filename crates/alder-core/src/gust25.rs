@@ -769,11 +769,19 @@ pub(crate) fn flight_profile(
 }
 
 pub fn compute(c: &Contract) -> Result<GustResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<GustResult, Vec<Issue>> {
     compute_inner(c, false, true)
 }
 
 /// As [`compute`] with quasi-steady strip lift instead of the indicial (unsteady) lift growth.
 pub fn compute_quasi_steady(c: &Contract) -> Result<GustResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_quasi_steady_rules(c))
+}
+
+fn compute_quasi_steady_rules(c: &Contract) -> Result<GustResult, Vec<Issue>> {
     compute_inner(c, false, false)
 }
 
@@ -805,6 +813,20 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
     ];
     let (zmo_m, zmo_ft, fg0) = flight_profile(c, &mut issues, &mut assumptions);
     let a = aero.cl_alpha_per_rad;
+    // AMC 25.341: longer gust gradients when 12.5 mean geometric chords exceed 350 ft.
+    let long_chord = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == SurfaceKind::Wing)
+        .is_some_and(|w| 12.5 * w.area_m2 / w.span_m > 350.0 * M_PER_FT);
+    if long_chord {
+        issues.extend(crate::basis::cs25_warning(
+            c,
+            "surfaces",
+            "12.5 mean geometric chords exceed 350 ft: AMC 25.341 asks for longer gust gradient distances to be considered, and ALDER stops at 350 ft",
+            "Check gradient distances above 350 ft.",
+        ));
+    }
     let mut alts = vec![0.0, c.speeds.design_altitude_m, zmo_m];
     alts.dedup_by(|x, y| (*x - *y).abs() < 1.0);
     let conds = conditions(c);
@@ -928,6 +950,13 @@ pub fn to_json(r: &GustResult) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    DynRow { label, source }
+    GustRow { label }
+    GustResult { clause_set, dynamic, rows, assumptions, issues }
+}
+crate::cs_result!(GustResult);
 
 #[cfg(test)]
 mod tests {

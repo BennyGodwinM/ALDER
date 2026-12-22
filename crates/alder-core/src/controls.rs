@@ -30,8 +30,7 @@
 
 use crate::atmosphere::RHO0;
 use crate::contract::{
-    Category, CertBasis, Contract, ControlKind, ControlSurface, Issue, Severity, Surface,
-    SurfaceKind,
+    Category, Contract, ControlKind, ControlSurface, Issue, Severity, Surface, SurfaceKind,
 };
 use crate::hinge::FlightLoads;
 use crate::units::*;
@@ -182,6 +181,69 @@ pub fn part23_force_factor(weight_lb: f64, commuter: bool) -> (f64, bool) {
     )
 }
 
+/// CS 23.397(b) footnote 1: the factor on the maximum forces above 2,268 kg, linear to 1.18 at
+/// 5,670 kg (1.35 at 8,618 kg for commuters). The flag is true beyond the end mass.
+pub fn cs23_force_factor(mass_kg: f64, commuter: bool) -> (f64, bool) {
+    let (end_kg, f_end) = if commuter {
+        (8618.0, 1.35)
+    } else {
+        (5670.0, 1.18)
+    };
+    if mass_kg <= 2268.0 {
+        (1.0, false)
+    } else if mass_kg >= end_kg {
+        (f_end, mass_kg > end_kg)
+    } else {
+        (
+            1.0 + (f_end - 1.0) * (mass_kg - 2268.0) / (end_kg - 2268.0),
+            false,
+        )
+    }
+}
+
+/// Limit pilot forces as CS 23.397(b) prints them, in newton (they are the 14 CFR pound values
+/// rounded).
+pub fn cs23_pilot_forces(factor: f64) -> Vec<PilotForce> {
+    let mut rows = pilot_forces(false, factor);
+    let cs = [
+        (Some(298.0), Some(178.0)),
+        (Some(222.0), Some(178.0)),
+        (Some(743.0), Some(445.0)),
+        (Some(890.0), Some(445.0)),
+        (None, Some(445.0)),
+        (Some(890.0), Some(667.0)),
+    ];
+    for (row, (max, min)) in rows.iter_mut().zip(cs) {
+        row.max_n = max.map(|f| f * factor);
+        row.min_n = min;
+        row.dual_max_n = row.max_n.map(|f| 0.75 * f);
+    }
+    rows
+}
+
+/// Side-stick forces of CS 25.397(d), listed for every CS-25 aeroplane because the contract does
+/// not say which cockpit controls it has.
+fn cs25_side_stick_forces() -> Vec<PilotForce> {
+    [
+        ("side-stick pitch, handle to stops (if fitted)", 890.0),
+        ("side-stick roll, handle to stops (if fitted)", 445.0),
+        ("side-stick pitch, all other parts (if fitted)", 556.0),
+        ("side-stick roll, all other parts (if fitted)", 222.0),
+    ]
+    .into_iter()
+    .map(|(control, max_n)| PilotForce {
+        control: control.to_string(),
+        clause: "25.397(d)".to_string(),
+        max_n: Some(max_n),
+        min_n: None,
+        dual_max_n: None,
+        single_tangential_max_n: None,
+        single_tangential_min_n: None,
+        wheel_couple: false,
+    })
+    .collect()
+}
+
 /// Limit pilot forces, 23.397(b) (`part25 = false`) or 25.397(c), in newton. Wheel rows are couple
 /// forces (see [`PilotForce::wheel_couple`]); `factor` scales the Part 23 maxima.
 pub fn pilot_forces(part25: bool, factor: f64) -> Vec<PilotForce> {
@@ -289,13 +351,17 @@ fn parent<'a>(c: &'a Contract, cs: &ControlSurface) -> Option<&'a Surface> {
 }
 
 pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
-    if c.aircraft.cert_basis != CertBasis::Far23 && !part25 {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
+    let part25 = c.aircraft.cert_basis.is_part25();
+    if !c.aircraft.cert_basis.is_part23() && !part25 {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "control surface loads are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
     let part = if part25 { "25" } else { "23" };
@@ -311,8 +377,24 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
     // Pilot forces and the Part 23 weight scaling.
     let w_lb = c.aircraft.mtow_kg / KG_PER_LB;
     let commuter = c.aircraft.category == Category::Commuter;
+    let cs23 = c.aircraft.cert_basis == crate::contract::CertBasis::Cs23;
     let factor = if part25 {
         1.0
+    } else if cs23 {
+        let (f, beyond) = cs23_force_factor(c.aircraft.mtow_kg, commuter);
+        if beyond {
+            issues.push(issue(
+                Severity::Warning,
+                "aircraft.mtow_kg",
+                format!(
+                    "the design weight {:.0} kg is beyond the {} kg at which footnote 1 to 23.397(b) ends",
+                    c.aircraft.mtow_kg,
+                    if commuter { "8618" } else { "5670" }
+                ),
+                "The end factor is held; check the pilot forces with the certifying authority.",
+            ));
+        }
+        f
     } else {
         let (f, beyond) = part23_force_factor(w_lb, commuter);
         if beyond {
@@ -328,7 +410,15 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         }
         f
     };
-    let pilot = pilot_forces(part25, factor);
+    let pilot = if cs23 {
+        cs23_pilot_forces(factor)
+    } else {
+        pilot_forces(part25, factor)
+    };
+    let mut pilot = pilot;
+    if c.aircraft.cert_basis == crate::contract::CertBasis::Cs25 {
+        pilot.extend(cs25_side_stick_forces());
+    }
 
     // Ground gust.
     let mut ground_gust = Vec::new();
@@ -424,7 +514,21 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         };
         let vertical = parent(c, cs).is_some_and(|p| p.kind == SurfaceKind::Vtail)
             || cs.kind == ControlKind::Rudder;
-        let k = if vertical { 24.0 } else { 12.0 };
+        let mut k = if vertical { 24.0 } else { 12.0 };
+        // AMC 23.393(b): high dihedral and V-tail surfaces (CS-23 only).
+        if cs23 && !vertical {
+            if let Some(nu) = parent(c, cs)
+                .map(|p| p.dihedral_deg.abs())
+                .filter(|d| *d > 10.0)
+            {
+                let t = nu.to_radians().tan();
+                k = 12.0 * (4.0 - 3.0 / (1.0 + t * t)).sqrt();
+                assumptions.push(format!(
+                    "AMC 23.393(b): {} is on a surface with {nu:.0} degrees of dihedral, K = 12 sqrt(4 - 3/(1 + tan^2 v)) = {k:.1}.",
+                    cs.name
+                ));
+            }
+        }
         hinge_parallel.push(HingeParallelLoad {
             surface: cs.name.clone(),
             clause: if part25 { "25.393(b)" } else { "23.393(b)" }.to_string(),
@@ -458,8 +562,9 @@ pub fn compute(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         );
     }
     assumptions.push(format!(
-        "Control system limit load = 1.25 x the computed hinge moment ({}); a factor as low as 1.0 is allowed with accurate flight-test hinge-moment data (23.395(b)) and is not applied.",
-        if part25 { "25.395(a), 25.415(d)" } else { "23.395" }
+        "Control system limit load = 1.25 x the computed hinge moment ({}).{}",
+        if part25 { "25.395(a), 25.415(d)" } else { "23.395" },
+        if part25 { "" } else { " A factor as low as 1.0 is allowed with accurate flight-test hinge-moment data (23.395(b)) and is not applied." }
     ));
 
     Ok(ControlLoads {
@@ -763,3 +868,13 @@ pub fn to_json(r: &ControlLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    GroundGustCase { clause, position }
+    HingeParallelLoad { clause }
+    PilotForce { control, clause }
+    SurfaceLoading { clause, case }
+    AppendixA { cases }
+    ControlLoads { ground_gust, hinge_parallel, pilot_forces, appendix_a, appendix_a_note, flight, assumptions, not_modelled, issues }
+}
+crate::cs_result!(ControlLoads);

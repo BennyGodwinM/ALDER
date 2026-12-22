@@ -68,10 +68,28 @@ pub fn run(args: &[String]) -> i32 {
     let (case, o) = match result {
         Ok(x) => x,
         Err(e) => {
+            crate::collect::message(&e);
             eprintln!("Error: {e}");
             return 1;
         }
     };
+    if crate::collect::active() {
+        let mut a =
+            alder_report::analyses::mil_crack(&case, &o, sequence.is_some(), ground.is_some());
+        if let Some(s) = per_g {
+            a.inputs
+                .push(("--stress-per-g".into(), format!("{s:.3} MPa")));
+        }
+        if let Some(s) = ground {
+            a.inputs
+                .push(("--ground-stress".into(), format!("{s:.3} MPa")));
+        }
+        a.inputs
+            .push(("--max-lifetimes".into(), max_lives.to_string()));
+        // a failed criterion is still a result
+        crate::collect::push(a);
+        return 0;
+    }
 
     println!("MIL-A-8866C(AS) 3.4 damage tolerance, metals: linear elastic crack growth (ESTIMATE from your data)");
     println!("\nData used (3.4.2.1):");

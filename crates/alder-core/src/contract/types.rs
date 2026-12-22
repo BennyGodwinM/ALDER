@@ -110,7 +110,27 @@ pub struct Contract {
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+    /// Special factors from the project's plugin, set at run time by the plugin layer. Never read
+    /// from or written to a contract file.
+    #[serde(skip)]
+    pub special_factors: Vec<SpecialFactor>,
 }
+
+/// A special factor of 14 CFR 23.619 / 25.619 declared by a plugin. It raises the margin checks it
+/// applies to; it never changes loads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpecialFactor {
+    pub id: String,
+    /// `all`, `fittings`, `joints`, `attachments` or `bearings`.
+    pub applies_to: String,
+    pub value: f64,
+    /// Plugin, version and clause, for the output.
+    pub source: String,
+}
+
+/// The `applies_to` classes the wing box check can place; others are recorded only.
+pub const SPECIAL_FACTOR_CLASSES: [&str; 5] =
+    ["all", "fittings", "joints", "attachments", "bearings"];
 
 /// Longitudinal data for the pitch and tail coupling of the vertical gust analysis. Every field is optional; a
 /// missing one is replaced by the stated default and the result says so.
@@ -641,7 +661,8 @@ pub struct Rudder {
     /// an undamped response (factor 2, conservative).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yaw_damping_ratio: Option<f64>,
-    /// The rudder surface is powered: 25.353 then applies. Absent: not stated, and 25.353 is not computed.
+    /// The rudder surface is powered: 14 CFR 25.353 then applies. Absent: not stated, and 14 CFR 25.353
+    /// is not computed. CS 25.353 applies whether or not the rudder is powered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub powered: Option<bool>,
     /// Deflection reached with 200 lb at VA and VMC (25.353); at most the stop. Absent: the stop.
@@ -1189,6 +1210,10 @@ pub struct Propulsor {
     /// speed (refer geared parts to propeller speed); the gyroscopic loads of 23.371 need it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prop_polar_inertia_kgm2: Option<f64>,
+    /// Number of propeller blades. AMC 23.371 (CS-23) doubles the gyroscopic couple of a
+    /// two-bladed propeller; absent is taken as two under CS-23.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub propeller_blades: Option<u32>,
     /// Maximum continuous propeller speed (rpm), the speed 23.371(a) prescribes for the gyroscopic loads.
     /// `rpm` stays the speed at the power rating used for the torque cases.
     #[serde(default, skip_serializing_if = "Option::is_none")]

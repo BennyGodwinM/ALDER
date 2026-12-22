@@ -44,8 +44,8 @@
 //! the contract carries only one power rating, so it is used for both torque conditions (conservative).
 
 use crate::contract::{
-    AngularCondition, Category, CertBasis, Contract, Issue, Propulsor, PropulsorKind,
-    RotationSense, Severity, SurfaceKind,
+    AngularCondition, Category, Contract, Issue, Propulsor, PropulsorKind, RotationSense, Severity,
+    SurfaceKind,
 };
 use crate::units::G0;
 use crate::vn::VnResult;
@@ -181,13 +181,21 @@ pub fn compute(
     vn: &VnResult,
     cylinders: Option<u32>,
 ) -> Result<EngineLoads, Vec<Issue>> {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
-    if !part25 && c.aircraft.cert_basis != CertBasis::Far23 {
+    crate::basis::finish(c, compute_rules(c, vn, cylinders))
+}
+
+fn compute_rules(
+    c: &Contract,
+    vn: &VnResult,
+    cylinders: Option<u32>,
+) -> Result<EngineLoads, Vec<Issue>> {
+    let part25 = c.aircraft.cert_basis.is_part25();
+    if !part25 && !c.aircraft.cert_basis.is_part23() {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "engine mount loads are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
     let n_a = vn
@@ -255,6 +263,7 @@ pub fn compute(
         part25,
         n_a,
         v_a,
+        cs23: c.aircraft.cert_basis == crate::contract::CertBasis::Cs23,
         n_aerobatic: (c.aircraft.category == Category::GaAerobatic).then_some(vn.n_pos),
         user: &c.angular_conditions,
     };
@@ -557,6 +566,8 @@ fn angular_momentum(e: &Propulsor, part25: bool) -> (Option<f64>, Vec<&'static s
 /// inertia and rpm nothing is computed and a warning says why.
 struct GyroCtx<'a> {
     part25: bool,
+    /// CS-23: AMC 23.371 applies to the propeller.
+    cs23: bool,
     n_a: f64,
     v_a: Option<f64>,
     /// Limit positive load factor of the category, for the aerobatic combined-rate row of 23.371(b).
@@ -621,6 +632,22 @@ fn gyro_cases(e: &Propulsor, gc: &GyroCtx, out: &mut Vec<GyroCase>, issues: &mut
                     format!("Add {field} to the propulsor."),
                 ));
             }
+        }
+    }
+    // AMC 23.371: 2 Ip w1 w2 for a two-bladed propeller, Ip w1 w2 for three or more.
+    let mut h = h;
+    if gc.cs23 && e.kind.drives_propeller() && e.propeller_blades.unwrap_or(2) == 2 {
+        h *= 2.0;
+        if e.propeller_blades.is_none() {
+            issues.push(issue(
+                Severity::Warning,
+                "propulsion",
+                format!(
+                    "'{}' has no propeller_blades: AMC 23.371 gyroscopic couples are doubled as for a two-bladed propeller",
+                    e.name
+                ),
+                "Give propeller_blades (contract 0.31); three or more blades halve these moments.",
+            ));
         }
     }
     let w = e.mass_kg * G0;
@@ -1000,6 +1027,15 @@ pub fn to_json(e: &EngineLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    EngineCase { label, clause }
+    GyroCase { label, clause }
+    SupportLoad { label, clause }
+    TransientCase { name, clause }
+    EngineLoads { cases, gyro, support, transient, assumptions, issues }
+}
+crate::cs_result!(EngineLoads);
 
 #[cfg(test)]
 mod tests {
