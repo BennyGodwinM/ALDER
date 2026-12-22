@@ -1,7 +1,7 @@
 //! `alder report` runs the other load commands to put their results in the report. A command runs
 //! with its own argument parser; where it would print, it hands its result to this collector.
 
-use alder_core::contract::{CertBasis, Contract, Issue, SurfaceKind};
+use alder_core::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
 use alder_core::manifest::{sha256_hex, ExtraInput};
 use alder_report::{analyses, Analysis, AnalysisGroup, Coverage};
 use std::cell::RefCell;
@@ -35,8 +35,22 @@ pub fn push(a: Analysis) {
 pub fn issues(issues: &[Issue]) {
     SINK.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
-            s.messages
-                .extend(issues.iter().map(|i| format!("{}: {}", i.path, i.message)));
+            // only errors explain a missing result; warnings stay on stderr
+            s.messages.extend(
+                issues
+                    .iter()
+                    .filter(|i| i.severity == Severity::Error)
+                    .map(|i| format!("{}: {}", i.path, i.message)),
+            );
+        }
+    });
+}
+
+/// Keep an error a command printed, to say in the report why it has no result.
+pub fn message(m: &str) {
+    SINK.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.messages.push(m.to_string());
         }
     });
 }
