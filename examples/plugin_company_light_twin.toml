@@ -6,6 +6,11 @@
 #
 #     alder plugin approve examples/plugins/example-rust --yes
 #     alder loads examples/plugin_company_light_twin.toml
+#     alder box examples/plugin_company_light_twin.toml
+#
+# [structure] and [wing_box] are the SYNTHETIC ones of examples/light_twin_wing_box.toml, added so
+# that `alder box` shows the plugin's fitting factor on the joints, with the sections enlarged by
+# 1.35 for this aircraft's higher loads.
 schema_version = "0.22"
 propulsion = []
 
@@ -172,3 +177,161 @@ covers = "aero.cl_max_neg"
 tool = "hand-entered"
 tool_version = "0"
 basis = "estimated"
+
+[structure]
+ultimate_factor = 1.5
+
+# Illustrative typical values for aluminium alloys, NOT design allowables. Replace with A- or B-basis
+# values from MMPDS or your own test data before using any margin.
+[[structure.materials]]
+name = "7075-T6 extrusion (illustrative)"
+youngs_modulus_pa = 71.7e9
+poisson = 0.33
+density_kgm3 = 2810.0
+yield_pa = 470.0e6
+ultimate_pa = 540.0e6
+compressive_yield_pa = 480.0e6
+shear_ultimate_pa = 310.0e6
+shear_yield_pa = 270.0e6
+allowable_source = "Typical textbook values for 7075-T6, illustrative only; not an MMPDS A/B-basis allowable"
+
+[[structure.materials]]
+name = "2024-T3 sheet (illustrative)"
+youngs_modulus_pa = 72.4e9
+poisson = 0.33
+density_kgm3 = 2780.0
+yield_pa = 345.0e6
+ultimate_pa = 450.0e6
+shear_ultimate_pa = 285.0e6
+allowable_source = "Typical textbook values for 2024-T3, illustrative only; not an MMPDS A/B-basis allowable"
+
+# Preliminary two-spar wing box. Dimensions are placeholders for this synthetic aircraft.
+[wing_box]
+cap_material = "7075-T6 extrusion (illustrative)"
+skin_material = "2024-T3 sheet (illustrative)"
+web_material = "2024-T3 sheet (illustrative)"
+
+[[wing_box.sections]]
+eta = 0.0
+depth_m = 0.19
+width_m = 0.62
+upper_cap_area_m2 = 2.97e-3
+lower_cap_area_m2 = 2.7e-3
+upper_skin_thickness_m = 4.05e-3
+lower_skin_thickness_m = 3.38e-3
+front_web_thickness_m = 4.05e-3
+rear_web_thickness_m = 3.38e-3
+panel_width_m = 0.09
+rib_pitch_m = 0.30
+upper_stiffener = { corners = 3, form = "extruded", area_m2 = 0.257e-3, thickness_m = 1.89e-3, radius_of_gyration_m = 9.0e-3 }
+lower_stiffener = { corners = 3, form = "extruded", area_m2 = 0.257e-3, thickness_m = 1.89e-3, radius_of_gyration_m = 9.0e-3 }
+
+[[wing_box.sections.joints]]
+name = "front spar web to cap"
+element = "front_web"
+kind = "attachment"
+fastener_diameter_m = 4.8e-3
+pitch_m = 20.0e-3
+rows = 2
+edge_distance_m = 9.6e-3
+fastener_shear_n = 5800.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
+
+[[wing_box.sections.joints]]
+name = "rear spar web to cap"
+element = "rear_web"
+kind = "attachment"
+fastener_diameter_m = 4.8e-3
+pitch_m = 20.0e-3
+rows = 2
+edge_distance_m = 9.6e-3
+fastener_shear_n = 5800.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
+
+[[wing_box.sections.joints]]
+name = "lower skin to spar"
+element = "lower_skin"
+kind = "attachment"
+fastener_diameter_m = 4.0e-3
+pitch_m = 22.0e-3
+edge_distance_m = 8.0e-3
+fastener_shear_n = 4000.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
+
+[[wing_box.sections]]
+eta = 0.25
+depth_m = 0.17
+width_m = 0.56
+upper_cap_area_m2 = 2.03e-3
+lower_cap_area_m2 = 1.76e-3
+upper_skin_thickness_m = 3.38e-3
+lower_skin_thickness_m = 2.7e-3
+front_web_thickness_m = 3.38e-3
+rear_web_thickness_m = 3.1e-3
+panel_width_m = 0.08
+rib_pitch_m = 0.30
+upper_stiffener = { corners = 3, form = "extruded", area_m2 = 0.216e-3, thickness_m = 1.76e-3, radius_of_gyration_m = 9.0e-3 }
+lower_stiffener = { corners = 3, form = "extruded", area_m2 = 0.216e-3, thickness_m = 1.76e-3, radius_of_gyration_m = 9.0e-3 }
+
+[[wing_box.sections]]
+eta = 0.5
+depth_m = 0.14
+width_m = 0.50
+upper_cap_area_m2 = 1.22e-3
+lower_cap_area_m2 = 1.08e-3
+upper_skin_thickness_m = 2.7e-3
+lower_skin_thickness_m = 2.16e-3
+front_web_thickness_m = 2.7e-3
+rear_web_thickness_m = 2.16e-3
+panel_width_m = 0.07
+rib_pitch_m = 0.30
+upper_stiffener = { corners = 2, form = "extruded", area_m2 = 0.162e-3, thickness_m = 1.89e-3, radius_of_gyration_m = 8.0e-3 }
+lower_stiffener = { corners = 2, form = "extruded", area_m2 = 0.162e-3, thickness_m = 1.89e-3, radius_of_gyration_m = 8.0e-3 }
+
+[[wing_box.sections.joints]]
+name = "lower skin splice"
+element = "lower_skin"
+kind = "splice"
+fastener_diameter_m = 4.8e-3
+pitch_m = 20.0e-3
+rows = 3
+edge_distance_m = 9.6e-3
+fastener_shear_n = 5800.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
+
+[[wing_box.sections.joints]]
+name = "lower cap splice"
+element = "lower_cap"
+kind = "splice"
+fastener_diameter_m = 6.4e-3
+rows = 2
+fasteners = 24
+sheet_thickness_m = 5.0e-3
+edge_distance_m = 12.8e-3
+fastener_shear_n = 14000.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
+
+[[wing_box.sections]]
+eta = 0.75
+depth_m = 0.11
+width_m = 0.44
+upper_cap_area_m2 = 0.54e-3
+lower_cap_area_m2 = 0.473e-3
+upper_skin_thickness_m = 2.16e-3
+lower_skin_thickness_m = 1.76e-3
+front_web_thickness_m = 2.16e-3
+rear_web_thickness_m = 1.76e-3
+panel_width_m = 0.07
+rib_pitch_m = 0.30
+upper_stiffener = { corners = 1, form = "extruded", area_m2 = 0.108e-3, thickness_m = 1.62e-3, radius_of_gyration_m = 6.5e-3 }
+lower_stiffener = { corners = 1, form = "extruded", area_m2 = 0.108e-3, thickness_m = 1.62e-3, radius_of_gyration_m = 6.5e-3 }

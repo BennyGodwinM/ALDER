@@ -187,6 +187,12 @@ Plate buckling above half the reference yield is reduced by the Johnson-Euler pa
 `F (1 - F / (4 sigma_E))`. Ultimate load is limit load times the ultimate factor of `[structure]`.
 The upper cap is in compression under positive (tip-up) bending.
 
+**Plugin special factors.** With `cert_basis = "plugin"`, the plugin's fitting, joint, attachment,
+bearing and company-wide factors raise the margins (wing, tail and fuselage; the fuselage has no
+joint checks, so only company-wide ones act there): each check takes the highest that applies,
+not the product (14 CFR 23.619, 25.619). Each raised check names the plugin in its method. See the
+[author guide](plugins/author-guide.md). `examples/plugin_company_light_twin.toml` shows it.
+
 ## Assumptions and limits (all printed with every run)
 
 - Idealised two-spar box: caps carry all bending, webs carry shear, the closed cell carries torque.

@@ -93,3 +93,36 @@ fn fuselage_box_contract_errors() {
         assert!(out.iter().any(|i| i.path == want), "{want}: {out:?}");
     }
 }
+
+#[test]
+fn only_company_wide_special_factors_reach_the_fuselage() {
+    let mut c = Contract::from_toml_str(EXAMPLE).unwrap();
+    let v = vn::compute(&c).unwrap();
+    let w = wing::compute(&c, &v).unwrap();
+    let t = tail::compute(&c, &v, &w).unwrap();
+    let f = fuselage::compute(&c, &w, Some(&t)).unwrap();
+    let run = |c: &Contract| fusebox::compute(c, c.fuselage_box.as_ref().unwrap(), &f).unwrap();
+    let base = run(&c);
+    let factor = |applies_to: &str| alder_core::contract::SpecialFactor {
+        id: "company".into(),
+        applies_to: applies_to.into(),
+        value: 1.25,
+        source: "test".into(),
+    };
+    c.special_factors = vec![factor("fittings")];
+    assert_eq!(run(&c).sections, base.sections);
+    c.special_factors = vec![factor("all")];
+    let raised = run(&c);
+    for (b, r) in base.sections.iter().zip(&raised.sections) {
+        for (x, y) in b.checks.iter().zip(&r.checks) {
+            assert!((y.applied_pa - 1.25 * x.applied_pa).abs() < 1e-3);
+            assert!(
+                !x.margin.is_finite() || ((x.margin + 1.0) / (y.margin + 1.0) - 1.25).abs() < 1e-9
+            );
+        }
+    }
+    assert!(raised
+        .assumptions
+        .iter()
+        .any(|a| a.contains("company 1.25")));
+}

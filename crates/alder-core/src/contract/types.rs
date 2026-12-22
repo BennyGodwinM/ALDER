@@ -103,7 +103,27 @@ pub struct Contract {
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+    /// Special factors from the project's plugin, set at run time by the plugin layer. Never read
+    /// from or written to a contract file.
+    #[serde(skip)]
+    pub special_factors: Vec<SpecialFactor>,
 }
+
+/// A special factor of 14 CFR 23.619 / 25.619 declared by a plugin. It raises the margin checks it
+/// applies to; it never changes loads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpecialFactor {
+    pub id: String,
+    /// `all`, `fittings`, `joints`, `attachments` or `bearings`.
+    pub applies_to: String,
+    pub value: f64,
+    /// Plugin, version and clause, for the output.
+    pub source: String,
+}
+
+/// The `applies_to` classes the wing box check can place; others are recorded only.
+pub const SPECIAL_FACTOR_CLASSES: [&str; 5] =
+    ["all", "fittings", "joints", "attachments", "bearings"];
 
 /// Longitudinal data for the pitch and tail coupling of the vertical gust analysis. Every field is optional; a
 /// missing one is replaced by the stated default and the result says so.

@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Plugin special factors (fitting, joint, attachment, bearing and company-wide) now raise the box margins of `alder box` (wing, tail and fuselage), the report and the Margins screen. Each check takes the highest that applies, not the product, and loads are unchanged. Casting, control-system and pressurised-structure factors are still recorded only, because ALDER does not know which parts they belong to.
 - Fuselage margins: `[fuselage_box]` checks a stiffened elliptical shell at chosen stations against the fuselage loads, with and without cabin pressure and for the emergency-landing compression (skin tension, hoop, shear and buckling; stringer compression, crippling and column), in `alder box` and the report. Contract 0.29.
 - Tail box margins: `[[tail_boxes]]` runs the box checks on the horizontal and vertical tail with the `alder tail` cases (force spread by Schrenk's approximation; chordwise position and elastic axis defaults are estimated), in `alder box` and the report. Contract 0.29.
 - `alder box`: stringer column buckling between ribs (give `radius_of_gyration_m` on a stiffener, optional `end_fixity`) and margins for fastened joints (`[[wing_box.sections.joints]]`: fastener shear, bearing, shear-out, net section, with the 1.15 fitting factor of 23.625 and 25.625). Sources NASA TM X-73305 B1.1.1 and X-73306 C1.3, read from the page images; the Johnson-Euler cutoff is now marked verified in the report. Contract 0.29.
