@@ -89,10 +89,16 @@ pub fn axes(c: &Chart) -> Axes {
     };
     let (x0, x1) = rng(&xs);
     let (y0, y1) = rng(&ys);
-    // Always include zero on y so a load axis shows its sign.
+    // Include zero on y so a load axis shows its sign, unless every value is positive and far from
+    // zero (aircraft mass on the weight and CG envelope), where it would squash the plot.
+    let (lo, hi) = if y0 > 0.5 * y1 && y1 > 0.0 {
+        (y0, y1)
+    } else {
+        (y0.min(0.0), y1.max(0.0))
+    };
     Axes {
         xt: nice_ticks(x0, x1, 6),
-        yt: nice_ticks(y0.min(0.0), y1.max(0.0), 5),
+        yt: nice_ticks(lo, hi, 5),
     }
 }
 
