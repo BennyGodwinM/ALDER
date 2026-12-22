@@ -25,7 +25,7 @@
 
 use crate::contract::{Contract, GearType, Issue, Severity};
 use crate::ground::{GroundCase, LegLoad};
-use crate::loading::conditions;
+use crate::loading::full_load_first;
 use crate::milspec_ground::HandlingLoad;
 use crate::units::G0;
 
@@ -112,7 +112,7 @@ fn leg(name: &str, v: f64, d: f64, s: f64) -> LegLoad {
 pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
     let base = crate::milspec_ground::compute(c, None)?;
     let gear = c.gear.as_ref().expect("checked by milspec_ground");
-    let cond = conditions(c).into_iter().next().expect("checked");
+    let cond = full_load_first(c).into_iter().next().expect("checked");
     let cgx = cond.cg_m[0];
     let w = cond.mass_kg * G0;
     let (aux, mains): (Vec<_>, Vec<_>) = match gear.kind {
@@ -479,7 +479,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
         ));
         if inp.primary_mission_kg.is_some() {
             // 3.10.1.3: below the primary mission weight the tow force gives the same load factor.
-            for k in conditions(c) {
+            for k in crate::loading::conditions(c) {
                 if k.mass_kg * G0 < pm - 1.0 {
                     catapult.push((
                         format!("tow force at '{}', 3.10.1.3", k.name),

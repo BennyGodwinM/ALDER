@@ -64,7 +64,7 @@ loads are reported **per component**, not only as a total.
 
 | Area | State |
 |---|---|
-| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.26) |
+| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.30) |
 | AVIDES and ORION importers | Implemented |
 | V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25 (CS-23 and CS-25 not implemented) (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (0.1.0) (`alder vn`) |
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (0.1.0) (`alder loads`) |
@@ -78,7 +78,7 @@ loads are reported **per component**, not only as a total.
 | Seaplane and amphibian water loads (`alder water`): 23.521-23.537 with Appendix I, 25.521-25.537 with Appendix B, from your hull and float geometry | On main, not yet released |
 | Local app (`alder ui`): project editor, import, V-n, load cases, margins, spanwise, gust, report and FEA export, traceability, plugins, in-app update | Implemented (0.1.0; margins and gust screens on `main`) |
 | The same app in the browser (WebAssembly, no server): <https://bennygodwinm.github.io/ALDER/app/> | Implemented on `main`. Not verified on real iPad or Safari hardware |
-| Detailed weight and balance (AVIDES keeps the basic version) | Planned |
+| Detailed weight and balance (`alder wb`): loadings, weight and CG envelope with limit load cases, inertias, mass distributions | Implemented on `main`; it has a Weight screen in the app; lateral CG limits and tank geometry are not covered |
 | Technical report export (`alder report`): PDF, HTML, Markdown, XLSX, CSV, JSON, LaTeX | Implemented (0.1.0) |
 | Company and program design-spec plugins (`alder plugin`) | Implemented: signing, trust store, load cases, factors, checks, WebAssembly compute with an approval step, and the plugin manager in `alder ui` |
 

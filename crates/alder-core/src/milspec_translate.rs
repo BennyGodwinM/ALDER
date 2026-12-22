@@ -126,6 +126,21 @@ fn check(c: &Controls) -> Result<(), Vec<Issue>> {
     Ok(())
 }
 
+/// [`compute`] with the MIL-A-8861B(AS) Table I limits of `class`. Above `basic_kg` the constant n.W rule (3.1.1)
+/// applies; `None` leaves it inactive. What `alder mil-translate` and the MIL screen run.
+pub fn compute_mil(
+    c: &Contract,
+    ctl: &Controls,
+    class: crate::milspec::MilClass,
+    basic_kg: Option<f64>,
+) -> Result<TranslationResult, Vec<Issue>> {
+    let basic = basic_kg.unwrap_or(f64::MAX);
+    compute(c, ctl, &|mass| {
+        let l = crate::milspec::limits_at_mass(class, basic, mass);
+        (l.n_pos, l.n_neg)
+    })
+}
+
 /// Every control case at VS1, VA and VH (taken as the contract VC) for every loading condition.
 /// `limits(mass)` gives `(n_pos, n_neg)`.
 pub fn compute(

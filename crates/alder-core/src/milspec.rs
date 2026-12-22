@@ -63,6 +63,10 @@ impl MilClass {
             _ => None,
         }
     }
+    /// Classes VA, VF and VT: they also get the reversed-rudder case (3.3.3.4) and the roll at n = -1 (3.3.1.1).
+    pub fn is_fighter_or_trainer(self) -> bool {
+        matches!(self, Self::Vf | Self::Vt)
+    }
     pub fn name(self) -> &'static str {
         match self {
             Self::Vf => "VF/VA",
@@ -147,6 +151,37 @@ const SEA_LEVEL_SOUND_MS: f64 = 340.294;
 pub fn corner_speed(vs1: f64, n: f64, k: &dyn Fn(f64) -> f64) -> f64 {
     let v0 = vs1 * n.sqrt();
     (0..60).fold(v0, |v, _| v0 / k(v).sqrt())
+}
+
+/// `(n_pos, n_neg)` of a loading condition by its mass, as `alder pitch`, `oei` and `spin` use it.
+/// Without a basic flight design gross weight the constant n.W rule is inactive.
+pub fn load_factors(class: MilClass, basic_kg: Option<f64>) -> impl Fn(f64) -> (f64, f64) {
+    let basic = basic_kg.unwrap_or(f64::MAX);
+    move |m| {
+        let l = limits_at_mass(class, basic, m);
+        (l.n_pos, l.n_neg)
+    }
+}
+
+/// V-n of a `cert_basis = "none"` project under the class limits, labelled MIL-A-8861B(AS). `lim` gives the
+/// envelope (normally [`limits`]); the basic flight design gross weight defaults to MTOW.
+pub fn vn(
+    c: &crate::contract::Contract,
+    class: MilClass,
+    lim: &UserLimits,
+    basic_kg: Option<f64>,
+) -> Result<crate::vn::VnResult, Vec<crate::contract::Issue>> {
+    let basic = basic_kg.unwrap_or(c.aircraft.mtow_kg);
+    let mut r =
+        crate::vn_user::compute_with_k(c, lim, &|m| limits_at_mass(class, basic, m), &figure2_k)?;
+    label(
+        &mut r,
+        class,
+        basic,
+        c.speeds.vg_eas_ms.is_some(),
+        c.speeds.vf_eas_ms,
+    );
+    Ok(r)
 }
 
 /// Relabel a user-defined V-n result as MIL-A-8861B(AS) and add the assumptions.

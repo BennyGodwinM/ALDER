@@ -528,6 +528,11 @@ mod tests {
         }
         c.pitch_control = Some(crate::contract::PitchControl {
             max_deflection_deg: 25.0,
+            max_deflection_nose_down_deg: None,
+            deflection_va_deg: None,
+            deflection_vc_deg: None,
+            deflection_vd_deg: None,
+            max_rate_deg_s: None,
             cm_delta_per_rad: 1.6,
             cm_alpha_per_rad: -0.9,
             cm_q_per_rad: -20.0,

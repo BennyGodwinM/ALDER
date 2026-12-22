@@ -26,6 +26,7 @@
 //! Not modelled: the rolling accelerations of the acrobatic category beyond the 60 % rule.
 
 use crate::contract::{Category, CertBasis, Contract, Issue, Severity};
+use crate::milspec::MilClass;
 use crate::wing::{Resultant, WingLoads};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -298,6 +299,29 @@ pub struct RollManoeuvre {
     pub other_wing: (f64, f64),
 }
 
+/// A MIL class on a `cert_basis = "none"` project: `alder roll --mil-class` then runs only the
+/// MIL-A-8861B(AS) 3.3.1 cases, not the unsymmetrical cases of [`compute`].
+pub fn mil_only(c: &Contract, class: Option<MilClass>) -> bool {
+    class.is_some() && c.aircraft.cert_basis == CertBasis::None
+}
+
+/// The steady-roll cases `alder roll` adds: 25.349(a) for far25, MIL-A-8861B(AS) 3.3.1 when
+/// [`mil_only`]. `None` when neither applies or there is no `[aileron]`.
+pub fn steady_roll_cases(
+    c: &Contract,
+    wing: &WingLoads,
+    class: Option<MilClass>,
+) -> Option<Result<Vec<RollManoeuvre>, Vec<Issue>>> {
+    c.aileron.as_ref()?;
+    if c.aircraft.cert_basis == CertBasis::Far25 {
+        Some(manoeuvres(c, wing))
+    } else if mil_only(c, class) {
+        class.map(|k| mil_manoeuvres(c, wing, MilRoll::for_class(k)))
+    } else {
+        None
+    }
+}
+
 /// 25.349(a) steady rolling manoeuvres of a Part 25 contract with `[aileron]` data, at VA, VC and VD,
 /// with load factors 0 and 2/3 of the positive manoeuvring factor.
 ///
@@ -322,6 +346,16 @@ pub struct MilRoll {
     pub max_roll_rate_rad_s: f64,
     /// Also load factor -1.0 (3.3.1.1: classes VF, VA and VT roll through 180 degrees from level flight).
     pub include_neg_one: bool,
+}
+
+impl MilRoll {
+    /// What `alder roll --mil-class` uses: the 270 deg/s cap, and n = -1.0 for classes VF, VA and VT.
+    pub fn for_class(class: MilClass) -> Self {
+        Self {
+            max_roll_rate_rad_s: 270.0_f64.to_radians(),
+            include_neg_one: class.is_fighter_or_trainer(),
+        }
+    }
 }
 
 /// MIL-A-8861B(AS) 3.3.1 rolling cases with the same steady-roll strip model as [`manoeuvres`]:
