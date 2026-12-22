@@ -230,15 +230,19 @@ fn va_eas(c: &Contract, vn: &VnResult, issues: &mut Vec<Issue>) -> Option<f64> {
 /// The civil pitch manoeuvres for every loading condition: 23.423(a) for `far23`, 25.331(c)(1) and (c)(2)
 /// for `far25`, at sea level and the design altitude.
 pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, vn, wing))
+}
+
+fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchLoads, Vec<Issue>> {
     let err = |p: &str, m: &str, a: &str| vec![issue(Severity::Error, p, m, a)];
     let far25 = match c.aircraft.cert_basis {
-        CertBasis::Far23 => false,
-        CertBasis::Far25 => true,
+        CertBasis::Far23 | CertBasis::Cs23 => false,
+        CertBasis::Far25 | CertBasis::Cs25 => true,
         _ => {
             return Err(err(
                 "aircraft.cert_basis",
                 "23.423(a) and 25.331(c) are implemented for far23 and far25 only",
-                "Use cert_basis = \"far23\" or \"far25\" (or `alder pitch --mil-class`).",
+                "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\" (or `alder pitch --mil-class`).",
             ))
         }
     };
@@ -560,6 +564,12 @@ pub fn to_json(p: &PitchLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    Manoeuvre { clause }
+    PitchLoads { manoeuvres, assumptions, issues }
+}
+crate::cs_result!(PitchLoads);
 
 #[cfg(test)]
 mod tests {

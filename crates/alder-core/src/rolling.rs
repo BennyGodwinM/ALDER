@@ -64,13 +64,17 @@ fn add(a: &Resultant, b: &Resultant, fa: f64, fb: f64) -> Resultant {
 }
 
 pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue>> {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
-    if !part25 && c.aircraft.cert_basis != CertBasis::Far23 {
+    crate::basis::finish(c, compute_rules(c, wing))
+}
+
+fn compute_rules(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue>> {
+    let part25 = c.aircraft.cert_basis.is_part25();
+    if !part25 && !c.aircraft.cert_basis.is_part23() {
         return Err(vec![Issue {
             severity: Severity::Error,
             path: "aircraft.cert_basis".into(),
             message: "rolling conditions are implemented for far23 and far25 only".into(),
-            action: "Use cert_basis = \"far23\" or \"far25\".".into(),
+            action: "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".".into(),
         }]);
     }
     let aerobatic = !part25 && c.aircraft.category == Category::GaAerobatic;
@@ -138,7 +142,13 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue
                     .into(),
         }]);
     }
-    Ok(RollingLoads {
+    let efcs = crate::basis::cs25_warning(
+        c,
+        "rolling",
+        "for electronic flight controls CS 25.349(a) adds conditions (load factor anywhere from 0 to 2/3, sudden return to neutral) that are not computed",
+        "Analyse them with the control laws.",
+    );
+    let mut result = RollingLoads {
         cases,
         assumptions: vec![
             format!(
@@ -180,7 +190,9 @@ pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue
                 action: "Give the aileron span and the 23.455 deflection with --aileron eta0:eta1:deg.".into(),
             }]
         },
-    })
+    };
+    result.issues.extend(efcs);
+    Ok(result)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -199,6 +211,16 @@ pub struct AileronCase {
 /// 23.349(b) torsion increment of the down-going aileron's wing. `eta0..eta1` is the aileron span as
 /// fractions of the semi-span and `delta_deg` the down deflection.
 pub fn aileron_increment(
+    c: &Contract,
+    wing: &WingLoads,
+    eta0: f64,
+    eta1: f64,
+    delta_deg: f64,
+) -> Result<Vec<AileronCase>, Vec<Issue>> {
+    crate::basis::finish_part(c, aileron_increment_rules(c, wing, eta0, eta1, delta_deg))
+}
+
+fn aileron_increment_rules(
     c: &Contract,
     wing: &WingLoads,
     eta0: f64,
@@ -313,7 +335,7 @@ pub fn steady_roll_cases(
     class: Option<MilClass>,
 ) -> Option<Result<Vec<RollManoeuvre>, Vec<Issue>>> {
     c.aileron.as_ref()?;
-    if c.aircraft.cert_basis == CertBasis::Far25 {
+    if c.aircraft.cert_basis.is_part25() {
         Some(manoeuvres(c, wing))
     } else if mil_only(c, class) {
         class.map(|k| mil_manoeuvres(c, wing, MilRoll::for_class(k)))
@@ -336,6 +358,10 @@ pub fn steady_roll_cases(
 /// `n` and `V` is the wing's point A case scaled linearly: lift and inertia terms with `n / n_A`, the
 /// section pitching moment with `(V / V_A)^2` (the tail-load share of the balance is not re-solved).
 pub fn manoeuvres(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
+    crate::basis::finish_part(c, manoeuvres_rules(c, wing))
+}
+
+fn manoeuvres_rules(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
     steady_rolls(c, wing, None)
 }
 
@@ -389,11 +415,11 @@ fn steady_rolls(
             action: a.into(),
         }]
     };
-    if mil.is_none() && c.aircraft.cert_basis != CertBasis::Far25 {
+    if mil.is_none() && !c.aircraft.cert_basis.is_part25() {
         return Err(err(
             "aircraft.cert_basis",
             "the steady-roll cases are implemented for 25.349(a) (far25)",
-            "Use cert_basis = \"far25\".",
+            "Use cert_basis = \"far25\" or \"cs25\".",
         ));
     }
     let Some(a) = &c.aileron else {
@@ -597,6 +623,14 @@ pub fn to_json(r: &RollingLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    RollingCase { label, clause }
+    RollingLoads { cases, assumptions, issues }
+    AileronCase { label, clause }
+    RollManoeuvre { label, clause }
+}
+crate::cs_result!(RollingLoads);
 
 #[cfg(test)]
 mod tests {

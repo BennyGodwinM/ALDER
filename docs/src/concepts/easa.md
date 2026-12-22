@@ -1,0 +1,58 @@
+# EASA CS-23 and CS-25
+
+Set `cert_basis = "cs25"` or `"cs23"` and name the amendment. Every command that computes loads for
+`far25` or `far23` then computes them for the CS basis, and the clauses in the output, the reports
+and the app are CS paragraph numbers. CS and 14 CFR share their paragraph numbers, so the method
+is the same unless the table below says otherwise.
+
+```toml
+[aircraft]
+cert_basis = "cs23"
+cert_amendment = "CS-23 Amdt 4"
+```
+
+## Which text is used
+
+| Basis and amendment | How ALDER computes it |
+| --- | --- |
+| `cs25` | CS-25 Amendment 28. Other amendments are computed the same way, with a warning. |
+| `cs23`, Amdt 4 or earlier | The prescriptive CS-23 paragraphs, compared with Amendment 4. Earlier amendments get a warning. |
+| `cs23`, Amdt 5 or 6 | Performance based (CS 23.2000 onwards). Loads follow the **AMC2** route of AMC & GM Issue 5, which accepts the CS-23 Amendment 4 paragraphs as means of compliance. It applies up to 19 passenger seats and 8,618 kg. |
+
+AMC1 of the performance-based CS-23 is ASTM F3116 and related standards. ALDER does not have their
+text, so it does not compute that route. A company that owns the standards can add their
+requirements with a [plugin](../plugins/design.md).
+
+An amendment that is not a CS-23 one (for example `"Amdt 23-64"`, which is 14 CFR) is an error.
+
+## Differences applied
+
+| Item | 14 CFR | CS |
+| --- | --- | --- |
+| Gust load factor, Part 23 (23.341, 23.425, 23.443) | US-unit formula with 498 | SI formula, equal to a divisor of 498.54 (increments 0.11 % smaller) |
+| Pilot forces, 23.397(b) | pounds, scaled above 5,000 lb | printed newtons, scaled above 2,268 kg to 5,670 kg (8,618 kg commuter) |
+| Secondary control forces, 25.405 | 133 in-lb and ((1 + R)/3) x 50 lb | printed 15 Nm and ((25.4 + R)/76.2) x 222 N, 222 to 667 N |
+| Tie-down wind, 23.415(c) | 65 knots | 120 km/h |
+| Appendix A weight limit | 6,000 lb | 2,722 kg |
+| Pressure factor, 25.365(d) | 1.33, or 1.67 above 45,000 ft | 1.33 |
+| Applicability, 23.1 | not checked | warns above 5,670 kg (normal, utility, aerobatic) or 8,618 kg (commuter), and when a commuter is not a propeller twin |
+
+## What CS asks for that ALDER does not compute
+
+Water loads (`alder water`), residual strength load sets (23.571 to 23.573, 25.571, 25.302) and
+the rear lift truss (23.369) run on the 14 CFR bases only for now.
+
+These are stated as warnings in the results they affect:
+
+- CS 25.302 and Appendix K, safety factors for system failures.
+- CS 25.335(b)(1)(ii), dive speed with a high speed protection function.
+- CS 25.349(a), the extra rolling conditions for electronic flight controls.
+- CS 25.397(d), side-stick pilot forces.
+- AMC 25.341, gust gradients longer than 350 ft for large chords.
+- AMC 25.509, towbarless towing.
+
+CS 25.353 (rudder control reversal) and the discrete ground load cases of AMC 25.491 are not
+computed yet either.
+
+The CS pages behind each equation were read as rendered images; reports name the document and
+page. This checks the transcription, not the results, which have no independent validation.

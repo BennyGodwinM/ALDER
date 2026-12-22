@@ -318,12 +318,16 @@ pub struct Reversal {
 /// 25.353(a)-(e): rudder reversals with a 200 lb pilot force, at VMC (if given), VA and VC.
 /// Only a first input to the right is listed; the left one is its mirror image.
 pub fn rudder_reversal(c: &Contract) -> Result<Reversal, Vec<Issue>> {
+    crate::basis::finish(c, rudder_reversal_rules(c))
+}
+
+fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
     let err = |p: &str, m: &str, a: &str| vec![issue(Severity::Error, p, m, a)];
-    if c.aircraft.cert_basis != crate::contract::CertBasis::Far25 {
+    if !c.aircraft.cert_basis.is_part25() {
         return Err(err(
             "aircraft.cert_basis",
-            "25.353 applies to far25 only (23.441 is in `alder tail`)",
-            "Use cert_basis = \"far25\".",
+            "25.353 applies to far25 and cs25 only (23.441 is in `alder tail`)",
+            "Use cert_basis = \"far25\" or \"cs25\".",
         ));
     }
     let Some(vt) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) else {
@@ -448,3 +452,9 @@ pub fn to_json(t: &Reversal) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    ReversalCase { clause }
+    Reversal { cases, assumptions, issues }
+}
+crate::cs_result!(Reversal);

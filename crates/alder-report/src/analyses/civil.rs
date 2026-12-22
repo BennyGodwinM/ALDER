@@ -369,7 +369,7 @@ fn flight_controls(a: &mut Analysis, r: &ControlLoads) {
                     x.clause.clone(),
                     opt(x.force_n, 0),
                     opt(x.torque_nm, 2),
-                    x.basis.into(),
+                    x.basis.clone(),
                 ]
             })
             .collect(),
