@@ -28,12 +28,18 @@ if (!document.getElementById("rf-css")) document.head.append(el("style", {id: "r
 let S = null, st = null;
 const ui = {format: "pdf", targets: new Set(["nastran"]), part: "wing", level: "limit", out: null, check: false, busy: null, rep: null, fea: null, err: {}};
 
+// Browser build: the exported files exist only in the browser, so each gets a Download button.
+function download(name) {
+  return ALDER.state && ALDER.state.web ? el("button", {type: "button", class: "link", "aria-label": "Download " + name,
+    onclick: () => ALDER.saveFile("api/report/file/" + encodeURIComponent(name), name)}, "Download") : null;
+}
+const lastLink = n => el("div", {class: "rf-f"}, el("a", {href: "api/report/file/" + encodeURIComponent(n), target: "_blank", rel: "noopener"}, n), " ", download(n));
 function filesList(res, cls) {
   if (!res) return null;
   return el("div", {class: "rf-files", role: "status"}, el("b", {}, "Written"),
     res.files.map(f => el("div", {class: "rf-f"},
       el("a", {href: "api/report/file/" + encodeURIComponent(f.file), target: "_blank", rel: "noopener"}, f.file),
-      el("span", {class: "sub"}, " · " + (f.bytes / 1024).toFixed(1) + " KB"),
+      el("span", {class: "sub"}, " · " + (f.bytes / 1024).toFixed(1) + " KB"), download(f.file),
       el("div", {class: "mono"}, f.path), el("div", {class: "mono"}, "sha256 " + f.sha256))),
     (res.notes || []).map(n => el("div", {class: "msg w"}, n)));
 }
@@ -66,7 +72,7 @@ function reportCard() {
     el("div", {class: "rf-row"}, el("button", {class: "primary", onclick: () => run("rep", "api/report/generate", {format: ui.format, out: ui.out ?? S.default_out})}, "Generate report")));
   if (ui.rep) card.append(filesList(ui.rep));
   const lastR = (S.last || []).filter(n => n.startsWith("alder_report"));
-  if (!ui.rep && lastR.length) card.append(el("div", {class: "rf-files"}, el("b", {}, "Last export"), lastR.map(n => el("a", {href: "api/report/file/" + encodeURIComponent(n), target: "_blank", rel: "noopener"}, n))));
+  if (!ui.rep && lastR.length) card.append(el("div", {class: "rf-files"}, el("b", {}, "Last export"), lastR.map(lastLink)));
   return card;
 }
 function feaCard() {
@@ -94,7 +100,7 @@ function feaCard() {
       {targets: [...ui.targets], part: ui.part, level: ui.level, out: ui.out ?? S.default_out, check_model: ui.check})}, "Export"),
       none ? el("span", {class: "msg e"}, "Choose at least one target.") : null));
   if (ui.fea) card.append(filesList(ui.fea), el("div", {class: "sub"}, ui.fea.sets + " load sets on " + ui.fea.nodes + " nodes."));
-  else if ((S.last || []).some(n => n.startsWith("alder_fea"))) card.append(el("div", {class: "rf-files"}, el("b", {}, "Last export"), S.last.filter(n => n.startsWith("alder_fea")).map(n => el("a", {href: "api/report/file/" + encodeURIComponent(n), target: "_blank", rel: "noopener"}, n))));
+  else if ((S.last || []).some(n => n.startsWith("alder_fea"))) card.append(el("div", {class: "rf-files"}, el("b", {}, "Last export"), S.last.filter(n => n.startsWith("alder_fea")).map(lastLink)));
   return card;
 }
 function draw() {
