@@ -1,6 +1,6 @@
 # SYNTHETIC EXAMPLE. Every number is a placeholder chosen to be self-consistent, not taken from
 # AVIDES or a real aircraft. All provenance entries say "estimated". Replace with an AVIDES export.
-schema_version = "0.16"
+schema_version = "0.29"
 
 [aircraft]
 name = "Example light twin"
@@ -175,8 +175,46 @@ front_web_thickness_m = 3.0e-3
 rear_web_thickness_m = 2.5e-3
 panel_width_m = 0.09
 rib_pitch_m = 0.30
-upper_stiffener = { corners = 3, form = "extruded", area_m2 = 1.9e-4, thickness_m = 1.4e-3 }
-lower_stiffener = { corners = 3, form = "extruded", area_m2 = 1.9e-4, thickness_m = 1.4e-3 }
+upper_stiffener = { corners = 3, form = "extruded", area_m2 = 1.9e-4, thickness_m = 1.4e-3, radius_of_gyration_m = 9.0e-3 }
+lower_stiffener = { corners = 3, form = "extruded", area_m2 = 1.9e-4, thickness_m = 1.4e-3, radius_of_gyration_m = 9.0e-3 }
+
+[[wing_box.sections.joints]]
+name = "front spar web to cap"
+element = "front_web"
+kind = "attachment"
+fastener_diameter_m = 4.8e-3
+pitch_m = 20.0e-3
+rows = 2
+edge_distance_m = 9.6e-3
+fastener_shear_n = 5800.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
+
+[[wing_box.sections.joints]]
+name = "rear spar web to cap"
+element = "rear_web"
+kind = "attachment"
+fastener_diameter_m = 4.8e-3
+pitch_m = 20.0e-3
+rows = 2
+edge_distance_m = 9.6e-3
+fastener_shear_n = 5800.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
+
+[[wing_box.sections.joints]]
+name = "lower skin to spar"
+element = "lower_skin"
+kind = "attachment"
+fastener_diameter_m = 4.0e-3
+pitch_m = 22.0e-3
+edge_distance_m = 8.0e-3
+fastener_shear_n = 4000.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
 
 [[wing_box.sections]]
 eta = 0.25
@@ -190,8 +228,8 @@ front_web_thickness_m = 2.5e-3
 rear_web_thickness_m = 2.3e-3
 panel_width_m = 0.08
 rib_pitch_m = 0.30
-upper_stiffener = { corners = 3, form = "extruded", area_m2 = 1.6e-4, thickness_m = 1.3e-3 }
-lower_stiffener = { corners = 3, form = "extruded", area_m2 = 1.6e-4, thickness_m = 1.3e-3 }
+upper_stiffener = { corners = 3, form = "extruded", area_m2 = 1.6e-4, thickness_m = 1.3e-3, radius_of_gyration_m = 9.0e-3 }
+lower_stiffener = { corners = 3, form = "extruded", area_m2 = 1.6e-4, thickness_m = 1.3e-3, radius_of_gyration_m = 9.0e-3 }
 
 [[wing_box.sections]]
 eta = 0.5
@@ -205,8 +243,35 @@ front_web_thickness_m = 2.0e-3
 rear_web_thickness_m = 1.6e-3
 panel_width_m = 0.07
 rib_pitch_m = 0.30
-upper_stiffener = { corners = 2, form = "extruded", area_m2 = 1.2e-4, thickness_m = 1.4e-3 }
-lower_stiffener = { corners = 2, form = "extruded", area_m2 = 1.2e-4, thickness_m = 1.4e-3 }
+upper_stiffener = { corners = 2, form = "extruded", area_m2 = 1.2e-4, thickness_m = 1.4e-3, radius_of_gyration_m = 8.0e-3 }
+lower_stiffener = { corners = 2, form = "extruded", area_m2 = 1.2e-4, thickness_m = 1.4e-3, radius_of_gyration_m = 8.0e-3 }
+
+[[wing_box.sections.joints]]
+name = "lower skin splice"
+element = "lower_skin"
+kind = "splice"
+fastener_diameter_m = 4.8e-3
+pitch_m = 20.0e-3
+rows = 3
+edge_distance_m = 9.6e-3
+fastener_shear_n = 5800.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
+
+[[wing_box.sections.joints]]
+name = "lower cap splice"
+element = "lower_cap"
+kind = "splice"
+fastener_diameter_m = 6.4e-3
+rows = 2
+fasteners = 24
+sheet_thickness_m = 5.0e-3
+edge_distance_m = 12.8e-3
+fastener_shear_n = 14000.0
+bearing_ultimate_pa = 800.0e6
+bearing_yield_pa = 600.0e6
+allowable_source = "Illustrative values, synthetic example; replace with your fastener and MMPDS bearing data"
 
 [[wing_box.sections]]
 eta = 0.75
@@ -220,8 +285,132 @@ front_web_thickness_m = 1.6e-3
 rear_web_thickness_m = 1.3e-3
 panel_width_m = 0.07
 rib_pitch_m = 0.30
-upper_stiffener = { corners = 1, form = "extruded", area_m2 = 0.8e-4, thickness_m = 1.2e-3 }
-lower_stiffener = { corners = 1, form = "extruded", area_m2 = 0.8e-4, thickness_m = 1.2e-3 }
+upper_stiffener = { corners = 1, form = "extruded", area_m2 = 0.8e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 6.5e-3 }
+lower_stiffener = { corners = 1, form = "extruded", area_m2 = 0.8e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 6.5e-3 }
+
+# Preliminary tail boxes, checked with the loads of `alder tail`. Placeholder dimensions.
+[[tail_boxes]]
+surface = "htail"
+cap_material = "7075-T6 extrusion (illustrative)"
+skin_material = "2024-T3 sheet (illustrative)"
+web_material = "2024-T3 sheet (illustrative)"
+
+[[tail_boxes.sections]]
+eta = 0.0
+depth_m = 0.09
+width_m = 0.42
+upper_cap_area_m2 = 4.5e-4
+lower_cap_area_m2 = 4.5e-4
+upper_skin_thickness_m = 1.4e-3
+lower_skin_thickness_m = 1.4e-3
+front_web_thickness_m = 1.2e-3
+rear_web_thickness_m = 1.2e-3
+panel_width_m = 0.06
+rib_pitch_m = 0.25
+
+[[tail_boxes.sections]]
+eta = 0.5
+depth_m = 0.075
+width_m = 0.34
+upper_cap_area_m2 = 2.5e-4
+lower_cap_area_m2 = 2.5e-4
+upper_skin_thickness_m = 1.2e-3
+lower_skin_thickness_m = 1.2e-3
+front_web_thickness_m = 1.0e-3
+rear_web_thickness_m = 1.0e-3
+panel_width_m = 0.06
+rib_pitch_m = 0.25
+
+[[tail_boxes]]
+surface = "vtail"
+cap_material = "7075-T6 extrusion (illustrative)"
+skin_material = "2024-T3 sheet (illustrative)"
+web_material = "2024-T3 sheet (illustrative)"
+
+[[tail_boxes.sections]]
+eta = 0.0
+depth_m = 0.11
+width_m = 0.55
+upper_cap_area_m2 = 6.0e-4
+lower_cap_area_m2 = 6.0e-4
+upper_skin_thickness_m = 1.4e-3
+lower_skin_thickness_m = 1.4e-3
+front_web_thickness_m = 1.2e-3
+rear_web_thickness_m = 1.2e-3
+panel_width_m = 0.06
+rib_pitch_m = 0.25
+
+[[tail_boxes.sections]]
+eta = 0.5
+depth_m = 0.085
+width_m = 0.42
+upper_cap_area_m2 = 3.0e-4
+lower_cap_area_m2 = 3.0e-4
+upper_skin_thickness_m = 1.2e-3
+lower_skin_thickness_m = 1.2e-3
+front_web_thickness_m = 1.0e-3
+rear_web_thickness_m = 1.0e-3
+panel_width_m = 0.06
+rib_pitch_m = 0.25
+
+# Fuselage and its stiffened shell. Placeholder dimensions.
+[fuselage]
+length_m = 8.0
+max_width_m = 1.3
+max_height_m = 1.4
+pressurised = false
+
+[[fuselage.stations]]
+x_m = -1.5
+width_m = 0.5
+height_m = 0.6
+
+[[fuselage.stations]]
+x_m = 0.0
+width_m = 1.2
+height_m = 1.3
+
+[[fuselage.stations]]
+x_m = 2.5
+width_m = 1.3
+height_m = 1.4
+
+[[fuselage.stations]]
+x_m = 6.5
+width_m = 0.35
+height_m = 0.45
+
+[fuselage_box]
+skin_material = "2024-T3 sheet (illustrative)"
+stringer_material = "7075-T6 extrusion (illustrative)"
+
+[[fuselage_box.stations]]
+x_m = 0.0
+skin_thickness_m = 1.2e-3
+stringers = 24
+stringer = { corners = 2, form = "extruded", area_m2 = 1.0e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 7.0e-3 }
+frame_pitch_m = 0.40
+
+[[fuselage_box.stations]]
+x_m = 1.5
+skin_thickness_m = 1.2e-3
+stringers = 24
+stringer = { corners = 2, form = "extruded", area_m2 = 1.0e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 7.0e-3 }
+frame_pitch_m = 0.40
+
+[[fuselage_box.stations]]
+x_m = 3.0
+skin_thickness_m = 1.2e-3
+stringers = 24
+stringer = { corners = 2, form = "extruded", area_m2 = 1.0e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 7.0e-3 }
+frame_pitch_m = 0.40
+
+[[fuselage_box.stations]]
+x_m = 4.5
+skin_thickness_m = 1.2e-3
+stringers = 24
+stringer = { corners = 2, form = "extruded", area_m2 = 1.0e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 7.0e-3 }
+frame_pitch_m = 0.40
 
 [[provenance]]
 covers = "all"

@@ -39,9 +39,35 @@ The report uses the **Dryden** spectrum, not the von Karman spectrum of 25.341(b
 | 0.01 | 225 | 0.637 | 0.679 | +6.6 % |
 | 0.01 | 975 | 0.845 | 0.886 | +4.8 % |
 
-All 16 points in the test (K = 225, 425, 625, 975) are between +3.0 % and +8.9 %. The reading uncertainty is about +/-0.006, so this is a **real difference**, with ALDER on the high side.
+All 16 points in the test (K = 225, 425, 625, 975) are between +3.0 % and +8.9 %, well outside the reading
+uncertainty of about +/-0.006.
 
-The likely cause is the gust lift function, but this is **not proven**. The report does not say which lift functions Fung used. In a separate trial outside ALDER, replacing the Küssner approximation by `1/(1+2 pi k)` (an approximation to the Sears gust function, taken from general knowledge and not checked against a source here) matched the figure within about 4 %. ALDER was not changed to fit this one chart.
+### Why ALDER is higher
+
+The report does not say which unsteady lift functions Fung used. Writing the same airplane in closed form and
+swapping them shows that two simpler, older choices reproduce the figure:
+
+- gust lift `|S(k)|^2 = 1/(1 + 2 pi k)` (`k` is the reduced frequency on the semichord; Liepmann's approximation,
+  given as equation (49) of NACA Report 1181, [NTRS 19930092204](https://ntrs.nasa.gov/citations/19930092204)), and
+- no wake lag on the lift from the airplane's own heaving motion.
+
+With these, all 16 points are within -1.4 % to +2.3 % of the figure (mean +0.3 %), about the reading uncertainty.
+This is an **inference** from the match, not something the report states.
+
+The mean difference of 5.2 % splits as follows (computed once with exact Theodorsen and Sears functions; not part
+of the test):
+
+| Part | Effect on ALDER against figure 7 |
+| --- | --- |
+| ALDER keeps the wake lag on the airplane's own motion; the figure appears not to | +1.4 % |
+| R. T. Jones' Küssner approximation against the exact two-dimensional Sears function | +1.7 % |
+| Exact Sears function against `1/(1 + 2 pi k)` | +1.8 % |
+| Left over (reading the figure) | +0.3 % |
+
+ALDER is therefore about 1.5 % above exact two-dimensional theory, on the high (conservative) side, mainly
+because of the Jones approximation, which it also uses for discrete gusts. The other parts come from the chart being simpler than
+ALDER. ALDER's calculation is unchanged. Its state-space model agrees with the closed form using the same Jones
+functions within 0.2 %.
 
 ## Not validated
 

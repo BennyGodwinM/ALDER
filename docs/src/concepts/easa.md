@@ -39,8 +39,8 @@ An amendment that is not a CS-23 one (for example `"Amdt 23-64"`, which is 14 CF
 
 ## What CS asks for that ALDER does not compute
 
-Water loads (`alder water`, 23.521 to 23.537 and 25.521 to 25.537) run on `far23` and `far25`
-only for now.
+Water loads (`alder water`), residual strength load sets (23.571 to 23.573, 25.571, 25.302) and
+the rear lift truss (23.369) run on the 14 CFR bases only for now.
 
 These are stated as warnings in the results they affect:
 

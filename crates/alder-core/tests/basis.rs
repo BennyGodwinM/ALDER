@@ -82,10 +82,11 @@ fn run_all(c: &Contract) -> usize {
     let tail = check!(
         "tail",
         match c.aircraft.cert_basis.is_part25() {
-            true => alder_core::tail25::compute(c, &wing),
+            true => alder_core::tail25::compute(c, &vn, &wing),
             false => alder_core::tail::compute(c, &vn, &wing),
         }
     );
+    check!("pitch", alder_core::pitch::compute(c, &vn, &wing));
     check!(
         "fuselage",
         alder_core::fuselage::compute(c, &wing, tail.as_ref())
@@ -248,4 +249,40 @@ fn flight_control_loads_cite_cs_and_use_the_printed_secondary_values() {
     c.control_systems.push(system);
     let r = alder_core::controls::compute(&c).unwrap();
     assert_cites_cs("controls cs23", &r);
+}
+
+#[test]
+fn pitch_manoeuvres_run_on_cs_and_join_the_tail_cases() {
+    use alder_core::contract::{Longitudinal, PitchControl};
+    for (text, basis, amendment, iyy, clause) in [
+        (FAR23, CertBasis::Cs23, "Amdt 4", 4_000.0, "CS 23.423"),
+        (FAR25, CertBasis::Cs25, "Amdt 28", 250_000.0, "CS 25.331"),
+    ] {
+        let mut c = contract(text, basis, amendment);
+        c.pitch_control = Some(PitchControl {
+            max_deflection_deg: 25.0,
+            max_deflection_nose_down_deg: Some(15.0),
+            deflection_va_deg: None,
+            deflection_vc_deg: None,
+            deflection_vd_deg: None,
+            max_rate_deg_s: None,
+            cm_delta_per_rad: 1.5,
+            cm_alpha_per_rad: -1.2,
+            cm_q_per_rad: -20.0,
+            cl_alpha_per_rad: Some(5.5),
+            cl_delta_per_rad: Some(-0.3),
+        });
+        c.longitudinal = Some(Longitudinal {
+            iyy_kgm2: Some(iyy),
+            ..Default::default()
+        });
+        let vn = alder_core::vn::compute(&c).unwrap();
+        let wing = alder_core::wing::compute(&c, &vn).unwrap();
+        let p = alder_core::pitch::compute(&c, &vn, &wing).unwrap();
+        assert_cites_cs("pitch", &p);
+        assert!(p.manoeuvres.iter().all(|m| m.clause.starts_with(clause)));
+        let t = alder_core::tail::compute(&c, &vn, &wing).unwrap();
+        assert_cites_cs("tail", &t);
+        assert!(t.cases.iter().any(|k| k.clause.starts_with(clause)));
+    }
 }

@@ -143,6 +143,13 @@ pub fn naca4_cm_ac(name: &str) -> Option<f64> {
     Some(PI / 4.0 * (a2 * k - a1 * k))
 }
 
+/// x of the elastic axis of a lifting surface at spanwise station `y` (absolute value used), with the
+/// wing default of 0.40 chord when `elastic_axis_frac` is not given.
+pub fn elastic_axis_x(s: &crate::contract::Surface, y: f64) -> f64 {
+    let p = Planform::new(s, 0.40);
+    p.x_le(y.abs()) + p.ea * p.chord(y.abs())
+}
+
 /// Planform of one semi-span (trapezoidal, with sweep and dihedral).
 struct Planform {
     s: f64,
@@ -302,6 +309,17 @@ pub fn balancing_tail_load(
     let m0 = cm_ac * q * pf.area * pf.mac;
     let dw = pf.x_ac_mac() - cg_x_m;
     Some((m0 - dw * n * mass_kg * G0) / (xt - pf.x_ac_mac()))
+}
+
+/// Distance from the wing aerodynamic centre to the tail aerodynamic centre used by
+/// [`balancing_tail_load`] (m, positive for an aft tail).
+pub(crate) fn balancing_arm_m(c: &Contract) -> Option<f64> {
+    let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing)?;
+    let tail = c
+        .surfaces
+        .iter()
+        .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard))?;
+    Some(Planform::new(tail, 0.4).x_ac_mac() - Planform::new(wing, 0.40).x_ac_mac())
 }
 
 /// Compute wing loads for every governing point of every V-n diagram.

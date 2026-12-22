@@ -32,6 +32,8 @@ const DATE: &str = "2026-12-13";
 const CS23: &str = "EASA CS-23 Amendment 4";
 const CS25: &str = "EASA CS-25 Amendment 28";
 const CS_DATE: &str = "2026-12-22";
+const FR302: &str =
+    "14 CFR 25.302 as added by 89 FR 68732 (Federal Register, 27 Aug 2024, govinfo PDF)";
 /// Pages read again for the gust altitudes and the ground loads.
 const DATE_GROUND: &str = "2026-12-22";
 /// Date of the control surface and Appendix A checks (issue 198).
@@ -198,11 +200,29 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     if clause.contains(&format!("CS {section}")) || clause.contains(&format!("AMC {section}")) {
         return lookup_cs(section);
     }
+    // Pitch manoeuvres, flap tail loads: pages read again for them.
+    let pitch_pages = match section {
+        "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),
+        "25.331" => Some((CFR25, "PDF pp. 40-42 (printed 423-425)")),
+        _ => None,
+    };
+    if let Some((document, pages)) = pitch_pages {
+        return Some(Verification {
+            document,
+            pages,
+            checked: "2026-12-22",
+        });
+    }
     let checked = match section {
         "23.333" | "23.415" | "23.425" | "23.443" | "23.471" | "23.473" | "23.477" | "23.479"
         | "23.481" | "23.483" | "23.485" | "23.493" | "23.497" | "23.499" | "23.505" | "23.507"
         | "23.509" | "23.511" | "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485"
         | "25.489" | "25.493" | "25.495" | "25.497" | "25.499" => DATE_GROUND,
+        // Engine mount, cabin, landing and residual strength sections read again from the page images on 2026-12-22.
+        "23.361" | "23.365" | "23.369" | "23.371" | "23.561" | "23.562" | "23.571" | "23.572"
+        | "23.573" | "25.302" | "25.361" | "25.362" | "25.365" | "25.561" | "25.571" => {
+            "2026-12-22"
+        }
         _ => DATE,
     };
     let (document, pages) = match section {
@@ -212,6 +232,11 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.361" | "23.363" | "23.365" => (CFR23, "PDF p. 46 (printed 222)"),
         "23.371" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.561" => (CFR23, "PDF p. 62 (printed 238)"),
+        "23.562" => (CFR23, "PDF pp. 63-64 (printed 239-240)"),
+        "23.369" => (CFR23, "PDF p. 47 (printed 223)"),
+        "23.571" | "23.572" | "23.573" => (CFR23, "PDF pp. 64-66 (printed 240-242)"),
+        "25.571" => (CFR25, "PDF pp. 67-68 (printed 450-451)"),
+        "25.302" => (FR302, "pp. 68732-68733, including Figures 1 and 2"),
         "23.391" => (CFR23, "PDF p. 47 (printed 223)"),
         "23.393" | "23.395" | "23.397" => (CFR23, "PDF p. 48 (printed 224)"),
         "23.399" | "23.405" | "23.407" | "23.409" | "23.415" => (CFR23, "PDF p. 49 (printed 225)"),
@@ -252,10 +277,9 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.345" => (CFR25, "PDF pp. 47-48 (printed 430-431)"),
         "25.427" | "25.445" => (CFR25, "PDF p. 54 (printed 437)"),
         "25.341" => (CFR25, "PDF pp. 45-46 (printed 428-429)"),
-        "25.331" | "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
+        "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
     };
-    let section = first_section(clause)?;
     let controls = [
         "23.391", "23.393", "23.395", "23.397", "23.399", "23.405", "23.407", "23.409", "23.415",
         "23.455", "23.459", "25.391", "25.393", "25.395", "25.397", "25.399", "25.405", "25.407",
@@ -308,6 +332,8 @@ mod tests {
             v.document.contains("Part 23") && v.pages.contains("226") && v.checked == "2026-12-22"
         );
         assert!(describe("25.337(b)").unwrap().contains("Part 25"));
+        let p = lookup("25.331(c)(2)").unwrap();
+        assert!(p.pages.contains("423-425") && p.checked == "2026-12-22");
         assert!(lookup("23.509").unwrap().pages.contains("233-234"));
         assert!(lookup("23.371(a)(2)").unwrap().pages.contains("223"));
         assert!(lookup("25.519(b)(1)").unwrap().pages.contains("444"));
