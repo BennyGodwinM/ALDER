@@ -3,7 +3,7 @@
 //!
 //! Read from the page images: 23.571-23.573 (1 Jan 2017 edition, printed pp. 240-242), 25.571(b), (e)
 //! (printed pp. 450-451) and 25.302 with its Figures 1 and 2 (Federal Register, 27 August 2024,
-//! 89 FR 68732-68733; the section is newer than the 2017 edition and the figures are not in the eCFR text).
+//! 89 FR 68732-68734; the section is newer than the 2017 edition and the figures are not in the eCFR text).
 //!
 //! These are loads only: whether the damaged or failed structure carries them is the analysis or test.
 //! Wing root and tail loads come from the cases `alder loads` and `alder tail` already compute; pressure
@@ -61,6 +61,19 @@ pub struct FailureFactors {
     /// `Qj = Tj Pj`; `None` without the time in the condition.
     pub qj: Option<f64>,
     pub fs_continuation: Option<f64>,
+    /// 25.302(d)(2): whether the condition must be indicated to the flight crew because the factor of
+    /// safety left is below 1.25; `None` without `strength_ratio`.
+    pub indication_required: Option<bool>,
+}
+
+/// One limit load with the systems fully operative (25.302(b)) and its ultimate value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OperativeLoad {
+    pub name: String,
+    pub unit: String,
+    pub limit: f64,
+    pub factor_of_safety: f64,
+    pub ultimate: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -69,6 +82,7 @@ pub struct ResidualLoads {
     pub pressure: Vec<ResidualPressure>,
     pub failures: Vec<FailureFactors>,
     pub failure_loads: Vec<FailureLoad>,
+    pub operative_loads: Vec<OperativeLoad>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
 }
@@ -308,7 +322,8 @@ fn compute_rules(
                 |(_, _, g)| (1.15 * op, 1.15 * (op - g.min(0.0))),
             );
         }
-        out.assumptions.push("25.571(b): the rows cover the manoeuvre, gust and yaw cases of `alder loads` and `alder tail` at speeds up to VC. The 25.345 flap, 25.349 rolling, 25.367 engine-failure and (b)(6) ground conditions are not tabulated here: take their limit loads (`alder flaps`, `alder roll`, `alder ground`) as ultimate.".into());
+        out.assumptions.push("25.571(b)(1)-(4): the wing and tail rows cover the manoeuvre, gust, yaw and unsymmetrical tail cases of `alder loads` and `alder tail` at speeds up to VC (their gust points are the preliminary rigid estimate); the other conditions are the rows below, from the calculations of `alder highlift`, `alder gust`, `alder roll`, `alder yaw` (25.367) and `alder ground`, all taken as ultimate.".into());
+        other_sets(c, wing, vc, &mut out);
         discrete_source(c, wing, data.discrete_source, vc, &mut out);
     } else {
         let k = if data.failure_dynamics_considered {
@@ -374,6 +389,232 @@ fn compute_rules(
     Ok(out)
 }
 
+/// The 25.571(b) conditions that come from other calculations: 25.345 flaps, 25.341 dynamic gust,
+/// 25.349 rolling, 25.367 engine failure and (b)(6) ground loads.
+fn other_sets(c: &Contract, wing: &WingLoads, vc: f64, out: &mut ResidualLoads) {
+    let within = |v: f64| v <= vc + 1e-6;
+    let skipped = |out: &mut ResidualLoads, what: &str, e: Vec<Issue>| {
+        let why = e
+            .first()
+            .map_or(String::new(), |i| format!("{}: {}", i.path, i.message));
+        out.issues.push(issue(
+            "residual",
+            format!("{what} not tabulated ({why})"),
+            "Give the data of that condition, or add its loads to the set yourself.",
+        ));
+    };
+    let add = |out: &mut ResidualLoads,
+               clause: &str,
+               description: &str,
+               quantity: &str,
+               values: &[Value]| {
+        out.rows
+            .extend(row(clause, description, quantity, 1.0, values));
+    };
+
+    match crate::highlift::compute(c) {
+        Ok(h) => {
+            let cases: Vec<_> = h.cases.iter().filter(|k| within(k.v_eas_ms)).collect();
+            let values = |f: &dyn Fn(&crate::highlift::AirplaneCase) -> Option<f64>| {
+                cases
+                    .iter()
+                    .filter_map(|k| {
+                        f(k).map(|v| (format!("{} {} / {}", k.item, k.condition, k.point), v))
+                    })
+                    .collect::<Vec<Value>>()
+            };
+            type Pick = fn(&crate::highlift::AirplaneCase) -> Option<f64>;
+            let picks: [(&str, Pick); 6] = [
+                ("wing root shear, N", |k| Some(k.root_shear_n)),
+                ("wing root bending, N m", |k| Some(k.root_bending_nm)),
+                ("wing root torsion, N m", |k| Some(k.root_torsion_nm)),
+                ("balancing tail load, N", |k| Some(k.tail_load_n)),
+                ("fuselage shear, N", |k| k.fuselage_shear_n),
+                ("fuselage bending, N m", |k| k.fuselage_bending_nm),
+            ];
+            for (quantity, f) in picks {
+                add(
+                    out,
+                    "25.571(b)(1)-(2), 25.345",
+                    "flap and speed-device conditions up to VC, taken as ultimate",
+                    quantity,
+                    &values(&f),
+                );
+            }
+        }
+        Err(e) => skipped(out, "25.345 flap conditions", e),
+    }
+
+    match crate::gust25::compute(c) {
+        Ok(g) => {
+            let mut channels: Vec<(&str, &str, Vec<Value>)> = Vec::new();
+            for d in g.dynamic.iter().filter(|d| within(d.v_eas_ms)) {
+                for ch in &d.channels {
+                    let name = ch.flexible.name;
+                    let at = match channels.iter().position(|k| k.0 == name) {
+                        Some(at) => at,
+                        None => {
+                            channels.push((name, ch.flexible.unit, Vec::new()));
+                            channels.len() - 1
+                        }
+                    };
+                    let case = format!("{} / {}", d.condition, d.label);
+                    channels[at].2.push((case.clone(), ch.flexible.peak()));
+                    channels[at].2.push((case, -ch.flexible.peak()));
+                }
+            }
+            if channels.is_empty() {
+                out.issues.push(issue(
+                    "flexible",
+                    "25.571(b)(2): no [[flexible]] modes, so the set holds no 25.341 dynamic gust loads",
+                    "Add [[flexible]], or add the loads of your 25.341 analysis to the set.",
+                ));
+            }
+            for (name, unit, values) in channels {
+                add(
+                    out,
+                    "25.571(b)(2), 25.341(a)",
+                    "dynamic gust increment over 1 g up to VC, taken as ultimate",
+                    &format!("{name} increment, {unit}"),
+                    &values,
+                );
+            }
+        }
+        Err(e) => skipped(out, "25.341 dynamic gust", e),
+    }
+
+    match crate::rolling::compute(c, wing) {
+        Ok(r) => {
+            let cases: Vec<_> = r.cases.iter().filter(|k| within(k.v_eas_ms)).collect();
+            type Pick = fn(&crate::rolling::RollingCase) -> Vec<f64>;
+            let picks: [(&str, Pick); 4] = [
+                ("wing root shear, N", |k| {
+                    vec![k.loaded_side.shear_n, k.other_side.shear_n]
+                }),
+                ("wing root bending, N m", |k| {
+                    vec![k.loaded_side.bending_nm, k.other_side.bending_nm]
+                }),
+                ("wing root torsion, N m", |k| {
+                    vec![k.loaded_side.torsion_nm, k.other_side.torsion_nm]
+                }),
+                ("net rolling moment, N m", |k| vec![k.net_rolling_moment_nm]),
+            ];
+            for (quantity, f) in picks {
+                let values: Vec<Value> = cases
+                    .iter()
+                    .flat_map(|k| f(k).into_iter().map(|v| (k.label.clone(), v)))
+                    .collect();
+                add(
+                    out,
+                    "25.571(b)(3), 25.349",
+                    "rolling conditions up to VC, taken as ultimate",
+                    quantity,
+                    &values,
+                );
+            }
+        }
+        Err(e) => skipped(out, "25.349 rolling conditions", e),
+    }
+
+    match crate::engine_failure::compute(c) {
+        Ok(f) => {
+            let values: Vec<Value> = f
+                .cases
+                .iter()
+                .filter(|k| within(k.v_eas_ms))
+                .map(|k| {
+                    (
+                        format!("{} {} / {}", k.condition, k.engine, k.speed),
+                        k.fin_force_n,
+                    )
+                })
+                .collect();
+            add(
+                out,
+                "25.571(b)(3), 25.367",
+                "engine failure up to VC, fin side force, taken as ultimate",
+                "vertical tail side force, N",
+                &values,
+            );
+        }
+        Err(e) => skipped(out, "25.367 engine failure", e),
+    }
+
+    match crate::ground::compute(c, None) {
+        Ok(g) => {
+            // 25.473 (with the landing conditions 25.479-25.485 it covers), 25.491 and 25.493.
+            let in_set = |clause: &str| {
+                ["473", "479", "481", "483", "485", "491", "493"]
+                    .iter()
+                    .any(|p| clause.contains(&format!("25.{p}")))
+            };
+            let legs = |f: fn(&crate::ground::LegLoad) -> f64| -> Vec<Value> {
+                g.cases
+                    .iter()
+                    .filter(|k| in_set(&k.clause))
+                    .flat_map(|k| {
+                        k.legs
+                            .iter()
+                            .map(move |l| (format!("{} / {}", k.label, l.leg), f(l)))
+                    })
+                    .collect()
+            };
+            let desc =
+                "limit ground loading conditions of 25.473, 25.491 and 25.493, taken as ultimate";
+            let clause = "25.571(b)(6)";
+            add(
+                out,
+                clause,
+                desc,
+                "gear leg vertical load, N",
+                &legs(|l| l.vertical_n),
+            );
+            add(
+                out,
+                clause,
+                desc,
+                "gear leg drag load, N",
+                &legs(|l| l.drag_n),
+            );
+            add(
+                out,
+                clause,
+                desc,
+                "gear leg side load, N",
+                &legs(|l| l.side_n),
+            );
+            let Some(a) = &g.airframe else { return };
+            let cases: Vec<_> = a.cases.iter().filter(|k| in_set(&k.clause)).collect();
+            type Pick = fn(&crate::ground_airframe::AirframeCase) -> Vec<f64>;
+            let picks: [(&str, Pick); 5] = [
+                ("wing root shear, N", |k| {
+                    vec![k.right_root.shear_n, k.left_root.shear_n]
+                }),
+                ("wing root bending, N m", |k| {
+                    vec![k.right_root.bending_nm, k.left_root.bending_nm]
+                }),
+                ("wing root torsion, N m", |k| {
+                    vec![k.right_root.torsion_nm, k.left_root.torsion_nm]
+                }),
+                ("fuselage largest vertical shear, N", |k| {
+                    vec![k.fuselage_max.shear_v_n]
+                }),
+                ("fuselage largest vertical bending, N m", |k| {
+                    vec![k.fuselage_max.bending_v_nm]
+                }),
+            ];
+            for (quantity, f) in picks {
+                let values: Vec<Value> = cases
+                    .iter()
+                    .flat_map(|k| f(k).into_iter().map(|v| (k.label.clone(), v)))
+                    .collect();
+                add(out, clause, desc, quantity, &values);
+            }
+        }
+        Err(e) => skipped(out, "25.571(b)(6) ground loads", e),
+    }
+}
+
 fn discrete_source(
     c: &Contract,
     wing: &WingLoads,
@@ -424,6 +665,22 @@ fn discrete_source(
     out.assumptions.push("25.571(e): wing root shear and bending are scaled from the largest case up to VC by the ratio of load factors (approximate); torsion, tail, fuselage and pressure loads after the damage are not computed, and the bird-strike speed does not enter.".into());
 }
 
+/// 25.302(b): ultimate loads of the airplane with its systems working.
+fn operative_loads(c: &Contract, rule: &str, out: &mut ResidualLoads) {
+    let fs = crate::contract::factor_of_safety(c);
+    out.operative_loads
+        .extend(c.system_operative_loads.iter().map(|l| OperativeLoad {
+            name: l.name.clone(),
+            unit: l.unit.clone(),
+            limit: l.limit,
+            factor_of_safety: fs,
+            ultimate: fs * l.limit,
+        }));
+    if !out.operative_loads.is_empty() {
+        out.assumptions.push(format!("{rule}(b): the limit loads with the systems working are your analysis, including the behaviour and nonlinearities of the systems up to and, where needed, beyond limit load; ALDER applies the factor of safety {fs}."));
+    }
+}
+
 fn failure_conditions(c: &Contract, cs25: bool, pressurised: bool, out: &mut ResidualLoads) {
     // CS 25.302 points to Appendix K, where the factors and figures are.
     let rule = if cs25 {
@@ -431,6 +688,7 @@ fn failure_conditions(c: &Contract, cs25: bool, pressurised: bool, out: &mut Res
     } else {
         "25.302"
     };
+    operative_loads(c, rule, out);
     if c.failure_conditions.is_empty() {
         out.issues.push(issue(
             "failure_conditions",
@@ -443,7 +701,8 @@ fn failure_conditions(c: &Contract, cs25: bool, pressurised: bool, out: &mut Res
         let applies = !f.extremely_improbable || f.single_failure;
         let pj = f.probability_per_fh;
         let fs1 = applies.then(|| fs_occurrence(pj));
-        let qj = f.time_in_condition_h.map(|t| t * pj);
+        // 25.302(e): dispatched in a known failure condition, Qj is the combined probability.
+        let qj = f.qj_dispatch.or(f.time_in_condition_h.map(|t| t * pj));
         let fs2 = match qj {
             Some(q) if applies => Some(fs_continuation(q, pj)),
             None if applies && pj > 1e-3 => Some(1.5),
@@ -465,6 +724,7 @@ fn failure_conditions(c: &Contract, cs25: bool, pressurised: bool, out: &mut Res
             fs_occurrence: fs1,
             qj,
             fs_continuation: fs2,
+            indication_required: f.strength_ratio.map(|r| r < 1.25),
         });
         for (phase, fs, loads) in [
             ("occurrence", fs1, &f.occurrence_loads),
@@ -510,7 +770,10 @@ fn failure_conditions(c: &Contract, cs25: bool, pressurised: bool, out: &mut Res
     if cs25 {
         out.assumptions.push("Appendix K25.2(c) names conditions not shown to be extremely improbable; ALDER also keeps single failures in, as for 14 CFR (CS 25.1309(b)(1)(ii) does not accept a catastrophic failure condition from a single failure).".into());
     }
-    out.assumptions.push(format!("{rule}: the system working (limit loads including its behaviour), oscillatory failures, failure indication (including its strength margin), dispatch and the flutter speeds are not computed."));
+    if c.failure_conditions.iter().any(|f| f.qj_dispatch.is_some()) {
+        out.assumptions.push(format!("{rule}(e): for the conditions with qj_dispatch, Qj is your combined probability of dispatch in the failure condition and the subsequent failure; probability_per_fh is the subsequent failure rate, above 1e-3 per hour the factor stays 1.5."));
+    }
+    out.assumptions.push(format!("{rule}: not computed, because they are not load calculations: the effect of oscillatory failures on deformation ((c)(1)(iv)), of failure loads on fatigue and damage tolerance ((c)(2)(iv)), the failure detection and indication system ((d)(1)) and the flutter speeds (25.629)."));
 }
 
 pub fn to_json(r: &ResidualLoads) -> String {
@@ -524,7 +787,11 @@ pub fn to_json(r: &ResidualLoads) -> String {
             "axial_n": p.axial_n, "hoop_n_per_m": p.hoop_n_per_m})).collect::<Vec<_>>(),
         "failure_conditions": r.failures.iter().map(|f| json!({
             "condition": f.condition, "applies": f.applies, "fs_occurrence": f.fs_occurrence,
-            "qj": f.qj, "fs_continuation": f.fs_continuation})).collect::<Vec<_>>(),
+            "qj": f.qj, "fs_continuation": f.fs_continuation,
+            "indication_required": f.indication_required})).collect::<Vec<_>>(),
+        "operative_loads": r.operative_loads.iter().map(|l| json!({
+            "name": l.name, "unit": l.unit, "limit": l.limit,
+            "factor_of_safety": l.factor_of_safety, "ultimate": l.ultimate})).collect::<Vec<_>>(),
         "failure_loads": r.failure_loads.iter().map(|l| json!({
             "condition": l.condition, "phase": l.phase, "name": l.name, "unit": l.unit,
             "limit": l.limit, "factor_of_safety": l.factor_of_safety, "ultimate": l.ultimate,

@@ -136,6 +136,7 @@ fn apu_gets_the_25_361_b_cases() {
         mass_kg: 150.0,
         power_w: None,
         thrust_n: None,
+        max_continuous_thrust_n: None,
         prop_diameter_m: None,
         rpm: None,
         flap_area_in_slipstream_m2: None,

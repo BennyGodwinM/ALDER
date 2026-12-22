@@ -610,6 +610,74 @@
       ],
       "type": "object"
     },
+    "Compressibility": {
+      "additionalProperties": false,
+      "description": "Aerodynamic data at a list of Mach numbers, interpolated linearly between them.",
+      "properties": {
+        "ac_frac": {
+          "description": "Wing aerodynamic centre as a fraction of the chord. Absent: 0.25 at every Mach number.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cl_alpha_per_rad": {
+          "description": "Whole-airplane lift-curve slope per radian at each Mach number.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cl_max_clean": {
+          "description": "Largest positive lift coefficient (flaps up) at each Mach number.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cl_max_neg": {
+          "description": "Largest negative lift coefficient (a positive number). Absent: `aero.cl_max_neg`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cm_ac": {
+          "description": "Wing section pitching-moment coefficient about the aerodynamic centre. Absent: the wing `cm_ac`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mach": {
+          "description": "Mach numbers, ascending.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "tail_cl_alpha_ratio": {
+          "description": "Tail lift-curve slope at each Mach number divided by its low-speed value. Absent: the tail\ngust and sideslip loads are not Mach-corrected.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mach",
+        "cl_alpha_per_rad",
+        "cl_max_clean"
+      ],
+      "type": "object"
+    },
     "ControlKind": {
       "description": "What a movable surface does. It selects the ground-gust hinge-moment factor of 14 CFR 23.415 and\n25.415 and the average surface loading of Appendix A of Part 23.",
       "enum": [
@@ -1271,10 +1339,26 @@
           "format": "double",
           "type": "number"
         },
+        "qj_dispatch": {
+          "description": "Dispatch with this failure as a known condition (25.302(e)): the combined probability Qj of\nbeing dispatched in it and then having the subsequent failure, with any flight or operating\nlimitation taken into account. It replaces Tj Pj; `probability_per_fh` is then the rate of the\nsubsequent failure.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "single_failure": {
           "default": false,
           "description": "The condition results from a single failure.",
           "type": "boolean"
+        },
+        "strength_ratio": {
+          "description": "Factor of safety left between the airplane strength and the subpart C loads while in this\ncondition, from your analysis; below 1.25 it must be indicated to the flight crew (25.302(d)(2)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "time_in_condition_h": {
           "description": "Average time Tj spent in the failure condition, hours (for Qj = Tj Pj).",
@@ -3299,6 +3383,14 @@
             "null"
           ]
         },
+        "max_continuous_thrust_n": {
+          "description": "Maximum continuous thrust of this engine (N). Giving it on any engine turns on the force and\nmoment balance of 25.321(d): every wing flight case is run with no thrust and with maximum\ncontinuous thrust, with the thrust line through `position_m`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "max_rotor_rpm": {
           "description": "Maximum rotating speed (rpm) of the rotor in `rotor_polar_inertia_kgm2`, the speed 25.371\nprescribes (maximum rotating speed appropriate to the condition).",
           "format": "double",
@@ -4890,6 +4982,42 @@
         "rear_web_thickness_m"
       ],
       "type": "object"
+    },
+    "WingStiffness": {
+      "additionalProperties": false,
+      "description": "Bending and torsion stiffness of the wing along the semi-span, about the elastic axis.",
+      "properties": {
+        "ei_nm2": {
+          "description": "Bending stiffness EI at each station, N m2.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "eta": {
+          "description": "Span stations as a fraction of the semi-span, ascending, from 0 to 1.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "gj_nm2": {
+          "description": "Torsional stiffness GJ at each station, N m2.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "eta",
+        "ei_nm2",
+        "gj_nm2"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4936,6 +5064,17 @@
         }
       ],
       "description": "Cabin pressure data beyond `fuselage.delta_p_pa`, for 23.365 / 25.365 and the residual-strength\npressure cases."
+    },
+    "compressibility": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Compressibility"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Aerodynamic data against Mach number, for the compressibility effects of 23.321(c) and 25.321(b).\nWithout it the flight loads are computed with the `[aero]` values at every speed."
     },
     "control_surfaces": {
       "description": "Movable control surfaces (ailerons, elevators, rudders, flaps, tabs) for the hinge moments and\ncontrol-system loads of `alder controls` (14 CFR 23.391-23.415 and 25.391-25.415).",
@@ -5201,6 +5340,13 @@
       },
       "type": "array"
     },
+    "system_operative_loads": {
+      "description": "Limit loads with the systems fully operative, from your analysis of the airplane with its\nsystems (25.302(b)).",
+      "items": {
+        "$ref": "#/$defs/NamedLoad"
+      },
+      "type": "array"
+    },
     "tail_boxes": {
       "description": "Tail boxes for the preliminary margin check.",
       "items": {
@@ -5229,6 +5375,17 @@
         }
       ],
       "description": "Two-spar wing box definition for the preliminary section stress and margin check (`alder box`)."
+    },
+    "wing_stiffness": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WingStiffness"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Wing bending and torsion stiffness, for the redistribution of loads by deflection\n(23.301(c), 25.301(c)). Without it the wing is rigid."
     }
   },
   "required": [
@@ -5239,5 +5396,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.39"
+  "x-schema-version": "0.40"
 }

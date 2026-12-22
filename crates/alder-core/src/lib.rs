@@ -15,6 +15,7 @@ pub mod empennage;
 pub mod engine;
 pub mod engine_failure;
 pub mod flaps;
+pub mod flight_effects;
 pub mod fuel;
 pub mod fusebox;
 pub mod fuselage;

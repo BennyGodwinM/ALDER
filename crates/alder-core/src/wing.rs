@@ -3,13 +3,15 @@
 //! Method (all of it standard and reported with the result):
 //! * Quasi-static symmetric flight at the load factor and speed of each V-n point, plus VC at n max
 //!   (14 CFR 23.321, 23.331(a)). Pitch acceleration is not modelled.
+//! * Compressibility, thrust balance and aeroelastic redistribution from the designer's data, see
+//!   [`crate::flight_effects`]; without the data the airplane is rigid, incompressible and thrust-free.
 //! * Horizontal-tail (or canard) balancing load from moment equilibrium about the CG, taking the
 //!   tail lift at the quarter chord of its mean aerodynamic chord and the wing section moment
 //!   about the quarter chord (23.331(a): "appropriate balancing horizontal tail load").
 //! * Wing lift distribution: Schrenk's approximation (mean of the chord-proportional and the
 //!   elliptic distribution, O. Schrenk, NACA TM 948, 1940), or a user-supplied sectional
 //!   distribution (`aero.sectional`, for example from AVL or StokesFOAM) scaled to the lift.
-//!   No twist, no flap, no aeroelastic effect.
+//!   No built-in twist and no flap.
 //! * Dihedral is ignored: loads are resolved along the vertical body axis.
 //! * Inertia relief from every mass item that the wing carries, at n g. Items at the centreline
 //!   without a `spanwise` entry are carried by the fuselage and do not relieve the wing.
@@ -57,6 +59,16 @@ pub struct WingCase {
     pub v_eas_ms: f64,
     pub n: f64,
     pub mass_kg: f64,
+    /// Mach number, when `[compressibility]` is given.
+    pub mach: Option<f64>,
+    /// Pressure altitude of the case, m (0 for a manoeuvre point without compressibility data).
+    pub altitude_m: f64,
+    /// Total thrust of the case, N (0 or maximum continuous thrust, with the 25.321(d) balance).
+    pub thrust_n: f64,
+    /// Nose-up moment that the fuselage carries from thrust, drag and body loads, N m.
+    pub fuselage_couple_nm: f64,
+    /// Streamwise incidence change at the tip by deflection, degrees (0 without `[wing_stiffness]`).
+    pub tip_incidence_change_deg: f64,
     /// Balancing tail load (N, up), 0 when the contract has no tail or canard.
     pub tail_load_n: f64,
     pub wing_lift_n: f64,
@@ -263,6 +275,14 @@ impl Cum {
             c.fy[k] = c.fy[k + 1] + tr(f[k] * y[k], f[k + 1] * y[k + 1]);
             c.fx[k] = c.fx[k + 1] + tr(f[k] * x[k], f[k + 1] * x[k + 1]);
             c.m[k] = c.m[k + 1] + tr(m[k], m[k + 1]);
+        }
+        c
+    }
+    /// A point couple `m` (N m, nose-up) at `yp`.
+    fn from_couple(y: &[f64], m: f64, yp: f64) -> Cum {
+        let mut c = Cum::zero();
+        for (k, _) in y.iter().enumerate().filter(|(_, &yk)| yk < yp) {
+            c.m[k] = m;
         }
         c
     }
@@ -512,7 +532,6 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         *v /= area_under;
     }
     let zeros = vec![0.0; N + 1];
-    let lift_unit = Cum::from_density(&y, &unit_density, &x_qc, &zeros);
     let cm_density_unit: Vec<f64> = chord.iter().map(|ch| ch * ch).collect();
     let pitch_unit = Cum::from_density(&y, &zeros, &x_qc, &cm_density_unit);
 
@@ -597,6 +616,21 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
     let conds: Vec<Condition> = conditions(c);
     let ult = crate::contract::factor_of_safety(c);
     let mut cases = Vec::new();
+    let balanced = crate::flight_effects::thrust_balance(c);
+    let area_m2: f64 = c
+        .surfaces
+        .iter()
+        .filter(|s| s.kind == SurfaceKind::Wing)
+        .map(|s| s.area_m2)
+        .sum();
+    let mut highest_mach: Option<f64> = None;
+    let mut diverged: Option<String> = None;
+    // The span integral of a density on the nodes (one semi-span).
+    let span_integral = |f: &[f64]| -> f64 {
+        (0..N)
+            .map(|k| 0.5 * (f[k] + f[k + 1]) * (y[k + 1] - y[k]))
+            .sum()
+    };
     for (d, cond) in vn.diagrams.iter().zip(conds.iter()) {
         // Every point of the diagram, not only the governing corners, and the manoeuvre point at VC:
         // a part may be critical inside the envelope (23.333(a), 25.321(c), 25.333(a)).
@@ -604,73 +638,267 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         if let Some(p) = vc_maneuver_point(c, vn, d) {
             points.push(p);
         }
-        for p in &points {
+        let air = crate::flight_effects::Airplane {
+            c,
+            part: vn.part,
+            n_pos: vn.n_pos,
+            wing_area_m2: area_m2,
+            cbar_m: area_m2 / wing.span_m,
+            mass_kg: cond.mass_kg,
+            cm_ac,
+        };
+        let thrusts: &[bool] = if balanced { &[false, true] } else { &[false] };
+        for p in &air.points(&points) {
+            highest_mach = p
+                .mach
+                .map(|m| highest_mach.map_or(m, |h| h.max(m)))
+                .or(highest_mach);
             let q = 0.5 * RHO0 * p.v_eas_ms * p.v_eas_ms;
             let weight = p.n * cond.mass_kg * G0;
-            let m0 = cm_ac * q * pf.area * pf.mac;
-            let l_t = match x_ac_tail {
-                Some(xt) => {
-                    let dw = pf.x_ac_mac() - cond.cg_m[0];
-                    (m0 - dw * weight) / (xt - pf.x_ac_mac())
+            let m0 = p.cm_ac * q * pf.area * pf.mac;
+            // The wing lift acts at the aerodynamic centre of each section.
+            let x_lift: Vec<f64> = (0..=N).map(|k| x_le[k] + p.ac_frac * chord[k]).collect();
+            let x_ac = pf.x_ac_mac() + (p.ac_frac - 0.25) * pf.mac;
+            let lift_unit = Cum::from_density(&y, &unit_density, &x_lift, &zeros);
+            let pitch = pitch_unit.scaled(p.cm_ac * q);
+            for &thrust_on in thrusts {
+                let lg = crate::flight_effects::longitudinal(
+                    c,
+                    cond.cg_m,
+                    cond.mass_kg,
+                    p.n,
+                    p.v_eas_ms,
+                    thrust_on,
+                    pf.root[2],
+                    x_ac,
+                );
+                let tail_load = |couple: f64| match x_ac_tail {
+                    Some(xt) => {
+                        let dw = x_ac - cond.cg_m[0];
+                        (m0 + lg.moment_nm + couple - dw * weight) / (xt - x_ac)
+                    }
+                    None => 0.0,
+                };
+                // Thrust twist and the fore-and-aft inertia of off-centre masses, on each wing.
+                let thrust_couple = |side: f64| -> Vec<(f64, f64)> {
+                    if !thrust_on {
+                        return Vec::new();
+                    }
+                    c.propulsion
+                        .iter()
+                        .filter(|e| {
+                            let out = side * e.position_m[1];
+                            out > 0.01 && out <= pf.s
+                        })
+                        .filter_map(|e| {
+                            let t = e.max_continuous_thrust_n?;
+                            Some((t * (pf.root[2] - e.position_m[2]), side * e.position_m[1]))
+                        })
+                        .collect()
+                };
+                let inertia_couple = |i: usize| -> Option<(f64, f64)> {
+                    let it = &c.mass.items[i];
+                    if it.spanwise.is_some() || lg.accel_ms2 == 0.0 {
+                        return None;
+                    }
+                    let f = it.mass_kg * cond.fraction(c, i) * lg.accel_ms2;
+                    Some(((it.position_m[2] - pf.root[2]) * f, it.position_m[1].abs()))
+                };
+                let couples_right: Vec<(f64, f64)> = thrust_couple(1.0)
+                    .into_iter()
+                    .chain(inertia.iter().filter_map(|(i, _, _)| inertia_couple(*i)))
+                    .filter(|k| k.0 != 0.0)
+                    .collect();
+                let couples_left: Vec<(f64, f64)> = thrust_couple(-1.0)
+                    .into_iter()
+                    .chain(
+                        inertia_left
+                            .iter()
+                            .filter_map(|(i, _, _)| inertia_couple(*i)),
+                    )
+                    .filter(|k| k.0 != 0.0)
+                    .collect();
+                let couple_cum = |list: &[(f64, f64)]| {
+                    let mut sum = Cum::zero();
+                    for &(m, yp) in list {
+                        sum.add(&Cum::from_couple(&y, m, yp));
+                    }
+                    sum
+                };
+                let thrust_right = couple_cum(&couples_right);
+                let inertia_parts: Vec<(String, Cum)> = inertia
+                    .iter()
+                    .filter_map(|(i, name, cum)| {
+                        let share = cond.fraction(c, *i);
+                        (share > 0.0).then(|| (format!("inertia: {name}"), cum.scaled(p.n * share)))
+                    })
+                    .collect();
+
+                // Static aeroelasticity: the added lift of the deflected wing, iterated with the
+                // balancing tail load. `extra` is the lift density it adds, `shift` the part of it
+                // that does not change the total lift.
+                let mut shift = vec![0.0; N + 1];
+                let mut tip_twist = 0.0;
+                let mut l_t = tail_load(0.0);
+                if let Some(stiff) = &c.wing_stiffness {
+                    let mut fixed = pitch.clone();
+                    fixed.add(&thrust_right);
+                    for (_, cum) in &inertia_parts {
+                        fixed.add(cum);
+                    }
+                    let gj: Vec<f64> = eta
+                        .iter()
+                        .map(|&e| crate::flight_effects::interp(&stiff.eta, &stiff.gj_nm2, e))
+                        .collect();
+                    let ei: Vec<f64> = eta
+                        .iter()
+                        .map(|&e| crate::flight_effects::interp(&stiff.eta, &stiff.ei_nm2, e))
+                        .collect();
+                    let mut extra = vec![0.0; N + 1];
+                    let mut converged = false;
+                    for _ in 0..300 {
+                        let l_w = weight - l_t;
+                        let mut total = fixed.clone();
+                        total.add(&lift_unit.scaled(l_w / 2.0));
+                        total.add(&Cum::from_density(&y, &shift, &x_lift, &zeros));
+                        let res: Vec<Resultant> =
+                            (0..=N).map(|k| fr.resultant(&total, k)).collect();
+                        let (mut twist, mut slope_w) = (0.0, 0.0);
+                        let mut next = vec![0.0; N + 1];
+                        for k in 1..=N {
+                            let ds = (y[k] - y[k - 1]) * norm;
+                            twist += 0.5
+                                * (res[k - 1].torsion_nm / gj[k - 1] + res[k].torsion_nm / gj[k])
+                                * ds;
+                            slope_w += 0.5
+                                * (res[k - 1].bending_nm / ei[k - 1] + res[k].bending_nm / ei[k])
+                                * ds;
+                            let alpha = twist * fr.ty - slope_w * fr.tx;
+                            next[k] = q * p.cl_alpha * chord[k] * alpha;
+                            tip_twist = alpha.to_degrees();
+                        }
+                        let change = next
+                            .iter()
+                            .zip(&extra)
+                            .map(|(a, b)| (a - b).abs())
+                            .fold(0.0, f64::max);
+                        extra = next;
+                        let added = span_integral(&extra);
+                        shift = extra
+                            .iter()
+                            .zip(&unit_density)
+                            .map(|(e, u)| e - added * u)
+                            .collect();
+                        let moment: Vec<f64> =
+                            shift.iter().zip(&x_lift).map(|(f, x)| f * x).collect();
+                        // Both wings; aft lift is nose-down.
+                        let shift_couple = -2.0 * span_integral(&moment);
+                        let before = l_t;
+                        l_t = tail_load(shift_couple);
+                        let scale = weight.abs() + l_t.abs() + 1.0;
+                        if change * pf.s <= 1e-7 * scale && (l_t - before).abs() <= 1e-7 * scale {
+                            converged = true;
+                            break;
+                        }
+                        if !(change.is_finite() && l_t.is_finite() && change * pf.s < 1e3 * scale) {
+                            break;
+                        }
+                    }
+                    if !converged {
+                        diverged.get_or_insert_with(|| format!("{} / {}", cond.name, p.id));
+                        continue;
+                    }
                 }
-                None => 0.0,
-            };
-            let l_w = weight - l_t;
-            let mut total = Cum::zero();
-            let mut comps: Vec<(String, Cum)> = Vec::new();
-            let lift = lift_unit.scaled(l_w / 2.0);
-            let pitch = pitch_unit.scaled(cm_ac * q);
-            comps.push(("wing aerodynamic lift".into(), lift));
-            comps.push(("wing section pitching moment".into(), pitch));
-            for (i, name, cum) in &inertia {
-                let share = cond.fraction(c, *i);
-                if share > 0.0 {
-                    comps.push((format!("inertia: {name}"), cum.scaled(p.n * share)));
+                let l_w = weight - l_t;
+                let mut comps: Vec<(String, Cum)> = Vec::new();
+                comps.push(("wing aerodynamic lift".into(), lift_unit.scaled(l_w / 2.0)));
+                comps.push(("wing section pitching moment".into(), pitch.clone()));
+                if c.wing_stiffness.is_some() {
+                    comps.push((
+                        "aeroelastic redistribution of lift".into(),
+                        Cum::from_density(&y, &shift, &x_lift, &zeros),
+                    ));
                 }
-            }
-            for (_, cum) in &comps {
-                total.add(cum);
-            }
-            let mut total_left = Cum::zero();
-            for (name, cum) in &comps {
-                if !name.starts_with("inertia:") {
+                let mut total_left = Cum::zero();
+                for (_, cum) in &comps {
                     total_left.add(cum);
                 }
-            }
-            for (i, _, cum) in &inertia_left {
-                total_left.add(&cum.scaled(p.n * cond.fraction(c, *i)));
-            }
-            // Spanwise items are shared by both wings; their inertia is already in the right-wing sum.
-            for (i, _, cum) in &inertia {
-                if c.mass.items[*i].spanwise.is_some() {
+                total_left.add(&couple_cum(&couples_left));
+                for (i, _, cum) in &inertia_left {
                     total_left.add(&cum.scaled(p.n * cond.fraction(c, *i)));
                 }
+                // Spanwise items are shared by both wings; their inertia is already in the right-wing sum.
+                for (i, _, cum) in &inertia {
+                    if c.mass.items[*i].spanwise.is_some() {
+                        total_left.add(&cum.scaled(p.n * cond.fraction(c, *i)));
+                    }
+                }
+                comps.extend(inertia_parts);
+                if !couples_right.is_empty() {
+                    comps.push(("thrust and fore-and-aft inertia twist".into(), thrust_right));
+                }
+                let mut total = Cum::zero();
+                for (_, cum) in &comps {
+                    total.add(cum);
+                }
+                let root_left = fr.resultant(&total_left, 0);
+                let stations: Vec<Resultant> = (0..=N).map(|k| fr.resultant(&total, k)).collect();
+                let components = comps
+                    .iter()
+                    .map(|(name, cum)| Component {
+                        name: name.clone(),
+                        root: fr.resultant(cum, 0),
+                    })
+                    .collect();
+                let thrust_n = if thrust_on {
+                    crate::flight_effects::max_continuous_thrust_n(c)
+                } else {
+                    0.0
+                };
+                let id = if thrust_on {
+                    format!("{}+thrust", p.id)
+                } else {
+                    p.id.clone()
+                };
+                let in_wing: f64 = couples_right.iter().chain(&couples_left).map(|k| k.0).sum();
+                cases.push(WingCase {
+                    label: format!("{} / {}", cond.name, id),
+                    condition: cond.name.clone(),
+                    point: id,
+                    clause: p.clause.clone(),
+                    v_eas_ms: p.v_eas_ms,
+                    n: p.n,
+                    mass_kg: cond.mass_kg,
+                    mach: p.mach,
+                    altitude_m: p.altitude_m,
+                    thrust_n,
+                    fuselage_couple_nm: lg.moment_nm - in_wing,
+                    tip_incidence_change_deg: tip_twist,
+                    tail_load_n: l_t,
+                    wing_lift_n: l_w,
+                    root: stations[0].clone(),
+                    root_left,
+                    components,
+                    stations,
+                });
             }
-            let root_left = fr.resultant(&total_left, 0);
-            let stations: Vec<Resultant> = (0..=N).map(|k| fr.resultant(&total, k)).collect();
-            let components = comps
-                .iter()
-                .map(|(name, cum)| Component {
-                    name: name.clone(),
-                    root: fr.resultant(cum, 0),
-                })
-                .collect();
-            cases.push(WingCase {
-                label: format!("{} / {}", cond.name, p.label),
-                condition: cond.name.clone(),
-                point: p.label.clone(),
-                clause: p.clause.clone(),
-                v_eas_ms: p.v_eas_ms,
-                n: p.n,
-                mass_kg: cond.mass_kg,
-                tail_load_n: l_t,
-                wing_lift_n: l_w,
-                root: stations[0].clone(),
-                root_left,
-                components,
-                stations,
-            });
         }
+    }
+    if let Some(case) = diverged {
+        return Err(vec![issue(
+            Severity::Error,
+            "wing_stiffness",
+            format!("the static aeroelastic iteration did not converge (first at {case}): the speed is at or above the divergence speed of this stiffness"),
+            "Check wing_stiffness (EI and GJ in N m2) and the speeds.",
+        )]);
+    }
+    if cases.is_empty() {
+        return Err(vec![issue(
+            Severity::Error,
+            "vn",
+            "no flight point to compute",
+            "Check the V-n diagram.",
+        )]);
     }
 
     let mut extremes = Vec::new();
@@ -722,18 +950,19 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             .collect()
     };
     let (env_max, env_min) = (pick(true), pick(false));
-    let assumptions = vec![
+    let mut assumptions = vec![
         "Quasi-static symmetric flight; pitch acceleration and its inertia relief are not modelled.".to_string(),
-        "Tail load from moment balance about the CG with the wing at its quarter-chord and the tail lift at its MAC quarter chord; drag, thrust (25.321(d)), nacelle and fuselage moments are neglected, and there is no compressibility (Mach) correction (23.321(c), 25.321(b)).".to_string(),
+        "Tail load from moment balance about the CG with the wing lift at its aerodynamic centre (quarter chord unless compressibility data move it) and the tail lift at its MAC quarter chord.".to_string(),
         if user.is_some() {
             "Wing lift distribution supplied by the user (aero.sectional), scaled to the wing lift.".to_string()
         } else {
-            "Wing lift distribution by Schrenk's approximation (NACA TM 948); no twist, flap or aeroelastic effects.".to_string()
+            "Wing lift distribution by Schrenk's approximation (NACA TM 948); no built-in twist or flap effects.".to_string()
         },
         "Spanwise mass is distributed in proportion to local chord over its span range; its chordwise position is the item's x relative to the local chord.".to_string(),
         "Items at the centreline without a spanwise entry are carried by the fuselage and give no wing relief.".to_string(),
         "Loads are limit loads; ultimate is limit times the ultimate factor (x.303 of the certification part).".to_string(),
     ];
+    crate::flight_effects::notes(c, vn.part, highest_mach, &mut assumptions, &mut issues);
     Ok(WingLoads {
         surface: wing.name.clone(),
         ultimate_factor: ult,
@@ -773,6 +1002,8 @@ pub fn to_json(w: &WingLoads) -> String {
             json!({
                 "label": c.label, "condition": c.condition, "point": c.point, "clause": c.clause,
                 "v_eas_ms": c.v_eas_ms, "n": c.n, "mass_kg": c.mass_kg,
+                "mach": c.mach, "altitude_m": c.altitude_m, "thrust_n": c.thrust_n,
+                "tip_incidence_change_deg": c.tip_incidence_change_deg,
                 "tail_load_n": c.tail_load_n, "wing_lift_n": c.wing_lift_n,
                 "root_limit": r(&c.root),
                 "root_left_limit": r(&c.root_left),

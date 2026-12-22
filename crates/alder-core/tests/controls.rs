@@ -413,3 +413,69 @@ fn table_2_note_scales_the_loadings_by_the_speed_ratio_squared() {
     let b = compute(&c).unwrap().appendix_a.unwrap();
     assert_eq!(b.speed_factor, 1.0);
 }
+
+/// A23.11(b): a movable surface need not carry more than the limit pilot forces can obtain.
+#[test]
+fn appendix_a_loadings_are_capped_by_the_pilot_forces_a23_11_b() {
+    use alder_core::contract::{ControlKind, ControlSystem, PilotControl};
+    let mut c = single();
+    let free = alder_core::controls::compute(&c).unwrap();
+    let elevator = |r: &alder_core::controls::ControlLoads| {
+        r.appendix_a
+            .as_ref()
+            .unwrap()
+            .cases
+            .iter()
+            .filter(|k| k.kind == ControlKind::Elevator)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let full = elevator(&free);
+    let largest = full
+        .iter()
+        .filter(|k| !k.unsymmetrical)
+        .map(|k| k.hinge_moment_nm.unwrap().abs() * k.pieces as f64)
+        .fold(0.0, f64::max);
+    // A gearing that lets the pilot obtain half the largest hinge moment (167 lbf = 742.8 N on a stick).
+    let force = free
+        .pilot_forces
+        .iter()
+        .find(|p| p.control == "elevator stick")
+        .unwrap()
+        .max_n
+        .unwrap();
+    c.control_systems = vec![ControlSystem {
+        name: "pitch".into(),
+        kind: ControlKind::Elevator,
+        pilot_control: PilotControl::Stick,
+        gearing_m: Some(0.5 * largest / force),
+        boost_ratio: None,
+        autopilot_hinge_moment_nm: None,
+        power_hinge_moment_nm: None,
+        dual: false,
+        reliable_hinge_data: false,
+        hinge_moment_factor: None,
+        horn_arm_m: None,
+        gust_lock: false,
+        gust_dynamic_factor: None,
+        stop_impact_factor: None,
+    }];
+    let r = alder_core::controls::compute(&c).unwrap();
+    let limited = elevator(&r);
+    assert_eq!(limited.len(), full.len());
+    for (a, b) in full.iter().zip(&limited) {
+        let h = a.hinge_moment_nm.unwrap().abs() * a.pieces as f64;
+        if a.unsymmetrical {
+            continue;
+        }
+        if h > 0.5 * largest * (1.0 + 1e-9) {
+            let f = b.pilot_limit_factor.unwrap();
+            assert!((f * h - 0.5 * largest).abs() < 1e-9 * largest);
+            assert!((b.force_n - f * a.force_n).abs() < 1e-9 * a.force_n.abs());
+        } else {
+            assert_eq!(b, a);
+        }
+    }
+    assert!(limited.iter().any(|k| k.pilot_limit_factor.is_some()));
+    assert!(r.assumptions.iter().any(|n| n.starts_with("A23.11(b)")));
+}

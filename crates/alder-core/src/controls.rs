@@ -108,6 +108,9 @@ pub struct SurfaceLoading {
     pub force_n: f64,
     /// Hinge moment of one piece, N m, where the appendix prints a chordwise distribution.
     pub hinge_moment_nm: Option<f64>,
+    /// A23.11(b): the factor by which the limit pilot forces reduced this loading (the values above
+    /// include it); `None` when they did not.
+    pub pilot_limit_factor: Option<f64>,
     pub pieces: u32,
     /// The "other side" of an unsymmetrical horizontal tail loading.
     pub unsymmetrical: bool,
@@ -552,7 +555,14 @@ fn compute_rules(c: &Contract) -> Result<ControlLoads, Vec<Issue>> {
         ));
     }
 
+    let mut appendix_a = appendix_a;
+    if let Some(a) = appendix_a.as_mut() {
+        limit_by_pilot(c, a, &pilot, &mut assumptions);
+    }
     let mut flight = crate::hinge::compute(c, part25, &pilot, &ground_gust, appendix_a.as_ref());
+    if let Some(a) = &appendix_a {
+        cap_tab_loads(c, a, &mut flight.tabs, &mut assumptions);
+    }
     issues.append(&mut flight.issues);
     assumptions.append(&mut flight.assumptions);
     let mut not_modelled = flight.not_computed.clone();
@@ -686,6 +696,7 @@ fn appendix_a(c: &Contract, issues: &mut Vec<Issue>) -> (Option<AppendixA>, Stri
             w_bar_pa: w_pa * wf,
             force_n: f,
             hinge_moment_nm: h,
+            pilot_limit_factor: None,
             pieces: cs.count,
             unsymmetrical: false,
         };
@@ -801,6 +812,128 @@ fn appendix_a(c: &Contract, issues: &mut Vec<Issue>) -> (Option<AppendixA>, Stri
     )
 }
 
+/// A23.11(b): the airloads on a movable surface need not exceed what the maximum limit pilot forces of
+/// 23.397(b) (or a stronger autopilot or power device) can obtain, a trim tab set to assist the pilot.
+fn limit_by_pilot(c: &Contract, a: &mut AppendixA, pilot: &[PilotForce], notes: &mut Vec<String>) {
+    use ControlKind::{Aileron, Elevator, Rudder};
+    let q_vd = 0.5 * crate::atmosphere::RHO0 * c.speeds.vd_eas_ms * c.speeds.vd_eas_ms;
+    for kind in [Aileron, Elevator, Rudder] {
+        let surfaces: Vec<&ControlSurface> = c
+            .control_surfaces
+            .iter()
+            .filter(|s| s.kind == kind)
+            .collect();
+        if surfaces.is_empty() {
+            continue;
+        }
+        let name = format!("{kind:?}").to_lowercase();
+        let limit = c
+            .control_systems
+            .iter()
+            .find(|s| s.kind == kind)
+            .and_then(|s| crate::hinge::effort(s, false, pilot).airload_limit);
+        let Some(limit) = limit else {
+            notes.push(format!("A23.11(b): no pilot-force relief for the {name}: give a [[control_systems]] entry with gearing_m."));
+            continue;
+        };
+        // Largest symmetrical hinge moment of one piece of each surface.
+        let largest = |s: &ControlSurface| {
+            a.cases
+                .iter()
+                .filter(|k| k.surface == s.name && !k.unsymmetrical)
+                .filter_map(|k| k.hinge_moment_nm)
+                .map(f64::abs)
+                .fold(0.0, f64::max)
+        };
+        let all: f64 = surfaces.iter().map(|s| largest(s) * s.count as f64).sum();
+        let assist: f64 = surfaces
+            .iter()
+            .filter_map(|s| {
+                let t = s.hinge.as_ref()?.trim_tab.as_ref()?;
+                let ch = t.ch_delta_per_rad * t.max_deflection_deg.to_radians();
+                Some(ch.abs() * q_vd * s.area_m2 * s.mean_chord_m * s.count as f64)
+            })
+            .sum();
+        let own: Vec<(String, f64)> = surfaces
+            .iter()
+            .map(|s| (s.name.clone(), largest(s) * s.count as f64))
+            .collect();
+        let mut factor = 1.0;
+        let mut reduced = false;
+        for k in a.cases.iter_mut() {
+            let Some((_, mine)) = own.iter().find(|(n, _)| *n == k.surface) else {
+                continue;
+            };
+            // An unsymmetrical loading follows the symmetrical one before it.
+            if !k.unsymmetrical {
+                let total = k.hinge_moment_nm.unwrap_or(0.0).abs() * k.pieces as f64 + all - mine;
+                factor = if total > limit + assist {
+                    (limit + assist) / total
+                } else {
+                    1.0
+                };
+            }
+            if factor < 1.0 {
+                k.force_n *= factor;
+                k.w_bar_pa *= factor;
+                k.hinge_moment_nm = k.hinge_moment_nm.map(|h| h * factor);
+                k.pilot_limit_factor = Some(factor);
+                reduced = true;
+            }
+        }
+        if reduced {
+            notes.push(format!(
+                "A23.11(b): the {name} loadings are reduced to what the pilot can obtain, {limit:.0} N m at the hinge{}. The other total tail loads of `alder appendix-a` are not reduced.",
+                if assist > 0.0 {
+                    format!(" plus {assist:.0} N m of the trim tab set to assist at its largest deflection and VD (conservative)")
+                } else {
+                    " (no trim tab data: a tab set to assist the pilot would raise it; give [control_surfaces.hinge.trim_tab])".to_string()
+                }
+            ));
+        } else {
+            notes.push(format!("A23.11(b): the {name} hinge moments are within the {:.0} N m the pilot can obtain; no reduction.", limit + assist));
+        }
+    }
+}
+
+/// A23.11(b): with a surface limited by the pilot forces, its tab load need not exceed the Table 2 value.
+fn cap_tab_loads(
+    c: &Contract,
+    a: &AppendixA,
+    tabs: &mut [crate::hinge::TabLoad],
+    notes: &mut Vec<String>,
+) {
+    let parent_of = |name: &str| {
+        c.control_surfaces
+            .iter()
+            .find(|s| s.name == name)
+            .map(|s| s.parent.as_str())
+    };
+    for t in tabs {
+        let limited = a
+            .cases
+            .iter()
+            .any(|k| k.pilot_limit_factor.is_some() && parent_of(&k.surface) == parent_of(&t.tab));
+        let table = a
+            .cases
+            .iter()
+            .find(|k| k.surface == t.tab && k.kind == ControlKind::Tab)
+            .map(|k| k.force_n.abs());
+        if let Some(table) = table {
+            if limited && t.normal_force_n > table {
+                notes.push(format!(
+                    "A23.11(b): the load of tab '{}' is held to the Table 2 value, {table:.0} N (computed {:.0} N).",
+                    t.tab, t.normal_force_n
+                ));
+                if let Some(h) = t.hinge_moment_nm.as_mut() {
+                    *h *= table / t.normal_force_n;
+                }
+                t.normal_force_n = table;
+            }
+        }
+    }
+}
+
 pub fn to_json(r: &ControlLoads) -> String {
     use serde_json::json;
     let v = json!({
@@ -861,7 +994,8 @@ pub fn to_json(r: &ControlLoads) -> String {
             "cases": a.cases.iter().map(|k| json!({
                 "surface": k.surface, "kind": format!("{:?}", k.kind).to_lowercase(), "clause": k.clause,
                 "case": k.case, "w_bar_pa": k.w_bar_pa, "force_n": k.force_n,
-                "hinge_moment_nm": k.hinge_moment_nm, "pieces": k.pieces})).collect::<Vec<_>>()})),
+                "hinge_moment_nm": k.hinge_moment_nm, "pilot_limit_factor": k.pilot_limit_factor,
+                "pieces": k.pieces})).collect::<Vec<_>>()})),
         "issues": r.issues.iter().map(|i| json!({
             "severity": if i.severity == Severity::Error {"error"} else {"warning"},
             "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),

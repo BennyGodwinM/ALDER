@@ -59,6 +59,18 @@ pub struct Contract {
     pub structural_reserve_fuel: Option<ReserveFuel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aero: Option<Aero>,
+    /// Aerodynamic data against Mach number, for the compressibility effects of 23.321(c) and 25.321(b).
+    /// Without it the flight loads are computed with the `[aero]` values at every speed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compressibility: Option<Compressibility>,
+    /// Wing bending and torsion stiffness, for the redistribution of loads by deflection
+    /// (23.301(c), 25.301(c)). Without it the wing is rigid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wing_stiffness: Option<WingStiffness>,
+    /// Limit loads with the systems fully operative, from your analysis of the airplane with its
+    /// systems (25.302(b)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub system_operative_loads: Vec<NamedLoad>,
     pub mass: Mass,
     #[serde(default)]
     pub propulsion: Vec<Propulsor>,
@@ -593,6 +605,53 @@ pub struct FailureCondition {
     /// Limit loads for continuation of the flight (25.302(c)(2)(i)), from your analysis.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub continuation_loads: Vec<NamedLoad>,
+    /// Dispatch with this failure as a known condition (25.302(e)): the combined probability Qj of
+    /// being dispatched in it and then having the subsequent failure, with any flight or operating
+    /// limitation taken into account. It replaces Tj Pj; `probability_per_fh` is then the rate of the
+    /// subsequent failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qj_dispatch: Option<f64>,
+    /// Factor of safety left between the airplane strength and the subpart C loads while in this
+    /// condition, from your analysis; below 1.25 it must be indicated to the flight crew (25.302(d)(2)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strength_ratio: Option<f64>,
+}
+
+/// Aerodynamic data at a list of Mach numbers, interpolated linearly between them.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Compressibility {
+    /// Mach numbers, ascending.
+    pub mach: Vec<f64>,
+    /// Whole-airplane lift-curve slope per radian at each Mach number.
+    pub cl_alpha_per_rad: Vec<f64>,
+    /// Largest positive lift coefficient (flaps up) at each Mach number.
+    pub cl_max_clean: Vec<f64>,
+    /// Largest negative lift coefficient (a positive number). Absent: `aero.cl_max_neg`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cl_max_neg: Vec<f64>,
+    /// Wing section pitching-moment coefficient about the aerodynamic centre. Absent: the wing `cm_ac`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cm_ac: Vec<f64>,
+    /// Wing aerodynamic centre as a fraction of the chord. Absent: 0.25 at every Mach number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ac_frac: Vec<f64>,
+    /// Tail lift-curve slope at each Mach number divided by its low-speed value. Absent: the tail
+    /// gust and sideslip loads are not Mach-corrected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tail_cl_alpha_ratio: Vec<f64>,
+}
+
+/// Bending and torsion stiffness of the wing along the semi-span, about the elastic axis.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WingStiffness {
+    /// Span stations as a fraction of the semi-span, ascending, from 0 to 1.
+    pub eta: Vec<f64>,
+    /// Bending stiffness EI at each station, N m2.
+    pub ei_nm2: Vec<f64>,
+    /// Torsional stiffness GJ at each station, N m2.
+    pub gj_nm2: Vec<f64>,
 }
 
 /// A named load value in any unit.
@@ -1537,6 +1596,11 @@ pub struct Propulsor {
     pub power_w: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thrust_n: Option<f64>,
+    /// Maximum continuous thrust of this engine (N). Giving it on any engine turns on the force and
+    /// moment balance of 25.321(d): every wing flight case is run with no thrust and with maximum
+    /// continuous thrust, with the thrust line through `position_m`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_continuous_thrust_n: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prop_diameter_m: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
