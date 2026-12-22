@@ -32,6 +32,11 @@ fn depth(history: &[(PathBuf, String)], path: &Path) -> usize {
     history.iter().filter(|(p, _)| p == path).count()
 }
 
+/// Edits of this file that Undo can step back.
+pub(crate) fn undo_depth(path: &Path) -> usize {
+    history().map(|u| depth(&u, path)).unwrap_or(0)
+}
+
 fn path_of(ctx: &Ctx) -> Result<PathBuf, String> {
     ctx.contract.clone().ok_or_else(|| {
         "No project is open. Start the interface with 'alder ui <contract.toml>'.".to_string()

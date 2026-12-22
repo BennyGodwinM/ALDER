@@ -4,8 +4,8 @@
 the overshoot factor `f_os = 1 + exp(-pi z / sqrt(1 - z^2))`, `z` being your dutch-roll damping ratio
 (MIL-A-8861B(AS) 3.3.3.5 and 3.3.3.6). The tests are in `crates/alder-core/tests/validation_oei.rs`.
 
-**This is a check of the method against a fuller simulation built on published derivatives. It is not a
-comparison with measured engine-failure loads: none was found.**
+The method is checked two ways: against a fuller simulation built on published derivatives, and, coarsely, against
+one flight test. **No measured engine-failure fin loads were found.**
 
 ## Reference
 
@@ -54,11 +54,37 @@ restoring rudder.
 
 No model error was found, so the calculation is unchanged.
 
+## Flight test: Douglas DC-3
+
+Assadourian and Harper, *Determination of the Flying Qualities of the Douglas DC-3 Airplane*, NACA TN 3088, 1953
+([NTRS 19930083829](https://ntrs.nasa.gov/citations/19930083829)). The right engine was cut in the take-off
+configuration with the controls held, and the sideslip was recorded.
+
+All three inputs of the method come from flight data, so no derivatives, inertia or thrust estimate enters. All
+are **digitised** from small, faint traces:
+
+| Quantity | Source | Value |
+| --- | --- | --- |
+| Rudder that holds sideslip near zero after the cut | Figure 21(b) | about 10 deg (8 to 12) |
+| Sideslip per rudder deflection, steady sideslips | Figures 16 and 19 | 0.6 to 0.8 |
+| Damping ratio | p. 11, half amplitude in about one cycle (in cruise) | 0.11 |
+
+| | Peak sideslip |
+| --- | --- |
+| Measured, first peak without corrective control (figure 21(a)) | 9.5 deg |
+| ALDER, central readings | 11.9 deg (25 % higher) |
+| ALDER, low to high ends of the readings | 8.2 to 16.4 deg |
+
+ALDER is on the high side at the central readings. The reading ranges are wide enough that it could also be 14 %
+low, so this does not measure ALDER's margin. In the recording the rudder also appears to move a few degrees toward
+the failed engine before the peak, which would add to the measured sideslip. The test says nothing about
+`N = T |y|`, because the measured rudder already includes the windmilling propeller.
+
 ## Not validated
 
-- Measured engine-failure sideslip or fin loads. A flight test report with sideslip and fin load time histories
-  after an engine cut, plus the airplane's derivatives, would be needed.
-- Only one airplane (four wing engines, strong dihedral effect). The bound is not proven for all layouts.
+- Measured fin loads. A flight test report with fin load time histories after an engine cut would be needed.
+- Only two airplanes (the Boeing 747 in simulation, the DC-3 in one flight test). The bound is not proven for all
+  layouts.
 - The yawing moment `T |y|`: windmilling drag, slipstream and thrust decay are not included. Windmilling drag
   adds to the moment, so leaving it out is **not** conservative.
 - 3.3.3.5 (pull-out with one engine out): only the yaw balance `N / l`; no sideslip, bank or wing-body moments.
