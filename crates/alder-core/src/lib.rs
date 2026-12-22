@@ -20,6 +20,7 @@ pub mod loading;
 pub mod manifest;
 pub mod milspec;
 pub mod milspec_barricade;
+pub mod milspec_bumper;
 pub mod milspec_check;
 pub mod milspec_deck;
 pub mod milspec_drop;
