@@ -129,6 +129,12 @@ power_w = 190000.0
 prop_polar_inertia_kgm2 = 4.2
 max_continuous_rpm = 2575.0
 rotation_sense = "clockwise"
+# Optional engine mount data (contract 0.27):
+# prop_normal_force_n = 800.0   # 23.371(a) propeller in-plane force at maximum continuous rpm
+# limit_torque_factor = 1.25    # electric motors only: 23.361(c) prints no factor, give your own
+# Turbine engines: sudden_stop_torque_nm, max_accelerating_torque_nm (23.361(b)), and for 25.362
+# the six-component ultimate transients from your dynamic analysis:
+# failure_loads = [{ name = "blade off", force_n = [0.0, 0.0, 0.0], moment_nm = [0.0, 0.0, 0.0] }]
 
 [[propulsion]]
 name = "engine right"
@@ -139,6 +145,32 @@ power_w = 190000.0
 prop_polar_inertia_kgm2 = 4.2
 max_continuous_rpm = 2575.0
 rotation_sense = "counterclockwise"
+
+# Optional cabin, emergency-landing, truss and damage data (contract 0.28):
+# [cabin_pressure]                 # 23.365 / 25.365, 23.571-23.573, 25.571
+# operating_delta_p_pa = 30000.0
+# landing_delta_p_pa = 0.0         # 0: landings are never made pressurised
+# external = [{ x_m = 2.0, min_pa = -3000.0, max_pa = 500.0, one_g_pa = -1500.0 }]
+# partitions = [{ name = "floor", area_m2 = 3.0 }]   # delta_p_pa from your venting analysis
+# [emergency_landing]              # 23.561, 23.562(d), 25.561
+# turnover_contact_m = [-0.5, 0.0, -1.0]   # ground contact with the nose strut failed
+# exits_23_807_d4 = false
+# complies_23_67_a1 = false
+# fuselage_engines = []            # 25.561(c)(2)
+# engines_aft_of_cabin = []        # 23.561(e)(1)
+# frequently_removed = []          # mass item names, 25.561(c)(2)
+# [rear_lift_truss]                # 23.369
+# front_spar_frac = 0.15
+# rear_spar_frac = 0.65
+# attach_y_m = 3.0
+# strut_lower_m = [1.2, 0.5, -0.8]
+# [damage_tolerance]
+# discrete_source = { n_pos = 1.5, n_neg = 0.5 }   # 25.571(e)
+# [[failure_conditions]]           # 25.302
+# name = "load alleviation fails"
+# probability_per_fh = 1e-6
+# time_in_condition_h = 2.0
+# occurrence_loads = [{ name = "wing root bending", limit = 100000.0, unit = "N m" }]
 
 # Add [[structure.materials]] with allowable_source (e.g. MMPDS table) before margin checks.
 [structure]

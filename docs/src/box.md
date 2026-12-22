@@ -89,12 +89,12 @@ area without effective skin, and its thickness. It switches on the crippling che
 centroidal axis parallel to the skin) switches on the column check too; `rib_pitch_m` is then required.
 
 `[wing_box]` is part of contract 0.15 (additive); the optional stiffeners came in 0.16, and `radius_of_gyration_m`,
-`end_fixity` and `joints` in 0.27. The materials block gained three optional strengths in 0.14.
+`end_fixity` and `joints` in 0.29. The materials block gained three optional strengths in 0.14.
 
 ## Tail boxes
 
 `[[tail_boxes]]` checks the horizontal and vertical tail the same way, with the loads of `alder tail`
-(contract 0.27):
+(contract 0.29):
 
 ```toml
 [[tail_boxes]]
@@ -121,7 +121,7 @@ wing box. `--json` adds them under `tail_boxes`.
 
 ## Fuselage
 
-`[fuselage_box]` (contract 0.27) checks a stiffened fuselage shell at the stations you list, with the loads of
+`[fuselage_box]` (contract 0.29) checks a stiffened fuselage shell at the stations you list, with the loads of
 the fuselage module (flight cases, vertical tail cases, cabin pressure, emergency landing). It needs
 `[fuselage]`.
 

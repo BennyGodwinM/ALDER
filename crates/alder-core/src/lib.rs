@@ -5,6 +5,7 @@
 
 pub mod atmosphere;
 pub mod boxjoint;
+pub mod cabin;
 pub mod cancel;
 pub mod contract;
 pub mod controls;
@@ -41,10 +42,12 @@ pub mod milspec_supp;
 pub mod milspec_translate;
 pub mod milspec_vibro;
 pub mod plot;
+pub mod residual;
 pub mod rolling;
 pub mod tail;
 pub mod tail25;
 pub mod tailbox;
+pub mod truss;
 pub mod turbulence;
 pub mod units;
 pub mod update;

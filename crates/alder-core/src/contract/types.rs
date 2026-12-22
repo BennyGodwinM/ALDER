@@ -54,6 +54,22 @@ pub struct Contract {
     pub water: Option<Water>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<Structure>,
+    /// Cabin pressure data beyond `fuselage.delta_p_pa`, for 23.365 / 25.365 and the residual-strength
+    /// pressure cases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cabin_pressure: Option<CabinPressure>,
+    /// Flags and geometry for the emergency-landing conditions of 23.561, 23.562(d) and 25.561.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emergency_landing: Option<EmergencyLanding>,
+    /// Geometry of a rear lift truss (23.369).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rear_lift_truss: Option<RearLiftTruss>,
+    /// Damage-tolerance inputs for the residual-strength load sets of 23.571-23.573 and 25.571.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_tolerance: Option<DamageTolerance>,
+    /// System failure conditions of 25.302(c), from the system safety assessment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failure_conditions: Vec<FailureCondition>,
     /// Designer-supplied angular-velocity conditions for the gyroscopic loads of 23.371 and 25.371
     /// (yaw, roll, gust and landing combinations). The regulations print no velocities for them, so
     /// they come from the designer's manoeuvre simulation. Each applies to every rotating engine.
@@ -355,6 +371,145 @@ pub struct FuselageStation {
     pub x_m: f64,
     pub width_m: f64,
     pub height_m: f64,
+}
+
+/// Cabin pressure data (23.365, 25.365, 23.571-23.573, 25.571).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CabinPressure {
+    /// Normal operating differential pressure (Pa). Absent: `fuselage.delta_p_pa` (the relief setting,
+    /// which is higher, so conservative).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operating_delta_p_pa: Option<f64>,
+    /// Largest differential allowed during landing (Pa), when landings are made pressurised
+    /// (23.365(c), 25.365(c)). Zero says landings are unpressurised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing_delta_p_pa: Option<f64>,
+    /// External aerodynamic pressure distribution along the fuselage (23.365(b), 25.365(b)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub external: Vec<ExternalPressure>,
+    /// Floors, bulkheads and partitions loaded by a sudden release of pressure (23.365(e), 25.365(e), (g)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub partitions: Vec<Partition>,
+}
+
+/// External skin pressure at one station, relative to ambient static pressure (negative is suction), Pa.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ExternalPressure {
+    pub x_m: f64,
+    /// Most negative (suction) value in the flight conditions.
+    pub min_pa: f64,
+    /// Most positive value in the flight conditions.
+    pub max_pa: f64,
+    /// Value in 1 g level flight; absent, `min_pa` is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_g_pa: Option<f64>,
+}
+
+/// A floor, bulkhead or partition between pressurised compartments.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Partition {
+    pub name: String,
+    pub area_m2: f64,
+    /// Peak differential across it from your decompression (venting) analysis, Pa. Absent: the whole
+    /// cabin differential, with no venting relief (upper bound).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta_p_pa: Option<f64>,
+}
+
+/// Emergency-landing data (23.561, 23.562(d), 25.561).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EmergencyLanding {
+    /// Certification to the emergency exit provisions of 23.807(d)(4) is requested: 6.0 g down on occupants.
+    #[serde(default)]
+    pub exits_23_807_d4: bool,
+    /// The multiengine airplane complies with 23.67(a)(1), so 23.562(d) does not apply to it.
+    #[serde(default)]
+    pub complies_23_67_a1: bool,
+    /// Point that touches the ground with the nose wheel strut failed (contract frame, m), for the
+    /// turnover analysis of 23.561(d)(1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turnover_contact_m: Option<[f64; 3]>,
+    /// Names of `[[propulsion]]` entries mounted on or in the fuselage (engines on the centreline and APUs
+    /// are taken as such without being listed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fuselage_engines: Vec<String>,
+    /// Names of engines mounted inside the fuselage aft of the cabin (23.561(e)(1)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub engines_aft_of_cabin: Vec<String>,
+    /// Names of mass items subject to wear through frequent removal (25.561(c)(2): local attachments x 1.33).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frequently_removed: Vec<String>,
+}
+
+/// Rear lift truss geometry (23.369).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RearLiftTruss {
+    /// Front and rear spar positions as fractions of the local chord.
+    pub front_spar_frac: f64,
+    pub rear_spar_frac: f64,
+    /// Spanwise station of the strut's attachment to the rear spar (m from the centreline).
+    pub attach_y_m: f64,
+    /// Lower (fuselage) end of the strut, contract frame (m).
+    pub strut_lower_m: [f64; 3],
+}
+
+/// Inputs to the residual-strength load sets.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DamageTolerance {
+    /// The dynamic effects of the failure under static load are already accounted for, so the 1.15 of
+    /// 23.571(b) and 23.572(a)(2) is not applied.
+    #[serde(default)]
+    pub failure_dynamics_considered: bool,
+    /// Manoeuvre limits expected on the flight after discrete-source damage (25.571(e)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discrete_source: Option<DiscreteSource>,
+}
+
+/// Loads reasonably expected after discrete-source damage, after the pilot's corrective action.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DiscreteSource {
+    pub n_pos: f64,
+    pub n_neg: f64,
+}
+
+/// One system failure condition of 25.302(c).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FailureCondition {
+    pub name: String,
+    /// Probability of occurrence Pj, per flight hour.
+    pub probability_per_fh: f64,
+    /// Average time Tj spent in the failure condition, hours (for Qj = Tj Pj).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_in_condition_h: Option<f64>,
+    /// The condition results from a single failure.
+    #[serde(default)]
+    pub single_failure: bool,
+    /// Shown to be extremely improbable.
+    #[serde(default)]
+    pub extremely_improbable: bool,
+    /// Limit loads at the time of occurrence (25.302(c)(1)), from your failure simulation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub occurrence_loads: Vec<NamedLoad>,
+    /// Limit loads for continuation of the flight (25.302(c)(2)(i)), from your analysis.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub continuation_loads: Vec<NamedLoad>,
+}
+
+/// A named load value in any unit.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NamedLoad {
+    pub name: String,
+    pub limit: f64,
+    pub unit: String,
 }
 
 /// Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.
@@ -872,6 +1027,30 @@ pub struct Propulsor {
     /// prescribes (maximum rotating speed appropriate to the condition).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_rotor_rpm: Option<f64>,
+    /// Factor on the mean torque (`power_w` and `rpm`) that gives the limit torque of 23.361(a) for an
+    /// engine whose factor 23.361(c) does not print (electric motors). The designer's value; ALDER has no default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_torque_factor: Option<f64>,
+    /// Largest in-plane (normal) force of the propeller, N, with the engine at maximum continuous rpm, for the
+    /// aerodynamic loads of 23.371(a) (from the propeller manufacturer or a propeller analysis).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prop_normal_force_n: Option<f64>,
+    /// Most critical transient dynamic loads of 25.362(a) from the dynamic analysis of blade, shaft, bearing
+    /// or support failure and bird strike, all six components at the engine CG.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failure_loads: Vec<TransientLoad>,
+}
+
+/// One ultimate transient load set of 14 CFR 25.362(a) at the engine CG, without the 1 g flight load.
+/// Body axes x aft, y right, z up.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TransientLoad {
+    pub name: String,
+    /// Force on the mount [x, y, z], N.
+    pub force_n: [f64; 3],
+    /// Moment on the mount [x, y, z] about the engine CG, N m.
+    pub moment_nm: [f64; 3],
 }
 
 /// Direction a propeller turns as seen from behind the airplane looking forward (the pilot's view).

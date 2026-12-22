@@ -34,14 +34,18 @@
 //!   the 25.331(c)(1) pitch manoeuvre is carried to point A2 of 25.333(b). The section prints no angular
 //!   velocity, so only the pitch manoeuvre rate is estimated (see `gyro_cases`).
 //!
-//! Not modelled: the propeller aerodynamic loads and maximum continuous thrust of 23.371, the
-//! aerobatic combined-rate and commuter gust additions of 23.371(b), (c), turbine malfunction
-//! torques (23.361(b)), engine failure (23.367), pressurised cabin and rear lift truss. Condition A is the governing point A of the full-load V-n diagram;
+//! * 23.361(b): turbine sudden stoppage and maximum acceleration torques (printed p. 222).
+//! * 25.362(b): the whole 1 g plus transient condition is x 1.0 on mounts and pylons, x 1.25 on adjacent
+//!   airframe.
+//!
+//! Electric motors use the designer's `limit_torque_factor` (23.361(c) prints none). Not modelled: the
+//! propeller aerodynamic moments of 23.371, turbofan and turbojet torque under 23.361(a) (no printed
+//! factor), engine failure (23.367). Condition A is the governing point A of the full-load V-n diagram;
 //! the contract carries only one power rating, so it is used for both torque conditions (conservative).
 
 use crate::contract::{
     AngularCondition, Category, CertBasis, Contract, Issue, Propulsor, PropulsorKind,
-    RotationSense, Severity,
+    RotationSense, Severity, SurfaceKind,
 };
 use crate::units::G0;
 use crate::vn::VnResult;
@@ -88,6 +92,41 @@ pub struct GyroCase {
     /// Signed moment on the mount about the body z axis (up; positive nose-left) for a nose-up pitch
     /// velocity; `None` without `rotation_sense`. A nose-down pitch velocity reverses it.
     pub yawing_moment_signed_nm: Option<f64>,
+    /// Maximum continuous thrust acting with this condition, N (forward, 23.371(a)); Part 23 only.
+    pub thrust_n: Option<f64>,
+    /// Propeller in-plane (normal) force acting with this condition, N, either direction in the disc.
+    pub prop_normal_force_n: Option<f64>,
+}
+
+/// What one engine case puts into the airframe that carries the mount (23.361(a), 23.363,
+/// 25.361(a)(1), 25.363(a): the supporting structure takes the same loads as the mount).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SupportLoad {
+    pub engine: String,
+    pub label: String,
+    pub clause: String,
+    /// "wing" (moments about the elastic axis at the engine span station) or "fuselage" (about the
+    /// longitudinal axis at CG height, at the engine x station).
+    pub carried_by: &'static str,
+    /// Reference point the moments are taken about, contract frame (m).
+    pub ref_m: [f64; 3],
+    /// Inertia force on the structure [x, y, z], N (x aft, y right, z up). The side load is either sign.
+    pub force_n: [f64; 3],
+    /// Moment of that force about `ref_m`, N m.
+    pub moment_nm: [f64; 3],
+    /// Engine torque about an axis parallel to x, N m, either sign: an increment of wing bending
+    /// (wing) or of fuselage torsion (fuselage).
+    pub torque_nm: f64,
+}
+
+/// One 25.362 ULTIMATE transient load set with the 1 g flight load, at the engine CG.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TransientCase {
+    pub engine: String,
+    pub name: String,
+    pub clause: String,
+    pub force_n: [f64; 3],
+    pub moment_nm: [f64; 3],
 }
 
 /// Gyroscopic moments on the engine mount for a propeller of polar inertia `ip` (kg m2) turning at
@@ -112,6 +151,8 @@ pub struct EngineLoads {
     pub n_a: f64,
     pub cases: Vec<EngineCase>,
     pub gyro: Vec<GyroCase>,
+    pub support: Vec<SupportLoad>,
+    pub transient: Vec<TransientCase>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
 }
@@ -159,15 +200,15 @@ pub fn compute(
         issue(
             Severity::Warning,
             "propulsion",
-            "Part 25: the 25.362 transient loads other than torque and the 25.371 gyroscopic loads of the yaw, roll, gust and landing conditions (25.341, 25.349, 25.351, 25.473, 25.479, 25.481: no angular velocities are printed, so give them in [[angular_conditions]]) are not modelled; a steady roll about the spin axis gives no gyroscopic moment",
+            "Part 25: the 25.362 transient loads come only from your failure_loads (or the engine_failure_torque_nm torque), and the 25.371 gyroscopic loads of the yaw, roll, gust and landing conditions (25.341, 25.349, 25.351, 25.473, 25.479, 25.481: no angular velocities are printed, so give them in [[angular_conditions]]) are not modelled; a steady roll about the spin axis gives no gyroscopic moment",
             "Take the transient loads of 25.362 and the angular velocities from your dynamic analysis; gyroscopic moment = H x angular velocity, H is in the gyroscopic table.",
         )
     } else {
         issue(
             Severity::Warning,
             "propulsion",
-            "turbine malfunction torque (23.361(b)) and engine failure (23.367) are not modelled",
-            "These need engine data the contract does not carry yet.",
+            "engine failure (23.367) is not modelled by `alder engine`",
+            "Take the unsymmetrical engine-failure loads from your own analysis.",
         )
     }];
     if !part25 {
@@ -176,15 +217,15 @@ pub fn compute(
                 "; the aerobatic row of 23.371(b) uses the (a)(2) rates at the limit load factor (see the warning)"
             }
             Category::Commuter => {
-                "; the commuter gust case of 23.371(c) is the vertical inertia at the gust load factor only (no gust rotation rates)"
+                "; the commuter gust cases of 23.371(c) carry no gust rotation rates"
             }
             _ => "",
         };
         issues.push(issue(
             Severity::Warning,
             "propulsion",
-            format!("23.371 gyroscopic moments only: the propeller aerodynamic loads and the maximum continuous thrust of 23.371(a) are not modelled{extra}"),
-            "Add the propeller normal force and thrust loads from the propeller manufacturer to the engine mount design.",
+            format!("23.371(a): the aerodynamic loads are only the thrust_n and prop_normal_force_n you give; the propeller aerodynamic moments are not modelled{extra}"),
+            "Add the propeller 1P moments from the propeller manufacturer to the engine mount design.",
         ));
     }
     // Speed of condition A (sea level, so TAS = EAS) for the pull-up pitch rate of 23.371(a)(1).
@@ -195,6 +236,7 @@ pub fn compute(
         .map(|p| p.v_eas_ms);
     let mut gyro = Vec::new();
     let mut cases = Vec::new();
+    let mut transient = Vec::new();
     // 25.363(a): the lateral factor is at least the largest obtained in the yawing conditions of 25.351.
     let n_yaw = if part25 {
         crate::tail25::yaw_lateral_factor(c)
@@ -217,13 +259,31 @@ pub fn compute(
         user: &c.angular_conditions,
     };
     // 23.371(c): commuter category, the engine mount must also meet the gust conditions of 23.341.
-    let n_gust = if !part25 && c.aircraft.category == Category::Commuter {
+    let commuter = !part25 && c.aircraft.category == Category::Commuter;
+    let gust_n = |positive: bool| {
         vn.diagrams
             .iter()
             .flat_map(|d| d.points.iter())
-            .filter(|p| p.kind == crate::vn::PointKind::Gust && p.n > 0.0)
+            .filter(|p| p.kind == crate::vn::PointKind::Gust && (p.n > 0.0) == positive)
             .map(|p| p.n)
-            .fold(None, |m: Option<f64>, n| Some(m.map_or(n, |m| m.max(n))))
+            .max_by(|a, b| a.abs().total_cmp(&b.abs()))
+    };
+    let (n_gust, n_gust_neg) = if commuter {
+        (gust_n(true), gust_n(false).filter(|n| *n < 0.0))
+    } else {
+        (None, None)
+    };
+    let n_lat_gust = if commuter {
+        let n = lateral_gust_factor(c, vn);
+        if n.is_none() {
+            issues.push(issue(
+                Severity::Warning,
+                "surfaces",
+                "23.371(c): no lateral gust case (no 23.443 vertical-tail gust load could be computed)",
+                "Add a surface of kind \"vtail\" and the data `alder tail` needs.",
+            ));
+        }
+        n
     } else {
         None
     };
@@ -263,11 +323,35 @@ pub fn compute(
                 side_n: 0.0,
             });
         }
+        if let Some(ng) = n_gust_neg {
+            cases.push(EngineCase {
+                engine: e.name.clone(),
+                label: format!("commuter gust load factor n = {ng:.2}"),
+                clause: "23.371(c), 23.341".into(),
+                torque_nm: 0.0,
+                vertical_n: ng * w,
+                side_n: 0.0,
+            });
+        }
+        if let Some(ny) = n_lat_gust {
+            cases.push(EngineCase {
+                engine: e.name.clone(),
+                label: format!("commuter lateral gust, n_y = {ny:.2} (estimate), 1 g"),
+                clause: "23.371(c), 23.443".into(),
+                torque_nm: 0.0,
+                vertical_n: w,
+                side_n: ny * w,
+            });
+        }
         if (!part25 && e.kind.drives_propeller()) || (part25 && gyro_applies25(e)) {
             gyro_cases(e, &gc, &mut gyro, &mut issues);
         }
         if part25 && e.kind.is_turbine() {
             turbine_cases25(e, n_a, &mut cases, &mut issues);
+            transient_cases25(e, &mut transient);
+        }
+        if !part25 && e.kind.is_turbine() && e.kind != PropulsorKind::Apu {
+            turbine_cases23(e, &mut cases, &mut issues);
         }
         let torque_factor = match e.kind {
             PropulsorKind::Turboprop => Some(1.25),
@@ -299,6 +383,27 @@ pub fn compute(
                 });
                 Some(piston_factor(cyl))
             }
+            PropulsorKind::Electric if !part25 => {
+                if e.limit_torque_factor.is_none() {
+                    issues.push(issue(
+                        Severity::Warning,
+                        "propulsion.limit_torque_factor",
+                        format!("no 23.361(a) torque case for electric engine '{}': 23.361(c) prints no factor for it", e.name),
+                        "Give limit_torque_factor (with power_w and rpm) from the motor and controller data or your certification basis.",
+                    ));
+                    continue;
+                }
+                e.limit_torque_factor
+            }
+            PropulsorKind::Turbofan | PropulsorKind::Turbojet if !part25 => {
+                issues.push(issue(
+                    Severity::Warning,
+                    "propulsion",
+                    format!("no 23.361(a) torque case for '{}': 23.361(c) prints a factor for turbopropeller and piston engines only; only the 23.361(b) cases are computed", e.name),
+                    "Agree the takeoff and maximum continuous torque of this engine with your certification authority.",
+                ));
+                continue;
+            }
             _ => None,
         };
         let (Some(f), Some(p), Some(rpm)) = (torque_factor, e.power_w, e.rpm) else {
@@ -318,15 +423,19 @@ pub fn compute(
         };
         let mean = p / (2.0 * PI * rpm / 60.0);
         let limit = mean * f;
+        let factor_source = if e.kind == PropulsorKind::Electric {
+            "designer's limit_torque_factor"
+        } else {
+            "(c)"
+        };
         cases.push(EngineCase {
             engine: e.name.clone(),
             label: "takeoff torque with 75% of condition A".into(),
             clause: if part25 {
-                "25.361(a)(1)(i), (a)(2)(i)"
+                "25.361(a)(1)(i), (a)(2)(i)".into()
             } else {
-                "23.361(a)(1), (c)"
-            }
-            .into(),
+                format!("23.361(a)(1), {factor_source}")
+            },
             torque_nm: limit,
             vertical_n: 0.75 * n_a * w,
             side_n: 0.0,
@@ -335,11 +444,10 @@ pub fn compute(
             engine: e.name.clone(),
             label: "maximum continuous torque with condition A".into(),
             clause: if part25 {
-                "25.361(a)(1)(ii), (a)(2)(i)"
+                "25.361(a)(1)(ii), (a)(2)(i)".into()
             } else {
-                "23.361(a)(2), (c)"
-            }
-            .into(),
+                format!("23.361(a)(2), {factor_source}")
+            },
             torque_nm: limit,
             vertical_n: n_a * w,
             side_n: 0.0,
@@ -351,10 +459,11 @@ pub fn compute(
                 clause: if part25 {
                     "25.361(a)(1)(iii)"
                 } else {
-                    "23.361(a)(3)"
+                    "23.361(a)(3), (c)(1)"
                 }
                 .into(),
-                torque_nm: if part25 { limit * 1.6 } else { mean * 1.6 },
+                // The 1.6 multiplies the limit torque: 25.361(a)(2) and 23.361(c) both require the 1.25.
+                torque_nm: limit * 1.6,
                 vertical_n: w,
                 side_n: 0.0,
             });
@@ -379,14 +488,19 @@ pub fn compute(
         });
         return Err(errs);
     }
+    let support = support_loads(c, &cases);
     Ok(EngineLoads {
         n_a,
         cases,
         gyro,
+        support,
+        transient,
         assumptions: vec![
             "Mean torque = power / angular speed from power_w and rpm; the contract has one power rating, used for takeoff and maximum continuous (conservative).".to_string(),
             "Engine inertia loads act at the engine CG with the engine mass from the contract.".to_string(),
-            "Loads are limit loads.".to_string(),
+            "Loads are limit loads unless the case says ULTIMATE.".to_string(),
+            "23.361(b) prints no accompanying flight load, so its two cases are the torque alone; add the 1 g loads if your basis does.".to_string(),
+            "Supporting structure: the engine inertia force is carried to the wing elastic axis (engines off the centreline inside the semi-span) or to the fuselage axis at CG height; the engine inertia is already in the wing and fuselage cases when the engine is also a mass item, so only the torque is an increment there.".to_string(),
             "Gyroscopic moment = polar inertia x angular speed at maximum continuous rpm x pitch or yaw rate; the moment on the mount is that of the propeller reacting the airframe rotation. Pitch rate nose-up positive, yaw rate nose-right positive, body axes x aft, y right, z up.".to_string(),
         ],
         issues,
@@ -482,6 +596,32 @@ fn gyro_cases(e: &Propulsor, gc: &GyroCtx, out: &mut Vec<GyroCase>, issues: &mut
             ),
             "Add them to the propulsor (contract 0.8).",
         ));
+    }
+    if !part25 {
+        for (missing, field, what) in [
+            (
+                e.thrust_n.is_none(),
+                "thrust_n",
+                "maximum continuous thrust",
+            ),
+            (
+                e.prop_normal_force_n.is_none(),
+                "prop_normal_force_n",
+                "propeller aerodynamic (normal) force",
+            ),
+        ] {
+            if missing {
+                issues.push(issue(
+                    Severity::Warning,
+                    "propulsion",
+                    format!(
+                        "23.371(a) gyroscopic rows of '{}' carry no {what}: {field} not given",
+                        e.name
+                    ),
+                    format!("Add {field} to the propulsor."),
+                ));
+            }
+        }
     }
     let w = e.mass_kg * G0;
     // (label, clause, pitch rate, yaw rate, load factor)
@@ -588,6 +728,8 @@ fn gyro_cases(e: &Propulsor, gc: &GyroCtx, out: &mut Vec<GyroCase>, issues: &mut
             resultant_nm: h * (q * q + r * r).sqrt(),
             pitching_moment_signed_nm: signed.map(|m| m.0),
             yawing_moment_signed_nm: signed.map(|m| m.1),
+            thrust_n: e.thrust_n.filter(|_| !part25),
+            prop_normal_force_n: e.prop_normal_force_n.filter(|_| !part25),
         });
     }
 }
@@ -692,11 +834,141 @@ fn turbine_cases25(e: &Propulsor, n_a: f64, cases: &mut Vec<EngineCase>, issues:
                 "ULTIMATE: engine failure transient on adjacent airframe (x1.25), 1 g",
                 "25.362(a), (b)(2)",
                 1.25 * t,
-                w,
+                1.25 * w,
             );
         }
-        None => skip(issues, "25.362 engine failure", "engine_failure_torque_nm"),
+        None if e.failure_loads.is_empty() => skip(
+            issues,
+            "25.362 engine failure",
+            "engine_failure_torque_nm and failure_loads",
+        ),
+        None => {}
     }
+}
+
+/// 25.362(a), (b): each six-component transient set combined with the 1 g flight load (the engine
+/// weight, acting down), x 1.0 on mounts and pylons and x 1.25 on adjacent supporting airframe.
+fn transient_cases25(e: &Propulsor, out: &mut Vec<TransientCase>) {
+    if e.kind == PropulsorKind::Apu {
+        return;
+    }
+    for l in &e.failure_loads {
+        let f = [l.force_n[0], l.force_n[1], l.force_n[2] - e.mass_kg * G0];
+        for (k, clause) in [(1.0, "25.362(a), (b)(1)"), (1.25, "25.362(a), (b)(2)")] {
+            out.push(TransientCase {
+                engine: e.name.clone(),
+                name: format!(
+                    "{}, {}",
+                    l.name,
+                    if k == 1.0 {
+                        "mount and pylon (x1.0)"
+                    } else {
+                        "adjacent airframe (x1.25)"
+                    }
+                ),
+                clause: clause.into(),
+                force_n: f.map(|x| k * x),
+                moment_nm: l.moment_nm.map(|x| k * x),
+            });
+        }
+    }
+}
+
+/// 23.361(b): turbine engine sudden stoppage and maximum acceleration torques (manufacturer's values).
+fn turbine_cases23(e: &Propulsor, cases: &mut Vec<EngineCase>, issues: &mut Vec<Issue>) {
+    for (torque, field, label, clause) in [
+        (
+            e.sudden_stop_torque_nm,
+            "sudden_stop_torque_nm",
+            "sudden engine stoppage, torque",
+            "23.361(b)(1)",
+        ),
+        (
+            e.max_accelerating_torque_nm,
+            "max_accelerating_torque_nm",
+            "maximum engine acceleration, torque",
+            "23.361(b)(2)",
+        ),
+    ] {
+        match torque {
+            Some(t) => cases.push(EngineCase {
+                engine: e.name.clone(),
+                label: label.into(),
+                clause: clause.into(),
+                torque_nm: t,
+                vertical_n: 0.0,
+                side_n: 0.0,
+            }),
+            None => issues.push(issue(
+                Severity::Warning,
+                "propulsion",
+                format!("no {clause} case for '{}': {field} not given", e.name),
+                format!("Add {field} to the propulsor, from the engine manufacturer."),
+            )),
+        }
+    }
+}
+
+/// Largest lateral load factor of the 23.443 vertical-tail gust cases: tail side force / airplane weight.
+/// The fuselage side force and the yaw acceleration at the engine are not included.
+fn lateral_gust_factor(c: &Contract, vn: &VnResult) -> Option<f64> {
+    let w = crate::wing::compute(c, vn).ok()?;
+    let t = crate::tail::compute(c, vn, &w).ok()?;
+    let conds = crate::loading::conditions(c);
+    t.cases
+        .iter()
+        .filter(|k| k.clause.starts_with("23.443"))
+        .filter_map(|k| {
+            let m = conds.iter().find(|d| d.name == k.condition)?.mass_kg;
+            Some(k.total_n.abs() / (m * G0))
+        })
+        .max_by(f64::total_cmp)
+}
+
+/// The airframe side of each mount case: force, moment about the wing elastic axis or the fuselage
+/// axis, and the torque.
+fn support_loads(c: &Contract, cases: &[EngineCase]) -> Vec<SupportLoad> {
+    let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing);
+    let cg_z = crate::loading::conditions(c)
+        .first()
+        .map_or(0.0, |d| d.cg_m[2]);
+    cases
+        .iter()
+        .filter(|k| !k.clause.starts_with("25.362"))
+        .filter_map(|k| {
+            let e = c.propulsion.iter().find(|e| e.name == k.engine)?;
+            let p = e.position_m;
+            let on_wing = wing.filter(|w| p[1].abs() > 1e-9 && p[1].abs() <= 0.5 * w.span_m);
+            let (carried_by, r) = match on_wing {
+                Some(w) => (
+                    "wing",
+                    [
+                        crate::wing::elastic_axis_x(w, p[1]),
+                        p[1],
+                        w.root_le_m[2] + p[1].abs() * w.dihedral_deg.to_radians().tan(),
+                    ],
+                ),
+                None => ("fuselage", [p[0], 0.0, cg_z]),
+            };
+            let f = [0.0, k.side_n + 0.0, -k.vertical_n + 0.0];
+            let d = [p[0] - r[0], p[1] - r[1], p[2] - r[2]];
+            let m = [
+                d[1] * f[2] - d[2] * f[1] + 0.0,
+                d[2] * f[0] - d[0] * f[2] + 0.0,
+                d[0] * f[1] - d[1] * f[0] + 0.0,
+            ];
+            Some(SupportLoad {
+                engine: k.engine.clone(),
+                label: k.label.clone(),
+                clause: k.clause.clone(),
+                carried_by,
+                ref_m: r,
+                force_n: f,
+                moment_nm: m,
+                torque_nm: k.torque_nm,
+            })
+        })
+        .collect()
 }
 
 pub fn to_json(e: &EngineLoads) -> String {
@@ -711,7 +983,14 @@ pub fn to_json(e: &EngineLoads) -> String {
             "pitching_moment_nm": g.pitching_moment_nm, "yawing_moment_nm": g.yawing_moment_nm,
             "resultant_nm": g.resultant_nm,
             "pitching_moment_signed_nm": g.pitching_moment_signed_nm,
-            "yawing_moment_signed_nm": g.yawing_moment_signed_nm})).collect::<Vec<_>>(),
+            "yawing_moment_signed_nm": g.yawing_moment_signed_nm,
+            "thrust_n": g.thrust_n, "prop_normal_force_n": g.prop_normal_force_n})).collect::<Vec<_>>(),
+        "supporting_structure": e.support.iter().map(|s| json!({
+            "engine": s.engine, "label": s.label, "clause": s.clause, "carried_by": s.carried_by,
+            "ref_m": s.ref_m, "force_n": s.force_n, "moment_nm": s.moment_nm, "torque_nm": s.torque_nm})).collect::<Vec<_>>(),
+        "transient_ultimate": e.transient.iter().map(|t| json!({
+            "engine": t.engine, "name": t.name, "clause": t.clause,
+            "force_n": t.force_n, "moment_nm": t.moment_nm})).collect::<Vec<_>>(),
         "issues": e.issues.iter().map(|i| json!({
             "severity": if i.severity == Severity::Error {"error"} else {"warning"},
             "path": i.path, "message": i.message, "action": i.action})).collect::<Vec<_>>(),
