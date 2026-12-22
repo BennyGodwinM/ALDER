@@ -22,7 +22,7 @@ use crate::contract::{
     SurfaceKind,
 };
 use crate::controls::average_loading_psf;
-use crate::loading::{conditions, Condition};
+use crate::loading::{conditions, full_load_first, Condition};
 use crate::units::*;
 
 const KG_PER_LB: f64 = 0.453_592_37;
@@ -259,7 +259,7 @@ pub fn misfits(c: &Contract) -> Vec<String> {
                 "horizontal tail volume coefficient {vh:.2} is below 0.34 (arm between the mean-chord quarter points)"
             ));
         }
-        if let Some(full) = conditions(c).first() {
+        if let Some(full) = full_load_first(c).first() {
             if (x_w - full.cg_m[0]).abs() >= (x_h - full.cg_m[0]).abs() {
                 why.push(
                     "the wing is not nearer the CG than the horizontal tail (A23.1(a)(2))"

@@ -19,7 +19,7 @@
 
 use crate::atmosphere::{isa, RHO0};
 use crate::contract::{Category, CertBasis, Contract, Issue, Severity, Surface, SurfaceKind};
-use crate::loading::{conditions, Condition};
+use crate::loading::{conditions, full_load_first, Condition};
 use crate::units::*;
 use crate::vn::{gust_altitudes, gust_load_factor_us, gust_velocity_fps, PointKind, VnResult};
 
@@ -435,7 +435,7 @@ fn flick(c: &Contract, assumptions: &mut Vec<String>) -> Vec<FlickResult> {
     if c.flick_manoeuvres.is_empty() {
         return Vec::new();
     }
-    let conds = conditions(c);
+    let conds = full_load_first(c);
     let Some(full) = conds.first() else {
         return Vec::new();
     };
