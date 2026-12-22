@@ -1,11 +1,16 @@
 # Getting started
 
-ALDER is pre-alpha. Today the repository contains the Rust workspace and the `alder` command line,
-which prints its version and nothing else yet.
+There are three ways to use ALDER:
+
+- **In the browser**, with nothing to install: <https://bennygodwinm.github.io/ALDER/app/>. See
+  [ALDER in the browser](web.md).
+- **A release binary** for Windows, macOS or Linux from the
+  [releases page](https://github.com/BennyGodwinM/ALDER/releases).
+- **From source**, which also has the work that is not yet released.
 
 ## Build and run
 
-You need a recent stable [Rust toolchain](https://rustup.rs).
+You need a stable [Rust toolchain](https://rustup.rs), 1.89 or newer.
 
 ```sh
 git clone https://github.com/BennyGodwinM/ALDER
@@ -26,13 +31,16 @@ cargo run -p alder-cli -- report examples/light_twin_far23.toml --out report/
 
 `alder --help` lists every command. Write your own aircraft with `alder new my_aircraft.toml`; see
 [Data contract](concepts/data-contract.md). To turn the loads into FEA input, see
-[FEA export](fea.md); for the report, see [Technical report export](reports.md).
+[FEA export](fea.md); for the report, see [Technical report export](reports.md). To work in the app
+instead, run `cargo run -p alder-cli -- ui examples/light_twin_far23.toml --open`
+(see [The ALDER app](ui.md)).
 
 ## Releases
 
-Each milestone ships a tagged release with binaries and notes on the
-[releases page](https://github.com/BennyGodwinM/ALDER/releases). The app will check for new releases,
-show their notes and update on accept (the check logic exists as `alder --check-update`; the in-app flow is planned).
+Each release is tagged, with binaries and notes on the
+[releases page](https://github.com/BennyGodwinM/ALDER/releases). The app checks for new releases,
+shows their notes and updates on accept (see [Update dialog](ui/update.md)); from the command line,
+`alder --check-update` does the check.
 
 ## Reading this guide offline
 
