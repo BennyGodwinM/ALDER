@@ -1511,6 +1511,13 @@
             "null"
           ]
         },
+        "failure_loads": {
+          "description": "Most critical transient dynamic loads of 25.362(a) from the dynamic analysis of blade, shaft, bearing\nor support failure and bird strike, all six components at the engine CG.",
+          "items": {
+            "$ref": "#/$defs/TransientLoad"
+          },
+          "type": "array"
+        },
         "flap_area_in_slipstream_m2": {
           "description": "Flap area washed by this propeller's slipstream (m2); with `aero.cn_flap` it gives the local\nflap load of 23.345(d).",
           "format": "double",
@@ -1521,6 +1528,14 @@
         },
         "kind": {
           "$ref": "#/$defs/PropulsorKind"
+        },
+        "limit_torque_factor": {
+          "description": "Factor on the mean torque (`power_w` and `rpm`) that gives the limit torque of 23.361(a) for an\nengine whose factor 23.361(c) does not print (electric motors). The designer's value; ALDER has no default.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "mass_kg": {
           "format": "double",
@@ -1570,6 +1585,14 @@
           ]
         },
         "prop_diameter_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prop_normal_force_n": {
+          "description": "Largest in-plane (normal) force of the propeller, N, with the engine at maximum continuous rpm, for the\naerodynamic loads of 23.371(a) (from the propeller manufacturer or a propeller analysis).",
           "format": "double",
           "type": [
             "number",
@@ -2361,6 +2384,41 @@
       ],
       "type": "object"
     },
+    "TransientLoad": {
+      "additionalProperties": false,
+      "description": "One ultimate transient load set of 14 CFR 25.362(a) at the engine CG, without the 1 g flight load.\nBody axes x aft, y right, z up.",
+      "properties": {
+        "force_n": {
+          "description": "Force on the mount [x, y, z], N.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "moment_nm": {
+          "description": "Moment on the mount [x, y, z] about the engine CG, N m.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "force_n",
+        "moment_nm"
+      ],
+      "type": "object"
+    },
     "TrimTabEffect": {
       "additionalProperties": false,
       "description": "Effect of a trim tab on the surface that carries it, per radian of tab deflection, on the same\nreference area and chord as the surface.",
@@ -2838,5 +2896,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.26"
+  "x-schema-version": "0.27"
 }
