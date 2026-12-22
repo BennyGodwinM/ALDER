@@ -575,17 +575,29 @@ fn lat_modes<'a>(
 }
 
 pub fn compute(c: &Contract) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, true, false, false, false)
 }
 
 /// As [`compute`] with quasi-steady lift and no gust delay as the primary result.
 pub fn compute_quasi_steady(c: &Contract) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_quasi_steady_rules(c))
+}
+
+fn compute_quasi_steady_rules(c: &Contract) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, false, false, false, false)
 }
 
 /// As [`compute`] (or the quasi-steady run) and with the multi-axis combination of the wing root loads of
 /// 25.341(c) added, which needs the vertical gust analysis of the same wing as well.
 pub fn compute_multi_axis(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_multi_axis_rules(c, unsteady))
+}
+
+fn compute_multi_axis_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, unsteady, true, false, false)
 }
 
@@ -593,6 +605,10 @@ pub fn compute_multi_axis(c: &Contract, unsteady: bool) -> Result<LatResult, Vec
 /// the same von Karman spectrum and `U_sigma` as the vertical analysis of [`crate::turbulence`]. The
 /// discrete lateral gust rows are not computed in this mode.
 pub fn compute_turbulence(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_turbulence_rules(c, unsteady))
+}
+
+fn compute_turbulence_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, unsteady, false, true, false)
 }
 
@@ -601,6 +617,10 @@ pub fn compute_turbulence(c: &Contract, unsteady: bool) -> Result<LatResult, Vec
 /// start, and the combined load is `max_t sqrt(P_V^2 + P_L^2)` (the peak over gust angle at each instant), taken at the
 /// gradient distance, altitude and instant that give the largest value.
 pub fn compute_round_clock(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_round_clock_rules(c, unsteady))
+}
+
+fn compute_round_clock_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
     compute_with(c, unsteady, false, false, true)
 }
 
@@ -1159,6 +1179,15 @@ pub fn to_json(r: &LatResult) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    LatRow { label, modes_source }
+    MultiAxisRow { label }
+    LatTurbRow { label, modes_source }
+    RoundClockRow { label }
+    LatResult { round_clock, turbulence, multi_axis, clause_set, rows, assumptions, issues }
+}
+crate::cs_result!(LatResult);
 
 #[cfg(test)]
 mod tests {

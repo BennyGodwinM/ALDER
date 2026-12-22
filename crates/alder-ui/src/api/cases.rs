@@ -35,7 +35,7 @@ fn staged(basis: CertBasis) -> Vec<Value> {
         ),
         ("Fuselage loads", "alder fuselage", "Fuselage"),
     ];
-    if basis == CertBasis::Far25 {
+    if basis.is_part25() {
         v.push(("Dynamic gust (25.341)", "alder gust", "Wing and fuselage"));
     }
     v.into_iter()

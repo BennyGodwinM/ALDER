@@ -104,9 +104,34 @@ pub fn gust_load_factor_us(
     v_kt: f64,
     ude_fps: f64,
 ) -> (f64, f64, f64) {
+    gust_load_factor(498.0, ws_psf, rho_slugft3, c_ft, a_per_rad, v_kt, ude_fps)
+}
+
+/// The divisor of the gust formulas in US units. 14 CFR 23.341 prints 498. CS 23.341, 23.425 and
+/// 23.443 print the SI form (`n = 1 ± kg ρ0 Ude V a / (2 W/S)`), which in these units is a divisor
+/// of 498.54, so CS-23 gust increments are 0.11 % smaller.
+pub fn gust_divisor(basis: CertBasis) -> f64 {
+    if basis == CertBasis::Cs23 {
+        2.0 * PA_PER_PSF / (1.225 * M_PER_FT * kt_to_ms(1.0))
+    } else {
+        498.0
+    }
+}
+
+/// [`gust_load_factor_us`] with the divisor given (see [`gust_divisor`]).
+#[allow(clippy::too_many_arguments)]
+pub fn gust_load_factor(
+    divisor: f64,
+    ws_psf: f64,
+    rho_slugft3: f64,
+    c_ft: f64,
+    a_per_rad: f64,
+    v_kt: f64,
+    ude_fps: f64,
+) -> (f64, f64, f64) {
     let mu = 2.0 * ws_psf / (rho_slugft3 * c_ft * a_per_rad * G0_FTS2);
     let kg = 0.88 * mu / (5.3 + mu);
-    let n = 1.0 + kg * ude_fps * v_kt * a_per_rad / (498.0 * ws_psf);
+    let n = 1.0 + kg * ude_fps * v_kt * a_per_rad / (divisor * ws_psf);
     (n, kg, mu)
 }
 
@@ -159,6 +184,7 @@ struct Gust {
 /// Evaluate a gust point at sea level and the design altitude and keep the larger increment.
 #[allow(clippy::too_many_arguments)]
 fn gust_point(
+    divisor: f64,
     w_kg: f64,
     s_m2: f64,
     cbar_m: f64,
@@ -177,7 +203,15 @@ fn gust_point(
     for h in [0.0, design_alt_m] {
         let rho = isa(h).density_kgm3 / KGM3_PER_SLUGFT3;
         let ude = gust_velocity_fps(base_fps, at_50k_fps, m_to_ft(h));
-        let (n, _, _) = gust_load_factor_us(ws_psf, rho, m_to_ft(cbar_m), a, ms_to_kt(v_ms), ude);
+        let (n, _, _) = gust_load_factor(
+            divisor,
+            ws_psf,
+            rho,
+            m_to_ft(cbar_m),
+            a,
+            ms_to_kt(v_ms),
+            ude,
+        );
         if n - 1.0 > best.n_up - 1.0 {
             best = Gust {
                 n_up: n,
@@ -236,14 +270,18 @@ pub(crate) fn lerp(p: &[(f64, f64)], x: f64) -> f64 {
 
 /// Compute the V-n diagrams, one per loading condition.
 pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     let mut errs = Vec::new();
     match c.aircraft.cert_basis {
-        CertBasis::Far23 => {}
-        CertBasis::Far25 => return crate::vn25::compute(c),
+        CertBasis::Far23 | CertBasis::Cs23 => {}
+        CertBasis::Far25 | CertBasis::Cs25 => return crate::vn25::compute(c),
         other => errs.push(err(
             "aircraft.cert_basis",
             format!("V-n for {other:?} is not implemented yet"),
-            "M1 covers 14 CFR Part 23 (cert_basis = \"far23\"). Other bases are on the roadmap.",
+            "Use far23, cs23, far25 or cs25. ASTM F3116 loads need a company plugin.",
         )),
     }
     let Some(n1) = n_limit_positive(c.aircraft.category, c.aircraft.mtow_kg) else {
@@ -310,14 +348,16 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     let vd_min = kt_to_ms(vd_min_kt);
 
     let mut issues = Vec::new();
-    issues.push(warn(
-        "aircraft.cert_amendment",
-        format!(
-            "formulas follow {CLAUSE_SET}; contract states '{}'",
-            c.aircraft.cert_amendment.as_deref().unwrap_or("")
-        ),
-        "Amdt 23-64 and later reference consensus standards (ASTM F3116) instead of the detailed text; confirm your means of compliance.",
-    ));
+    if c.aircraft.cert_basis == CertBasis::Far23 {
+        issues.push(warn(
+            "aircraft.cert_amendment",
+            format!(
+                "formulas follow {CLAUSE_SET}; contract states '{}'",
+                c.aircraft.cert_amendment.as_deref().unwrap_or("")
+            ),
+            "Amdt 23-64 and later reference consensus standards (ASTM F3116) instead of the detailed text; confirm your means of compliance.",
+        ));
+    }
     if sp.vc_eas_ms + 1e-9 < vc_min {
         issues.push(err(
             "speeds.vc_eas_ms",
@@ -436,7 +476,9 @@ fn diagram(
     };
     let man_lower = |v: f64| stall_neg(v).max(man_lower_flat(v));
     let alt = sp.design_altitude_m;
+    let div = gust_divisor(c.aircraft.cert_basis);
     let g_c = gust_point(
+        div,
         w,
         s_m2,
         cbar_m,
@@ -447,6 +489,7 @@ fn diagram(
         alt,
     );
     let g_d = gust_point(
+        div,
         w,
         s_m2,
         cbar_m,
@@ -460,7 +503,17 @@ fn diagram(
     let mut vb = None;
     let mut g_b = None;
     if cat == Category::Commuter {
-        let probe = gust_point(w, s_m2, cbar_m, aero.cl_alpha_per_rad, 1.0, 66.0, 38.0, alt);
+        let probe = gust_point(
+            div,
+            w,
+            s_m2,
+            cbar_m,
+            aero.cl_alpha_per_rad,
+            1.0,
+            66.0,
+            38.0,
+            alt,
+        );
         let slope = probe.n_up - 1.0; // per m/s EAS, linear in V
                                       // Intersection of the CN max line with the rough-air gust line: V^2/vs1^2 = 1 + slope V.
         let v_int = vs1 * vs1 * (slope + (slope * slope + 4.0 / (vs1 * vs1)).sqrt()) / 2.0;
@@ -479,6 +532,7 @@ fn diagram(
             ));
         }
         g_b = Some(gust_point(
+            div,
             w,
             s_m2,
             cbar_m,
@@ -674,6 +728,13 @@ fn diagram(
         gust_lower: dn,
     }
 }
+
+crate::cite_fields! {
+    VnPoint { clause, description }
+    VnDiagram { points }
+    VnResult { clause_set, diagrams, assumptions, issues }
+}
+crate::cs_result!(VnResult);
 
 #[cfg(test)]
 mod tests {

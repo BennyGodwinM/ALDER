@@ -12,10 +12,10 @@
 //! automatic flap load limiters (23.345(b)(3)).
 
 use crate::atmosphere::{isa, RHO0};
-use crate::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
+use crate::contract::{Contract, Issue, Severity, SurfaceKind};
 use crate::loading::conditions;
 use crate::units::*;
-use crate::vn::gust_load_factor_us;
+use crate::vn::{gust_divisor, gust_load_factor};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlapPoint {
@@ -74,13 +74,17 @@ fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<Strin
 }
 
 pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
-    if c.aircraft.cert_basis != CertBasis::Far23 && !part25 {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
+    let part25 = c.aircraft.cert_basis.is_part25();
+    if !c.aircraft.cert_basis.is_part23() && !part25 {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "flap conditions are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
     let mut errs = Vec::new();
@@ -204,7 +208,8 @@ pub fn compute(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
             }
         }
         let ws_psf = ws_pa / PA_PER_PSF;
-        let (n, _, _) = gust_load_factor_us(
+        let (n, _, _) = gust_load_factor(
+            gust_divisor(c.aircraft.cert_basis),
             ws_psf,
             rho,
             m_to_ft(cbar),
@@ -369,3 +374,11 @@ pub fn to_json(r: &FlapResult) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    FlapPoint { label, clause }
+    FlapDiagram { points }
+    SlipstreamPoint { case, clause }
+    FlapResult { slipstream, diagrams, assumptions, issues }
+}
+crate::cs_result!(FlapResult);

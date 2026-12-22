@@ -4,6 +4,28 @@
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use alder_core::manifest::RunManifest;
 
+/// Set once a contract on a CS basis is loaded, so that fixed text printed here cites CS
+/// paragraphs as the results do.
+static CS_BASIS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn cited(s: String) -> String {
+    if CS_BASIS.load(std::sync::atomic::Ordering::Relaxed) {
+        alder_core::basis::cs_text(&s)
+    } else {
+        s
+    }
+}
+
+/// `println!` that cites CS paragraphs on a CS basis.
+macro_rules! println {
+    () => {
+        std::println!()
+    };
+    ($($arg:tt)*) => {
+        std::println!("{}", cited(format!($($arg)*)))
+    };
+}
+
 const USAGE: &str = "Usage:
   alder --version
   alder new <contract.toml>   write a commented starter file
@@ -1229,7 +1251,12 @@ fn load_contract(path: &str) -> Result<Contract, String> {
     } else {
         Contract::from_toml_str(&text)
     };
-    parsed.map_err(|e| format!("{e}. Fix the file and run 'alder validate' again."))
+    let c = parsed.map_err(|e| format!("{e}. Fix the file and run 'alder validate' again."))?;
+    CS_BASIS.store(
+        c.aircraft.cert_basis.is_easa(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    Ok(c)
 }
 
 fn print_issues(issues: &[alder_core::contract::Issue]) -> usize {
@@ -1739,15 +1766,16 @@ fn report_cmd(args: &[String]) -> i32 {
                                 }
                             }
                         }
-                        if !contract.flexible.is_empty()
-                            && contract.aircraft.cert_basis
-                                == alder_core::contract::CertBasis::Far25
+                        if !contract.flexible.is_empty() && contract.aircraft.cert_basis.is_part25()
                         {
                             match alder_core::gust25::compute(&contract) {
                                 Ok(g) => {
-                                    manifest
-                                        .results
-                                        .extend(alder_report::gust_dynamic_manifest_records(est));
+                                    let mut records =
+                                        alder_report::gust_dynamic_manifest_records(est);
+                                    if contract.aircraft.cert_basis.is_easa() {
+                                        alder_core::basis::Cite::cite(&mut records);
+                                    }
+                                    manifest.results.extend(records);
                                     alder_report::add_gust_dynamic(&mut loads, &g);
                                 }
                                 Err(issues) => {
@@ -2022,7 +2050,7 @@ fn flaps_cmd(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&r.issues);
-    if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+    if contract.aircraft.cert_basis.is_part25() {
         println!("Flaps-extended conditions, 25.345 (VF is the given value; see the 25.335(e) checks above)");
     } else {
         println!(
@@ -2162,8 +2190,8 @@ fn turbulence_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
-        eprintln!("Error: alder turbulence applies to cert_basis = \"far25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" in the contract.");
+    if !contract.aircraft.cert_basis.is_part25() {
+        eprintln!("Error: alder turbulence applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
         return 1;
     }
     if lateral {
@@ -2267,8 +2295,8 @@ fn gust_lateral_cmd(
     round_clock: bool,
     json_out: Option<String>,
 ) -> i32 {
-    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
-        eprintln!("Error: alder gust --lateral applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
+    if !contract.aircraft.cert_basis.is_part25() {
+        eprintln!("Error: alder gust --lateral applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
         return 1;
     }
     let r = match if round_clock {
@@ -2419,8 +2447,8 @@ fn gust_cmd(args: &[String]) -> i32 {
     if lateral {
         return gust_lateral_cmd(&contract, quasi_steady, multi_axis, round_clock, json_out);
     }
-    if contract.aircraft.cert_basis != alder_core::contract::CertBasis::Far25 {
-        eprintln!("Error: alder gust applies to cert_basis = \"far25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" in the contract.");
+    if !contract.aircraft.cert_basis.is_part25() {
+        eprintln!("Error: alder gust applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
         return 1;
     }
     let r = match if quasi_steady {
@@ -2620,7 +2648,7 @@ fn roll_cmd(args: &[String]) -> i32 {
     if !mil_only {
         println!(
             "Unsymmetrical (rolling) wing loads, limit, {}",
-            if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+            if contract.aircraft.cert_basis.is_part25() {
                 "25.349(b) unsymmetrical gust"
             } else {
                 "23.349(a)"
@@ -2649,7 +2677,7 @@ fn roll_cmd(args: &[String]) -> i32 {
             alder_core::milspec::MilClass::Vf | alder_core::milspec::MilClass::Vt
         ),
     });
-    let far25_roll = contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25;
+    let far25_roll = contract.aircraft.cert_basis.is_part25();
     if (far25_roll
         || (mil_roll.is_some()
             && contract.aircraft.cert_basis == alder_core::contract::CertBasis::None))
@@ -2879,7 +2907,7 @@ fn ground_cmd(args: &[String]) -> i32 {
         }
     };
     let errors = print_issues(&g.issues);
-    let (part, k_text) = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Far25 {
+    let (part, k_text) = if contract.aircraft.cert_basis.is_part25() {
         ("25.473", "aft drag 25 % of vertical".to_string())
     } else {
         ("23.473(d)", format!("K = {:.3}", g.k))

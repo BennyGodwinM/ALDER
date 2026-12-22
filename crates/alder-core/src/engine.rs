@@ -40,8 +40,7 @@
 //! the contract carries only one power rating, so it is used for both torque conditions (conservative).
 
 use crate::contract::{
-    AngularCondition, Category, CertBasis, Contract, Issue, Propulsor, PropulsorKind,
-    RotationSense, Severity,
+    AngularCondition, Category, Contract, Issue, Propulsor, PropulsorKind, RotationSense, Severity,
 };
 use crate::units::G0;
 use crate::vn::VnResult;
@@ -140,13 +139,21 @@ pub fn compute(
     vn: &VnResult,
     cylinders: Option<u32>,
 ) -> Result<EngineLoads, Vec<Issue>> {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
-    if !part25 && c.aircraft.cert_basis != CertBasis::Far23 {
+    crate::basis::finish(c, compute_rules(c, vn, cylinders))
+}
+
+fn compute_rules(
+    c: &Contract,
+    vn: &VnResult,
+    cylinders: Option<u32>,
+) -> Result<EngineLoads, Vec<Issue>> {
+    let part25 = c.aircraft.cert_basis.is_part25();
+    if !part25 && !c.aircraft.cert_basis.is_part23() {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "engine mount loads are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
     let n_a = vn
@@ -721,6 +728,13 @@ pub fn to_json(e: &EngineLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    EngineCase { label, clause }
+    GyroCase { label, clause }
+    EngineLoads { cases, gyro, assumptions, issues }
+}
+crate::cs_result!(EngineLoads);
 
 #[cfg(test)]
 mod tests {

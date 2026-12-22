@@ -267,7 +267,7 @@ fin lift to a side gust. Not independently verified; the limits of the lateral g
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The
   envelope is the same shape, but ALDER warns when the contract names a later amendment: confirm
   your accepted means of compliance.
-- CS-23 and CS-25 bases are refused with a message; flaps (23.345) are not included.
+- CS-23 and CS-25 bases are computed; see [EASA CS-23 and CS-25](easa.md) for what differs.
 - CN max is taken equal to CL max; the gust slope `a` is the whole-aircraft lift-curve slope.
 
 ## Wing root shear, bending and torque

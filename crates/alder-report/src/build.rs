@@ -1239,7 +1239,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
     b.h2(S_GUST, "Dynamic gust response (25.341(a))");
     match &res.gust_dynamic {
         None => b.pending(
-            "Not computed. The contract has no [[flexible]] modes (or cert_basis is not far25), so no dynamic gust response is given. Add [[flexible]] and run `alder gust` or `alder report` again.",
+            "Not computed. The contract has no [[flexible]] modes (or cert_basis is not far25 or cs25), so no dynamic gust response is given. Add [[flexible]] and run `alder gust` or `alder report` again.",
         ),
         Some(g) => {
             b.p(format!(
@@ -1593,9 +1593,52 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         ],
     );
 
-    Report {
+    let mut report = Report {
         cover,
         blocks: b.0,
         footer: format!("ALDER {} | {}", m.alder_version, report_no),
+    };
+    if c.aircraft.cert_basis.is_easa() {
+        cite_report(&mut report);
+    }
+    report
+}
+
+/// Rewrite the report's own 14 CFR wording as CS citations. The input listing and numeric cells
+/// are left as they are.
+fn cite_report(r: &mut Report) {
+    use crate::model::Block;
+    use alder_core::basis::Cite;
+    let cover = &mut r.cover;
+    cover.title.cite();
+    cover.subtitle.cite();
+    cover.abstract_text.cite();
+    cover.subject_terms.cite();
+    cover.fields.iter_mut().for_each(|f| f.1.cite());
+    for b in &mut r.blocks {
+        match b {
+            Block::Heading { text, .. } | Block::Para { text } | Block::Pending { text } => {
+                text.cite()
+            }
+            Block::Bullets { items } => items.cite(),
+            Block::Table {
+                caption,
+                head,
+                rows,
+                ..
+            } => {
+                caption.cite();
+                head.cite();
+                rows.iter_mut()
+                    .flatten()
+                    .filter(|x| x.trim().parse::<f64>().is_err())
+                    .for_each(Cite::cite);
+            }
+            Block::Figure { caption, chart, .. } => {
+                caption.cite();
+                chart.series.iter_mut().for_each(|s| s.name.cite());
+            }
+            Block::Code { .. } => {}
+        }
     }
 }

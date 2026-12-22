@@ -20,7 +20,7 @@
 //! axis `bending` and `torsion` resolve the moment along and across it.
 
 use crate::atmosphere::RHO0;
-use crate::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
+use crate::contract::{Contract, Issue, Severity, SurfaceKind};
 use crate::loading::{conditions, Condition};
 use crate::units::G0;
 use crate::vn::VnResult;
@@ -95,7 +95,7 @@ pub struct WingLoads {
     pub envelope_max: Vec<Resultant>,
     pub envelope_min: Vec<Resultant>,
     pub cm_ac: f64,
-    pub cm_ac_basis: &'static str,
+    pub cm_ac_basis: String,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
 }
@@ -292,12 +292,18 @@ pub fn balancing_tail_load(
 
 /// Compute wing loads for every governing point of every V-n diagram.
 pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
-    if !matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25) && vn.part != "user" {
+    crate::basis::finish(c, compute_rules(c, vn))
+}
+
+fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
+    if !(c.aircraft.cert_basis.is_part23() || c.aircraft.cert_basis.is_part25())
+        && vn.part != "user"
+    {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "wing loads need V-n cases: far23, far25 or user-defined limits",
-            "Use cert_basis = \"far23\" or \"far25\", or give --n-pos and --n-neg with cert_basis = \"none\".",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\", or give --n-pos and --n-neg with cert_basis = \"none\".",
         )]);
     }
     let wing = c
@@ -313,7 +319,7 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             )]
         })?;
     let mut issues = Vec::new();
-    if c.aircraft.cert_basis == CertBasis::Far25 {
+    if c.aircraft.cert_basis.is_part25() {
         issues.push(issue(
             Severity::Warning,
             "aircraft.cert_basis",
@@ -648,7 +654,7 @@ pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         envelope_max: env_max,
         envelope_min: env_min,
         cm_ac,
-        cm_ac_basis: cm_basis,
+        cm_ac_basis: cm_basis.into(),
         assumptions,
         issues,
     })
@@ -699,3 +705,10 @@ pub fn to_json(w: &WingLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    WingCase { label, clause }
+    Extreme { case }
+    WingLoads { cases, extremes, cm_ac_basis, assumptions, issues }
+}
+crate::cs_result!(WingLoads);

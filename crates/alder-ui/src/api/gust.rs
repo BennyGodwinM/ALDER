@@ -5,7 +5,7 @@
 //! `discrete` (turbulence, vertical: also the discrete gust, to name the governing one),
 //! `multi_axis` and `round_clock` (lateral gust).
 
-use alder_core::contract::{CertBasis, Severity};
+use alder_core::contract::Severity;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -51,7 +51,7 @@ pub fn gust(contract_path: Option<&Path>, query: &str) -> Result<Value, String> 
             e.path, e.message, e.action
         ));
     }
-    if c.aircraft.cert_basis != CertBasis::Far25 {
+    if !c.aircraft.cert_basis.is_part25() {
         return Err(format!(
             "25.341 applies to cert_basis = \"far25\" and this project is not. Set cert_basis = \"far25\" on the Project screen{}.",
             if kind == "gust" { " (discrete gust)" } else { " (continuous turbulence)" }

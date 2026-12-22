@@ -453,6 +453,10 @@ fn interp(w: &WingLoads, st: &[Resultant], eta: f64) -> Resultant {
 }
 
 pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, w))
+}
+
+fn compute_rules(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
     let Some(b) = &c.wing_box else {
         return Err(vec![issue(
             Severity::Error,
@@ -667,3 +671,10 @@ pub fn to_json(r: &BoxResult) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    BoxCheck { case, method }
+    SectionMargins { checks }
+    BoxResult { sections, assumptions, issues }
+}
+crate::cs_result!(BoxResult);

@@ -44,6 +44,10 @@ pub struct PluginFactorRecord {
     pub status: String,
 }
 
+crate::cite_fields! {
+    ResultRecord { source }
+}
+
 /// A plugin check and its result in this run.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct PluginCheckRecord {

@@ -16,9 +16,18 @@ pub fn from_vn(r: &VnResult) -> LoadsResults {
     let mut out = LoadsResults::default();
     for d in &r.diagrams {
         let part = r.part;
+        // The result's citations are already CS ones on a CS basis.
+        let cs = r.clause_set.starts_with("CS");
+        let cite = |s: String| {
+            if cs {
+                alder_core::basis::cs_text(&s)
+            } else {
+                s
+            }
+        };
         let mut curves = vec![VnCurve {
             name: "combined envelope".into(),
-            clause: format!("14 CFR Part {part}, V-n envelope"),
+            clause: cite(format!("14 CFR Part {part}, V-n envelope")),
             points: d.envelope.clone(),
         }];
         for (name, pts, what) in [
@@ -30,7 +39,7 @@ pub fn from_vn(r: &VnResult) -> LoadsResults {
             if !pts.is_empty() {
                 curves.push(VnCurve {
                     name: name.into(),
-                    clause: format!("14 CFR Part {part}, {what}"),
+                    clause: cite(format!("14 CFR Part {part}, {what}")),
                     points: pts.clone(),
                 });
             }
@@ -86,7 +95,7 @@ pub fn from_vn(r: &VnResult) -> LoadsResults {
     out.methods.push(Method {
         id: "vn".into(),
         name: "V-n manoeuvre and gust envelope (alder vn)".into(),
-        equations: vn_equations(r.part),
+        equations: vn_equations(r.part, r.clause_set.starts_with("CS")),
         assumptions: r.assumptions.clone(),
         limitations,
     });
@@ -234,8 +243,14 @@ fn with_page_checks(eqs: Vec<Equation>) -> Vec<Equation> {
         .collect()
 }
 
-fn vn_equations(part: &str) -> Vec<Equation> {
-    with_page_checks(vn_equations_unchecked(part))
+fn vn_equations(part: &str, cs: bool) -> Vec<Equation> {
+    let mut eqs = vn_equations_unchecked(part);
+    if cs {
+        for e in &mut eqs {
+            e.source = alder_core::basis::cs_text(&e.source);
+        }
+    }
+    with_page_checks(eqs)
 }
 
 fn vn_equations_unchecked(part: &str) -> Vec<Equation> {
@@ -387,7 +402,11 @@ pub fn add_fuselage(out: &mut LoadsResults, f: &alder_core::fuselage::FuselageLo
         verified_against: Some("definition".into()),
     }];
     if f.pressure_delta_p_pa.is_some() {
-        let clause = format!("14 CFR {}", f.pressure_clause);
+        let clause = if f.pressure_clause.starts_with("CS ") {
+            f.pressure_clause.clone()
+        } else {
+            format!("14 CFR {}", f.pressure_clause)
+        };
         equations.push(Equation {
             id: "E-F2".into(),
             name: "Pressure differential load".into(),
@@ -405,11 +424,13 @@ pub fn add_fuselage(out: &mut LoadsResults, f: &alder_core::fuselage::FuselageLo
         });
     }
     if !f.crash_items.is_empty() {
-        let part25 = f.crash_items.iter().any(|i| i.clause.starts_with("25."));
-        let clause = if part25 {
-            "14 CFR 25.561(b)(3)"
-        } else {
-            "14 CFR 23.561(b)"
+        let part25 = f.crash_items.iter().any(|i| i.clause.contains("25."));
+        let cs = f.crash_items.iter().any(|i| i.clause.starts_with("CS "));
+        let clause = match (part25, cs) {
+            (true, false) => "14 CFR 25.561(b)(3)",
+            (false, false) => "14 CFR 23.561(b)",
+            (true, true) => "CS 25.561(b)(3)",
+            (false, true) => "CS 23.561(b)",
         };
         equations.push(Equation {
             id: "E-F3".into(),

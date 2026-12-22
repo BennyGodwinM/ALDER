@@ -1,0 +1,205 @@
+//! EASA CS-23 and CS-25 certification bases.
+
+use alder_core::basis::{cs23_route, cs_text, Cs23Route};
+use alder_core::contract::{validate, CertBasis, Contract, Severity};
+
+const FAR23: &str = include_str!("../../../examples/light_twin_far23.toml");
+const GEAR23: &str = include_str!("../../../examples/light_twin_gear_far23.toml");
+const FAR25: &str = include_str!("../../../examples/transport_far25.toml");
+
+fn contract(text: &str, basis: CertBasis, amendment: &str) -> Contract {
+    let mut c = Contract::from_toml_str(text).unwrap();
+    c.aircraft.cert_basis = basis;
+    c.aircraft.cert_amendment = Some(amendment.into());
+    c
+}
+
+/// No 14 CFR wording and no unprefixed Part 23 or 25 paragraph is left anywhere in a result.
+fn assert_cites_cs<T: std::fmt::Debug>(what: &str, result: &T) {
+    let text = format!("{result:?}");
+    for bad in ["14 CFR", "FAR 2", "Part 23", "Part 25", "AC 25."] {
+        assert!(
+            !text.contains(bad),
+            "{what}: \"{bad}\" in {}",
+            around(&text, bad)
+        );
+    }
+    // cs_text changes nothing that is already cited as CS.
+    let again = cs_text(&text);
+    if again != text {
+        let at = text
+            .bytes()
+            .zip(again.bytes())
+            .position(|(a, b)| a != b)
+            .unwrap_or(0);
+        panic!(
+            "{what}: uncited paragraph near {}",
+            &text[at.saturating_sub(80)..(at + 40).min(text.len())]
+        );
+    }
+}
+
+fn around(text: &str, needle: &str) -> String {
+    let i = text.find(needle).unwrap();
+    text[i.saturating_sub(60)..(i + 60).min(text.len())].to_string()
+}
+
+/// Run every module that accepts the contract and check its citations; returns how many ran.
+fn run_all(c: &Contract) -> usize {
+    let mut ran = 0;
+    macro_rules! check {
+        ($name:literal, $r:expr) => {
+            match $r {
+                Ok(r) => {
+                    assert_cites_cs($name, &r);
+                    ran += 1;
+                    Some(r)
+                }
+                Err(e) => {
+                    assert_cites_cs($name, &e);
+                    None
+                }
+            }
+        };
+    }
+    assert_cites_cs("validate", &validate(c));
+    let vn = check!("vn", alder_core::vn::compute(c));
+    check!("flaps", alder_core::flaps::compute(c));
+    check!("controls", alder_core::controls::compute(c));
+    check!(
+        "ground",
+        match c.aircraft.cert_basis.is_part25() {
+            true => alder_core::ground25::compute(c, None),
+            false => alder_core::ground::compute(c, None),
+        }
+    );
+    let Some(vn) = vn else { return ran };
+    check!("engine", alder_core::engine::compute(c, &vn, None));
+    let Some(wing) = check!("wing", alder_core::wing::compute(c, &vn)) else {
+        return ran;
+    };
+    check!("rolling", alder_core::rolling::compute(c, &wing));
+    let tail = check!(
+        "tail",
+        match c.aircraft.cert_basis.is_part25() {
+            true => alder_core::tail25::compute(c, &wing),
+            false => alder_core::tail::compute(c, &vn, &wing),
+        }
+    );
+    check!(
+        "fuselage",
+        alder_core::fuselage::compute(c, &wing, tail.as_ref())
+    );
+    ran
+}
+
+#[test]
+fn every_module_computes_and_cites_cs() {
+    for (text, basis, amendment) in [
+        (FAR23, CertBasis::Cs23, "CS-23 Amdt 4"),
+        (FAR23, CertBasis::Cs23, "CS-23 Amdt 6"),
+        (GEAR23, CertBasis::Cs23, "Amdt 4"),
+        (FAR25, CertBasis::Cs25, "CS-25 Amdt 28"),
+    ] {
+        let c = contract(text, basis, amendment);
+        assert!(run_all(&c) >= 6, "{basis:?} {amendment}");
+    }
+}
+
+#[test]
+fn amendments_pick_the_route() {
+    use Cs23Route::*;
+    assert_eq!(cs23_route("Amdt 4"), Some(Prescriptive { amendment: 4 }));
+    assert_eq!(
+        cs23_route("CS-23 Amendment 3"),
+        Some(Prescriptive { amendment: 3 })
+    );
+    assert_eq!(
+        cs23_route("Initial issue"),
+        Some(Prescriptive { amendment: 0 })
+    );
+    assert_eq!(
+        cs23_route("CS-23 Amdt 5"),
+        Some(PerformanceBased { amendment: 5 })
+    );
+    assert_eq!(
+        cs23_route("CS 23 Amdt 6 / Issue 5"),
+        Some(PerformanceBased { amendment: 6 })
+    );
+    assert_eq!(cs23_route("Amdt 23-64"), None);
+    assert_eq!(cs23_route("latest"), None);
+    let c = contract(FAR23, CertBasis::Cs23, "Amdt 23-64");
+    assert!(validate(&c)
+        .iter()
+        .any(|i| i.severity == Severity::Error && i.path == "aircraft.cert_amendment"));
+}
+
+#[test]
+fn citations_are_rewritten_once_and_values_are_left() {
+    assert_eq!(
+        cs_text("14 CFR 23.337(a), 23.341"),
+        "CS 23.337(a), CS 23.341"
+    );
+    assert_eq!(cs_text("CS 23.337(a)"), "CS 23.337(a)");
+    assert_eq!(
+        cs_text("14 CFR Part 25, V-n envelope"),
+        "CS-25, V-n envelope"
+    );
+    assert_eq!(cs_text("see § 25.473"), "see CS 25.473");
+    assert_eq!(
+        cs_text("speed 25.400 m/s and 23.341 m/s"),
+        "speed 25.400 m/s and 23.341 m/s"
+    );
+    assert_eq!(cs_text("AC 25.341-1 para 7.3"), "AMC 25.341 para 6.c");
+    assert_eq!(cs_text("AMC 25.491 5.a"), "AMC 25.491 5.a");
+    assert_eq!(cs_text("A23.11(c)"), "CS-23 A23.11(c)");
+}
+
+#[test]
+fn cs23_gust_formula_is_the_si_one() {
+    let far = alder_core::vn::compute(&contract(FAR23, CertBasis::Far23, "Amdt 23-48")).unwrap();
+    let cs = alder_core::vn::compute(&contract(FAR23, CertBasis::Cs23, "Amdt 4")).unwrap();
+    let inc = |r: &alder_core::vn::VnResult| {
+        r.diagrams[0]
+            .points
+            .iter()
+            .find(|p| p.label == "C+")
+            .unwrap()
+            .n
+            - 1.0
+    };
+    // 498 / 498.54
+    assert!((inc(&cs) / inc(&far) - 0.998_92).abs() < 2e-5);
+}
+
+#[test]
+fn cs23_pilot_forces_are_the_printed_newtons() {
+    let c = contract(FAR23, CertBasis::Cs23, "Amdt 4");
+    let r = alder_core::controls::compute(&c).unwrap();
+    let rudder = r
+        .pilot_forces
+        .iter()
+        .find(|p| p.control == "rudder pedals")
+        .unwrap();
+    assert_eq!(rudder.min_n, Some(667.0));
+    assert_eq!(rudder.clause, "CS 23.397(b)");
+    let (f, beyond) = alder_core::controls::cs23_force_factor(5670.0, false);
+    assert!((f - 1.18).abs() < 1e-12 && !beyond);
+}
+
+#[test]
+fn cs25_pressure_factor_is_always_1_33() {
+    let mut c = contract(FAR25, CertBasis::Cs25, "Amdt 28");
+    c.speeds.max_operating_altitude_m = Some(15_000.0);
+    let f = c.fuselage.as_mut().unwrap();
+    f.pressurised = true;
+    f.delta_p_pa = Some(60_000.0);
+    let fuselage = |c: &Contract| {
+        let vn = alder_core::vn::compute(c).unwrap();
+        let wing = alder_core::wing::compute(c, &vn).unwrap();
+        alder_core::fuselage::compute(c, &wing, None).unwrap()
+    };
+    assert_eq!(fuselage(&c).pressure_factor, 1.33);
+    c.aircraft.cert_basis = CertBasis::Far25;
+    assert_eq!(fuselage(&c).pressure_factor, 1.67);
+}
