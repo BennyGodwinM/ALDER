@@ -64,7 +64,7 @@ pub fn run(args: &[String]) -> i32 {
     let Some(path) = path else {
         usage_error("mil-gust needs a contract file")
     };
-    let Some(class) = MIL_CLASS.get().copied() else {
+    let Some(class) = MIL_CLASS.get() else {
         usage_error("mil-gust needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };
     inp.low_altitude_n_labs = low.then_some(labs);
@@ -91,10 +91,7 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let basic = MIL_BASIC_KG
-        .get()
-        .copied()
-        .unwrap_or(contract.aircraft.mtow_kg);
+    let basic = MIL_BASIC_KG.get().unwrap_or(contract.aircraft.mtow_kg);
     let n_design = move |m: f64| alder_core::milspec::limits_at_mass(class, basic, m).n_pos;
     let rows = match g::compute(&contract, &wing, &n_design, &inp) {
         Ok(r) => r,
