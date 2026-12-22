@@ -1,7 +1,8 @@
 //! `/api/mil`: the MIL-A-886x and JSSG-2006 tools of the MIL screen, the same numbers as the
 //! `alder mil-*` and `alder jssg` commands. `POST /api/mil/<tool>` takes a JSON object keyed by
 //! the command's flags without `--` (blank or missing means not given); files the command reads are
-//! given as their text. `GET /api/mil/project` says whether the project tools can run and
+//! given as their text (a file the command takes by position is keyed `case`, `spectrum`, `panel`,
+//! `wing` or `stores`). `GET /api/mil/project` says whether the project tools can run and
 //! `GET /api/mil/example/<name>` returns a SYNTHETIC example file. No server-only code here: the
 //! browser build uses it too.
 //!
@@ -10,17 +11,19 @@
 
 use alder_core::contract::{Contract, Issue, Severity};
 use alder_core::{
-    jssg, milspec_check as check, milspec_fatigue as fatigue, milspec_field as field,
+    jssg, milspec::MilClass, milspec_check as check, milspec_crack as crack,
+    milspec_divergence as divergence, milspec_fatigue as fatigue, milspec_field as field,
     milspec_flutter as flutter, milspec_gear as gear, milspec_ground as ground,
-    milspec_landing as landing, milspec_supp as supp,
+    milspec_landing as landing, milspec_stores as stores, milspec_supp as supp,
+    milspec_translate as translate, milspec_vibro as vibro,
 };
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
 /// Tools that use the open project.
-const PROJECT_TOOLS: [&str; 3] = ["ground", "gear", "field"];
+const PROJECT_TOOLS: [&str; 4] = ["ground", "gear", "field", "translate"];
 
-const EXAMPLES: [(&str, &str, &str); 3] = [
+const EXAMPLES: [(&str, &str, &str); 10] = [
     (
         "flutter",
         "flutter_envelope_SYNTHETIC.csv",
@@ -35,6 +38,41 @@ const EXAMPLES: [(&str, &str, &str); 3] = [
         "jssg",
         "program_SYNTHETIC.toml",
         include_str!("../../../../examples/jssg/program_SYNTHETIC.toml"),
+    ),
+    (
+        "crack-case",
+        "crack_case_SYNTHETIC.toml",
+        include_str!("../../../../examples/mil/crack_case_SYNTHETIC.toml"),
+    ),
+    (
+        "crack-spectrum",
+        "crack_spectrum_SYNTHETIC.csv",
+        include_str!("../../../../examples/mil/crack_spectrum_SYNTHETIC.csv"),
+    ),
+    (
+        "crack-sequence",
+        "crack_sequence_SYNTHETIC.csv",
+        include_str!("../../../../examples/mil/crack_sequence_SYNTHETIC.csv"),
+    ),
+    (
+        "sonic",
+        "sonic_panel_SYNTHETIC.toml",
+        include_str!("../../../../examples/mil/sonic_panel_SYNTHETIC.toml"),
+    ),
+    (
+        "divergence",
+        "divergence_wing_SYNTHETIC.toml",
+        include_str!("../../../../examples/mil/divergence_wing_SYNTHETIC.toml"),
+    ),
+    (
+        "stores",
+        "stores_SYNTHETIC.toml",
+        include_str!("../../../../examples/mil/stores_SYNTHETIC.toml"),
+    ),
+    (
+        "stores-results",
+        "stores_results_SYNTHETIC.csv",
+        include_str!("../../../../examples/mil/stores_results_SYNTHETIC.csv"),
     ),
 ];
 
@@ -79,6 +117,12 @@ pub fn post(contract_path: Option<&Path>, url: &str, body: &[u8]) -> Result<Valu
         ("balance", _) => run_balance(&form),
         ("check", _) => run_check(&form),
         ("jssg", _) => run_jssg(&form),
+        ("translate", Some(p)) => run_translate(p, &form),
+        ("crack", _) => run_crack(&form),
+        ("exposure", _) => run_exposure(&form),
+        ("sonic", _) => run_sonic(&form),
+        ("divergence", _) => run_divergence(&form),
+        ("stores", _) => run_stores(&form),
         _ => return Err("Not found.".into()),
     };
     Ok(match result {
@@ -1088,5 +1132,734 @@ fn run_jssg(f: &Form) -> Result<Value, Stop> {
     }
     let record = serde_json::to_string_pretty(&r).map_err(|e| Stop::Input(None, e.to_string()))?;
     out.download("Download JSON", "jssg.json", "application/json", record);
+    out.done()
+}
+
+// ---- MIL-A-8861B(AS) vertical translation ----
+
+fn run_translate((c, warnings): &Project, f: &Form) -> Result<Value, Stop> {
+    f.only(&[
+        "mil-class",
+        "mil-basic-kg",
+        "dlc-dcl",
+        "dlc-dcl-down",
+        "dlc-x-m",
+        "tvc-n",
+        "tvc-down-n",
+        "tvc-x-m",
+        "ramp-s",
+    ])?;
+    let class = f
+        .text("mil-class")
+        .and_then(|v| MilClass::parse(&v))
+        .ok_or_else(|| {
+            bad(
+                "mil-class",
+                "--mil-class needs one of VF, VA, VT, VO, VU, VS, VW, VR, VP",
+            )
+        })?;
+    let basic_kg = match f.num("mil-basic-kg")? {
+        Some(v) if v <= 0.0 => {
+            return Err(bad(
+                "mil-basic-kg",
+                "--mil-basic-kg needs a positive number (kg)",
+            ))
+        }
+        v => v,
+    };
+    let ctl = translate::Controls {
+        dlc_dcl_up: f.num("dlc-dcl")?,
+        dlc_dcl_down: f.num("dlc-dcl-down")?,
+        dlc_x_m: f.num("dlc-x-m")?,
+        tvc_up_n: f.num("tvc-n")?,
+        tvc_down_n: f.num("tvc-down-n")?,
+        tvc_x_m: f.num("tvc-x-m")?,
+        ramp_s: f.num("ramp-s")?.unwrap_or(translate::T_APPLY_MAX_S),
+    };
+    let r = translate::compute_mil(c, &ctl, class, basic_kg).map_err(|issues| {
+        match issues.iter().find(|i| i.path == "controls") {
+            Some(i) => bad(control_box(&ctl), format!("{}. {}", i.message, i.action)),
+            None => Stop::Invalid(issues),
+        }
+    })?;
+    let mut out = Out {
+        warnings: warnings.clone(),
+        notes: r.assumptions.clone(),
+        ..Out::default()
+    };
+    out.summary.push(
+        "MIL-A-8861B(AS) 3.2.2.2 vertical translation manoeuvre (ESTIMATE: heave only, pitch held by the tail, ramp control)."
+            .into(),
+    );
+    out.tables.push(table(
+        "translation",
+        "3.2.2.2 vertical translation (ESTIMATE)",
+        &[
+            ("condition", "Condition", "text"),
+            ("speed", "Speed", "text"),
+            ("v_eas_ms", "V m/s", "f1"),
+            ("control", "Control", "text"),
+            ("dlc_force_n", "DLC", "kn"),
+            ("tvc_force_n", "TVC", "kn"),
+            ("tail_load_n", "Tail", "kn"),
+            ("moment_nm", "Moment N·m", "f0"),
+            ("dn_instant", "Δn instant", "f3"),
+            ("dn_ramp", "Δn ramp", "f3"),
+            ("n_peak", "n peak", "f2"),
+            ("n_design", "n design", "f2"),
+            ("clause", "Clause", "text"),
+            ("note", "Note", "note"),
+        ],
+        r.cases
+            .iter()
+            .map(|k| {
+                let mut note = Vec::new();
+                if k.capped {
+                    note.push("capped at design n");
+                }
+                if k.beyond_lift {
+                    note.push("lift beyond K CNmax");
+                }
+                json!({"condition": k.condition, "speed": k.speed, "v_eas_ms": k.v_eas_ms,
+                    "control": k.control, "dlc_force_n": k.dlc_force_n,
+                    "tvc_force_n": k.tvc_force_n, "tail_load_n": k.tail_load_n,
+                    "moment_nm": k.moment_nm, "dn_instant": k.dn_instant, "dn_ramp": k.dn_ramp,
+                    "n_peak": k.n_peak, "n_design": k.n_design, "clause": "3.2.2.2",
+                    "note": note.join(", ")})
+            })
+            .collect(),
+    ));
+    out.issues(&r.issues);
+    out.done()
+}
+
+/// The box to fix when the controls of `mil-translate` are refused.
+fn control_box(c: &translate::Controls) -> &'static str {
+    let wrong = |v: Option<f64>, sign: f64| v.is_some_and(|x| x * sign <= 0.0);
+    let dlc = c.dlc_dcl_up.is_some() || c.dlc_dcl_down.is_some();
+    let tvc = c.tvc_up_n.is_some() || c.tvc_down_n.is_some();
+    if wrong(c.dlc_dcl_up, 1.0) {
+        "dlc-dcl"
+    } else if wrong(c.tvc_up_n, 1.0) {
+        "tvc-n"
+    } else if wrong(c.dlc_dcl_down, -1.0) {
+        "dlc-dcl-down"
+    } else if wrong(c.tvc_down_n, -1.0) {
+        "tvc-down-n"
+    } else if dlc && c.dlc_x_m.is_none() {
+        "dlc-x-m"
+    } else if tvc && c.tvc_x_m.is_none() {
+        "tvc-x-m"
+    } else if !(c.ramp_s > 0.0 && c.ramp_s <= translate::T_APPLY_MAX_S) {
+        "ramp-s"
+    } else {
+        "dlc-dcl"
+    }
+}
+
+// ---- MIL-A-8866C(AS) crack growth ----
+
+/// Spectrum rows times lifetimes above which the screen does not start: the command line can be stopped, a browser
+/// page doing this cannot.
+const CRACK_WORK: u64 = 50_000_000;
+
+/// A file the command cannot run without.
+fn required(f: &Form, key: &str, msg: &str) -> Result<String, Stop> {
+    f.text(key).ok_or_else(|| bad(key, msg))
+}
+
+/// The error of reading file `key`, under its box and with its name.
+fn in_file<'a>(f: &'a Form, key: &'a str, what: &'a str) -> impl Fn(String) -> Stop + 'a {
+    move |e| {
+        let name = file_label(f, &format!("{key}-name"), what);
+        bad(key, format!("{name}: {e}"))
+    }
+}
+
+fn warning(message: impl Into<String>) -> Issue {
+    Issue {
+        severity: Severity::Warning,
+        path: String::new(),
+        message: message.into(),
+        action: String::new(),
+    }
+}
+
+/// A PASS or FAIL cell, or the word for neither.
+fn verdict(word: &str) -> Value {
+    match word {
+        "PASS" => json!(true),
+        "FAIL" => json!(false),
+        w => json!(w),
+    }
+}
+
+/// A row of a quantity table; `kind` is how the screen formats its value.
+fn quantity(q: &str, v: Option<f64>, kind: &str, unit: &str, clause: &str) -> Value {
+    json!({"quantity": q, "value": v, "kind": kind, "unit": unit, "clause": clause})
+}
+
+const QUANTITY_COLUMNS: [(&str, &str, &str); 4] = [
+    ("quantity", "Quantity", "text"),
+    ("value", "Value", "row"),
+    ("unit", "Unit", "text"),
+    ("clause", "Clause", "text"),
+];
+
+fn run_crack(f: &Form) -> Result<Value, Stop> {
+    f.only(&[
+        "case",
+        "case-name",
+        "spectrum",
+        "spectrum-name",
+        "sequence",
+        "sequence-name",
+        "max-lifetimes",
+        "stress-per-g-mpa",
+        "stress-per-g-ksi",
+        "ground-stress-mpa",
+        "ground-stress-ksi",
+    ])?;
+    let case_text = required(f, "case", "Choose or paste a crack case file (TOML).")?;
+    let (spectrum, sequence) = (f.text("spectrum"), f.text("sequence"));
+    // MPa, from whichever of the two boxes is filled.
+    let stress = |mpa: &str, ksi: &str| -> Result<Option<f64>, Stop> {
+        match (f.num(mpa)?, f.num(ksi)?) {
+            (Some(_), Some(_)) => Err(bad(ksi, format!("Give --{mpa} or --{ksi}, not both."))),
+            (m, k) => Ok(m.or(k.map(|v| v * crack::KSI))),
+        }
+    };
+    let per_g = stress("stress-per-g-mpa", "stress-per-g-ksi")?;
+    let ground_mpa = stress("ground-stress-mpa", "ground-stress-ksi")?;
+    if !crack::loading_ok(spectrum.is_some(), sequence.is_some(), per_g, ground_mpa) {
+        return Err(match (&spectrum, &sequence) {
+            (Some(_), Some(_)) => bad(
+                "sequence",
+                "Give a stress spectrum or a maneuver sequence, not both.",
+            ),
+            (Some(_), None) => {
+                let k = [
+                    "stress-per-g-mpa",
+                    "stress-per-g-ksi",
+                    "ground-stress-mpa",
+                    "ground-stress-ksi",
+                ]
+                .into_iter()
+                .find(|k| f.text(k).is_some())
+                .unwrap_or("spectrum");
+                bad(
+                    k,
+                    "Stress per g and ground stress go with a maneuver sequence, not with a spectrum.",
+                )
+            }
+            (None, Some(_)) => bad("stress-per-g-mpa", crack::LOADING_NEEDS),
+            (None, None) => bad("spectrum", crack::LOADING_NEEDS),
+        });
+    }
+    let max_lives = match f.text("max-lifetimes") {
+        None => crack::DEFAULT_MAX_LIFETIMES,
+        Some(v) => v
+            .parse()
+            .ok()
+            .filter(|n| (1..=crack::MAX_LIFETIMES_LIMIT).contains(n))
+            .ok_or_else(|| {
+                bad(
+                    "max-lifetimes",
+                    "--max-lifetimes needs a whole number from 1 to 10000",
+                )
+            })?,
+    };
+    let case = crack::parse_case(&case_text).map_err(in_file(f, "case", "the case file"))?;
+    let blocks = match (&spectrum, &sequence) {
+        (Some(t), _) => crack::parse_spectrum(t).map_err(in_file(f, "spectrum", "the spectrum"))?,
+        (None, t) => crack::sequence_spectrum(
+            t.as_deref().unwrap_or_default(),
+            per_g.unwrap_or(0.0),
+            ground_mpa,
+        )
+        .map_err(in_file(f, "sequence", "the sequence"))?,
+    };
+    if (blocks.len() as u64).saturating_mul(u64::from(max_lives)) > CRACK_WORK {
+        return Err(bad(
+            "max-lifetimes",
+            format!(
+                "{} stress rows times {max_lives} lifetimes is too long a run for this screen. Ask for fewer lifetimes, or run this case on the command line.",
+                blocks.len()
+            ),
+        ));
+    }
+    let o = crack::analyse(&case, &blocks, max_lives).map_err(|e| bad("case", e))?;
+
+    let mut out = Out::default();
+    out.summary.push(
+        "MIL-A-8866C(AS) 3.4 damage tolerance, metals: linear elastic crack growth (ESTIMATE from your data)."
+            .into(),
+    );
+    out.summary
+        .push(format!("Result: {}.", if o.pass { "PASS" } else { "FAIL" }));
+    out.summary.push(format!(
+        "Life: {}; {:.0} cycles run.",
+        o.life_text(),
+        o.cycles
+    ));
+    out.summary
+        .push(format!("Onset of rapid propagation: {}.", o.mode));
+    out.tables.push(table(
+        "criteria",
+        "3.4.2.1 criteria",
+        &[
+            ("clause", "Clause", "text"),
+            ("check", "Check", "text"),
+            ("pass", "Result", "pass"),
+        ],
+        [
+            (
+                "flaw does not reach critical size within one lifetime",
+                o.growth_ok,
+            ),
+            (
+                "flaw at failure not smaller than 0.25 in surface length (ALDER's reading)",
+                o.length_ok,
+            ),
+        ]
+        .into_iter()
+        .map(|(check, ok)| {
+            json!({"clause": "3.4.2.1", "check": check, "pass": verdict(o.criterion(ok))})
+        })
+        .collect(),
+    ));
+    let row =
+        |q: &str, v: Option<f64>, kind: &str, unit: &str| quantity(q, v, kind, unit, "3.4.2.1");
+    let mm = |a: f64| a * 1e3;
+    let inch = |a: f64| a / crack::IN;
+    let surface0 = case.surface_length_m(case.a0_m);
+    out.tables.push(table(
+        "sizes",
+        &format!("Flaw sizes: {}", case.kind_text()),
+        &QUANTITY_COLUMNS,
+        vec![
+            row("initial flaw a", Some(mm(case.a0_m)), "f3", "mm"),
+            row("initial flaw a", Some(inch(case.a0_m)), "f4", "in"),
+            row("initial surface length", Some(mm(surface0)), "f3", "mm"),
+            row("initial surface length", Some(inch(surface0)), "f4", "in"),
+            row(
+                "critical a at the residual strength stress",
+                o.critical_a_m.map(mm),
+                "f3",
+                "mm",
+            ),
+            row(
+                "critical a at the residual strength stress",
+                o.critical_a_m.map(inch),
+                "f4",
+                "in",
+            ),
+            row(
+                "critical surface length",
+                o.critical_length_m.map(mm),
+                "f3",
+                "mm",
+            ),
+            row(
+                "critical surface length",
+                o.critical_length_m.map(inch),
+                "f4",
+                "in",
+            ),
+            row("thickness", case.thickness_m.map(mm), "f3", "mm"),
+            row(
+                "residual strength stress",
+                Some(case.residual_mpa),
+                "f1",
+                "MPa",
+            ),
+            row(
+                "residual strength stress",
+                Some(case.residual_mpa / crack::KSI),
+                "f2",
+                "ksi",
+            ),
+            row(
+                "one lifetime",
+                Some(o.cycles_per_lifetime),
+                "f0",
+                "cycles of the spectrum",
+            ),
+            row("life run", Some(o.lifetimes), "f3", "lifetimes"),
+            row("cycles run", Some(o.cycles), "f0", "cycles"),
+        ],
+    ));
+    if o.critical_a_m.is_none() {
+        out.notes
+            .push("No critical size at the residual strength stress up to the thickness.".into());
+    }
+    out.tables.push(table(
+        "history",
+        "Size against life",
+        &[
+            ("lifetimes", "Lifetimes", "f3"),
+            ("a_mm", "a mm", "f3"),
+            ("surface_length_mm", "Surface length mm", "f3"),
+            ("kmax_residual", "K at residual stress, MPa·√m", "f2"),
+        ],
+        o.summary_points()
+            .iter()
+            .map(|p| {
+                json!({"lifetimes": p.lifetimes, "a_mm": p.a_m * 1e3,
+                    "surface_length_mm": p.surface_length_m * 1e3, "kmax_residual": p.kmax_residual})
+            })
+            .collect(),
+    ));
+    out.tables.push(table(
+        "data",
+        "Data used (3.4.2.1)",
+        &[("item", "Data", "text")],
+        case.data.iter().map(|d| json!({"item": d})).collect(),
+    ));
+    out.download(
+        "Download inspection data CSV (size against life)",
+        "crack_history.csv",
+        "text/csv",
+        crack::history_csv(&o),
+    );
+    out.warnings.extend(o.warnings.iter().map(warning));
+    if sequence.is_some() {
+        out.notes.push(crack::SEQUENCE_NOTE.into());
+        if ground_mpa.is_none() {
+            out.warnings.push(warning(crack::NO_GROUND_WARNING));
+        }
+    }
+    out.notes.push(crack::METHOD_NOTE.into());
+    out.done()
+}
+
+// ---- MIL-A-8870C(AS) vibration, divergence and stores ----
+
+fn run_exposure(f: &Form) -> Result<Value, Stop> {
+    f.only(&["flight-hours", "catapults", "jbd", "condition"])?;
+    const NEEDS: &str = "mil-exposure needs --flight-hours and --catapults (0 if not shipboard)";
+    let count = |k: &str| -> Result<Option<u32>, Stop> {
+        f.text(k)
+            .map(|v| {
+                v.parse()
+                    .map_err(|_| bad(k, format!("--{k} needs a number, not '{v}'")))
+            })
+            .transpose()
+    };
+    let flight_hours = f
+        .num("flight-hours")?
+        .ok_or_else(|| bad("flight-hours", NEEDS))?;
+    let service = vibro::Service {
+        flight_hours,
+        catapult_launches: count("catapults")?.ok_or_else(|| bad("catapults", NEEDS))?,
+        jbd_exposures: count("jbd")?,
+    };
+    // One `name=hours` per line, as one --condition each.
+    let flight = f
+        .text("condition")
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let tidy = l
+                .rsplit_once('=')
+                .map(|(n, h)| format!("{}={}", n.trim(), h.trim()));
+            vibro::parse_condition(tidy.as_deref().unwrap_or(l))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| bad("condition", e))?;
+    let e = vibro::exposure(service, &flight).map_err(|e| {
+        let k = if e.starts_with("condition") {
+            "condition"
+        } else {
+            "flight-hours"
+        };
+        bad(k, e)
+    })?;
+    let mut out = Out::default();
+    out.summary.push("MIL-A-8870C(AS) 3.1.2.1 vibroacoustic exposure time (Navy version); 3.1.2.2b scatter factor 2 for demonstration.".into());
+    out.tables.push(table(
+        "exposure",
+        "3.1.2.1 exposure times",
+        &[
+            ("condition", "Condition", "text"),
+            ("clause", "Clause", "text"),
+            ("hours", "Service h", "f2"),
+            ("demonstrate", "Demonstrate h", "f2"),
+            ("basis", "Basis", "text"),
+        ],
+        e.iter()
+            .map(|x| {
+                json!({"condition": x.name, "clause": x.clause, "hours": x.hours,
+                    "demonstrate": x.demonstration_hours(), "basis": x.basis})
+            })
+            .collect(),
+    ));
+    if flight.is_empty() {
+        out.warnings.push(warning(vibro::NO_FLIGHT_WARNING));
+    }
+    out.warnings
+        .extend(vibro::flight_time_warning(service, &e).map(warning));
+    out.notes.push(vibro::EXPOSURE_NOTE.into());
+    out.done()
+}
+
+fn run_sonic(f: &Form) -> Result<Value, Stop> {
+    f.only(&["panel", "panel-name"])?;
+    let text = required(f, "panel", "Choose or paste a panel file (TOML).")?;
+    let fix = in_file(f, "panel", "the panel file");
+    let input = vibro::parse_sonic(&text).map_err(&fix)?;
+    let r = vibro::sonic(&input).map_err(&fix)?;
+    let result = match r.pass() {
+        Some(true) => "PASS (ESTIMATE)",
+        Some(false) => "FAIL (ESTIMATE)",
+        None => "INCOMPLETE",
+    };
+    let mut out = Out::default();
+    out.summary.push(format!(
+        "ESTIMATE: sonic fatigue of panel '{}' {}",
+        input.panel.name,
+        vibro::SONIC_METHOD
+    ));
+    out.summary.push(format!(
+        "fn = {} Hz, damping ratio = {:.4}, pressure factor {} (3.1.2.2a), scatter factor {} on exposure (3.1.2.2b).",
+        input.panel.natural_frequency_hz,
+        r.damping_ratio,
+        vibro::PRESSURE_FACTOR,
+        vibro::SCATTER_FACTOR
+    ));
+    out.summary.push(format!("Result: {result}."));
+    out.tables.push(table(
+        "damage",
+        "Miner damage with the scatter factor",
+        &[
+            ("clause", "Clause", "text"),
+            ("damage", "Damage (scatter factor 2)", "sci"),
+            ("limit", "Limit", "f0"),
+            ("pass", "Result", "pass"),
+        ],
+        vec![
+            json!({"clause": "3.1.2.2b", "damage": r.damage_with_scatter, "limit": 1.0,
+            "pass": r.pass().map_or(json!("INCOMPLETE"), |p| json!(p))}),
+        ],
+    ));
+    out.tables.push(table(
+        "conditions",
+        "3.1.2.1 conditions",
+        &[
+            ("condition", "Condition", "text"),
+            ("clause", "Clause", "text"),
+            ("hours", "Service h", "f2"),
+            ("psd", "PSD Pa²/Hz", "sci"),
+            ("stress_rms_mpa", "RMS stress MPa", "f3"),
+            ("cycles", "Cycles", "sci"),
+            ("damage", "Damage (1 life)", "sci"),
+            ("note", "Note", "note"),
+        ],
+        r.conditions
+            .iter()
+            .map(|c| {
+                json!({"condition": c.name, "clause": c.clause, "hours": c.hours,
+                "psd": c.psd_pa2_hz, "stress_rms_mpa": c.stress_rms_mpa, "cycles": c.cycles,
+                "damage": c.damage_one_life,
+                "note": if c.few_samples_margin {
+                    "+3.5 dB, 4.2.2.6d: fewer than 3 samples"
+                } else {
+                    ""
+                }})
+            })
+            .collect(),
+    ));
+    if !r.missing.is_empty() {
+        out.tables.push(table(
+            "missing",
+            "Not assessed",
+            &[("item", "NOT ASSESSED", "text")],
+            r.missing.iter().map(|m| json!({"item": m})).collect(),
+        ));
+    }
+    out.warnings.extend(r.warnings.iter().map(warning));
+    out.notes.push(vibro::SONIC_NOTE.into());
+    out.done()
+}
+
+fn run_divergence(f: &Form) -> Result<Value, Stop> {
+    f.only(&["wing", "wing-name"])?;
+    let text = required(f, "wing", "Choose or paste a wing file (TOML).")?;
+    let fix = in_file(f, "wing", "the wing file");
+    let input = divergence::parse(&text).map_err(&fix)?;
+    let r = divergence::divergence(&input).map_err(&fix)?;
+    let mut out = Out::default();
+    out.summary.push(format!(
+        "ESTIMATE: torsional divergence of '{}' by strip theory (MIL-A-8870C(AS) 3.1.1a and 4.2.1.2, Navy version; method is ALDER's choice).",
+        input.name
+    ));
+    if r.q_pa.is_none() {
+        out.summary.push(
+            "No torsional divergence: the aerodynamic centre is nowhere ahead of the elastic axis."
+                .into(),
+        );
+    }
+    out.summary.push(format!(
+        "Result: {} (ESTIMATE).",
+        if r.pass { "PASS" } else { "FAIL" }
+    ));
+    let row = |q: &str, v: Option<f64>, kind: &str, unit: &str| {
+        quantity(q, v, kind, unit, "3.1.1a, 4.2.1.2")
+    };
+    let slope = input.limit_mach.map_or_else(
+        || "lift-curve slope used".to_string(),
+        |m| {
+            format!(
+                "lift-curve slope used (Prandtl-Glauert at Mach {:.3} = 1.15 ML)",
+                1.15 * m
+            )
+        },
+    );
+    out.tables.push(table(
+        "divergence",
+        "Torsional divergence",
+        &QUANTITY_COLUMNS,
+        vec![
+            row(&slope, Some(r.lift_slope_used), "f3", "/rad"),
+            row("divergence dynamic pressure", r.q_pa, "f0", "Pa"),
+            row("divergence equivalent airspeed", r.eas_mps, "f1", "m/s"),
+            row(
+                "limit speed VL",
+                Some(input.limit_speed_eas_mps),
+                "f1",
+                "m/s",
+            ),
+            row("required (1.15 VL)", Some(r.required_eas_mps), "f1", "m/s"),
+            row("margin over VL", r.margin.map(|m| 100.0 * m), "f1", "%"),
+        ],
+    ));
+    out.tables.push(table(
+        "result",
+        "Check against 1.15 VL",
+        &[
+            ("clause", "Clause", "text"),
+            ("check", "Check", "text"),
+            ("pass", "Result", "pass"),
+        ],
+        vec![json!({"clause": "3.1.1a", "check": "no divergence below 1.15 VL", "pass": r.pass})],
+    ));
+    out.notes.push(divergence::NOTE.into());
+    out.notes.push(flutter::OUTSIDE.into());
+    out.done()
+}
+
+/// Rows of the store configuration table; the download has all of them.
+const STORE_ROWS: usize = 500;
+
+fn run_stores(f: &Form) -> Result<Value, Stop> {
+    f.only(&["stores", "stores-name", "results", "results-name", "max"])?;
+    let text = required(f, "stores", "Choose or paste a stores file (TOML).")?;
+    let limit = match f.text("max") {
+        None => stores::DEFAULT_LIMIT,
+        Some(v) => {
+            let n: usize = v
+                .parse()
+                .map_err(|_| bad("max", format!("--max needs a number, not '{v}'")))?;
+            if n == 0 || n > stores::HARD_LIMIT {
+                return Err(bad(
+                    "max",
+                    format!("--max must be 1 to {}", stores::HARD_LIMIT),
+                ));
+            }
+            n
+        }
+    };
+    let fix = in_file(f, "stores", "the stores file");
+    let input = stores::parse(&text).map_err(&fix)?;
+    let e = stores::enumerate(&input, limit).map_err(|e| {
+        if e.contains("--max") {
+            bad("max", e)
+        } else {
+            fix(e)
+        }
+    })?;
+    let fix_results = in_file(f, "results", "the results file");
+    let results = match f.text("results") {
+        Some(t) => stores::parse_results(&t).map_err(&fix_results)?,
+        None => Default::default(),
+    };
+    let v = input.limit_speed_with_stores_eas_mps;
+    let status = stores::check(&e.configurations, &results, v).map_err(&fix_results)?;
+    let count = |s: stores::Status| status.iter().filter(|x| **x == s).count();
+
+    let mut out = Out::default();
+    out.summary.push(format!(
+        "MIL-A-8870C(AS) 3.2.1.2 store carriage configurations (Navy version): VL with stores {v:.1} m/s EAS, required flutter speed {:.1} m/s (15 %), damping g >= {}.",
+        (1.0 + stores::MARGIN) * v,
+        stores::MIN_DAMPING
+    ));
+    out.summary.push(format!(
+        "{} configurations: {} pass, {} fail, {} incomplete (speed or damping missing), {} untested.",
+        e.configurations.len(),
+        count(stores::Status::Pass),
+        count(stores::Status::Fail),
+        count(stores::Status::Incomplete),
+        count(stores::Status::Untested)
+    ));
+    let mut shown: Vec<_> = e.configurations.iter().zip(&status).collect();
+    let mut title = "3.2.1.2 configurations".to_string();
+    if shown.len() > STORE_ROWS {
+        // Keep what has a result in view.
+        shown.sort_by_key(|(_, s)| match s {
+            stores::Status::Fail => 0,
+            stores::Status::Incomplete => 1,
+            stores::Status::Pass => 2,
+            stores::Status::Untested => 3,
+        });
+        shown.truncate(STORE_ROWS);
+        title = format!(
+            "3.2.1.2 configurations: {STORE_ROWS} of {} shown, those with results first",
+            e.configurations.len()
+        );
+    }
+    out.tables.push(table(
+        "configurations",
+        &title,
+        &[
+            ("config_id", "Config id", "text"),
+            ("status", "Result", "pass"),
+            ("mass_kg", "Mass kg", "f1"),
+            ("lateral_moment_kgm", "Lateral moment kg·m", "f1"),
+            ("tags", "Tags", "text"),
+            ("loading", "Loading", "note"),
+        ],
+        shown
+            .iter()
+            .map(|(c, s)| {
+                json!({"config_id": c.id, "status": verdict(s.word()), "mass_kg": c.mass_kg,
+                    "lateral_moment_kgm": c.lateral_moment_kgm, "tags": c.tags.join(" "),
+                    "loading": c.description})
+            })
+            .collect(),
+    ));
+    if !e.not_covered.is_empty() {
+        out.tables.push(table(
+            "not-covered",
+            "Not covered by this input",
+            &[("item", "Item of 3.2.1.2", "text")],
+            e.not_covered.iter().map(|m| json!({"item": m})).collect(),
+        ));
+    }
+    if results.is_empty() {
+        out.skipped.push(
+            "3.2.1.2 check of your flutter speed and damping needs --results; every configuration is UNTESTED."
+                .into(),
+        );
+    }
+    out.download(
+        "Download all configurations CSV",
+        "stores_configurations.csv",
+        "text/csv",
+        stores::listing_csv(&e.configurations, &status),
+    );
+    out.notes.push(stores::NOTE.into());
+    out.notes.push(flutter::OUTSIDE.into());
     out.done()
 }

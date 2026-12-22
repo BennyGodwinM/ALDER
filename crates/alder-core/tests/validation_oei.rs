@@ -345,3 +345,57 @@ fn restoring_rudder_start_time_is_bounded() {
         assert!(worst < bound, "condition {}: {worst} vs {bound}", i + 1);
     }
 }
+
+/// Measured flight test: Douglas DC-3, right engine cut in the take-off configuration, controls held.
+/// NACA TN 3088 (Assadourian and Harper, 1953; NTRS 19930083829). All values DIGITISED from page images.
+///
+/// * Figure 21(a), printed p. 55: the first sideslip peak with no corrective control is about 9.5 deg.
+/// * Figure 21(b), p. 56: the rudder that holds the sideslip near zero after the same cut, about 10 deg.
+/// * Figures 16 and 19, pp. 46 and 51: sideslip per rudder deflection in steady sideslips, 0.6 to 0.8.
+/// * p. 11: oscillations damp to half amplitude in about one cycle (cruise), damping ratio 0.11.
+///
+/// ALDER's method is `f_os * sideslip_per_deflection * (rudder needed)`; flight data give all three inputs,
+/// so no derivatives, inertia or thrust estimate enters.
+#[test]
+fn dc3_flight_test_peak_sideslip() {
+    const MEASURED_DEG: f64 = 9.5;
+    let peak_deg = |per_deflection: f64, rudder_needed_deg: f64| {
+        let mut c = Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml"))
+            .unwrap();
+        let v = 110.0 * 0.447_04; // m/s, speed at the cut
+        c.speeds.va_eas_ms = Some(v);
+        c.speeds.vc_eas_ms = v;
+        let vt = c.surfaces.iter_mut().find(|s| s.name == "vtail").unwrap();
+        vt.area_m2 = FIN_AREA_M2;
+        vt.span_m = 10.0;
+        vt.root_le_m = [30.0, 0.0, 0.0];
+        let cg = alder_core::loading::conditions(&c)[0].cg_m[0];
+        let l = 30.0 + 0.25 * (FIN_AREA_M2 / 10.0) - cg;
+        c.propulsion.truncate(1);
+        c.propulsion[0].position_m = [0.0, Y_ENGINE_M, 0.0];
+        c.propulsion[0].thrust_n = Some(THRUST_N);
+        let q = 0.5 * alder_core::atmosphere::RHO0 * v * v;
+        // cl_delta chosen so that the rudder which balances the failed engine is the measured one.
+        let needed = rudder_needed_deg.to_radians();
+        c.rudder = Some(Rudder {
+            max_deflection_deg: 30.0,
+            deflection_va_deg: Some(RUDDER_DEG),
+            deflection_vc_deg: None,
+            cl_delta_per_rad: THRUST_N * Y_ENGINE_M / (q * FIN_AREA_M2 * l * needed),
+            cl_alpha_per_rad: Some(A_FIN),
+            sideslip_per_deflection: per_deflection,
+            yaw_damping_ratio: Some(0.11),
+            deflection_200lb_va_deg: None,
+            max_attainable_yaw_deg: None,
+            powered: None,
+        });
+        let r = compute(&c, &|_| (2.5, -1.0)).unwrap();
+        (force(&r, "rudder neutral") / (q * FIN_AREA_M2 * A_FIN)).to_degrees()
+    };
+    let (low, mid, high) = (peak_deg(0.6, 8.0), peak_deg(0.7, 10.0), peak_deg(0.8, 12.0));
+    println!("ALDER {low:.1} / {mid:.1} / {high:.1} deg, measured {MEASURED_DEG}");
+    // Central readings: about 25 percent above the flight test. The reading ranges reach from 14 percent
+    // below to 70 percent above, so this is a coarse check.
+    assert!((1.15..1.35).contains(&(mid / MEASURED_DEG)), "{mid}");
+    assert!(low > 0.83 * MEASURED_DEG && high < 1.8 * MEASURED_DEG);
+}
