@@ -273,7 +273,7 @@ fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 374
 - Amdt 23-64 replaced the detailed text with a means-of-compliance approach (ASTM F3116). The
   envelope is the same shape, but ALDER warns when the contract names a later amendment: confirm
   your accepted means of compliance.
-- CS-23 and CS-25 bases are refused with a message; flaps (23.345) are not included.
+- CS-23 and CS-25 bases are computed; see [EASA CS-23 and CS-25](easa.md) for what differs.
 - CN max is taken equal to CL max; the gust slope `a` is the whole-aircraft lift-curve slope.
 
 ## Wing root shear, bending and torque
@@ -330,11 +330,46 @@ and carry a warning; they are not a 25.341 result.
 | Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d) |
 | Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
 | Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude | 23.443(a), (c) |
+| Commuter: the same formula at VB (66 ft/s) and VF (25 ft/s), at the critical altitude (VB reduced to 38 ft/s at 50,000 ft) | 23.443(b) |
+| Yawing manoeuvres with `[rudder]` (see below) | 23.441 |
+| Outboard fins above and below the horizontal surface: the largest fin loading per unit area, 100 % on one side and 80 % on the other | 23.445(b) |
 
 Tail lift-curve slopes (Helmbold), the wing downwash factor and the pitch and yaw inertias (from the
-mass items, point masses unless an item gives its own inertia) are estimates and are flagged. The rudder and yaw
-manoeuvres (23.441) and fins (23.445) are reported as not modelled. A case whose data is missing is reported
-as not computed.
+mass items, point masses unless an item gives its own inertia) are estimates and are flagged. A case whose data is
+missing is reported as not computed. Not modelled: 23.445(a), (c), (d), the induced loads and end-plate effects of
+outboard fins.
+
+## Yawing manoeuvres: 23.441
+
+The side force is `q S (a_d d - a b)` for rudder deflection `d` and sideslip `b`, with the fin lift slope `a`
+(`rudder.cl_alpha_per_rad` or Helmbold), no yawing velocity, both directions.
+
+| Case | Sideslip `b` | Speeds | Clause |
+| --- | --- | --- | --- |
+| Sudden rudder | 0 | VA | 23.441(a)(1) |
+| Overswing, rudder held | your `k d (1 + exp(-pi z / sqrt(1 - z^2)))` when `yaw_damping_ratio` is given, else 1.5 x 15 deg = 22.5 deg | VA | 23.441(a)(2) |
+| Rudder neutral | 15 deg, or your `max_attainable_yaw_deg` | VA | 23.441(a)(3), (c) |
+| Commuter: steady sideslip with full rudder | `k d` | VA, VC, VD | 23.441(b)(1) |
+| Commuter: rudder suddenly to neutral | `k d`, `d = 0` | VA, VC, VD | 23.441(b)(2) |
+
+`d` is the stop or your limit-force value: `deflection_va_deg` (200 lb at VA) and `deflection_vc_deg` (133 lb at VC and
+VD). The printed (a)(2) refers its "1.5 times" to the static sideslip angle of (a)(3), so without a damping ratio the
+overswing angle is 22.5 deg. Sources: printed Part 23 pp. 227-229.
+
+## Rudder control reversal: 25.353
+
+    alder yaw aircraft.toml [--json out.json]
+
+For `far25` with `rudder.powered = true`. **The loads are ultimate**: they are listed apart from the limit cases of
+`alder tail`, and are not to be multiplied by 1.5. 25.353 (Amdt 25-147, 2022) is later than the 2017 printed edition
+ALDER otherwise checks against; its text was read from the eCFR XML only.
+
+A 200 lb pilot force gives the rudder deflection (`deflection_200lb_va_deg` at VMC and VA, `deflection_vc_deg` at VC,
+otherwise the stop). Conditions: (a) sudden full rudder; (b), (c), (d) a full reversal at each successive overswing
+sideslip; (e) return to neutral at the last overswing. The overswing sideslips come from a second-order response with
+`yaw_damping_ratio`, each swing starting at the previous peak; without the ratio the case is not computed. Speeds:
+VMC (`speeds.vmc_eas_ms`, if given), VA, VC. Not modelled: flaps and slats en route; the inertia reaction of the
+airplane to the fin load.
 
 ## Pitch manoeuvres: 23.423(a) and 25.331(c)
 
@@ -654,8 +689,8 @@ inertia. Spanwise `spanwise` items are shared equally by both wings.
 unsymmetrical loading (100 % of the half-tail load on one side, 80 % on the other, for the largest up and down load of each
 condition) and a vertical-tail lateral gust. The lateral gust is a preliminary rigid quasi-static estimate: the Part 23
 formula of 23.443(c) with Ude = Uref (VC) and Uref/2 (VD) from 25.341(a)(5). It is not the dynamic analysis of 25.341 (see `alder gust --lateral`
-for that). The yaw manoeuvre of 25.351 needs `[rudder]`, described below. With `[pitch_control]` the 25.331(c) pitch
-manoeuvres above are included.
+for that). The yaw manoeuvre of 25.351 needs `[rudder]`, described below. The rudder reversal of 25.353 is in `alder yaw`. With `[pitch_control]`
+the 25.331(c) pitch manoeuvres above are included.
 
 ## Part 25 ground loads
 

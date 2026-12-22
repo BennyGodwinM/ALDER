@@ -4,6 +4,7 @@
 //! traceable structural loads. It is not a solver. The data contract lives in `contract` (M0).
 
 pub mod atmosphere;
+pub mod basis;
 pub mod boxjoint;
 pub mod cabin;
 pub mod cancel;
@@ -67,6 +68,7 @@ pub mod vn_user;
 pub mod water;
 pub mod wing;
 pub mod wingbox;
+pub mod yaw;
 
 /// The crate version, single source of truth for the CLI and the run manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

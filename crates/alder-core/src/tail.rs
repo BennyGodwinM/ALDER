@@ -16,15 +16,16 @@
 //! * 23.421(b), 23.425(a)(2), (c) with 23.345(a) (printed pp. 220-221): flaps fully extended at VF, balancing
 //!   loads at n = 1 and 2.0, and gusts of 25 ft/s added to the 1 g balancing load, with `aero.cm_ac_flaps`.
 //!
-//! Not modelled: the rudder and yaw manoeuvres of 23.441 (they need control-surface effectiveness data) and
-//! 23.445 fins.
+//! * 23.441 yawing manoeuvres, 23.443(b) commuter gusts and 23.445(b) outboard fins: [`crate::yaw`].
+//!
+//! Not modelled: 23.445(a), (c), (d) (induced loads and end-plate effects of outboard fins).
 //! Estimates that are not in the regulation are listed in `assumptions` and as warnings.
 
 use crate::atmosphere::isa;
-use crate::contract::{CertBasis, Contract, Issue, Severity, Surface, SurfaceKind};
+use crate::contract::{Contract, Issue, Severity, Surface, SurfaceKind};
 use crate::loading::{conditions, Condition};
 use crate::units::*;
-use crate::vn::{gust_altitudes, gust_load_factor_us, gust_velocity_fps, VnResult};
+use crate::vn::{gust_altitudes, gust_divisor, gust_load_factor_us, gust_velocity_fps, VnResult};
 use crate::wing::{balancing_tail_load, WingLoads};
 use std::f64::consts::PI;
 
@@ -177,7 +178,7 @@ pub(crate) fn vertical_gust_cases(
                     u.1
                 }
             });
-            let l_lb = k * ude * ms_to_kt(v) * a_v * s_ft2 / 498.0;
+            let l_lb = k * ude * ms_to_kt(v) * a_v * s_ft2 / gust_divisor(c.aircraft.cert_basis);
             let l_n = l_lb * 4.448_221_615_260_5;
             for (sgn, tag) in [(1.0, "right"), (-1.0, "left")] {
                 cases.push(TailCase {
@@ -199,22 +200,26 @@ pub(crate) fn vertical_gust_cases(
 }
 
 pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
-    if c.aircraft.cert_basis == CertBasis::Far25 {
+    crate::basis::finish(c, compute_rules(c, vn, wing))
+}
+
+fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
+    if c.aircraft.cert_basis.is_part25() {
         return crate::tail25::compute(c, vn, wing);
     }
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    if !c.aircraft.cert_basis.is_part23() {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
             "tail loads are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
     let mut issues = vec![issue(
         Severity::Warning,
         "tail",
-        "23.441 rudder and yaw manoeuvres and 23.445 fins are not modelled",
-        "These need control-surface effectiveness and rudder data that the contract does not carry yet.",
+        "23.445(a), (c) and (d) (induced loads and end-plate effects of outboard fins) are not modelled",
+        "Add them from your aerodynamic analysis.",
     )];
     let mut assumptions = vec![
         "Loads are limit loads. Horizontal loads are positive up, vertical loads toward +y.".to_string(),
@@ -411,7 +416,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
                     * a_t
                     * (ht.area_m2 / (M_PER_FT * M_PER_FT))
                     * one_minus_de
-                    / 498.0;
+                    / gust_divisor(c.aircraft.cert_basis);
                 let dl = dl_lb * 4.448_221_615_260_5;
                 let clause = format!("23.425(a), (d), gust at {:.0} ft", m_to_ft(h));
                 for (sgn, tag) in [(1.0, "up"), (-1.0, "down")] {
@@ -460,6 +465,9 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
             &mut cases,
             &mut issues,
         );
+        crate::yaw::commuter_gusts(c, vt, vn, &conds, &mut cases, &mut issues);
+        crate::yaw::manoeuvres_23_441(c, vt, &mut cases, &mut issues, &mut assumptions);
+        crate::yaw::outboard_fins(c, "23.445(b)", &mut cases, &mut issues, &mut assumptions);
         assumptions.push("Vertical gust: K is the yaw radius of gyration from the mass items, l_vt the CG to fin quarter-chord distance; fin slope uses AR = height^2/area (no fuselage end-plate effect).".to_string());
     } else {
         issues.push(issue(
@@ -504,6 +512,12 @@ pub fn to_json(t: &TailLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    TailCase { label, condition, clause }
+    TailLoads { cases, assumptions, issues }
+}
+crate::cs_result!(TailLoads);
 
 #[cfg(test)]
 mod tests {

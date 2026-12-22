@@ -1,0 +1,123 @@
+# SYNTHETIC: military (MIL-A-886x, Navy (AS) versions) analyses to add to `alder report`.
+# Every value below is made up to show the flags; none comes from a real aircraft or program.
+#
+#   alder report examples/transport_far25.toml --out out \
+#       --analyses examples/mil/report_analyses_SYNTHETIC.toml
+#
+# Each entry is a command and its flags, as on the command line, without the contract path.
+# File paths (the first argument of mil-flutter and jssg, and --exceedance) are relative to this
+# file's folder. --json, --svg and --sequence-csv are not allowed: the report writes the results.
+# A command listed twice runs twice, each with its own settings.
+
+# MIL-A-8861B(AS): flight loads. yaw needs [rudder].
+[[analysis]]
+command = "yaw"
+args = ["--mil-class", "VS"]
+
+# oei needs [rudder], engines off the centreline and their thrust_n (or power_w), which
+# transport_far25.toml does not give. Add it to your contract and remove the comment marks.
+# [[analysis]]
+# command = "oei"
+# args = ["--mil-class", "VS"]
+
+# Spins apply to classes VA, VF, VO, VT and VU; inertia loads only.
+[[analysis]]
+command = "spin"
+args = ["--mil-class", "VT", "--engines", "wing"]
+
+# pitch needs [pitch_control] (the designer's elevator and pitch derivatives), which
+# transport_far25.toml does not have. Add it to your contract and remove the comment marks.
+# [[analysis]]
+# command = "pitch"
+# args = ["--mil-class", "VS"]
+
+# MIL-A-8863C(AS): ground loads. mil-ground and mil-gear need [gear].
+[[analysis]]
+command = "mil-ground"
+args = ["--landing-kg", "17000"]
+
+[[analysis]]
+command = "mil-gear"
+args = [
+    "--n-ground", "1.5", "--steering-torque-nm", "12000", "--hook-n", "420000",
+    "--thrust-n", "120000", "--holdback-deg", "8", "--tow-n", "400000",
+    "--hook-z-m", "-0.5", "--bumper-x-m", "15", "--bumper-z-m", "-1.0", "--carrier",
+]
+
+[[analysis]]
+command = "mil-field"
+args = [
+    "--type", "cb", "--max-speed-ms", "70", "--tire-k-npm", "1500000",
+    "--strut-k-npm", "600000", "--strut-c-nspm", "60000",
+]
+
+[[analysis]]
+command = "mil-supplement"
+args = [
+    "--strut-pa", "2000000", "--oil", "0.012", "--tire-pa", "1400000", "--vpa-kn", "135",
+    "--barricade-drag-n", "600000", "--bumper-landing-n", "150000", "--bumper-skid",
+    "--seat-g", "16",
+]
+
+[[analysis]]
+command = "mil-landing"
+args = ["--type", "cb-a", "--vpa-kn", "135"]
+
+# MIL-A-8866C(AS): fatigue usage. The exceedance table is SYNTHETIC.
+[[analysis]]
+command = "mil-spectrum"
+args = [
+    "--landings", "2000", "--type", "cb-a", "--vpa-kn", "135", "--taxi-runs", "2500",
+    "--catapults", "800", "--arrestments", "800", "--touch-and-go", "400",
+    "--gag-cycles", "2000", "--life-hours", "6000", "--flight-hours", "2",
+    "--exceedance", "maneuver_exceedance_SYNTHETIC.csv", "--vh-fraction", "0.05",
+]
+
+# MIL-A-8870C(AS): flutter. The envelope and the flutter results in the CSV are SYNTHETIC.
+[[analysis]]
+command = "mil-flutter"
+args = ["flutter_envelope_SYNTHETIC.csv", "--aeroacoustic-pa", "1200", "--vibro-hours", "500"]
+
+[[analysis]]
+command = "mil-balance"
+args = ["--mass-kg", "4.5", "--mode-hz", "22"]
+
+[[analysis]]
+command = "mil-check"
+args = [
+    "--vl", "220", "--vflutter", "260", "--g", "0.035", "--gain-db", "7", "--phase-deg", "65",
+    "--surface", "te-outboard", "--freeplay-deg", "0.1",
+    "--service-life", "6000", "--analysis-life", "24000", "--test-life", "12000",
+]
+
+# JSSG-2006: the program blanks of a program file.
+[[analysis]]
+command = "jssg"
+args = ["../jssg/program_SYNTHETIC.toml"]
+
+# 3.2.2.2 vertical translation with direct lift control (ESTIMATE)
+[[analysis]]
+command = "mil-translate"
+args = ["--mil-class", "VS", "--dlc-dcl", "0.15", "--dlc-x-m", "13.0"]
+
+# MIL-A-8866C(AS) 3.4 crack growth; the case and spectrum files are SYNTHETIC
+[[analysis]]
+command = "mil-crack"
+args = ["crack_case_SYNTHETIC.toml", "crack_spectrum_SYNTHETIC.csv"]
+
+# MIL-A-8870C(AS) vibroacoustic exposure, sonic fatigue, divergence and stores (SYNTHETIC files)
+[[analysis]]
+command = "mil-exposure"
+args = ["--flight-hours", "6000", "--catapults", "1000", "--condition", "high-speed-cruise=600"]
+
+[[analysis]]
+command = "mil-sonic"
+args = ["sonic_panel_SYNTHETIC.toml"]
+
+[[analysis]]
+command = "mil-divergence"
+args = ["divergence_wing_SYNTHETIC.toml"]
+
+[[analysis]]
+command = "mil-stores"
+args = ["stores_SYNTHETIC.toml", "--results", "stores_results_SYNTHETIC.csv"]
