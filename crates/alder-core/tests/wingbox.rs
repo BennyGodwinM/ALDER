@@ -444,3 +444,85 @@ fn joint_contract_errors_and_warnings() {
         .iter()
         .any(|i| i.severity == Severity::Warning && i.path.ends_with(".edge_distance_m")));
 }
+
+fn special(id: &str, applies_to: &str, value: f64) -> alder_core::contract::SpecialFactor {
+    alder_core::contract::SpecialFactor {
+        id: id.into(),
+        applies_to: applies_to.into(),
+        value,
+        source: "test".into(),
+    }
+}
+
+fn run_box(f: Vec<alder_core::contract::SpecialFactor>) -> BoxResult {
+    let mut c = Contract::from_toml_str(EXAMPLE).unwrap();
+    c.special_factors = f;
+    let v = vn::compute(&c).unwrap();
+    let w = wing::compute(&c, &v).unwrap();
+    wingbox::compute(&c, &w).unwrap()
+}
+
+/// Every check as (name, is a joint, is a bearing check, margin + 1, applied stress).
+fn reserves(r: &BoxResult) -> Vec<(String, bool, bool, f64, f64)> {
+    r.sections
+        .iter()
+        .flat_map(|s| {
+            s.checks.iter().map(|k| {
+                let joint = k.element.starts_with("joint ");
+                (
+                    format!("{} {} {}", s.eta, k.element, k.check),
+                    joint,
+                    joint && k.check.starts_with("bearing"),
+                    k.margin + 1.0,
+                    k.applied_pa,
+                )
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn plugin_special_factors_raise_only_their_checks_and_never_multiply() {
+    let base = reserves(&run_box(Vec::new()));
+    let ratios = |f| {
+        let r = reserves(&run_box(f));
+        assert_eq!(r.len(), base.len());
+        base.iter()
+            .zip(r)
+            .filter(|(b, _)| b.3.is_finite())
+            .map(|(b, a)| {
+                assert_eq!(b.0, a.0);
+                assert!((a.4 / b.4 - b.3 / a.3).abs() < 1e-9, "{}", a.0);
+                (b.1, b.2, b.3 / a.3)
+            })
+            .collect::<Vec<_>>()
+    };
+    let near = |x: f64, y: f64| (x - y).abs() < 1e-9;
+    // Fitting factor 1.38 replaces the built-in 1.15 on joint checks only: a ratio of 1.2.
+    let r = ratios(vec![special("fitting", "fittings", 1.38)]);
+    assert!(r.iter().any(|x| x.0) && r.iter().any(|x| !x.0));
+    assert!(r.iter().all(|x| near(x.2, if x.0 { 1.2 } else { 1.0 })));
+    // With a bearing factor too, bearing checks take the highest (2.3 / 1.15), not the product.
+    let r = ratios(vec![
+        special("fitting", "joints", 1.38),
+        special("bearing", "bearings", 2.3),
+    ]);
+    assert!(r.iter().any(|x| x.1));
+    assert!(r.iter().all(|x| near(
+        x.2,
+        if x.1 {
+            2.0
+        } else if x.0 {
+            1.2
+        } else {
+            1.0
+        }
+    )));
+    // A company factor on everything, and one below the built-in fitting factor.
+    let r = ratios(vec![special("company", "all", 1.1)]);
+    assert!(r.iter().all(|x| near(x.2, if x.0 { 1.0 } else { 1.1 })));
+    let r = ratios(vec![special("casting", "castings", 2.0)]);
+    assert!(r.iter().all(|x| near(x.2, 1.0)));
+    let out = run_box(vec![special("fitting", "fittings", 1.38)]);
+    assert!(out.assumptions.iter().any(|a| a.contains("fitting 1.38")));
+}

@@ -18,9 +18,10 @@
 //!   single wheel. Needs `wheels = 2` on the leg. "Wheel loads ... applied to each wheel separately" is read as the reduced unit load
 //!   on one wheel (the other being flat); stated in the output.
 //!
-//! Not computed: 3.8 servicing variations, 3.9 and 3.10.2 field roughness, 3.11.3.2 drop-test geometry, 3.11.3.3/3.11.3.4 engagement,
-//! 3.11.3.6 deck reactions (Figures 3 to 7), 3.11.3.7 obstructions, 3.11.3.8 roll-out, 3.11.3.10 barricade, 3.12.5 frozen ski,
-//! 3.14.1.2/3 retraction and braking in air, 3.14.2 hook dynamics, 3.14.4 skis, 3.14.5 tail bumpers, 3.14.6 occupant load factor.
+//! Not computed in this module: 3.9 and 3.10.2 field roughness, 3.11.3.7 and 3.11.3.8 (`alder mil-field`); 3.8, 3.11.3.3,
+//! 3.14.5.1 and 3.14.6 (`alder mil-supplement`); 3.11.3.2 (`mil-drop`), 3.10.1.1 and 3.11.3.6 deck reactions
+//! (`mil-deck`), 3.11.3.10 barricade (`mil-barricade`), 3.14.1.2 and 3.14.1.3 (`mil-retract`), 3.14.2 hook sudden
+//! extension (`mil-hook`), 3.14.4 skis (`mil-ski`), 3.14.5.2 (`mil-bumper`). Hook impact and bounce cannot be computed.
 
 use crate::contract::{Contract, GearType, Issue, Severity};
 use crate::ground::{GroundCase, LegLoad};
@@ -48,6 +49,10 @@ pub struct GearInput {
     pub bumper_skid: bool,
     /// Thrust per engine at -60 F, N: 3.12.5 frozen ski (user-supplied).
     pub thrust_cold_n: Option<f64>,
+    /// Weight required for the primary mission, kg: 3.10.1.3 and 3.10.1.4.
+    pub primary_mission_kg: Option<f64>,
+    /// Radius of the arresting hook point, m: 3.11.3.9 lateral offset of the hook force.
+    pub hook_radius_m: Option<f64>,
 }
 
 impl GearInput {
@@ -190,6 +195,24 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
             "3.11.3.5 drift landing and the 3.14.3.2/3.14.3.3 landing wheel loads skipped: they need the maximum symmetrical landing load",
             "Pass --n-ground <ground reaction factor> from your drop test.",
         ));
+    }
+    // 3.11.3.9 arresting: the hook force to either side of the hook point centreline.
+    if let (Some(h), Some(r)) = (inp.hook_force_n, inp.hook_radius_m) {
+        for (tag, s) in [("right", 1.0), ("left", -1.0)] {
+            handling.push(HandlingLoad {
+                label: format!("arresting, hook force offset {tag}"),
+                clause: "3.11.3.9".into(),
+                point: "hook point".into(),
+                forward_n: -h,
+                lateral_n: 0.0,
+                vertical_n: 0.0,
+                note: format!(
+                    "applied {:.4} m {tag} of the hook centreline (half the point radius): moment {:.0} N m, whose reaction adds to the side load at the hook attachment",
+                    0.5 * r,
+                    s * h * 0.5 * r
+                ),
+            });
+        }
     }
     // 3.11.3.9.1 and 3.11.3.9.2 arrested runs (carrier).
     match inp.hook_force_n {
@@ -360,7 +383,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
                 ),
             });
         }
-        assumptions.push("3.14.5.3: quasi-static equilibrium with the bumper and the (braked) main wheels on the deck, friction 0.95 at the mains, the airplane inclined 5 degrees either way, nose gear unloaded, thrust and pitch inertia neglected. The 5 kn speed only sets the sign of the friction; the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered. Bumper drag is 0.4 for a skid or pad (`--bumper-skid`), none for a wheel. 3.14.5.1 (landing) uses the 3.11 vertical load with 0.2 side, 3.14.5.2 over-rotation needs pitch dynamics: neither computed.".into());
+        assumptions.push("3.14.5.3: quasi-static equilibrium with the bumper and the (braked) main wheels on the deck, friction 0.95 at the mains, the airplane inclined 5 degrees either way, nose gear unloaded, thrust and pitch inertia neglected. The 5 kn speed only sets the sign of the friction; the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered. Bumper drag is 0.4 for a skid or pad (`--bumper-skid`), none for a wheel. 3.14.5.1 (landing) is `alder mil-supplement`, 3.14.5.2 over-rotation is `alder mil-bumper`.".into());
     }
     if inp.bumper_pos_m.is_none() {
         assumptions.push("3.14.5.3 tail bumper tipback needs --bumper-x-m and --bumper-z-m (contact point); not computed.".into());
@@ -437,14 +460,38 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
     } else {
         assumptions.push("3.10.1.2 holdback and release loads need --thrust-n (maximum thrust, cold day, augmented) and --holdback-deg.".into());
     }
+    if let Some(deg) = inp.holdback_deg {
+        catapult.push((
+            "holdback tension during tensioning, 3.10.1.2.2".into(),
+            5500.0 * N_PER_LBF / deg.to_radians().cos(),
+            "N".into(),
+        ));
+        assumptions.push("3.10.1.2.2: the 5,500 lb horizontal tensioning force is reacted by the holdback at --holdback-deg (give the tensioning attitude if it differs from release). 3.10.1.2.1 buffing puts H of 3.10.1.2.3 on the holdback fitting.".into());
+    }
     if let Some(tow) = inp.tow_force_n {
         let hthrust = inp.thrust_n.unwrap_or(0.0);
+        let pm = inp.primary_mission_kg.map_or(w, |m| m * G0);
+        let n_max = (tow + hthrust) / pm;
         catapult.push((
             "catapult horizontal load factor, 3.10.1.4".into(),
-            (tow + hthrust) / w,
+            n_max,
             "g".into(),
         ));
-        assumptions.push("3.10.1.4: (tow force + horizontal thrust) / W at the weight of the contract's full load; use the primary mission weight and your tow force at that weight. Airframe and mass-item design takes the factor from a flexible dynamic analysis.".into());
+        if inp.primary_mission_kg.is_some() {
+            // 3.10.1.3: below the primary mission weight the tow force gives the same load factor.
+            for k in crate::loading::conditions(c) {
+                if k.mass_kg * G0 < pm - 1.0 {
+                    catapult.push((
+                        format!("tow force at '{}', 3.10.1.3", k.name),
+                        (n_max * k.mass_kg * G0 - hthrust).max(0.0),
+                        "N".into(),
+                    ));
+                }
+            }
+            assumptions.push("3.10.1.4: (tow force + horizontal thrust) / W at --primary-mission-kg; --tow-n is the tow force at that weight. 3.10.1.3: heavier loadings use the maximum attainable tow force, lighter ones the reduced force listed. Airframe and mass-item design takes the factor from a flexible dynamic analysis.".into());
+        } else {
+            assumptions.push("3.10.1.4: (tow force + horizontal thrust) / W at the weight of the contract's full load; give --primary-mission-kg and your tow force at that weight (also gives the 3.10.1.3 reduced tow forces). Airframe and mass-item design takes the factor from a flexible dynamic analysis.".into());
+        }
     }
     if inp.tow_force_n.is_none() {
         assumptions.push(
@@ -452,7 +499,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
                 .into(),
         );
     }
-    assumptions.push("Not computed: 3.8, 3.11.3.2, 3.11.3.3 (free-flight engagement), 3.11.3.6 deck reactions, 3.11.3.10 barricade, 3.14.1.2 to 3.14.2, 3.14.4 ski load distribution, 3.14.5.1 and 3.14.5.2, 3.14.6 (field roughness is `alder mil-field`).".into());
+    assumptions.push("Not in this command: 3.8, 3.11.3.3, 3.14.5.1, 3.14.6 (mil-supplement), 3.11.3.2 (mil-drop), deck reactions (mil-deck), 3.11.3.10 (mil-barricade), 3.14.1.2 and 3.14.1.3 (mil-retract), 3.14.2 hook (mil-hook), 3.14.4 (mil-ski), 3.14.5.2 (mil-bumper), field roughness (mil-field). Hook impact and bounce cannot be computed.".into());
     Ok(MilGear {
         cases,
         handling,

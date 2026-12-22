@@ -104,3 +104,30 @@ fn example_contract_runs_the_plugin_once_approved() {
         .any(|i| i.severity == Severity::Error && i.message.contains("one-minus-cosine")));
     let _ = std::fs::remove_file(&approvals);
 }
+#[test]
+fn plugin_special_factors_reach_the_margin_checks() {
+    let p = root().join("plugin_company_light_twin.toml");
+    let mut c = Contract::from_toml_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    alder_plugin::runtime::apply_factors(&mut c, &p);
+    let f: Vec<_> = c
+        .special_factors
+        .iter()
+        .map(|f| (f.id.as_str(), f.value))
+        .collect();
+    // The ultimate factor goes on the loads instead.
+    assert_eq!(f, [("fitting", 1.2)]);
+    let v = alder_core::vn_user::UserLimits {
+        n_pos: 4.4,
+        n_neg: -1.76,
+        n_vd_neg: -1.0,
+        ude_vc_fps: Some(50.0),
+        ude_vd_fps: Some(25.0),
+        ude_vg_fps: None,
+    };
+    let vn = alder_core::vn_user::compute(&c, &v).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let r = alder_core::wingbox::compute(&c, &w).unwrap();
+    assert!(r.sections.iter().flat_map(|s| &s.checks).any(|k| k
+        .method
+        .contains("special factor 1.2 (plugin com.example.str-003")));
+}

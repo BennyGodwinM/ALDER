@@ -20,9 +20,11 @@
 //! * 3.13.2 jacking at the landing gear (Table III, 3-point attitude): 1.35 F vertical, 0.4 F longitudinal and 0.4 F lateral, `F` the static
 //!   vertical reaction. 3.13.3.1 normal hoisting: 2.0 W vertical.
 //!
-//! Not computed: 3.12.5 frozen ski and 3.12.6 steering (maximum steering torque is not in the contract), 3.13.3.2 emergency
-//! hoisting, jacking at jack points other than the gear (no jack points in the contract), 3.13.4 securing, 3.9 field roughness,
-//! 3.10 and 3.11 take-off and landing (3.11.3.1 is `alder mil-landing`), 3.14 supplemental loads. Positive drag is aft-acting.
+//! Jack points other than the gear are not in the contract; [`jack_point`] takes their static reaction from you.
+//!
+//! Not computed here: 3.12.5 frozen ski and 3.12.6 steering (`alder mil-gear`), 3.13.3.2 emergency hoisting
+//! (`alder mil-hoist`), 3.13.4 securing, 3.9 field roughness (`mil-field`), 3.10 and 3.11 take-off and landing and
+//! 3.14 supplemental loads (the other `alder mil-*` commands). Positive drag is aft-acting.
 
 use crate::contract::{Contract, GearType, Issue, Severity};
 use crate::ground::{GroundCase, LegLoad};
@@ -98,6 +100,20 @@ const TOWING: [(&str, f64, f64, bool, &str); 12] = [
     ("11", 45.0, 0.5, true, "135"),
     ("12", 135.0, 0.5, true, "135"),
 ];
+
+/// 3.13.2, Table III, a jack point other than the landing gear: level attitude, `static_n` the
+/// static vertical reaction there.
+pub fn jack_point(name: &str, static_n: f64) -> HandlingLoad {
+    HandlingLoad {
+        label: format!("jacking at {name}"),
+        clause: "3.13.2, Table III".into(),
+        point: name.into(),
+        forward_n: 0.5 * static_n,
+        lateral_n: 0.5 * static_n,
+        vertical_n: 2.0 * static_n,
+        note: "other jack point, level attitude: vertical 2.0 F alone and with the 0.5 F longitudinal, the 0.5 F lateral, and both".into(),
+    }
+}
 
 /// `landing_kg`: the landplane landing design gross weight (kg); `None` takes `aircraft.max_landing_mass_kg`, else the full load.
 pub fn compute(c: &Contract, landing_kg: Option<f64>) -> Result<MilGround, Vec<Issue>> {
@@ -432,7 +448,7 @@ pub fn compute(c: &Contract, landing_kg: Option<f64>) -> Result<MilGround, Vec<I
         vertical_n: 2.0 * w,
         note: "level attitude, vertical component 2.0 W".into(),
     });
-    assumptions.push("Not computed: 3.12.5 frozen ski, 3.12.6 steering (needs the maximum steering torque), 3.13.3.2 emergency hoisting, jacking at points other than the landing gear, 3.13.4, 3.9 to 3.11 and 3.14. Add those from your program data.".into());
+    assumptions.push("Not in this command: 3.12.5 and 3.12.6 (mil-gear), 3.9 to 3.11 and 3.14 (the other mil-* commands). 3.13.3.2 emergency hoisting is alder mil-hoist; other jack points need --jack-point. Not computed: 3.13.4 securing (MIL-T-81259).".into());
     Ok(MilGround {
         weight_max_n: w,
         weight_landing_n: wl,

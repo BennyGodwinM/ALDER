@@ -157,7 +157,7 @@ pub fn landing_speeds(
     altitudes_m: &[f64],
     tailwind_ms: Option<f64>,
 ) -> LandingSpeeds {
-    if basis != CertBasis::Far25 {
+    if !basis.is_part25() {
         return LandingSpeeds {
             vs0_eas_ms,
             vl1_ms: vs0_eas_ms,
@@ -288,7 +288,7 @@ fn wheel_data(leg: &GearLeg) -> Option<WheelData> {
 /// True for the landing cases that get spin-up and spring-back: the level landings (and in Part 23 the
 /// one-wheel landing, whose reactions are those of 23.479), plus the Part 25 tail-down landing.
 fn spins(basis: CertBasis, k: &GroundCase) -> bool {
-    if basis == CertBasis::Far25 {
+    if basis.is_part25() {
         !k.clause.contains("25.511")
             && !k.label.contains("45 deg")
             && ["25.479(b)", "25.479(c)", "25.481"]
@@ -309,7 +309,7 @@ pub(crate) fn add_spin_up(
     issues: &mut Vec<Issue>,
 ) {
     let basis = c.aircraft.cert_basis;
-    let far25 = basis == CertBasis::Far25;
+    let far25 = basis.is_part25();
     let section = if far25 { "25.473(c)(2)" } else { "23.479(b)" };
     let Some(vs0) = c.speeds.vs0_eas_ms else {
         issues.push(warn(
@@ -800,7 +800,7 @@ pub(crate) fn overhung(
     assumptions: &mut Vec<String>,
     issues: &mut Vec<Issue>,
 ) {
-    let far25 = c.aircraft.cert_basis == CertBasis::Far25;
+    let far25 = c.aircraft.cert_basis.is_part25();
     let clause = if far25 { "25.473(c)(4)" } else { "23.479(d)" };
     let masses: &[OverhungMass] = gear
         .dynamics

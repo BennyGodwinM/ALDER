@@ -51,8 +51,8 @@
 //! joints, fastener tension, cut-outs, fatigue and damage tolerance, thermal and fuel-pressure loads, skin and web
 //! plasticity beyond the Johnson-Euler cutoff, and a spanwise-varying section between stations.
 
-use crate::boxjoint::{check_joint, JointLoad};
-use crate::contract::{Contract, Issue, Material, Severity, SurfaceKind};
+use crate::boxjoint::{check_joint, JointLoad, FITTING_FACTOR};
+use crate::contract::{Contract, Issue, Material, Severity, SpecialFactor, SurfaceKind};
 use crate::wing::{Resultant, WingLoads};
 use std::f64::consts::PI;
 
@@ -511,6 +511,10 @@ fn interp(w: &WingLoads, st: &[Resultant], eta: f64) -> Resultant {
 }
 
 pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, w))
+}
+
+fn compute_rules(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
     let Some(b) = &c.wing_box else {
         return Err(vec![issue(
             Severity::Error,
@@ -561,6 +565,58 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
     )
 }
 
+/// Raise one check to the highest special factor that applies to it (14 CFR 23.619 and 25.619:
+/// only the highest applies, they are not multiplied). `joint` is the fitting factor the check
+/// already carries if it is a joint check. A `bearings` factor applies to the bearing checks of
+/// joints, `fittings`, `joints` and `attachments` to every joint check, `all` to every check.
+pub(crate) fn apply_special(ck: &mut BoxCheck, joint: Option<f64>, factors: &[SpecialFactor]) {
+    let bearing = joint.is_some() && ck.check.starts_with("bearing");
+    let highest = factors
+        .iter()
+        .filter(|f| match f.applies_to.as_str() {
+            "all" => true,
+            "fittings" | "joints" | "attachments" => joint.is_some(),
+            "bearings" => bearing,
+            _ => false,
+        })
+        .max_by(|a, b| a.value.total_cmp(&b.value));
+    let base = joint.unwrap_or(1.0);
+    let Some(f) = highest.filter(|f| f.value > base) else {
+        return;
+    };
+    // Every check is proportional to the load, so the margin scales exactly.
+    let m = f.value / base;
+    ck.applied_pa *= m;
+    ck.margin = (ck.margin + 1.0) / m - 1.0;
+    ck.method = format!(
+        "{}; special factor {} ({}){}",
+        ck.method,
+        f.value,
+        f.source,
+        if joint.is_some() {
+            " in place of the fitting factor"
+        } else {
+            ""
+        }
+    );
+}
+
+/// The assumption line naming the plugin's special factors, if it declares any.
+pub(crate) fn special_note(c: &Contract) -> Option<String> {
+    if c.special_factors.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = c
+        .special_factors
+        .iter()
+        .map(|f| format!("{} {} on {} ({})", f.id, f.value, f.applies_to, f.source))
+        .collect();
+    Some(format!(
+        "Plugin special factors: {}. Each check takes the highest that applies to it, not the product (14 CFR 23.619, 25.619); joint checks keep their own fitting factor when it is higher. Declared by the plugin author, not verified by ALDER.",
+        list.join("; ")
+    ))
+}
+
 /// One box to evaluate, on the wing or a tail.
 pub(crate) struct BoxInput<'a> {
     pub surface: &'a str,
@@ -607,6 +663,12 @@ pub(crate) fn evaluate(
             let mut v = check_section(sec, &cap, &skin, &web, &lim, b.ultimate_factor);
             for ck in v.iter_mut() {
                 ck.case = label.clone();
+                let joint = sec
+                    .joints
+                    .iter()
+                    .find(|j| ck.element == format!("joint {}", j.name))
+                    .map(|j| j.fitting_factor.unwrap_or(FITTING_FACTOR));
+                apply_special(ck, joint, &c.special_factors);
             }
             v
         }));
@@ -622,6 +684,7 @@ pub(crate) fn evaluate(
         "Loads are quasi-static critical cases; each section is evaluated at its own span station only.".to_string(),
         "Stringer crippling uses Gerard's empirical formulas (NACA TN 3784) where a stiffener is given, capped at 0.75 Fcy with no cladding factor. A stringer column check is made where a radius of gyration is given, and joint checks where joints are listed. Not modelled: torsional instability of stringers, shear lag, fastener tension, prying and secondary bending at joints, cut-outs, fatigue and damage tolerance, thermal and fuel pressure loads.".to_string(),
     ]);
+    assumptions.extend(special_note(c));
     Ok(finish(
         b.surface,
         b.path,
@@ -843,3 +906,10 @@ fn to_value(r: &BoxResult) -> serde_json::Value {
     });
     v
 }
+
+crate::cite_fields! {
+    BoxCheck { case, method }
+    SectionMargins { checks }
+    BoxResult { sections, assumptions, issues }
+}
+crate::cs_result!(BoxResult);

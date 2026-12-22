@@ -41,6 +41,14 @@ pub struct Contract {
     /// Loads of special devices (slots, spoilers) from test data (14 CFR 23.459, 25.459).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub special_devices: Vec<SpecialDeviceLoad>,
+    /// Flap positions and speed-control devices for the high-lift and drag-device conditions
+    /// (14 CFR 23.345, 23.373, 25.335(e)(f), 25.345, 25.373, 25.457); without it `alder highlift`
+    /// does not compute them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub high_lift: Option<HighLift>,
+    /// Structural reserve fuel condition (14 CFR 23.343(c), 25.343).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structural_reserve_fuel: Option<ReserveFuel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aero: Option<Aero>,
     pub mass: Mass,
@@ -103,7 +111,27 @@ pub struct Contract {
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+    /// Special factors from the project's plugin, set at run time by the plugin layer. Never read
+    /// from or written to a contract file.
+    #[serde(skip)]
+    pub special_factors: Vec<SpecialFactor>,
 }
+
+/// A special factor of 14 CFR 23.619 / 25.619 declared by a plugin. It raises the margin checks it
+/// applies to; it never changes loads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpecialFactor {
+    pub id: String,
+    /// `all`, `fittings`, `joints`, `attachments` or `bearings`.
+    pub applies_to: String,
+    pub value: f64,
+    /// Plugin, version and clause, for the output.
+    pub source: String,
+}
+
+/// The `applies_to` classes the wing box check can place; others are recorded only.
+pub const SPECIAL_FACTOR_CLASSES: [&str; 5] =
+    ["all", "fittings", "joints", "attachments", "bearings"];
 
 /// Longitudinal data for the pitch and tail coupling of the vertical gust analysis. Every field is optional; a
 /// missing one is replaced by the stated default and the result says so.
@@ -574,7 +602,8 @@ pub struct Rudder {
     /// an undamped response (factor 2, conservative).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yaw_damping_ratio: Option<f64>,
-    /// The rudder surface is powered: 25.353 then applies. Absent: not stated, and 25.353 is not computed.
+    /// The rudder surface is powered: 14 CFR 25.353 then applies. Absent: not stated, and 14 CFR 25.353
+    /// is not computed. CS 25.353 applies whether or not the rudder is powered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub powered: Option<bool>,
     /// Deflection reached with 200 lb at VA and VMC (25.353); at most the stop. Absent: the stop.
@@ -840,6 +869,125 @@ pub struct SecondaryControl {
     /// The torque a pilot is likely to apply to a twist control (N m).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torque_nm: Option<f64>,
+}
+
+/// Flap positions, flap geometry and speed-control devices.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HighLift {
+    /// One entry per flap position used in flight, in order of increasing deflection. With an automatic
+    /// flap load limiter, give each position with the highest speed the mechanism allows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flap_settings: Vec<FlapSetting>,
+    /// Geometry of the flap, and of its mechanism, on one side (needed for the flap loads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flap: Option<FlapGeometry>,
+    /// Speed-control devices for en route use (spoilers, speed brakes, drag flaps), one entry per setting
+    /// (23.373, 25.373). With an automatic or load-limiting device, give each position with the highest
+    /// speed the mechanism allows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub speed_devices: Vec<SpeedDevice>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FlapPhase {
+    Takeoff,
+    Approach,
+    Landing,
+    EnRoute,
+}
+
+/// One flap position. Coefficients are for the whole airplane (or wing-body), flaps in this position.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlapSetting {
+    pub name: String,
+    pub phase: FlapPhase,
+    /// Design flap speed VF for this position, EAS (m/s).
+    pub v_design_eas_ms: f64,
+    /// Operating speed recommended for the position, EAS (m/s), for the margin of 25.335(e)(1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v_operating_eas_ms: Option<f64>,
+    /// The design speed is the highest the automatic flap positioning or load-limiting device allows in
+    /// this position (23.345(b)(3), 25.335(e)(2)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
+    /// Maximum lift coefficient with the flaps in this position.
+    pub cl_max: f64,
+    /// Lift coefficient increment of the flaps at the same incidence, on the wing area (>= 0).
+    pub delta_cl: f64,
+    /// Wing-body pitching-moment coefficient about the wing aerodynamic centre in this position (negative
+    /// = nose down).
+    pub cm_ac: f64,
+    /// Lift-curve slope in this position, per radian; absent: `aero.cl_alpha_per_rad`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_alpha_per_rad: Option<f64>,
+    /// Largest flap normal-force coefficient (on flap area) of this position in the flight conditions;
+    /// for the landing position `aero.cn_flap` is used when this is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cn_flap: Option<f64>,
+    /// Centre of pressure of the flap normal force, as a fraction of the flap chord aft of the flap
+    /// leading edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cp_chord_frac: Option<f64>,
+}
+
+/// The flap on one side of the airplane, and the statics of its mechanism.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlapGeometry {
+    /// Inboard end of the flap as a fraction of the wing semi-span.
+    pub eta_start: f64,
+    /// Outboard end of the flap as a fraction of the wing semi-span.
+    pub eta_end: f64,
+    /// Flap area of one side (m2).
+    pub area_m2: f64,
+    /// Mean flap chord (m).
+    pub chord_m: f64,
+    /// Hinge (or track pivot) axis as a fraction of the flap chord aft of the flap leading edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinge_chord_frac: Option<f64>,
+    /// Effective moment arm of the actuator or control rod about the hinge axis (m).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actuator_arm_m: Option<f64>,
+    /// Span positions of the two flap supports, as fractions of the wing semi-span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support_eta: Option<[f64; 2]>,
+}
+
+/// One setting of a speed-control device used en route.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SpeedDevice {
+    pub name: String,
+    /// Design speed for this setting (placard speed; VDD of 25.335(f)), EAS (m/s).
+    pub v_design_eas_ms: f64,
+    /// Speed recommended for operating the device, EAS (m/s).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v_operating_eas_ms: Option<f64>,
+    /// The device is used in high speed descents: VDD may not be less than VD (25.335(f)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub high_speed_descent: bool,
+    /// Lift coefficient change at the same incidence, on the wing area (negative for a spoiler).
+    pub delta_cl: f64,
+    /// Wing-body pitching-moment coefficient about the wing aerodynamic centre with the device extended.
+    pub cm_ac: f64,
+    /// Inboard end of the device as a fraction of the wing semi-span.
+    pub eta_start: f64,
+    /// Outboard end of the device as a fraction of the wing semi-span.
+    pub eta_end: f64,
+}
+
+/// Structural reserve fuel: the minimum fuel of the flight load conditions (23.343(c), 25.343(a), (b)).
+/// The reserve itself is the mass of the named fuel items, which must not be `variable`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ReserveFuel {
+    /// Names of the `[[mass.items]]` that hold the reserve fuel.
+    pub items: Vec<String>,
+    /// Flying time at maximum continuous power that the reserve stands for (minutes), at most 45.
+    pub minutes: f64,
 }
 
 /// A load of a special aerodynamic device taken from test data (23.459, 25.459).
@@ -1122,6 +1270,10 @@ pub struct Propulsor {
     /// speed (refer geared parts to propeller speed); the gyroscopic loads of 23.371 need it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prop_polar_inertia_kgm2: Option<f64>,
+    /// Number of propeller blades. AMC 23.371 (CS-23) doubles the gyroscopic couple of a
+    /// two-bladed propeller; absent is taken as two under CS-23.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub propeller_blades: Option<u32>,
     /// Maximum continuous propeller speed (rpm), the speed 23.371(a) prescribes for the gyroscopic loads.
     /// `rpm` stays the speed at the power rating used for the torque cases.
     #[serde(default, skip_serializing_if = "Option::is_none")]

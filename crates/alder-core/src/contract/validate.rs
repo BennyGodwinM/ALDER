@@ -190,6 +190,131 @@ fn special_checks(c: &Contract, v: &mut V) {
 }
 
 /// Checks of the hinge, tab, control system, secondary control and special device data.
+/// The flap settings, flap geometry, speed-control devices and reserve fuel.
+fn validate_high_lift(c: &Contract, v: &mut V) {
+    let finite = |v: &mut V, path: String, x: f64| {
+        if !x.is_finite() {
+            v.err(path, "must be a finite number", "Give a number.");
+        }
+    };
+    let span = |v: &mut V, path: String, a: f64, b: f64| {
+        if !(a.is_finite() && b.is_finite() && 0.0 <= a && a < b && b <= 1.0) {
+            v.err(
+                path,
+                format!("eta_start {a} and eta_end {b} must satisfy 0 <= eta_start < eta_end <= 1"),
+                "Give the span range as fractions of the wing semi-span.",
+            );
+        }
+    };
+    if let Some(h) = &c.high_lift {
+        let mut names = std::collections::BTreeSet::new();
+        for (i, f) in h.flap_settings.iter().enumerate() {
+            let p = format!("high_lift.flap_settings[{i}]");
+            if !names.insert(f.name.as_str()) {
+                v.err(
+                    format!("{p}.name"),
+                    format!("'{}' is used twice", f.name),
+                    "Give every flap setting and speed device its own name.",
+                );
+            }
+            v.pos(&format!("{p}.v_design_eas_ms"), f.v_design_eas_ms, "m/s");
+            v.pos(&format!("{p}.cl_max"), f.cl_max, "(dimensionless)");
+            if !(f.delta_cl.is_finite() && f.delta_cl >= 0.0) {
+                v.err(
+                    format!("{p}.delta_cl"),
+                    "must be zero or positive",
+                    "Give the lift coefficient increment of the flaps.",
+                );
+            }
+            finite(v, format!("{p}.cm_ac"), f.cm_ac);
+            for (name, x, unit) in [
+                ("v_operating_eas_ms", f.v_operating_eas_ms, "m/s"),
+                ("cl_alpha_per_rad", f.cl_alpha_per_rad, "per rad"),
+                ("cn_flap", f.cn_flap, "(dimensionless)"),
+            ] {
+                if let Some(x) = x {
+                    v.pos(&format!("{p}.{name}"), x, unit);
+                }
+            }
+            if f.cp_chord_frac.is_some_and(|x| !(0.0..=1.0).contains(&x)) {
+                v.err(
+                    format!("{p}.cp_chord_frac"),
+                    "must be between 0 and 1",
+                    "Give the centre of pressure as a fraction of the flap chord.",
+                );
+            }
+        }
+        if let Some(g) = &h.flap {
+            span(v, "high_lift.flap".into(), g.eta_start, g.eta_end);
+            v.pos("high_lift.flap.area_m2", g.area_m2, "m2");
+            v.pos("high_lift.flap.chord_m", g.chord_m, "m");
+            if let Some(x) = g.hinge_chord_frac {
+                finite(v, "high_lift.flap.hinge_chord_frac".into(), x);
+            }
+            if let Some(x) = g.actuator_arm_m {
+                v.pos("high_lift.flap.actuator_arm_m", x, "m");
+            }
+            if let Some([a, b]) = g.support_eta {
+                if !(a.is_finite() && b.is_finite() && 0.0 <= a && a < b && b <= 1.0) {
+                    v.err(
+                        "high_lift.flap.support_eta",
+                        "must be two increasing span fractions between 0 and 1",
+                        "Give the inboard and outboard support positions.",
+                    );
+                }
+            }
+        }
+        for (i, d) in h.speed_devices.iter().enumerate() {
+            let p = format!("high_lift.speed_devices[{i}]");
+            if !names.insert(d.name.as_str()) {
+                v.err(
+                    format!("{p}.name"),
+                    format!("'{}' is used twice", d.name),
+                    "Give every flap setting and speed device its own name.",
+                );
+            }
+            v.pos(&format!("{p}.v_design_eas_ms"), d.v_design_eas_ms, "m/s");
+            if let Some(x) = d.v_operating_eas_ms {
+                v.pos(&format!("{p}.v_operating_eas_ms"), x, "m/s");
+            }
+            finite(v, format!("{p}.delta_cl"), d.delta_cl);
+            finite(v, format!("{p}.cm_ac"), d.cm_ac);
+            span(v, p, d.eta_start, d.eta_end);
+        }
+    }
+    if let Some(r) = &c.structural_reserve_fuel {
+        if !(r.minutes.is_finite() && r.minutes > 0.0 && r.minutes <= 45.0) {
+            v.err(
+                "structural_reserve_fuel.minutes",
+                "must be greater than 0 and at most 45 (23.343(c), 25.343(a))",
+                "A structural reserve fuel may not exceed 45 minutes of fuel.",
+            );
+        }
+        if r.items.is_empty() {
+            v.err(
+                "structural_reserve_fuel.items",
+                "names no mass item",
+                "Name the [[mass.items]] that hold the reserve fuel.",
+            );
+        }
+        for name in &r.items {
+            match c.mass.items.iter().find(|it| &it.name == name) {
+                None => v.err(
+                    "structural_reserve_fuel.items",
+                    format!("no mass item named '{name}'"),
+                    "Use the name of an entry in [[mass.items]].",
+                ),
+                Some(it) if it.group != MassGroup::Fuel || it.variable => v.err(
+                    "structural_reserve_fuel.items",
+                    format!("'{name}' must be a fuel item with variable = false"),
+                    "Split the fuel into a fixed reserve item and variable usable fuel items.",
+                ),
+                Some(_) => {}
+            }
+        }
+    }
+}
+
 fn validate_controls(c: &Contract, v: &mut V) {
     let finite = |v: &mut V, path: String, x: f64| {
         if !x.is_finite() {
@@ -364,7 +489,7 @@ fn validate_controls(c: &Contract, v: &mut V) {
                 }
             }
         }
-        let part25 = c.aircraft.cert_basis == CertBasis::Far25;
+        let part25 = c.aircraft.cert_basis.is_part25();
         if part25 && s.hinge_moment_factor.is_some_and(|x| x < 1.25) {
             v.err(
                 format!("{p}.hinge_moment_factor"),
@@ -673,6 +798,14 @@ fn validate_gear_dynamics(c: &Contract, v: &mut V) {
 }
 
 pub fn validate(c: &Contract) -> Vec<Issue> {
+    let mut issues = validate_rules(c);
+    if c.aircraft.cert_basis.is_easa() {
+        crate::basis::Cite::cite(&mut issues);
+    }
+    issues
+}
+
+fn validate_rules(c: &Contract) -> Vec<Issue> {
     let mut v = V(Vec::new());
 
     if major(&c.schema_version) != major(super::SCHEMA_VERSION) {
@@ -766,6 +899,16 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             "is required when a certification basis is set",
             "Name the amendment, e.g. \"Amdt 23-64\"; clause numbers differ between amendments.",
         );
+    }
+    if c.aircraft.cert_basis == CertBasis::Cs23 {
+        let a = c.aircraft.cert_amendment.as_deref().unwrap_or("").trim();
+        if !a.is_empty() && crate::basis::cs23_route(a).is_none() {
+            v.err(
+                "aircraft.cert_amendment",
+                format!("\"{a}\" is not a CS-23 amendment"),
+                "Give the CS-23 amendment: \"Amdt 4\" (prescriptive), \"Amdt 5\" or \"Amdt 6\" (performance based).",
+            );
+        }
     }
 
     // Surfaces.
@@ -1290,6 +1433,13 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     for (i, p) in c.propulsion.iter().enumerate() {
         v.finite3(&format!("propulsion[{i}].position_m"), p.position_m);
         v.pos(&format!("propulsion[{i}].mass_kg"), p.mass_kg, "kg");
+        if p.propeller_blades.is_some_and(|n| n < 2) {
+            v.err(
+                format!("propulsion[{i}].propeller_blades"),
+                "a propeller has at least two blades",
+                "Give the number of blades, 2 or more.",
+            );
+        }
         if let Some(x) = p.prop_polar_inertia_kgm2 {
             v.pos(
                 &format!("propulsion[{i}].prop_polar_inertia_kgm2"),
@@ -1336,7 +1486,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             );
         }
         // Part 25 turbine engines: torque (25.361), failure (25.362) and gyroscopic (25.371) data.
-        if c.aircraft.cert_basis == CertBasis::Far25 && p.kind.is_turbine() {
+        if c.aircraft.cert_basis.is_part25() && p.kind.is_turbine() {
             let mut need = vec![
                 (
                     "sudden_stop_torque_nm",
@@ -1384,7 +1534,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
             }
         }
         // 23.371 gyroscopic loads need the propeller inertia, the speed and the sense of rotation.
-        if c.aircraft.cert_basis == CertBasis::Far23 && p.kind.drives_propeller() {
+        if c.aircraft.cert_basis.is_part23() && p.kind.drives_propeller() {
             for (field, missing, effect) in [
                 (
                     "prop_polar_inertia_kgm2",
@@ -1416,6 +1566,7 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     }
 
     special_checks(c, &mut v);
+    validate_high_lift(c, &mut v);
 
     // Structure.
     if let Some(st) = &c.structure {
