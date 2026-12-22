@@ -454,17 +454,64 @@ printed pages of the 1 Jan 2017 edition (Part 23 printed pp. 223-225, Part 25 pp
   elevator signs follow the (+) and (-) marks of the Part 23 table, which Part 25 prints as +-0.75 for both rows. Flaps and tabs have no K and
   are skipped with a warning.
 - **System limit load:** 1.25 x the computed hinge moment (23.395(a), 25.395(a), 25.415(d)). For Part 25 the load with the further 1.6 factor of
-  25.415(e) (flexible control system, no rational analysis) is listed beside it; ALDER does not decide for you whether it applies.
+  25.415(e) (flexible control system) is listed beside it, or your `gust_dynamic_factor`; ALDER does not decide for you whether it applies.
 - **Inertia loads parallel to the hinge line (23.393, 25.393):** `K W` with K = 24 for vertical and 12 for horizontal surfaces and W the weight of
   one movable piece ("in the absence of more rational data").
 - **Limit pilot forces (23.397(b), 25.397(c)):** the maximum and minimum force table. Part 23 maxima are scaled with design weight (footnote 1: linearly from 1.0 at 5,000 lb to
   1.18 at 12,500 lb, and to 1.35 at 19,000 lb for commuter category airplanes). Wheel rows are couple forces: the torque is the force times the wheel
   diameter D. The dual-control opposition force is at most 0.75 of the maximum (23.399(a), 25.399(a)).
 
-Not modelled, and listed by the command: the hinge moments of the flight conditions of 23.391 and 25.391 (no printed formula; they need the
-designer's hinge-moment derivatives and the surface angle and deflection in each condition), the pilot-effort limit on the surface load, trim
-tab effects (23.407, 25.407), tab loads (23.409, 25.409), secondary controls (23.405, 25.405), the tie-down condition of 23.415(c) and the
-flexibility, stop and impact loads of 25.415(e)-(g).
+- **Aileron single tangential force (23.397(b) footnote 3, 25.397(c) footnote 1):** 1.25 x the couple force, listed with the wheel row.
+
+### Flight-condition loads, control systems and tabs
+
+The regulations print no hinge-moment coefficients, so these loads come from your data (contract 0.23). Anything without data is listed
+under "Not computed".
+
+**Surface loads (23.391, 25.391).** With `[control_surfaces.hinge]`, for one piece, `H = (ch0 + ch_alpha a + ch_delta d) q S c` and, with
+`cn_alpha_per_rad` and `cn_delta_per_rad`, `N = (cn0 + cn_alpha a + cn_delta d) q S`. `S` and `c` are the area and mean chord aft of the
+hinge; deflection and hinge moment are positive trailing edge down; `a` is positive when it loads the surface the same way as `d`. Each
+`[[control_surfaces.conditions]]` entry gives a speed, angle of attack and deflection from your own manoeuvre, gust and yaw analysis;
+entries of one control with the same name act together. ALDER does not generate elevator or rudder conditions itself.
+
+**Ailerons (23.455, 25.349(a)).** With `[aileron]` the deflections are listed: the stop (or `max_deflection_va_deg`) at VA, the same roll rate
+at VC and one third of it at VD (`d_C = d_A VA / VC`, `d_D = d_A VA / (3 VD)`). With hinge data ALDER also computes each aileron at those
+deflections at `n = 0` and `2/3 n1`, and the neutral aileron at every V-n point (largest and smallest kept). The angle of attack there is
+`n W / (q S CL_alpha)`: no wing twist, zero-lift angle or roll-damping angle.
+
+**Pilot-effort limit (23.397(a), 25.397(b)).** With `[[control_systems]]` (`gearing_m` = total surface hinge moment per newton of pilot force),
+surface loads need not exceed what the maximum pilot force, or a stronger autopilot or power actuator, produces. ALDER reduces the deflection
+until the hinge moments of the pieces together equal that, and prints both. For Part 25 with `reliable_hinge_data = true` the aileron and
+elevator limit uses two-thirds of the maximum force. If the angle of attack alone exceeds the limit, the unlimited load is kept and said so.
+
+**Trim tabs (23.407, 25.407).** Only for pilot-limited loads: with `[control_surfaces.hinge.trim_tab]` the tab is set to its largest
+deflection on the side that helps the pilot, so the surface can go further.
+
+**System loads (23.395, 25.395).** 1.25 x the largest computed hinge moment (Part 23 may give `hinge_moment_factor` down to 1.0 for accurate
+flight-test data), not more than the pilot or devices can produce and not less than the minimum pilot forces. The horn force is that moment
+over `horn_arm_m`. Appendix A hinge moments feed the same calculation (A23.13(a)). Magnitudes of all pieces are added, the two ailerons
+included.
+
+**Dual controls (23.399, 25.399).** Each pilot takes 0.75 of the pilot force of the system load: in opposition (not below the minimum force)
+and in the same direction (1.5 times that force in total at the surfaces).
+
+**Secondary controls (23.405, 25.405).** Part 25: `((1 + R)/3) x 50` lb, 50 to 150 lb, for a crank, wheel or lever (ALDER reads `R` in inches;
+the table does not state the unit), 133 in-lb for a twist control, your value for push-pull. Part 23 prints no values: give `force_n` or
+`torque_nm`.
+
+**Tabs (23.409, 25.409).** A control surface of kind `tab` with `[control_surfaces.tab]`: `N = (|cn0| + |cn_delta| d) q S`. A trim tab takes its
+largest deflection at VD (or your `v_eas_ms`); balance and servo tabs follow the primary surface's deflection times `deflection_ratio`
+(a servo tab follows the pilot-limited deflection), plus `trim_offset_deg`.
+
+**Special devices (23.459, 25.459).** `[[special_devices]]` records loads from your test data with their source; ALDER computes nothing for them.
+
+**Ground gust on the system (25.415(e)-(g)).** With a control system: 1.25 x the largest ground gust hinge moment of the pieces together, times
+the dynamic factor (1.6, or `gust_dynamic_factor` of 1.2 to 1.6 from a rational analysis) and your `stop_impact_factor`. That is the load from
+the surfaces to the locks (with `gust_lock`) or stops; from the stops to the flight deck it need not exceed one pilot at the maximum force, or
+0.75 of it each with dual controls.
+
+Not modelled: the tie-down condition of 23.415(c), the split between pilot and autopilot acting in opposition (23.395(a)(1)), the reduced
+minimum forces of footnote 2 to 23.397(b), and any computation of stop impact.
 
 ### Part 23 Appendix A surface loadings
 
@@ -478,16 +525,28 @@ normal, 4.4 utility, 6.0 acrobatic) and `n1 W/S` in lb/ft2 it takes the average 
 | Horizontal tail (up and down) | `4.8 + 0.534 n1 W/S` (Figure A5) |
 | Vertical tail | `3.66 sqrt(n1 W/S)` below 47, `0.534 n1 W/S` above (Figure A5) |
 | Aileron | `0.466 n1 W/S` (Figure A6) |
-| Flap | `0.64 n1 W/S (Cn / 1.6)` (Figure A6) |
+| Flap (up; down is 0.25 x up) | `0.64 n1 W/S (Cn / 1.6)` (Figure A6) |
 | Tab | `0.78 n1 W/S (Cn / 0.80)` (Figure A6) |
 
 The 12 lb/ft2 floor is read from the graphs (digitised). `Cn` is the `cn` of the control surface (a flap falls back to `aero.cn_flap`); without it the
 value the figure is drawn for is used. For an elevator or rudder the chord ratio `E` is the mean chord aft of the hinge over the mean chord (area over span) of the
 parent surface, and ALDER lists the parabolic loading of A23.11(c)(1)(v) (three times `w` at the control leading edge, load `w S`, centre of pressure
 a quarter of the control chord aft of the hinge) and the Figure A7 distribution with the centre of pressure at 0 and at 0.5 of the chord
-(A23.11(c)(1)(iii)): `P2 = 2 w (3 d' + E - 1)` at the control leading edge, giving a load `P2 S / 2` and a hinge moment `P2 S c / 6` per piece. In the
-acrobatic category the 50 percent other-side elevator load of A23.11(c)(2) is added. Aileron, flap and tab loads are given as `w S`; their hinge moments need
-Table 2 of the appendix, which A23.11 cites but the 2017 edition does not print, so ALDER does not compute them. When the airplane does not meet A23.1 the
+(A23.11(c)(1)(iii)): `P2 = 2 w (3 d' + E - 1)` at the control leading edge, giving a load `P2 S / 2` and a hinge moment `P2 S c / 6` per piece. For the
+horizontal tail the unsymmetrical loading is added: 65 percent on the other side (Table 2), 50 percent in the acrobatic category (A23.11(c)(2)).
+
+Table 2 is printed on p. 344 as a graphic. It gives the chordwise shapes used for the other surfaces:
+
+- **Aileron:** `w` up to the hinge line, then tapering to zero at the trailing edge. ALDER gives the load `w S` and the hinge moment `w S c / 6`
+  (no credit for balance area ahead of the hinge).
+- **Flap and tab:** `2w` at the leading edge and `w` at the trailing edge: load `1.5 w S`, hinge moment `2/3 w S c`. The table heading calls `w`
+  the average loading, but the printed ordinates average `1.5 w`; ALDER applies the ordinates (the larger load).
+
+**Table 2 note.** The loadings are for the minimum design speeds of Figure A3 (knots, lb/ft2): `VA = 15 sqrt(n1 W/S)` (need not exceed VC),
+`VC = 17 sqrt(n1 W/S)` (need not exceed 0.9 VH, taken only with `speeds.vh_eas_ms`), `VF = 11 sqrt(n1 W/S)`. Tail, aileron and tab loadings are
+multiplied by the higher of `(VA/VA_min)^2` and `(VC/VC_min)^2`, flap loadings by `(VF/VF_min)^2`, never by less than 1.
+
+When the airplane does not meet A23.1 the
 command says which criterion fails and skips this section. The criteria ALDER cannot check (tail volume coefficient, wing nearer the CG than the tail,
 symmetrical tail airfoils, unconventional arrangements) are named in the output.
 
@@ -547,7 +606,7 @@ mass is the take-off and ramp weight: the 6 ft/s landing cases of 25.473(a)(3) (
 load factor never above the 10 ft/s one) and the ground handling cases use it. Without the landing mass the condition mass serves
 as both and the 6 ft/s case is covered by the 10 ft/s case.
 
-**Where the loads act (25.479(d)(3), 25.481(a)(3)).** Give `gear.legs[].axle_height_m` (contract 0.23), the axle height above the
+**Where the loads act (25.479(d)(3), 25.481(a)(3)).** Give `gear.legs[].axle_height_m` (contract 0.25), the axle height above the
 ground contact point, and the landing loads act at the axle; without it they act at the contact point, with a warning. Braking, side
 load and ground handling loads act at the ground. The result gives the moment of each case about the CG.
 
@@ -970,3 +1029,5 @@ half the fuselage width count as wing-mounted. For each mass item ALDER computes
 asks for net loads, airloads plus inertia, or limits from spin data approved by the acquiring activity: ALDER has no spin
 aerodynamics, so add your own airloads. The sign of the yaw velocity (right spin positive) is ALDER's reading, because the table prints the
 magnitude once. Classes VS, VW, VR and VP have no spin requirement and are refused.
+
+Seaplanes and amphibians: [water loads](water-loads.md) (`alder water`, 23.521-23.537 and 25.521-25.537).
