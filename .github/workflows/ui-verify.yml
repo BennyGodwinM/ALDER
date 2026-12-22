@@ -14,6 +14,7 @@ on:
       - "web/**"
       - "scripts/build-web.sh"
       - ".github/workflows/ui-verify.yml"
+      - "crates/alder-core/src/cancel.rs"
 concurrency:
   group: ui-verify-${{ github.ref }}
   cancel-in-progress: true
@@ -67,6 +68,51 @@ jobs:
         if: always()
         with:
           name: ui-screenshots-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+  # The update against the published GitHub release: real download, checksum, replace, restart.
+  real-update:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: update from the GitHub release (windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download the latest release
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          gh release download "$tag" --pattern '*x86_64-pc-windows-msvc.zip' --dir "$RUNNER_TEMP/release"
+          7z e "$RUNNER_TEMP"/release/*.zip -o"$RUNNER_TEMP/release" -r alder.exe
+          git fetch --depth 1 origin tag "$tag"
+          git show "$tag:examples/light_twin_far23.toml" > "$RUNNER_TEMP/release/project.toml"
+      - name: Build this branch as version 0.0.1
+        run: |
+          sed -i.bak '0,/^version = "[0-9.]*"/s//version = "0.0.1"/' Cargo.toml
+          cargo build -p alder-cli
+          mv Cargo.toml.bak Cargo.toml
+          git checkout Cargo.lock
+      - name: Install Playwright and Chromium
+        working-directory: tools/ui-verify
+        run: |
+          npm install
+          npx playwright install chromium
+      - name: Update from GitHub
+        working-directory: tools/ui-verify
+        run: REAL_UPDATE=1 node verify.mjs ../../target/debug/alder.exe "$RUNNER_TEMP/release/alder.exe" "$RUNNER_TEMP/shots" "$RUNNER_TEMP/release/project.toml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-update-screenshots
           path: ${{ runner.temp }}/shots
           if-no-files-found: warn
   web:
