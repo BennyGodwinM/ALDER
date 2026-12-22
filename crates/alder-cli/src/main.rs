@@ -20,6 +20,8 @@ const USAGE: &str = "Usage:
   alder box <contract.toml|.json> [--json <out.json>]   (PRELIMINARY wing box stresses and margins of safety from the critical-case loads; needs [wing_box])
   alder tail <contract.toml|.json> [--json <out.json>]
   alder fuselage <contract.toml|.json> [--json <out.json>]
+  alder residual <contract.toml|.json> [--json <out.json>]
+  alder truss <contract.toml|.json> [--json <out.json>]
   alder flaps <contract.toml|.json> [--json <out.json>]
   alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, modal strip model)
   alder gust <contract.toml|.json> [--quasi-steady] [--correlated] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
@@ -3559,6 +3561,7 @@ fn fuselage_cmd(args: &[String]) -> i32 {
             );
         }
     }
+    print_cabin(&f.cabin);
     if let Some(out) = json_out {
         if let Err(e) = std::fs::write(&out, alder_core::fuselage::to_json(&f)) {
             eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
@@ -3571,6 +3574,229 @@ fn fuselage_cmd(args: &[String]) -> i32 {
     } else {
         0
     }
+}
+
+/// The pressure combinations and airplane-level emergency-landing cases of `alder fuselage`.
+fn print_cabin(c: &alder_core::cabin::CabinLoads) {
+    if !c.combined.is_empty() {
+        println!("\n  Flight loads with pressure 0 to relief setting (23.365(a), (b) / 25.365(a), (b)), limit");
+        println!("     x m   |shear| N  bending max Nm  bending min Nm  lateral Nm    axial N  hoop max N/m  hoop min N/m");
+        for p in &c.combined {
+            println!(
+                "  {:>6.2}{:>12.0}{:>16.0}{:>16.0}{:>12.0}{:>11.0}{:>14.0}{:>14.0}",
+                p.x_m,
+                p.shear_n,
+                p.bending_max_nm,
+                p.bending_min_nm,
+                p.lateral_bending_nm,
+                p.axial_max_n,
+                p.hoop_max_n_per_m,
+                p.hoop_min_n_per_m
+            );
+        }
+    }
+    if let Some(p) = c
+        .landing
+        .iter()
+        .max_by(|a, b| a.axial_n.total_cmp(&b.axial_n))
+    {
+        println!(
+            "\n  Landing pressure to combine with the ground cases (23.365(c) / 25.365(c)): axial {:.0} N, hoop {:.0} N/m at x = {:.2} m",
+            p.axial_n, p.hoop_n_per_m, p.x_m
+        );
+    }
+    for p in &c.partitions {
+        println!(
+            "  {} {}: {:.0} N at {:.0} Pa ({}), {}",
+            p.clause,
+            p.name,
+            p.force_n,
+            p.delta_p_pa,
+            if p.given {
+                "your venting analysis"
+            } else {
+                "no venting relief"
+            },
+            if p.ultimate { "ultimate" } else { "limit" }
+        );
+    }
+    if !c.crash_cases.is_empty() {
+        println!("\n  Emergency landing, airplane conditions (23.561(c)-(e)), ultimate");
+        for k in &c.crash_cases {
+            println!(
+                "  {:<14} {:<12} longitudinal {:>9.0} N  normal {:>9.0} N  {}",
+                k.clause, k.condition, k.longitudinal_n, k.normal_n, k.label
+            );
+        }
+    }
+    if c.stall_speed_factor > 1.0 {
+        println!(
+            "  23.562(d)(1): the 23.561(b) factors above include x {:.3}",
+            c.stall_speed_factor
+        );
+    }
+}
+
+/// `alder truss <contract>`: rear lift truss reversed-flow loads (23.369).
+fn truss_cmd(args: &[String]) -> i32 {
+    let (contract, json_out) = match contract_and_json("truss", args) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let t = match alder_core::truss::compute(&contract) {
+        Ok(t) => t,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&t.issues);
+    println!("Rear lift truss, reversed airflow (23.369), limit, air load only");
+    println!(
+        "  W/S {:.2} lb/ft2, V = {:.1} kt ({:.1} m/s), q = {:.0} Pa, CL = -0.8",
+        t.wing_loading_lb_ft2, t.v_kt, t.v_eas_ms, t.q_pa
+    );
+    println!(
+        "  total {:.0} N; one wing root: shear {:.0} N, bending {:.0} N m, torsion {:.0} N m",
+        t.total_n, t.root_shear_n, t.root_bending_nm, t.root_torsion_nm
+    );
+    if let Some(s) = &t.strut {
+        println!(
+            "  strut: rear spar share {:.3}, vertical {:.0} N, axial {:.0} N (tension positive) at {:.1} deg",
+            s.rear_spar_share, s.vertical_n, s.axial_n, s.angle_deg
+        );
+    }
+    for a in &t.assumptions {
+        println!("  note: {a}");
+    }
+    write_json(json_out, || alder_core::truss::to_json(&t))
+}
+
+/// `alder residual <contract>`: residual-strength load sets (23.571-23.573, 25.571) and 25.302 factors.
+fn residual_cmd(args: &[String]) -> i32 {
+    let (contract, json_out) = match contract_and_json("residual", args) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let vn = match alder_core::vn::compute(&contract) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let w = match alder_core::wing::compute(&contract, &vn) {
+        Ok(w) => w,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    let t = alder_core::tail::compute(&contract, &vn, &w).ok();
+    let r = match alder_core::residual::compute(&contract, &w, t.as_ref()) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    print_issues(&r.issues);
+    println!(
+        "Residual-strength load sets (loads only; the strength showing is your analysis or test)"
+    );
+    let mut last = "";
+    for k in &r.rows {
+        if k.clause != last {
+            println!("\n  {}: {}", k.clause, k.description);
+            last = &k.clause;
+        }
+        println!(
+            "    {:<26} x{:<5.3} max {:>12.0}  {:<28} min {:>12.0}  {}",
+            k.quantity, k.factor, k.max, k.max_case, k.min, k.min_case
+        );
+    }
+    if !r.pressure.is_empty() {
+        println!("\n  Pressure loads");
+        for p in &r.pressure {
+            println!(
+                "    {:<26} x = {:>6.2} m  axial {:>10.0} N  hoop {:>9.0} N/m  {}",
+                p.clause, p.x_m, p.axial_n, p.hoop_n_per_m, p.description
+            );
+        }
+    }
+    if !r.failures.is_empty() {
+        println!("\n  System failure conditions (25.302)");
+        for f in &r.failures {
+            let n = |x: Option<f64>| x.map_or("-".to_string(), |x| format!("{x:.3}"));
+            println!(
+                "    {:<28} {}FS occurrence {}  Qj {}  FS continuation {}",
+                f.condition,
+                if f.applies {
+                    ""
+                } else {
+                    "not required (extremely improbable); "
+                },
+                n(f.fs_occurrence),
+                f.qj.map_or("-".to_string(), |q| format!("{q:.2e}")),
+                n(f.fs_continuation)
+            );
+        }
+        for l in &r.failure_loads {
+            println!(
+                "    {:<28} {:<12} {:<20} limit {:>12.0}  x{:.3} ultimate {:>12.0}  residual {:>12.0} {}",
+                l.condition, l.phase, l.name, l.limit, l.factor_of_safety, l.ultimate, l.residual, l.unit
+            );
+        }
+    }
+    println!();
+    for a in &r.assumptions {
+        println!("  note: {a}");
+    }
+    write_json(json_out, || alder_core::residual::to_json(&r))
+}
+
+/// The `<contract> [--json <out>]` arguments, with the contract loaded and validated.
+fn contract_and_json(
+    name: &str,
+    args: &[String],
+) -> Result<(alder_core::contract::Contract, Option<String>), i32> {
+    let Some(path) = args.first() else {
+        usage_error(&format!("{name} needs a contract file"))
+    };
+    let mut json_out = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => {
+                json_out = Some(
+                    args.get(i + 1)
+                        .unwrap_or_else(|| usage_error("--json needs a path"))
+                        .clone(),
+                )
+            }
+            other => usage_error(&format!("unknown argument '{other}'")),
+        }
+        i += 2;
+    }
+    let contract = load_contract(path).map_err(|e| {
+        eprintln!("Error: {e}");
+        1
+    })?;
+    if print_issues(&validate(&contract)) > 0 {
+        return Err(1);
+    }
+    Ok((contract, json_out))
+}
+
+fn write_json(out: Option<String>, json: impl Fn() -> String) -> i32 {
+    if let Some(out) = out {
+        if let Err(e) = std::fs::write(&out, json()) {
+            eprintln!("Error: cannot write '{out}': {e}. Choose a writable path.");
+            return 1;
+        }
+        println!("wrote {out}");
+    }
+    0
 }
 
 /// `alder box <contract>`: preliminary wing box section stresses and margins of safety.
@@ -3930,6 +4156,8 @@ fn main() {
         Some("tail") => std::process::exit(tail_cmd(&args[1..])),
         Some("controls") => std::process::exit(controls_cmd(&args[1..])),
         Some("fuselage") => std::process::exit(fuselage_cmd(&args[1..])),
+        Some("residual") => std::process::exit(residual_cmd(&args[1..])),
+        Some("truss") => std::process::exit(truss_cmd(&args[1..])),
         Some("loads") => std::process::exit(loads_cmd(&args[1..])),
         Some("box") => std::process::exit(box_cmd(&args[1..])),
         Some("vn") => std::process::exit(vn_cmd(&args[1..])),
