@@ -78,7 +78,7 @@ pub fn rotated_gust_halves(dh_n: f64, k_dw: f64, dihedral_rad: f64, theta_rad: f
 }
 
 /// Add the empennage conditions to the tail loads.
-pub(crate) fn add(c: &Contract, wing: &WingLoads, t: &mut TailLoads) {
+pub(crate) fn add(c: &Contract, wing: &WingLoads, t: &mut TailLoads, gust: f64) {
     let part25 = c.aircraft.cert_basis.is_part25();
     let Some(ht) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail) else {
         return;
@@ -94,7 +94,17 @@ pub(crate) fn add(c: &Contract, wing: &WingLoads, t: &mut TailLoads) {
         "The combined, fin-interference, pitch-rate and pitching-inertia conditions",
     ));
 
-    combined(c, wing, ht, vt, &conds, &mut rows, &mut issues, &mut notes);
+    combined(
+        c,
+        wing,
+        ht,
+        vt,
+        &conds,
+        gust,
+        &mut rows,
+        &mut issues,
+        &mut notes,
+    );
     fin_influence(
         c,
         wing,
@@ -214,6 +224,7 @@ fn combined(
     ht: &Surface,
     vt: Option<&Surface>,
     conds: &[crate::loading::Condition],
+    gust: f64,
     rows: &mut Vec<EmpennageCase>,
     issues: &mut Vec<Issue>,
     notes: &mut Vec<String>,
@@ -248,7 +259,7 @@ fn combined(
     let cbar = wing_s.area_m2 / wing_s.span_m;
     let alts = gust_altitudes(&c.speeds);
     let ude = |name: &str, ft: f64| -> f64 {
-        if part25 {
+        gust * if part25 {
             let u = crate::vn25::uref_fps(ft);
             if name == "VC" {
                 u

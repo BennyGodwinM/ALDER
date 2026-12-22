@@ -32,6 +32,7 @@ use crate::contract::{
 use crate::flaps::ASSUMED_PROP_EFFICIENCY;
 use crate::gustdyn::{self, DynInputs, Planform};
 use crate::loading::{conditions, Condition};
+use crate::tail::TailCase;
 use crate::units::*;
 use crate::vn::{
     err, gust_altitudes, gust_load_factor_us, lerp, warn, PointKind, VnDiagram, VnPoint, VnResult,
@@ -102,6 +103,9 @@ pub struct HighLiftResult {
     pub speed_checks: Vec<SpeedCheck>,
     pub cases: Vec<AirplaneCase>,
     pub flap_loads: Vec<FlapLoad>,
+    /// Fin side loads of the yawing manoeuvres and lateral gusts with a speed-control device extended
+    /// (23.373(a), 25.373(a)), toward +y.
+    pub fin_cases: Vec<TailCase>,
     pub not_computed: Vec<String>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
@@ -901,15 +905,171 @@ fn device_cases(cx: &Ctx, out: &mut HighLiftResult) -> Result<(), Vec<Issue>> {
             }
         }
     }
-    out.not_computed.push(format!(
-        "{part}.373(a) yawing manoeuvres and lateral gusts with a device extended: ALDER's fin model has no device effect (`alder yaw`, `alder tail` give the clean fin loads up to VD)"
-    ));
+    device_fin_cases(cx, &vn, out);
     if cx.part25 {
         out.not_computed.push(
-            "25.373(a) continuous turbulence of 25.341(b) with a device extended".to_string(),
+            "25.373(a) discrete lateral gust and continuous turbulence of 25.341 (dynamic response) with a device extended: ALDER's 25.341 model has no device aerodynamics; the lateral gust here is the rigid formula of 23.443(c)".to_string(),
         );
     }
     Ok(())
+}
+
+/// 23.373(a) / 25.373(a): the yawing manoeuvres (23.441 or 25.351) and lateral gusts (the rigid formula of
+/// 23.443(c)) with each device extended, at speeds up to its design speed.
+fn device_fin_cases(cx: &Ctx, vn: &crate::vn::VnResult, out: &mut HighLiftResult) {
+    let c = cx.c;
+    let h = c.high_lift.as_ref().expect("checked");
+    let part = if cx.part25 { "25" } else { "23" };
+    let Some(vt) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) else {
+        out.not_computed.push(format!(
+            "{part}.373(a) yawing manoeuvres and lateral gusts with a device extended: no vertical tail in [[surfaces]]"
+        ));
+        return;
+    };
+    let (vc0, vd0) = (c.speeds.vc_eas_ms, c.speeds.vd_eas_ms);
+    if c.rudder.is_none() {
+        out.not_computed.push(format!(
+            "{part}.373(a) yawing manoeuvres with a device extended: give [rudder]"
+        ));
+    } else if c.speeds.va_eas_ms.is_none() {
+        out.not_computed.push(format!(
+            "{part}.373(a) yawing manoeuvres with a device extended: give speeds.va_eas_ms"
+        ));
+    }
+    for d in &h.speed_devices {
+        let top = d.v_design_eas_ms.min(vd0);
+        // The same airplane with the speeds cut at the device speed and the device's directional data.
+        let mut m = c.clone();
+        m.speeds.vc_eas_ms = vc0.min(top);
+        m.speeds.vd_eas_ms = top;
+        m.speeds.va_eas_ms = c.speeds.va_eas_ms.map(|v| v.min(top));
+        let dir = d.directional.unwrap_or_default();
+        if let (Some(r), Some(va0)) = (m.rudder.as_mut(), c.speeds.va_eas_ms) {
+            let stop = r.max_deflection_deg;
+            let at_va = r.deflection_va_deg.unwrap_or(stop).min(stop);
+            // Below VA the same pilot force moves the rudder further (hinge moment ~ q d); between VA and VC
+            // the deflection of VA is kept (conservative).
+            let low = (at_va * (va0 / va0.min(top)).powi(2)).min(stop);
+            r.deflection_va_deg = Some(low);
+            if top < vc0 {
+                r.deflection_vc_deg = Some(low);
+            }
+            r.cl_delta_per_rad = dir.rudder_cl_delta_per_rad.unwrap_or(r.cl_delta_per_rad);
+            r.cl_alpha_per_rad = dir.fin_cl_alpha_per_rad.or(r.cl_alpha_per_rad);
+            r.sideslip_per_deflection = dir
+                .sideslip_per_deflection
+                .unwrap_or(r.sideslip_per_deflection);
+            r.yaw_damping_ratio = dir.yaw_damping_ratio.or(r.yaw_damping_ratio);
+        }
+        let mut cases: Vec<TailCase> = Vec::new();
+        let mut issues = Vec::new();
+        let mut notes = Vec::new();
+        if let (Some(r), Some(_)) = (m.rudder.as_ref(), m.speeds.va_eas_ms) {
+            if cx.part25 {
+                crate::tail25::yaw_manoeuvre(&m, vt, r, &mut cases, &mut issues, &mut notes);
+                // With the VC and VD speeds both at the device speed the two sets are the same.
+                if m.speeds.vc_eas_ms >= m.speeds.vd_eas_ms {
+                    cases.retain(|k| !k.label.contains("/ yaw VD "));
+                }
+            } else {
+                crate::yaw::manoeuvres_23_441(&m, vt, &mut cases, &mut issues, &mut notes);
+            }
+        }
+        // Lateral gusts: the VC gust up to VC, and at a higher device speed the velocity interpolated
+        // between the VC and VD gusts.
+        let f = if top > vc0 && vd0 > vc0 {
+            (top - vc0) / (vd0 - vc0)
+        } else {
+            0.0
+        };
+        let clause = if cx.part25 {
+            "25.341(a)(5) Uref, rigid 23.443(c) formula"
+        } else {
+            "23.443(a), (c)"
+        };
+        let mut gusts = Vec::new();
+        crate::tail::vertical_gust_cases(
+            &m,
+            vt,
+            &cx.conds,
+            m.speeds.vc_eas_ms,
+            top,
+            &|ft| {
+                let (at_vc, at_vd) = if cx.part25 {
+                    let u = crate::vn25::uref_fps(ft);
+                    (u, 0.5 * u)
+                } else {
+                    (
+                        crate::vn::gust_velocity_fps(50.0, 25.0, ft),
+                        crate::vn::gust_velocity_fps(25.0, 12.5, ft),
+                    )
+                };
+                (at_vc, at_vc + (at_vd - at_vc) * f)
+            },
+            clause,
+            &mut gusts,
+            &mut issues,
+        );
+        if top <= vc0 {
+            gusts.retain(|k| !k.label.ends_with("gust VD"));
+        }
+        for k in &mut gusts {
+            k.label = k
+                .label
+                .replace("gust VD", "gust at the device speed")
+                .replace(
+                    "gust VC",
+                    if top < vc0 {
+                        "gust at the device speed"
+                    } else {
+                        "gust VC"
+                    },
+                );
+        }
+        cases.append(&mut gusts);
+        if !cx.part25 {
+            // 23.443(b) commuter gust at VB, when VB is within the device range.
+            let mut b = Vec::new();
+            crate::yaw::commuter_gusts(c, vt, vn, &cx.conds, 1.0, &mut b, &mut Vec::new());
+            cases.extend(
+                b.into_iter()
+                    .filter(|k| k.label.ends_with("gust VB") && k.v_eas_ms <= top),
+            );
+        }
+        for mut k in cases {
+            k.label = format!("{}: {}", d.name, k.label);
+            k.clause = format!("{part}.373(a), {}", k.clause);
+            out.fin_cases.push(k);
+        }
+        for i in issues {
+            if !out.issues.contains(&i) {
+                out.issues.push(i);
+            }
+        }
+        let given = [
+            ("rudder effectiveness", dir.rudder_cl_delta_per_rad),
+            ("fin slope", dir.fin_cl_alpha_per_rad),
+            ("sideslip per deflection", dir.sideslip_per_deflection),
+            ("yaw damping", dir.yaw_damping_ratio),
+        ]
+        .iter()
+        .filter_map(|(n, x)| x.map(|x| format!("{n} {x}")))
+        .collect::<Vec<_>>();
+        out.assumptions.push(format!(
+            "{part}.373(a) '{}', fin: yawing manoeuvres and lateral gusts up to {top:.1} m/s EAS (the device speed, at most VD); {}. The rudder deflection below VA grows as (VA/V)^2 up to the stop, and between VA and VC the VA value is used (conservative).",
+            d.name,
+            if given.is_empty() {
+                "no [..directional] data for the device: it is taken not to change the fin, rudder or yaw stability".to_string()
+            } else {
+                format!("device values: {}", given.join(", "))
+            }
+        ));
+        out.assumptions.extend(
+            notes
+                .into_iter()
+                .map(|n| format!("'{}' extended: {n}", d.name)),
+        );
+    }
 }
 
 /// Compute the high-lift and speed-control device conditions.
@@ -976,6 +1136,7 @@ pub fn compute(c: &Contract) -> Result<HighLiftResult, Vec<Issue>> {
         speed_checks: Vec::new(),
         cases: Vec::new(),
         flap_loads: Vec::new(),
+        fin_cases: Vec::new(),
         not_computed: Vec::new(),
         assumptions: vec![
             "Limit loads. Flap manoeuvre and gust points at sea level (en route: the critical altitude).".into(),
@@ -1071,6 +1232,8 @@ pub fn to_json(r: &HighLiftResult) -> String {
             "normal_force_n": k.normal_force_n, "hinge_moment_nm": k.hinge_moment_nm,
             "actuator_n": k.actuator_n, "support_inboard_n": k.support_inboard_n,
             "support_outboard_n": k.support_outboard_n})).collect::<Vec<_>>(),
+        "fin_cases": r.fin_cases.iter().map(|k| json!({"label": k.label, "condition": k.condition,
+            "clause": k.clause, "v_eas_ms": k.v_eas_ms, "fin_force_n": k.total_n})).collect::<Vec<_>>(),
         "not_computed": r.not_computed,
         "assumptions": r.assumptions,
         "issues": r.issues.iter().map(|i| json!({

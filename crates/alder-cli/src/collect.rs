@@ -1,7 +1,7 @@
 //! `alder report` runs the other load commands to put their results in the report. A command runs
 //! with its own argument parser; where it would print, it hands its result to this collector.
 
-use alder_core::contract::{CertBasis, Contract, Issue, Severity, SurfaceKind};
+use alder_core::contract::{CertBasis, Contract, Issue, PropulsorKind, Severity, SurfaceKind};
 use alder_core::manifest::{sha256_hex, ExtraInput};
 use alder_core::massprops;
 use alder_report::{analyses, Analysis, AnalysisGroup, Coverage};
@@ -705,8 +705,12 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             "yaw",
             vec![],
             need(
-                far25 && c.rudder.is_some(),
-                "25.353 needs [rudder] and cert_basis far25 or cs25 (list yaw --mil-class in an analyses file for the MIL cases)",
+                part && c.rudder.is_some()
+                    && (far25
+                        || c.propulsion.iter().any(|p| {
+                            p.kind == PropulsorKind::Turboprop && p.position_m[1].abs() > 1e-6
+                        })),
+                "25.351, 25.353 and 23.367 need [rudder], and cert_basis far25 or cs25, or a turbopropeller off the centreline (list yaw --mil-class in an analyses file for the MIL cases)",
             ),
         ),
         (
@@ -867,8 +871,8 @@ fn run_request(
             ),
             "yaw" if civil => (
                 AnalysisGroup::Load,
-                "Rudder control reversal (ULTIMATE loads)",
-                "14 CFR 25.353",
+                "Yaw: rudder control reversal, fuselage side force and engine failure",
+                "14 CFR 25.351, 25.353, 23.367 or 25.367",
             ),
             _ => (cmd.group, cmd.title, cmd.basis),
         };

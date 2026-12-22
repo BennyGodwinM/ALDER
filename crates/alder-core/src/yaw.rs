@@ -94,7 +94,7 @@ pub(crate) fn manoeuvres_23_441(
         return;
     };
     let commuter = c.aircraft.category == Category::Commuter;
-    let a = fin_slope(vt, r);
+    let a = fin_slope(vt, r) * crate::tail::sidewash(c);
     let ad = r.cl_delta_per_rad;
     let k = r.sideslip_per_deflection;
     let stop = r.max_deflection_deg;
@@ -163,6 +163,7 @@ pub(crate) fn manoeuvres_23_441(
     assumptions.push(format!(
         "23.441: rudder deflection is the stop or your limit-force value (deflection_va_deg: 200 lb at VA; deflection_vc_deg: 133 lb at VC and VD, commuter); {os_basis}; steady sideslip {k} rad per rad of rudder; fin slope {a:.2} per rad; no yawing velocity; pilot strength in (a)(3) does not reduce the yaw angle."
     ));
+    assumptions.extend(crate::tail::sidewash_note(c));
 }
 
 /// 23.443(b): commuter fin gusts at VB (66 ft/s) and VF (25 ft/s); VC and VD are already in the 23.443(a) cases.
@@ -172,6 +173,7 @@ pub(crate) fn commuter_gusts(
     vt: &Surface,
     vn: &VnResult,
     conds: &[Condition],
+    gust: f64,
     cases: &mut Vec<TailCase>,
     issues: &mut Vec<Issue>,
 ) {
@@ -207,7 +209,7 @@ pub(crate) fn commuter_gusts(
             v,
             v,
             &|ft| {
-                let u = gust_velocity_fps(ude, ude_50k, ft);
+                let u = gust * gust_velocity_fps(ude, ude_50k, ft);
                 (u, u)
             },
             "23.443(b), (c)",
@@ -392,7 +394,7 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
             "Give VMC in [speeds] to list it.",
         )),
     }
-    let a = fin_slope(vt, r);
+    let a = fin_slope(vt, r) * crate::tail::sidewash(c);
     let ad = r.cl_delta_per_rad;
     let k = r.sideslip_per_deflection;
     let e = overshoot(z);
@@ -435,9 +437,10 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
     } else {
         "Amdt 25-147, read from the eCFR text, not a printed page"
     };
-    let assumptions = vec![format!(
+    let mut assumptions = vec![format!(
         "25.353 ({source}): ULTIMATE loads, do not multiply by 1.5. Rudder deflection at 200 lb is deflection_200lb_va_deg at VMC and VA and deflection_vc_deg at VC (stop when absent); overswing sideslips of a second-order response with damping ratio {z} (overshoot {e:.3}), each reversal starting from the previous peak; steady sideslip {k} rad per rad; fin slope {a:.2} per rad; no yawing velocity; only the first input to the right is listed. Flaps and slats in en-route configurations are not modelled; the airplane inertia reaction to the fin load is yours."
     )];
+    assumptions.extend(crate::tail::sidewash_note(c));
     Ok(Reversal {
         cases,
         assumptions,

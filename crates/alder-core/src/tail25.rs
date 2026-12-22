@@ -32,10 +32,25 @@ use crate::vn::VnResult;
 use crate::wing::WingLoads;
 
 pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
-    crate::basis::finish(c, compute_rules(c, vn, wing))
+    compute_reduced(c, vn, wing, 1.0)
 }
 
-fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
+/// [`compute`] with every gust velocity multiplied by `gust` (25.343(b)(1)(ii)).
+pub(crate) fn compute_reduced(
+    c: &Contract,
+    vn: &VnResult,
+    wing: &WingLoads,
+    gust: f64,
+) -> Result<TailLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, vn, wing, gust))
+}
+
+fn compute_rules(
+    c: &Contract,
+    vn: &VnResult,
+    wing: &WingLoads,
+    gust: f64,
+) -> Result<TailLoads, Vec<Issue>> {
     let Some(ht) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail) else {
         return Err(vec![Issue {
             severity: Severity::Error,
@@ -152,7 +167,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
             c.speeds.vc_eas_ms,
             c.speeds.vd_eas_ms,
             &|ft| {
-                let u = crate::vn25::uref_fps(ft);
+                let u = gust * crate::vn25::uref_fps(ft);
                 (u, 0.5 * u)
             },
             "23.443(c) formula with the 25.341(a)(5) reference gust velocity (preliminary, rigid quasi-static)",
@@ -206,7 +221,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
     })
 }
 
-fn yaw_manoeuvre(
+pub(crate) fn yaw_manoeuvre(
     c: &Contract,
     vt: &crate::contract::Surface,
     r: &crate::contract::Rudder,
@@ -218,7 +233,8 @@ fn yaw_manoeuvre(
     let rho0 = crate::atmosphere::isa(0.0).density_kgm3;
     let a_fin = r
         .cl_alpha_per_rad
-        .unwrap_or_else(|| helmbold_slope(vt.span_m * vt.span_m / vt.area_m2));
+        .unwrap_or_else(|| helmbold_slope(vt.span_m * vt.span_m / vt.area_m2))
+        * crate::tail::sidewash(c);
     let z = r.yaw_damping_ratio.unwrap_or(0.0);
     let f_os = 1.0 + (-std::f64::consts::PI * z / (1.0 - z * z).sqrt()).exp();
     let stop = r.max_deflection_deg;
@@ -284,6 +300,7 @@ fn yaw_manoeuvre(
         }
     }
     assumptions.push(format!("25.351 yaw: rudder deflection is the stop or the designer's pilot-force-limited value; sideslip at equilibrium is {} rad per rad of rudder (designer's value); overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad ({}); no yaw velocity in the tail loads (as 25.351 allows); the airplane inertia reaction is applied by `alder fuselage`.", r.sideslip_per_deflection, if r.yaw_damping_ratio.is_some() { "from the given damping ratio" } else { "undamped, conservative" }, if r.cl_alpha_per_rad.is_some() { "given" } else { "Helmbold estimate" }));
+    assumptions.extend(crate::tail::sidewash_note(c));
 }
 
 /// 25.351: speeds from VMC to VD. Adds VMC (300 lb) and, where the control stop limits at VA but the

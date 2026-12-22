@@ -7,6 +7,7 @@ use alder_core::appendix_a::AppendixALoads;
 use alder_core::contract::{ControlKind, Issue, Severity};
 use alder_core::controls::ControlLoads;
 use alder_core::engine::EngineLoads;
+use alder_core::engine_failure::FailureResult;
 use alder_core::flaps::FlapResult;
 use alder_core::fuel::ReserveResult;
 use alder_core::fuselage::FuselageLoads;
@@ -19,6 +20,7 @@ use alder_core::residual::ResidualLoads;
 use alder_core::rolling::{AileronCase, RollManoeuvre, RollingLoads};
 use alder_core::special::SpecialLoads;
 use alder_core::tail::TailLoads;
+use alder_core::tail25::BodySideForce;
 use alder_core::truss::TrussLoads;
 use alder_core::turbulence::TurbResult;
 use alder_core::water::WaterLoads;
@@ -551,6 +553,8 @@ pub fn tail(t: &TailLoads, part25: bool) -> Analysis {
                 "n",
                 "Pitch rate deg/s",
                 "Yaw rate deg/s",
+                "Elevator deg",
+                "Out of trim deg",
             ],
             t.pitch_rates
                 .iter()
@@ -563,6 +567,11 @@ pub fn tail(t: &TailLoads, part25: bool) -> Analysis {
                         num(k.n, 2),
                         num(k.pitch_rate_rad_s.to_degrees(), 2),
                         num(k.yaw_rate_rad_s.to_degrees(), 2),
+                        opt(k.elevator_deg, 2),
+                        k.elevator_mistrim_deg.map_or_else(
+                            || "-".into(),
+                            |(u, n)| format!("{} / {}", num(u, 2), num(n, 2)),
+                        ),
                     ]
                 })
                 .collect(),
@@ -1361,6 +1370,8 @@ pub fn pitch_manoeuvres(p: &PitchLoads) -> Analysis {
             "Tail up N",
             "Tail down N",
             "Reached",
+            "Trim offset deg",
+            "System input",
         ],
         p.manoeuvres
             .iter()
@@ -1382,6 +1393,8 @@ pub fn pitch_manoeuvres(p: &PitchLoads) -> Analysis {
                     num(m.max_up.tail_load_n, 0),
                     num(m.max_down.tail_load_n, 0),
                     if m.reached { "yes" } else { "no" }.into(),
+                    num(m.trim_offset_deg, 1),
+                    m.system.clone().unwrap_or_else(|| "-".into()),
                 ]
             })
             .collect(),
@@ -2458,6 +2471,23 @@ pub fn highlift(r: &HighLiftResult) -> Analysis {
             })
             .collect(),
     );
+    if !r.fin_cases.is_empty() {
+        a.table(
+            "fin side load with a speed-control device extended (limit, + toward +y)",
+            &["Case", "Clause", "V EAS m/s", "Force N"],
+            r.fin_cases
+                .iter()
+                .map(|k| {
+                    vec![
+                        k.label.clone(),
+                        k.clause.clone(),
+                        num(k.v_eas_ms, 1),
+                        num(k.total_n, 0),
+                    ]
+                })
+                .collect(),
+        );
+    }
     a.table(
         "flap loads, one side (limit)",
         &[
@@ -2544,6 +2574,71 @@ pub fn reserve_fuel(r: &ReserveResult) -> Analysis {
             })
             .collect(),
     );
+    if let Some(t) = &r.tail {
+        a.table(
+            "tail loads with zero wing fuel (limit; horizontal positive up, vertical toward +y)",
+            &["Case", "Clause", "V EAS m/s", "n", "Total N"],
+            t.cases
+                .iter()
+                .map(|k| {
+                    vec![
+                        k.label.clone(),
+                        k.clause.clone(),
+                        num(k.v_eas_ms, 1),
+                        num(k.n, 2),
+                        num(k.total_n, 0),
+                    ]
+                })
+                .collect(),
+        );
+        if !t.empennage.is_empty() {
+            a.table(
+                "combined and unsymmetrical empennage loads with zero wing fuel (limit)",
+                &["Case", "Clause", "V EAS m/s", "Left N", "Right N", "Fin N"],
+                t.empennage
+                    .iter()
+                    .map(|k| {
+                        vec![
+                            k.label.clone(),
+                            k.clause.clone(),
+                            num(k.v_eas_ms, 1),
+                            num(k.left_n, 0),
+                            num(k.right_n, 0),
+                            num(k.fin_n, 0),
+                        ]
+                    })
+                    .collect(),
+            );
+        }
+    }
+    if !r.fuselage.is_empty() {
+        a.table(
+            "fuselage flight cases with zero wing fuel (limit)",
+            &[
+                "Case",
+                "Clause",
+                "Plane",
+                "n",
+                "Max shear N",
+                "Max bending N.m",
+                "Max torsion N.m",
+            ],
+            r.fuselage
+                .iter()
+                .map(|k| {
+                    vec![
+                        k.label.clone(),
+                        k.clause.clone(),
+                        k.plane.to_string(),
+                        num(k.n, 2),
+                        num(k.max_shear_n, 0),
+                        num(k.max_bending_nm, 0),
+                        num(k.max_torsion_nm, 0),
+                    ]
+                })
+                .collect(),
+        );
+    }
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_computed.clone();
     a
@@ -2957,5 +3052,86 @@ pub fn rudder_reversal(t: &Reversal) -> Analysis {
             .collect(),
     );
     a.assumptions = t.assumptions.clone();
+    a
+}
+
+/// `alder yaw`: the 25.351 fuselage side force.
+pub fn body_side_force(rows: &[BodySideForce]) -> Analysis {
+    let mut a = load("Fuselage side force in yawing manoeuvres", "14 CFR 25.351");
+    a.estimated = true;
+    a.verification = "q S_w Cy_beta beta with your side-force slope at the sideslips of the 25.351 conditions; not an independent validation of the results".into();
+    a.table(
+        "fuselage side force, limit (acts with the fin's sideslip force)",
+        &[
+            "Speed",
+            "Clause",
+            "V EAS m/s",
+            "Sideslip deg",
+            "Side force N",
+        ],
+        rows.iter()
+            .map(|k| {
+                vec![
+                    k.speed.to_string(),
+                    k.clause.to_string(),
+                    num(k.v_eas_ms, 1),
+                    num(k.sideslip_deg, 2),
+                    num(k.force_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    a
+}
+
+/// `alder yaw`: the engine-failure time histories of 23.367 or 25.367.
+pub fn engine_failure(r: &FailureResult, part25: bool) -> Analysis {
+    let mut a = load(
+        "Unsymmetrical loads from engine failure",
+        if part25 {
+            "14 CFR 25.367"
+        } else {
+            "14 CFR 23.367"
+        },
+    );
+    a.estimated = true;
+    a.verification = "Read from the rendered printed pages of the 1 Jan 2017 edition (Part 23 pp. 222-223, Part 25 p. 434); the response is ALDER's one-degree-of-freedom yaw history with your data".into();
+    a.notes = notes(&r.issues);
+    a.notes.push("Disconnection and blade-loss loads are ULTIMATE (do not apply a factor of safety); the fuel-flow interruption loads are limit.".into());
+    a.table(
+        "vertical tail side force",
+        &[
+            "Condition",
+            "Engine",
+            "Speed",
+            "V EAS m/s",
+            "Clause",
+            "Load level",
+            "Yaw moment N.m",
+            "Pilot action s",
+            "Sideslip deg",
+            "Yaw rate rad/s",
+            "Fin force N",
+        ],
+        r.cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.condition.clone(),
+                    k.engine.clone(),
+                    k.speed.to_string(),
+                    num(k.v_eas_ms, 1),
+                    k.clause.clone(),
+                    if k.ultimate { "ULTIMATE" } else { "limit" }.into(),
+                    num(k.yaw_moment_nm, 0),
+                    num(k.pilot_time_s, 2),
+                    num(k.max_sideslip_deg, 2),
+                    num(k.max_yaw_rate_rad_s, 3),
+                    num(k.fin_force_n, 0),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = r.assumptions.clone();
     a
 }

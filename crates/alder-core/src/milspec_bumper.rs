@@ -538,6 +538,8 @@ mod tests {
             cm_q_per_rad: -20.0,
             cl_alpha_per_rad: Some(5.2),
             cl_delta_per_rad: None,
+            mistrim: None,
+            system_input: None,
         });
         let inp = Input {
             cl0: 0.5,

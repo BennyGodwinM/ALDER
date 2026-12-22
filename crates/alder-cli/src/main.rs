@@ -189,10 +189,17 @@ fn civil_pitch_cmd(args: &[String]) -> i32 {
     }
     print_issues(&p.issues);
     println!("Pitch manoeuvres, 14 CFR 23.423(a) / 25.331(c), limit horizontal tail loads (linear short-period model, designer's derivatives)");
-    println!("\n  condition              clause        dir   V    alt m  w rad/s  hold s  scale  d deg  n ext  q max  q' max  tail up N  tail down N  reached");
+    println!("\n  condition              clause             dir   V    alt m  w rad/s  hold s  scale  d deg  n ext  q max  q' max  tail up N  tail down N  reached");
     for m in &p.manoeuvres {
+        let mut state = String::new();
+        if m.trim_offset_deg != 0.0 {
+            state = format!("  trim {:+.1} deg", m.trim_offset_deg);
+        }
+        if let Some(x) = &m.system {
+            state = format!("{state}  with {x}");
+        }
         println!(
-            "  {:<22} {:<13} {:<5} {:<4} {:>5.0} {:>8} {:>7.2} {:>6.2} {:>6.1} {:>6.2} {:>6.2} {:>7.2} {:>10.0} {:>12.0}  {}",
+            "  {:<22} {:<18} {:<5} {:<4} {:>5.0} {:>8} {:>7.2} {:>6.2} {:>6.1} {:>6.2} {:>6.2} {:>7.2} {:>10.0} {:>12.0}  {}{state}",
             m.condition,
             m.clause,
             if m.nose_up { "up" } else { "down" },
@@ -619,22 +626,62 @@ fn civil_yaw_cmd(args: &[String]) -> i32 {
     0
 }
 
-/// Civil `alder yaw` for the report: the 25.353 rudder reversals.
+/// Civil `alder yaw` for the report: the 25.353 rudder reversals, the 25.351 body side force and the
+/// engine failure of 23.367 / 25.367. A part that cannot be computed is listed with its reason.
 fn collect_civil_yaw(args: &[String]) -> i32 {
+    use alder_report::AnalysisGroup::Load;
     let (contract, _) = match contract_and_json("yaw", args) {
         Ok(x) => x,
         Err(code) => return code,
     };
-    match alder_core::yaw::rudder_reversal(&contract) {
-        Ok(t) => {
-            collect::push(alder_report::analyses::rudder_reversal(&t));
-            0
+    let part25 = contract.aircraft.cert_basis.is_part25();
+    let reversal = alder_core::yaw::rudder_reversal(&contract);
+    let failure = alder_core::engine_failure::compute(&contract);
+    let body = if part25 {
+        alder_core::tail25::body_side_forces(&contract)
+    } else {
+        Vec::new()
+    };
+    let why = |issues: &[alder_core::contract::Issue]| {
+        issues
+            .iter()
+            .map(|i| format!("{}: {}", i.path, i.message))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    if reversal.is_err() && failure.is_err() && body.is_empty() {
+        for r in [reversal.err(), failure.err()].into_iter().flatten() {
+            print_issues(&r);
         }
-        Err(issues) => {
-            print_issues(&issues);
-            1
-        }
+        return 1;
     }
+    match reversal {
+        Ok(t) => collect::push(alder_report::analyses::rudder_reversal(&t)),
+        Err(issues) if part25 => collect::push(alder_report::analyses::not_computed(
+            Load,
+            "Rudder control reversal (ULTIMATE loads)",
+            "14 CFR 25.353",
+            &why(&issues),
+        )),
+        Err(_) => {}
+    }
+    if !body.is_empty() {
+        collect::push(alder_report::analyses::body_side_force(&body));
+    }
+    match failure {
+        Ok(f) => collect::push(alder_report::analyses::engine_failure(&f, part25)),
+        Err(issues) => collect::push(alder_report::analyses::not_computed(
+            Load,
+            "Unsymmetrical loads from engine failure",
+            if part25 {
+                "14 CFR 25.367"
+            } else {
+                "14 CFR 23.367"
+            },
+            &why(&issues),
+        )),
+    }
+    0
 }
 
 fn yaw_cmd(args: &[String]) -> i32 {
@@ -2643,6 +2690,16 @@ fn highlift_cmd(args: &[String]) -> i32 {
             );
         }
     }
+    if !r.fin_cases.is_empty() {
+        println!("\nFin side load with a speed-control device extended, limit (+ toward +y):");
+        println!("  case                                                                              V_EAS    force N  clause");
+        for k in &r.fin_cases {
+            println!(
+                "  {:<80} {:>6.1} {:>10.0}  {}",
+                k.label, k.v_eas_ms, k.total_n, k.clause
+            );
+        }
+    }
     if !r.not_computed.is_empty() {
         println!("\nNot computed:");
         for n in &r.not_computed {
@@ -2704,6 +2761,32 @@ fn fuel_cmd(args: &[String]) -> i32 {
             k.root.torsion_nm,
             k.clause
         );
+    }
+    if let Some(t) = &r.tail {
+        println!("\nTail loads with zero wing fuel, limit (N; horizontal positive up, vertical toward +y):");
+        println!("  case                                                                              V_EAS      n    total N  clause");
+        for k in &t.cases {
+            println!(
+                "  {:<80} {:>6.1} {:>6.2} {:>10.0}  {}",
+                k.label, k.v_eas_ms, k.n, k.total_n, k.clause
+            );
+        }
+        for k in &t.empennage {
+            println!(
+                "  {:<80} {:>6.1}      - left {:>8.0} right {:>8.0} fin {:>8.0}  {}",
+                k.label, k.v_eas_ms, k.left_n, k.right_n, k.fin_n, k.clause
+            );
+        }
+    }
+    if !r.fuselage.is_empty() {
+        println!("\nFuselage flight cases with zero wing fuel, limit:");
+        println!("  case                                                                              plane        n   max shear N  max bending N m  torsion N m");
+        for k in &r.fuselage {
+            println!(
+                "  {:<80} {:<8} {:>5.2} {:>13.0} {:>16.0} {:>12.0}",
+                k.label, k.plane, k.n, k.max_shear_n, k.max_bending_nm, k.max_torsion_nm
+            );
+        }
     }
     println!("\nNot computed:");
     for n in &r.not_computed {
@@ -4288,7 +4371,11 @@ fn tail_cmd(args: &[String]) -> i32 {
                 k.tail_alpha_deg,
                 k.elevator_deg
                     .map_or("not computed (no [pitch_control])".into(), |d| format!(
-                        "{d:.2}"
+                        "{d:.2}{}",
+                        k.elevator_mistrim_deg
+                            .map_or(String::new(), |(u, n)| format!(
+                                "  (out of trim {u:.2} / {n:.2})"
+                            ))
                     ))
             );
         }
