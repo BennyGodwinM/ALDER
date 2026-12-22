@@ -273,8 +273,8 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         }
         // High-lift, speed-control and fuel load sections read again from the page images.
         "23.335" | "23.343" | "23.345" | "23.373" | "25.335" | "25.343" | "25.345" | "25.373"
-        | "25.457" | "23.301" | "23.303" | "23.321" | "23.337" | "25.301" | "25.303" | "25.321"
-        | "25.337" => "2026-12-22",
+        | "25.457" | "23.301" | "23.303" | "23.321" | "23.337" | "25.301" | "25.303"
+        | "25.321" => "2026-12-22",
         _ => DATE,
     };
     let (document, pages) = match section {

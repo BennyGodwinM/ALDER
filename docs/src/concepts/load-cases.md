@@ -575,7 +575,7 @@ For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
 
 ## High-lift and speed-control devices (14 CFR 23.345, 23.373, 25.335(e)-(f), 25.345, 25.373, 25.457)
 
-`alder highlift <contract>` needs `[high_lift]` (contract 0.36): `flap_settings` (name, phase, design speed, `cl_max`,
+`alder highlift <contract>` needs `[high_lift]` (contract 0.32): `flap_settings` (name, phase, design speed, `cl_max`,
 lift increment `delta_cl`, `cm_ac`; optional operating speed, lift slope, flap `cn_flap` and centre of pressure), the
 `flap` geometry of one side and `speed_devices` (design speed, `delta_cl`, `cm_ac`, span). All coefficients are yours.
 Without the block, or without a value a clause needs, the output says what is not computed.
