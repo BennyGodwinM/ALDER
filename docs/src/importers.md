@@ -92,20 +92,21 @@ same thing and prints a one-line notice on standard error. Exports written befor
 `producer.tool = "StokesFOAM"` and still import; new exports say `"ORION"`. Any other name is refused
 with a message that names both accepted ones. Scripts should move to `alder import orion`.
 
-## Structural modes from a Nastran F06
+## Structural modes from a Nastran run
 
-`alder import modes` fills `[[flexible]]` (the modes of `alder gust` and `alder turbulence`) from the print file of a normal-modes run, so you do not type shapes by hand.
+`alder import modes` fills `[[flexible]]` (the modes of `alder gust` and `alder turbulence`) from the print (`.f06`), punch (`.pch`) or OP2 file of a normal-modes run, so you do not type shapes by hand.
 
 ```
 alder import modes wing.f06 --nodes wing_nodes.txt --into contract.toml -o contract_modes.toml \
-    --condition MTOW --mass-scale 0.5 --max-modes 6
+    --condition MTOW --max-modes 6
 ```
 
 - **Run:** SOL 103 with `DISPLACEMENT(PRINT) = ALL` (or the grids of the elastic axis): ALDER uses the generalised mass printed in the eigenvalue table together with the eigenvectors exactly as printed, so do not rescale the shapes.
 - **Node map** (`wing_nodes.txt`): one `grid eta` pair per line, `#` starts a comment. `eta` is 0 at the root and 1 at the tip; the grids lie on the elastic axis.
 - **Component:** `T3` (vertical) by default. Use `--component T2` for the lateral bending of a fin (with `--surface` and `--antisymmetric`).
-- **Mass:** ALDER models one wing. For a symmetric mode of a full-airplane model, use `--mass-scale 0.5` so the generalised mass is that of the half model. Check this against your model's normalisation.
+- **Symmetric or antisymmetric:** `alder gust` uses the symmetric wing modes, `alder gust --lateral` the antisymmetric ones (`--antisymmetric`). A full-airplane model holds both, so add the left-side grid at the same station as a third column of the node map (`grid eta left_grid`, right-side grid first; a grid on the plane of symmetry is its own left-side grid). Each mode is then classified by comparing the two sides (for `T2` a symmetric mode has opposite signs), only the kind you ask for is kept, and its shape is the mean of the two sides. A mode that is neither, to within 10 % in amplitude, is skipped with a note. Without the third column every mode is taken as the kind you ask for, which is right for a half model with that boundary condition and for a fin.
+- **Mass:** ALDER needs the generalised mass of the **whole airplane** (both wings), because its strips carry the lift of both wings. Keep the default (`--mass-scale 1`) for a full-airplane model. For a half model with a symmetry or antisymmetry boundary condition use `--mass-scale 2`. Earlier versions of this page said `0.5` for a full model: that was wrong and halves the modal mass, so re-import if you followed it.
 - **Dropped:** modes below `--fmin` (default 0.5 Hz, rigid body), above `--fmax`, and modes with no displacement on the mapped grids.
+- **Punch:** a `.pch` or `.punch` file (`DISPLACEMENT(PUNCH) = ALL`, real output, SORT1 order). It holds no generalised mass: give it with `--generalised-mass` as for the OP2. MYSTRAN 18.0 writes a punch file and then deletes it at the end of the run, so use its F06 or OP2.
 - **OP2:** a `.op2` file (32-bit little-endian, single precision, tables `OUGV1`) is read when the file name ends in `.op2`. It holds no generalised mass: give it with `--generalised-mass` (default 1, right for mass-normalised shapes as MYSTRAN writes them). MYSTRAN writes eigenvectors to the OP2 only with `DISP(PLOT) = ALL` and `PARAM,POST,-1`. Other OP2 layouts are refused with a message, not guessed.
-- **Not read:** punch files (MYSTRAN 18.0 writes none for this run, so there was no real file to check a reader against).
-- **Verification:** the MYSTRAN 18.0 F06 layout (`OUTPUT FOR EIGENVECTOR n`) and the OP2 were checked on a real SOL 103 run of a 10-element cantilever bar (`crates/alder-core/tests/data/`): the OP2 equals the F06 of the same run to single precision, and the first bending frequency is 0.5 % below Euler-Bernoulli (a coarse lumped-mass model). The MSC/NX Nastran F06 layout is tested only on a hand-written SYNTHETIC F06 (`examples/modes/`), and no OP2 from MSC/NX Nastran was available, so compare one mode frequency with your model.
+- **Verification:** the MYSTRAN 18.0 F06 (`OUTPUT FOR EIGENVECTOR n`), punch and OP2 layouts were checked on a real SOL 103 run of a 10-element cantilever bar (`crates/alder-core/tests/data/`): punch and OP2 agree with the F06, and the first bending frequency is 0.5 % below Euler-Bernoulli (a coarse lumped-mass model). The MSC/NX Nastran F06 layout is tested only on a hand-written SYNTHETIC F06 (`examples/modes/`), and no punch or OP2 file from MSC/NX Nastran was available, so compare one mode frequency with your model.
