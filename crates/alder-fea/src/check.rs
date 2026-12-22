@@ -605,7 +605,7 @@ fn keyword_inp(m: &NodalLoadModel, check_model: bool, text: &str, abaqus: bool) 
                 params.insert(k.to_ascii_uppercase(), v.to_string());
             }
             let ok_name = known.contains(&name.as_str())
-                || (!abaqus && name == "NODE PRINT")
+                || name == "NODE PRINT"
                 || (abaqus && (name == "OUTPUT" || name == "NODE OUTPUT"));
             if !ok_name {
                 p.bad(
@@ -859,7 +859,16 @@ fn keyword_inp(m: &NodalLoadModel, check_model: bool, text: &str, abaqus: bool) 
                     .entry((n, d))
                     .or_insert(0.0) += v;
             }
-            "HEADING" | "NODE PRINT" | "NODE OUTPUT" | "OUTPUT" | "STATIC" => {}
+            "NODE PRINT" => {
+                let ids: &[&str] = if abaqus { &["RF", "RM"] } else { &["RF"] };
+                if !a
+                    .iter()
+                    .all(|x| ids.contains(&x.to_ascii_uppercase().as_str()))
+                {
+                    p.bad(ln, format!("*NODE PRINT requests {ids:?} only"));
+                }
+            }
+            "HEADING" | "NODE OUTPUT" | "OUTPUT" | "STATIC" => {}
             k => p.bad(ln, format!("unexpected data line after *{k}")),
         }
     }
@@ -925,6 +934,11 @@ fn apdl(m: &NodalLoadModel, check_model: bool, text: &str) -> Parsed {
     let mut elems = 0usize;
     let mut lssolve: Option<(usize, u32, u32)> = None;
     let mut antype = false;
+    let mut step_keys: Vec<(usize, BTreeSet<(u32, u8)>)> = Vec::new();
+    // The check model's reaction output: (line of /POST1, *GET labels read, format line seen).
+    let mut post: Option<(usize, BTreeSet<String>, bool)> = None;
+    let mut want_format = false;
+    let mut loop_open = false;
     for (i, l) in text.lines().enumerate() {
         let ln = i + 1;
         let t = l.trim();
@@ -933,6 +947,15 @@ fn apdl(m: &NodalLoadModel, check_model: bool, text: &str) -> Parsed {
             p.bad(ln, "line longer than 132 characters or not ASCII");
         }
         if t.is_empty() || t.starts_with('!') {
+            continue;
+        }
+        if want_format {
+            want_format = false;
+            if t != "(F8.0,',',E18.10,',',E18.10,',',E18.10)" {
+                p.bad(ln, "*VWRITE needs its format line next");
+            } else if let Some(x) = post.as_mut() {
+                x.2 = true;
+            }
             continue;
         }
         let a = split_args(t);
@@ -1096,7 +1119,10 @@ fn apdl(m: &NodalLoadModel, check_model: bool, text: &str) -> Parsed {
                                     format!("F refers to node {id} which is not in the model"),
                                 );
                             }
-                            *pending.entry((id, d)).or_insert(0.0) += v;
+                            // MAPDL replaces a repeated F (FCUM,REPL), it does not add.
+                            if pending.insert((id, d), v).is_some() {
+                                p.bad(ln, format!("F repeats node {id} {} in one load step; MAPDL keeps only the last", a[2]));
+                            }
                         }
                         _ => p.bad(ln, "F is 'F,node,FZ|MX|MY,value'"),
                     }
@@ -1111,7 +1137,10 @@ fn apdl(m: &NodalLoadModel, check_model: bool, text: &str) -> Parsed {
                     if int(a[1]) != Some(lswrites) {
                         p.bad(ln, format!("LSWRITE number '{}' must be {lswrites} (load steps are numbered in order)", a[1]));
                     }
-                    p.loads.insert(lswrites, std::mem::take(&mut pending));
+                    let mut step = std::mem::take(&mut pending);
+                    step_keys.push((ln, step.keys().copied().collect()));
+                    step.retain(|_, v| *v != 0.0);
+                    p.loads.insert(lswrites, step);
                 }
             }
             "LSSOLVE" => {
@@ -1122,7 +1151,81 @@ fn apdl(m: &NodalLoadModel, check_model: bool, text: &str) -> Parsed {
                     }
                 }
             }
+            "/POST1" => {
+                if !check_model || lssolve.is_none() {
+                    p.bad(ln, "/POST1 belongs after LSSOLVE in a check model");
+                }
+                in_solu = false;
+                post = Some((ln, BTreeSet::new(), false));
+            }
+            "*CFOPEN" | "*CFCLOS" | "*DO" | "*ENDDO" | "SET" | "*GET" | "*VWRITE"
+                if post.is_none() =>
+            {
+                p.bad(ln, format!("{cmd} before /POST1"));
+            }
+            "*CFOPEN" => {
+                if argc(2, &mut p) && (a[1] != "alder_reactions" || a[2] != "csv") {
+                    p.bad(ln, "*CFOPEN writes alder_reactions.csv");
+                }
+            }
+            "*CFCLOS" => {
+                argc(0, &mut p);
+            }
+            "*DO" => {
+                loop_open = true;
+                if argc(3, &mut p) && (int(a[2]) != Some(1) || int(a[3]) != Some(lswrites)) {
+                    p.bad(ln, "*DO must run over every load step");
+                }
+            }
+            "*ENDDO" => {
+                if !loop_open {
+                    p.bad(ln, "*ENDDO without *DO");
+                }
+                loop_open = false;
+                argc(0, &mut p);
+            }
+            "SET" => {
+                argc(1, &mut p);
+            }
+            "*GET" => {
+                let root = m.nodes.first().map(|n| n.id);
+                if argc(5, &mut p) {
+                    if !a[2].eq_ignore_ascii_case("NODE")
+                        || int(a[3]) != root
+                        || !a[4].eq_ignore_ascii_case("RF")
+                    {
+                        p.bad(ln, "*GET reads the RF of the root node");
+                    } else if let Some(x) = post.as_mut() {
+                        x.1.insert(a[5].to_ascii_uppercase());
+                    }
+                }
+            }
+            "*VWRITE" => {
+                argc(4, &mut p);
+                want_format = true;
+            }
             _ => p.bad(ln, format!("command '{cmd}' is not one ALDER writes")),
+        }
+    }
+    if loop_open {
+        p.bad(text.lines().count().max(1), "*DO has no *ENDDO");
+    }
+    if check_model {
+        match &post {
+            Some((_, got, true)) if ["FZ", "MX", "MY"].iter().all(|k| got.contains(*k)) => {}
+            _ => p.bad(
+                1,
+                "the check model must write the root FZ, MX and MY reactions",
+            ),
+        }
+    }
+    let all: BTreeSet<(u32, u8)> = step_keys.iter().flat_map(|(_, k)| k.clone()).collect();
+    for (ln, keys) in &step_keys {
+        if keys != &all {
+            p.bad(
+                *ln,
+                "this load step does not state every node and label the other steps load",
+            );
         }
     }
     if !pending.is_empty() {
