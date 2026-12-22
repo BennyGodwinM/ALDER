@@ -837,6 +837,45 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
                     }
                     v.pos(&format!("{q}.area_m2"), st.area_m2, "m2");
                     v.pos(&format!("{q}.thickness_m"), st.thickness_m, "m");
+                    if let Some(r) = st.radius_of_gyration_m {
+                        v.pos(&format!("{q}.radius_of_gyration_m"), r, "m");
+                        if s.rib_pitch_m.is_none() {
+                            v.err(
+                                format!("{p}.rib_pitch_m"),
+                                "is needed for the column check of the stringer",
+                                "Give the rib pitch, which is the column length.",
+                            );
+                        }
+                    }
+                }
+            }
+            if let Some(c) = s.end_fixity {
+                if !(c.is_finite() && (0.25..=4.0).contains(&c)) {
+                    v.err(
+                        format!("{p}.end_fixity"),
+                        format!(
+                            "must be between 0.25 (cantilever) and 4 (both ends fixed), got {c}"
+                        ),
+                        "Use 1 for pin ends unless tests justify more.",
+                    );
+                }
+            }
+            check_joints(&mut v, &p, &s.joints);
+            for (k, j) in s.joints.iter().enumerate() {
+                let area = match j.element {
+                    JointElement::UpperCap => s.upper_cap_area_m2,
+                    JointElement::LowerCap => s.lower_cap_area_m2,
+                    _ => continue,
+                };
+                let hole = j.hole_diameter_m.unwrap_or(j.fastener_diameter_m);
+                if f64::from(j.rows.unwrap_or(1)) * hole * j.sheet_thickness_m.unwrap_or(0.0)
+                    >= area
+                {
+                    v.err(
+                        format!("{p}.joints[{k}].rows"),
+                        "the holes take away the whole cap area",
+                        "Check the holes in one cross-section, the thickness and the cap area.",
+                    );
                 }
             }
         }
@@ -1051,4 +1090,139 @@ pub fn validate(c: &Contract) -> Vec<Issue> {
     let mut out = v.0;
     out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.path.cmp(&b.path)));
     out
+}
+
+/// Fastened joints of a box section.
+fn check_joints(v: &mut V, path: &str, joints: &[BoxJoint]) {
+    let mut names = std::collections::HashSet::new();
+    for (i, j) in joints.iter().enumerate() {
+        let p = format!("{path}.joints[{i}]");
+        if j.name.trim().is_empty() || !names.insert(j.name.as_str()) {
+            v.err(
+                format!("{p}.name"),
+                "must be non-empty and unique within the section",
+                "Give each joint its own name.",
+            );
+        }
+        if j.allowable_source.trim().is_empty() {
+            v.err(
+                format!("{p}.allowable_source"),
+                "is empty",
+                "Cite the source of the fastener and bearing allowables.",
+            );
+        }
+        v.pos(
+            &format!("{p}.fastener_diameter_m"),
+            j.fastener_diameter_m,
+            "m",
+        );
+        v.pos(&format!("{p}.edge_distance_m"), j.edge_distance_m, "m");
+        v.pos(&format!("{p}.fastener_shear_n"), j.fastener_shear_n, "N");
+        v.pos(
+            &format!("{p}.bearing_ultimate_pa"),
+            j.bearing_ultimate_pa,
+            "Pa",
+        );
+        for (n, x, u) in [
+            ("hole_diameter_m", j.hole_diameter_m, "m"),
+            ("pitch_m", j.pitch_m, "m"),
+            ("sheet_thickness_m", j.sheet_thickness_m, "m"),
+            ("bearing_yield_pa", j.bearing_yield_pa, "Pa"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&format!("{p}.{n}"), x, u);
+            }
+        }
+        for (n, x) in [
+            ("rows", j.rows),
+            ("fasteners", j.fasteners),
+            ("shear_planes", j.shear_planes),
+        ] {
+            if x == Some(0) {
+                v.err(
+                    format!("{p}.{n}"),
+                    "must be 1 or more",
+                    "Count at least one.",
+                );
+            }
+        }
+        let hole = j.hole_diameter_m.unwrap_or(j.fastener_diameter_m);
+        if j.edge_distance_m <= 0.5 * hole {
+            v.err(
+                format!("{p}.edge_distance_m"),
+                "the hole breaks the edge (edge distance not above half the hole diameter)",
+                "Increase the edge distance.",
+            );
+        }
+        let cap = matches!(j.element, JointElement::UpperCap | JointElement::LowerCap);
+        if cap {
+            if j.kind != JointKind::Splice {
+                v.err(
+                    format!("{p}.kind"),
+                    "a cap joint must be a splice",
+                    "Attach skins and webs with their own joints and use kind = \"splice\" on caps.",
+                );
+            }
+            if j.fasteners.is_none() {
+                v.err(
+                    format!("{p}.fasteners"),
+                    "is needed for a cap splice",
+                    "Give the number of fasteners on one side of the splice.",
+                );
+            }
+            if j.sheet_thickness_m.is_none() {
+                v.err(
+                    format!("{p}.sheet_thickness_m"),
+                    "is needed for a cap splice",
+                    "Give the thickness of the thinnest joined member.",
+                );
+            }
+        } else {
+            match j.pitch_m {
+                None => v.err(
+                    format!("{p}.pitch_m"),
+                    "is needed for a skin or web joint",
+                    "Give the fastener spacing along the joint line.",
+                ),
+                Some(x) if x <= hole => v.err(
+                    format!("{p}.pitch_m"),
+                    "must be larger than the hole diameter",
+                    "Check the pitch and the diameter.",
+                ),
+                _ => {}
+            }
+        }
+        match j.fitting_factor {
+            Some(f) if !(f.is_finite() && f >= 1.0) => v.err(
+                format!("{p}.fitting_factor"),
+                "must be at least 1.0",
+                "Use 1.15 (23.625(a), 25.625(a)), or 1.0 for a joint covered by test data.",
+            ),
+            Some(f) if f < 1.15 => v.warn(
+                format!("{p}.fitting_factor"),
+                format!("{f} is below 1.15, which needs a joint design based on comprehensive test data (23.625(b), 25.625(b))"),
+                "Keep the test evidence with the project, or use 1.15.",
+            ),
+            _ => {}
+        }
+        if j.edge_distance_m < 1.5 * j.fastener_diameter_m {
+            v.warn(
+                format!("{p}.edge_distance_m"),
+                "is below 1.5 fastener diameters (NASA TM X-73305 B1.1.1: 1.5 for a planed or rolled edge, 1.75 for a sheared edge)",
+                "Increase the edge distance.",
+            );
+        }
+        if let Some(pitch) = j.pitch_m {
+            let d = pitch / j.fastener_diameter_m;
+            if !(3.0..=7.0).contains(&d) {
+                v.warn(
+                    format!("{p}.pitch_m"),
+                    format!(
+                        "the pitch is {d:.1} diameters; NASA TM X-73305 B1.1.1 asks for 3 to 7"
+                    ),
+                    "Check the fastener spacing.",
+                );
+            }
+        }
+    }
 }

@@ -1118,7 +1118,7 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                 bx.surface
             ));
             b.p(format!(
-                "Margin of safety MS = allowable / applied - 1 (equation E-B9); negative fails. Strength and buckling use ultimate loads (limit x {}), yield uses limit loads. Each margin is the smallest over all load cases and names the case. Equations E-B1 to E-B9 are listed with their verification status in Section {S_EQ}.",
+                "Margin of safety MS = allowable / applied - 1 (equation E-B9); negative fails. Strength and buckling use ultimate loads (limit x {}), yield uses limit loads. Each margin is the smallest over all load cases and names the case. Equations E-B1 to E-B11 are listed with their verification status in Section {S_EQ}.",
                 num(bx.ultimate_factor, 2)
             ));
             let mpa = |x: f64| num(x / 1e6, 1);

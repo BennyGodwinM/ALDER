@@ -879,6 +879,82 @@ pub struct WingBoxSection {
     /// Stiffener (stringer) of the lower skin, for the crippling check. Optional.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lower_stiffener: Option<Stiffener>,
+    /// End fixity coefficient `c` of the stringer columns between ribs: the effective column length is
+    /// `rib_pitch_m / sqrt(c)`. 1 = pin ended (default), 4 = both ends fully fixed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_fixity: Option<f64>,
+    /// Fastened joints of this section, checked for fastener shear, bearing, shear-out and net section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joints: Vec<BoxJoint>,
+}
+
+/// Which part of the box a joint fastens.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JointElement {
+    UpperSkin,
+    LowerSkin,
+    FrontWeb,
+    RearWeb,
+    UpperCap,
+    LowerCap,
+}
+
+/// Direction of a joint line, which sets the load it carries.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JointKind {
+    /// Spanwise fastener line (skin or web to spar cap): carries the shear flow.
+    Attachment,
+    /// Splice across the load path at this station: a skin splice carries the direct stress and the
+    /// shear flow, a web splice the shear flow, a cap splice the axial cap load.
+    Splice,
+}
+
+/// One fastened joint (riveted or bolted, loaded in shear). Fasteners are taken to share the load
+/// equally, with no friction and no eccentricity (NASA TM X-73305, section B1.1.1).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BoxJoint {
+    pub name: String,
+    pub element: JointElement,
+    pub kind: JointKind,
+    /// Nominal fastener (shank) diameter, m.
+    pub fastener_diameter_m: f64,
+    /// Hole diameter, m, for the net section. Default: the fastener diameter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole_diameter_m: Option<f64>,
+    /// Fastener spacing along the joint line, m. Needed for skin and web joints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_m: Option<f64>,
+    /// Number of fastener rows carrying the load (skin and web joints), or the number of fasteners
+    /// side by side in one cross-section of a cap splice. Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u32>,
+    /// Cap splice only: number of fasteners on one side of the splice that share the cap load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fasteners: Option<u32>,
+    /// Distance from the fastener centre to the sheet edge, m.
+    pub edge_distance_m: f64,
+    /// Thickness of the thinnest joined sheet, m. Default: the skin or web thickness. Needed for caps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet_thickness_m: Option<f64>,
+    /// Allowable single-shear load of one fastener at ultimate, N.
+    pub fastener_shear_n: f64,
+    /// Shear planes per fastener (1 = single shear, 2 = double shear). Default 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shear_planes: Option<u32>,
+    /// Ultimate bearing allowable of the sheet for this edge distance, Pa.
+    pub bearing_ultimate_pa: f64,
+    /// Bearing yield allowable, Pa, checked at limit load. Optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bearing_yield_pa: Option<f64>,
+    /// Fitting factor (14 CFR 23.625(a), 25.625(a)). Default 1.15. 1.0 is allowed for joints covered
+    /// by comprehensive test data, such as continuous joints in metal plating (23.625(b), 25.625(b)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fitting_factor: Option<f64>,
+    /// Where the fastener and bearing allowables come from.
+    pub allowable_source: String,
 }
 
 /// Manufacturing form of a stiffener, which selects the empirical crippling coefficient.
@@ -903,4 +979,8 @@ pub struct Stiffener {
     pub area_m2: f64,
     /// Thickness of the stringer material, m (constant thickness assumed).
     pub thickness_m: f64,
+    /// Radius of gyration of the stringer (alone, or with the effective skin you choose to count)
+    /// about its centroidal axis parallel to the skin, m. Switches on the column buckling check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius_of_gyration_m: Option<f64>,
 }

@@ -41,12 +41,17 @@
 //!   buckling stress of the section, which ALDER does not compute) and no cladding factor is applied
 //!   (`eta = 1`). Needham's own paper (J. Aeronautical Sciences, 1954) was not available, so his
 //!   method is used only as it is reported in TN 3784.
+//! * **Column buckling.** Where the stiffener also gives `radius_of_gyration_m`, the stringer between
+//!   ribs is checked as a column (Euler with Johnson's 2.0 parabola, NASA TM X-73306, section C1.3.2,
+//!   read from the page image), cut off at the lower of the crippling and compressive yield stresses.
+//! * **Joints.** See [`crate::boxjoint`].
 //! * **Margin of safety** `MS = allowable / applied - 1`; negative means the check fails.
 //!
-//! Not modelled: column buckling of the caps, shear lag, fastener and joint
-//! strength, cut-outs, fatigue and damage tolerance, thermal and fuel-pressure loads, skin and web
+//! Not modelled: torsional instability of stringers, shear lag, secondary bending and prying at
+//! joints, fastener tension, cut-outs, fatigue and damage tolerance, thermal and fuel-pressure loads, skin and web
 //! plasticity beyond the Johnson-Euler cutoff, and a spanwise-varying section between stations.
 
+use crate::boxjoint::{check_joint, JointLoad};
 use crate::contract::{Contract, Issue, Material, Severity, SurfaceKind};
 use crate::wing::{Resultant, WingLoads};
 use std::f64::consts::PI;
@@ -238,6 +243,14 @@ pub fn crippling_stress(st: &crate::contract::Stiffener, e: f64, fcy: f64) -> (f
     }
 }
 
+/// Critical stress of a torsionally stable column of length `length`, radius of gyration `rho` and
+/// end fixity `c`: Euler `c pi^2 E / (length/rho)^2`, and below half of `cutoff` (the lower of the
+/// crippling and compressive yield stresses) Johnson's 2.0 parabola (NASA TM X-73306, Fig. C1.3.2-3).
+pub fn column_stress(e: f64, cutoff: f64, length: f64, rho: f64, c: f64) -> f64 {
+    let euler = c * PI * PI * e / (length / rho).powi(2);
+    johnson_euler(euler, cutoff)
+}
+
 /// Johnson-Euler plasticity cutoff: the elastic stress up to half of `f`, then `f (1 - f / (4 s))`.
 pub fn johnson_euler(sigma_e: f64, f: f64) -> f64 {
     if sigma_e <= 0.5 * f {
@@ -247,7 +260,7 @@ pub fn johnson_euler(sigma_e: f64, f: f64) -> f64 {
     }
 }
 
-fn margin(allow: f64, applied: f64) -> f64 {
+pub(crate) fn margin(allow: f64, applied: f64) -> f64 {
     if applied.abs() < 1e-9 {
         f64::INFINITY
     } else {
@@ -329,6 +342,24 @@ pub fn check_section(
                 f_cc,
                 "Gerard crippling F_cc/F_cy = beta [(g t^2/A)(E/F_cy)^p]^m (NACA TN 3784), capped at 0.75 F_cy",
             );
+            // Column between ribs, cut off by the crippling stress.
+            if let (Some(rho), Some(pitch)) = (st.radius_of_gyration_m, s.rib_pitch_m) {
+                let f_col = column_stress(
+                    cap.e,
+                    f_cc.min(cap.fcy),
+                    pitch,
+                    rho,
+                    s.end_fixity.unwrap_or(1.0),
+                );
+                push(
+                    name,
+                    "column buckling",
+                    "compression",
+                    sig * ult,
+                    f_col,
+                    "Euler column c pi^2 E / (L/rho)^2 with Johnson's 2.0 parabola from the crippling stress (NASA TM X-73306, Fig. C1.3.2-3)",
+                );
+            }
         }
     }
 
@@ -425,6 +456,28 @@ pub fn check_section(
             t_cr,
             "simply supported plate, ks = 5.34 + 4 (b/a)^2, Johnson-Euler cutoff; no tension field",
         );
+    }
+    // Fastened joints.
+    for j in &s.joints {
+        use crate::contract::JointElement::*;
+        let (sigma, q, t, area, sheet) = match j.element {
+            UpperSkin => (sig_u_lim, q_t, s.upper_skin_thickness_m, 0.0, skin),
+            LowerSkin => (sig_l_lim, q_t, s.lower_skin_thickness_m, 0.0, skin),
+            FrontWeb | RearWeb => {
+                let t = if j.element == FrontWeb { tf } else { tr };
+                let q_v = v_lim.abs() * t / (tf + tr) / h;
+                (0.0, q_v + q_t, t, 0.0, web)
+            }
+            UpperCap => (sig_u_lim, 0.0, 0.0, s.upper_cap_area_m2, cap),
+            LowerCap => (sig_l_lim, 0.0, 0.0, s.lower_cap_area_m2, cap),
+        };
+        let load = JointLoad {
+            sigma_pa: sigma,
+            shear_flow_n_per_m: q,
+            element_thickness_m: t,
+            cap_area_m2: area,
+        };
+        out.borrow_mut().extend(check_joint(j, &load, sheet, ult));
     }
     out.into_inner()
 }
@@ -562,6 +615,7 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
                 "ultimate strength",
                 "yield at limit",
                 "crippling",
+                "column buckling",
                 "shear strength",
                 "shear buckling",
                 "compression buckling",
@@ -618,7 +672,7 @@ pub fn compute(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
         "Margins use ultimate loads (limit x ultimate factor) for strength and buckling, limit loads for yield; MS = allowable / applied - 1.".to_string(),
         "Compression strength uses the compressive yield strength as a crippling stand-in; plate buckling is simply supported with a Johnson-Euler plasticity cutoff and no post-buckling credit.".to_string(),
         "Loads come from the quasi-static critical cases of `alder loads`; the section is evaluated at its own span station only.".to_string(),
-        "Stringer crippling uses Gerard's empirical formulas (NACA TN 3784) where a stiffener is given, capped at 0.75 Fcy with no cladding factor. Not modelled: column buckling of the stringers, shear lag, joints and fasteners, cut-outs, fatigue and damage tolerance, thermal and fuel pressure loads.".to_string(),
+        "Stringer crippling uses Gerard's empirical formulas (NACA TN 3784) where a stiffener is given, capped at 0.75 Fcy with no cladding factor. A stringer column check is made where a radius of gyration is given, and joint checks where joints are listed. Not modelled: torsional instability of stringers, shear lag, fastener tension, prying and secondary bending at joints, cut-outs, fatigue and damage tolerance, thermal and fuel pressure loads.".to_string(),
     ];
     Ok(BoxResult {
         surface: w.surface.clone(),

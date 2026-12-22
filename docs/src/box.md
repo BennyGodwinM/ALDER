@@ -50,11 +50,46 @@ upper_stiffener = { corners = 3, form = "extruded", area_m2 = 1.9e-4, thickness_
 lower_stiffener = { corners = 3, form = "extruded", area_m2 = 1.9e-4, thickness_m = 1.4e-3 }   # optional
 ```
 
+`end_fixity` (on a section, optional) is the end fixity coefficient `c` of the stringer columns: 1 for pin
+ends (default), up to 4 for both ends fully fixed.
+
+### Joints
+
+List the fastened joints of a section as `[[wing_box.sections.joints]]` entries after that section:
+
+```toml
+[[wing_box.sections.joints]]
+name = "rear spar web to cap"
+element = "rear_web"                 # upper_skin, lower_skin, front_web, rear_web, upper_cap, lower_cap
+kind = "attachment"                  # attachment (spanwise fastener line) or splice (at this station)
+fastener_diameter_m = 4.8e-3
+# hole_diameter_m = 4.9e-3           # optional, for the net section (default: the fastener diameter)
+pitch_m = 20.0e-3                    # spacing along the line (skins and webs)
+rows = 2                             # rows of a skin or web joint; fasteners in one cross-section of a cap splice
+# fasteners = 24                     # cap splice: fasteners on one side
+edge_distance_m = 9.6e-3
+# sheet_thickness_m = 2.0e-3         # thinnest joined sheet (default: skin or web; required for caps)
+fastener_shear_n = 5800.0            # one fastener, one shear plane, ultimate
+# shear_planes = 2
+bearing_ultimate_pa = 800.0e6        # for this edge distance
+bearing_yield_pa = 600.0e6           # optional
+# fitting_factor = 1.0               # default 1.15; 1.0 only with comprehensive test data
+allowable_source = "MMPDS-2023 Table ..."
+```
+
+The load on a fastener is the line load times the pitch, divided by the number of rows. An `attachment`
+carries the shear flow of the element. A `splice` carries the shear flow (webs), the direct stress and the
+shear flow combined (skins), or the whole cap load shared by `fasteners` (caps; a cap joint must be a splice,
+and its fasteners are loaded in compression too, with no credit for butting ends).
+
 A stiffener entry describes ONE stringer of the cap material: the number of corners of its cross-section
 (1 = angle, 2 = Z, channel or J, 3 or more = hat and lipped shapes), `form` (`extruded` or `formed`), its
-area without effective skin, and its thickness. It switches on the crippling check below.
+area without effective skin, and its thickness. It switches on the crippling check below. An optional
+`radius_of_gyration_m` (of the stringer alone, or with the effective skin you choose to count, about its
+centroidal axis parallel to the skin) switches on the column check too; `rib_pitch_m` is then required.
 
-`[wing_box]` is part of contract 0.15 (additive); the optional stiffeners came in 0.16. The materials block gained three optional strengths in 0.14.
+`[wing_box]` is part of contract 0.15 (additive); the optional stiffeners came in 0.16, and `radius_of_gyration_m`,
+`end_fixity` and `joints` in 0.23. The materials block gained three optional strengths in 0.14.
 
 ## What is computed
 
@@ -68,6 +103,8 @@ The margin is always `MS = allowable / applied - 1`: negative fails.
 | Upper and lower cap | ultimate strength | `sigma = M / (A h)`, tension against Ftu, compression against the compressive yield (a crippling stand-in); at ultimate load |
 | Upper and lower cap | yield at limit | the same stress at limit load against the yield strengths |
 | Upper and lower stiffener | crippling (only if a stiffener is given and the cap is in compression) | Gerard's generalised crippling formula `F_cc / F_cy = beta [ (g t^2 / A) (E / F_cy)^p ]^m` (below); at ultimate load |
+| Upper and lower stiffener | column buckling (only with `radius_of_gyration_m`) | `c pi^2 E / (L/rho)^2`, Johnson's 2.0 parabola below half of the lower of crippling and `Fcy`; at ultimate load |
+| Joints | fastener shear, bearing, bearing yield, shear-out, net section | `P / (planes x shank area)`, `P / (d t)`, `P / (2 t (e - d/2))`, load over the net area; `P` includes the fitting factor |
 | Upper and lower skin | compression buckling | simply supported plate, `k = min over m of (m b/a + a/(m b))^2`, `sigma_E = k pi^2 E / (12 (1 - nu^2)) (t/b)^2`; skin carries the cap stress |
 | Upper and lower skin | shear strength and shear buckling | torsion shear flow `q = T / (2 b h)` (Bredt-Batho), `ks = 5.34 + 4 (b/a)^2` |
 | Upper and lower skin | compression + shear interaction | `R_c + R_s^2 = 1`, `MS = 2 / (R_c + sqrt(R_c^2 + 4 R_s^2)) - 1` |
@@ -101,7 +138,10 @@ The upper cap is in compression under positive (tip-up) bending.
   to buckle between limit and ultimate load; read that margin as a criterion, not as a failure.
 - Each section is evaluated at its own station only; the loads are the quasi-static critical cases from
   `alder loads` (limit loads, symmetric flight, no flexibility).
-- Stringer crippling comes from Gerard's empirical formulas only where you give a stiffener; the formulas were fitted to test data on aluminium sections, so use them for similar shapes and materials. Not modelled: column buckling of the stringers, shear lag, joints and fasteners, cut-outs, fatigue and damage
+- Stringer crippling comes from Gerard's empirical formulas only where you give a stiffener; the formulas were fitted to test data on aluminium sections, so use them for similar shapes and materials. Columns are
+  assumed torsionally stable. Joints assume equal load sharing, no friction, eccentricity, prying or fastener
+  tension. The contract warns on edge distances under 1.5 diameters and pitches outside 3 to 7 diameters
+  (NASA TM X-73305 B1.1.1). Not modelled: torsional instability, shear lag, cut-outs, fatigue and damage
   tolerance, fuel pressure and thermal loads.
 - A material strength that the contract does not give is defaulted and ALDER warns that it is estimated.
   Give real values with a source.
@@ -118,8 +158,11 @@ because this is a sizing aid.
 | Compression and shear interaction | Stowell and Schwartz in NACA TN 3781 eq. (55) | Yes: printed p. 38. Stated there for long panels; ALDER applies it to finite panels |
 | Stringer crippling | Gerard, NACA TN 3784 eq. (61), (75), (A6), tables 13 and 14 | Yes: printed pp. 41, 42, 45, 46 and 59. Needham's own 1954 paper was not obtainable |
 | Cap stress, web shear, Bredt-Batho torsion | Megson; Niu; Peery; Bruhn | No: the textbook pages were not available. Hand calculations in the tests check the arithmetic, not the source |
-| Johnson-Euler cutoff | Bruhn; Niu; Peery | No |
+| Johnson parabola and stringer column | NASA TM X-73306, section C1.3, Fig. C1.3.2-3 | Yes: page image. The figure is for columns; ALDER also uses the parabola for plate buckling |
+| Joint stresses and edge and pitch rules | NASA TM X-73305, section B1.1.1 | Yes: page images |
+| Fitting factor 1.15 | 14 CFR 23.625(a), 25.625(a) | Yes: 2017 edition pp. 245 and 455 |
+| Joint shear-out `P / (2 t (e - d/2))` | textbook form | No |
 
-NACA TN 3781 and TN 3784 are public NASA technical reports (Gerard and Becker, and Gerard, *Handbook of
+NASA TM X-73305 and X-73306 (Astronautic Structures Manual, 1975), NACA TN 3781 and TN 3784 are public NASA technical reports (Gerard and Becker, and Gerard, *Handbook of
 Structural Stability*, Parts I and IV, 1957). If you check a formula against your own copy of a textbook,
 say so in your stress report: ALDER prints "NOT verified" until its record changes.
