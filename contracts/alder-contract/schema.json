@@ -2329,6 +2329,15 @@
             "null"
           ]
         },
+        "propeller_blades": {
+          "description": "Number of propeller blades. AMC 23.371 (CS-23) doubles the gyroscopic couple of a\ntwo-bladed propeller; absent is taken as two under CS-23.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "rotation_sense": {
           "anyOf": [
             {
@@ -2536,7 +2545,7 @@
           "type": "number"
         },
         "powered": {
-          "description": "The rudder surface is powered: 25.353 then applies. Absent: not stated, and 25.353 is not computed.",
+          "description": "The rudder surface is powered: 14 CFR 25.353 then applies. Absent: not stated, and 14 CFR 25.353\nis not computed. CS 25.353 applies whether or not the rudder is powered.",
           "type": [
             "boolean",
             "null"
@@ -3825,5 +3834,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.30"
+  "x-schema-version": "0.31"
 }

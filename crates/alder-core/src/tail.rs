@@ -215,12 +215,19 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
             "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
+    let t_tail = crate::basis::cs23_warning(
+        c,
+        "tail",
+        "for a T-tail, the induced rolling moment of AMC 23.441 and 23.443 (0.3 Sh rho0/2 beta V^2 bh, and its gust form) is not computed",
+        "Add it to the fin and tailplane attachment loads of a T-tail.",
+    );
     let mut issues = vec![issue(
         Severity::Warning,
         "tail",
         "23.445(a), (c) and (d) (induced loads and end-plate effects of outboard fins) are not modelled",
         "Add them from your aerodynamic analysis.",
     )];
+    issues.extend(t_tail);
     let mut assumptions = vec![
         "Loads are limit loads. Horizontal loads are positive up, vertical loads toward +y.".to_string(),
         "Tail lift-curve slopes use the Helmbold formula from the aspect ratio (estimated, 23.425(d) and 23.443(c) 'a').".to_string(),

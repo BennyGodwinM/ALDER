@@ -294,9 +294,61 @@ fn rudder_reversal_runs_on_cs25_and_cites_it() {
         .rudder
         .as_mut()
         .expect("the transport example has [rudder]");
-    r.powered = Some(true);
+    r.powered = Some(false);
     r.yaw_damping_ratio = Some(0.2);
     let t = alder_core::yaw::rudder_reversal(&c).unwrap();
     assert_cites_cs("rudder reversal", &t);
     assert!(t.cases.iter().all(|k| k.clause.starts_with("CS 25.353(")));
+
+    // 14 CFR 25.353 is for powered rudders only.
+    c.aircraft.cert_basis = CertBasis::Far25;
+    c.aircraft.cert_amendment = Some("Amdt 25-147".into());
+    assert!(alder_core::yaw::rudder_reversal(&c).is_err());
+}
+
+#[test]
+fn amc_23_371_doubles_two_blade_gyroscopic_couples() {
+    let gyro = |basis: CertBasis, amendment: &str, blades: Option<u32>| {
+        let mut c = contract(FAR23, basis, amendment);
+        for p in &mut c.propulsion {
+            p.prop_polar_inertia_kgm2 = Some(4.0);
+            p.max_continuous_rpm = Some(2500.0);
+            p.propeller_blades = blades;
+        }
+        let vn = alder_core::vn::compute(&c).unwrap();
+        let e = alder_core::engine::compute(&c, &vn, None).unwrap();
+        e.gyro[0].clone()
+    };
+    let far = gyro(CertBasis::Far23, "Amdt 23-48", Some(2));
+    let two = gyro(CertBasis::Cs23, "Amdt 4", Some(2));
+    let unknown = gyro(CertBasis::Cs23, "Amdt 4", None);
+    let three = gyro(CertBasis::Cs23, "Amdt 4", Some(3));
+    let m = |g: &alder_core::engine::GyroCase| g.resultant_nm;
+    assert!((m(&two) / m(&far) - 2.0).abs() < 1e-9);
+    assert!((m(&unknown) - m(&two)).abs() < 1e-9);
+    assert!((m(&three) - m(&far)).abs() < 1e-9);
+}
+
+#[test]
+fn cs25_adds_discrete_ground_loads_and_side_stick_forces() {
+    let c = contract(FAR25, CertBasis::Cs25, "Amdt 28");
+    let g = alder_core::ground25::compute(&c, None).unwrap();
+    let all = g
+        .cases
+        .iter()
+        .find(|k| k.clause == "AMC 25.491 5.a")
+        .unwrap();
+    let total: f64 = all.legs.iter().map(|l| l.vertical_n).sum();
+    assert!((total / (1.7 * g.weight_n) - 1.0).abs() < 1e-9);
+    let side = g.cases.iter().find(|k| k.clause == "AMC 25.491 6").unwrap();
+    let l = &side.legs[0];
+    assert!((l.drag_n - 0.2 * l.vertical_n).abs() < 1e-6);
+    assert!((l.side_n.abs() - 0.2 * l.vertical_n).abs() < 1e-6);
+    let p = alder_core::controls::compute(&c).unwrap().pilot_forces;
+    assert!(p
+        .iter()
+        .any(|p| p.clause == "CS 25.397(d)" && p.max_n == Some(890.0)));
+    let far = contract(FAR25, CertBasis::Far25, "Amdt 25-141");
+    let g = alder_core::ground25::compute(&far, None).unwrap();
+    assert!(g.cases.iter().all(|k| !k.clause.contains("25.491")));
 }
