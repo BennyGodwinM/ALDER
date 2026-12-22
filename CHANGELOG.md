@@ -30,6 +30,12 @@ under **Unreleased**.
 - Gust & turbulence screen (`alder ui` and the browser version): runs `alder gust` and `alder turbulence` (vertical and lateral, discrete and continuous, unsteady or quasi-steady, correlated loads, multi-axis and round-the-clock) on demand with elapsed time and a Stop button, via the new `GET /api/gust`. The browser version has the example "Transport with flexible modes"; browser timings are in the screen docs. Also fixes screens opened from the Welcome screen being clipped at the top when their content is taller than the window.
 - Browser version: gust and turbulence runs happen in their own Web Worker (`web/gust-worker.js`), so Stop really cancels the computation and the rest of the app keeps answering while a long analysis runs.
 - Docs: `docs/contracts/REQUIREMENTS.md` refreshed (2026-12-21): priorities re-ordered by the current milestone (P1 = M2), browser build added as AL-20, gust, MIL and mode-import statuses brought up to PR 178, contract 0.20 to 0.22 flagged for publishing.
+- `alder import modes` reads Nastran punch files (`.pch`), checked on a real MYSTRAN 18.0 SOL 103 run.
+- `alder import modes` can split a full-airplane model into symmetric and antisymmetric modes: give the left-side grid as a third column of the node map.
+
+### Fixed
+- `alder import modes`: the guidance on `--mass-scale` was wrong. ALDER needs the generalised mass of the whole airplane, so a full-airplane model keeps 1 (not 0.5) and a half model takes 2. If you imported with `--mass-scale 0.5`, import again.
+- `alder import modes` skips a mode whose displacement on the mapped grids is only solver noise, instead of importing it.
 
 ### Fixed
 - `alder ui`: the page could stop part way through loading, because the local web server left one of the browser's connections unanswered (measured on Linux: 7 of 25 loads). The server is now a small one of our own that answers one request per connection.
