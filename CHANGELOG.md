@@ -42,7 +42,8 @@ under **Unreleased**.
 - `alder gust --correlated` and the `correlated_loads` field of its JSON: for each critical quantity of the dynamic discrete-gust run, every other quantity at the instant it peaks, at its critical gradient distance (time-correlated loads, AC 25.341-1 para 6.3.2.3). No contract change.
 - Report Section 11 gains table T11-C1, the time-correlated dynamic gust loads (AC 25.341-1 para 6.3.2.3): for each critical quantity, every quantity at the instant it peaks. Results JSON field `correlated` on each gust channel (optional).
 - 25.341(c) nacelle loads: `alder gust` (with `[[flexible]]`) and `alder gust --lateral` add `nacelle_force_z` and `nacelle_force_y`, the engine inertia force at the nacelle centre of gravity of the wing-mounted engine farthest from the centreline. `--multi-axis` combines them as 0.85 sqrt(L_V^2 + L_L^2) and `--round-clock` as the round-the-clock gust. Two of the six degrees of freedom of the rule; rigid pylon. No contract change.
-- Docs: milestones M4 to M10 and the roadmap windows added (`docs/roadmap.toml`); shipped work and known gaps are tracked as GitHub issues; README and guide brought up to date. The README status workflow now runs the required checks on its pull request and merges it.
+- Docs: milestones M4 to M10 and the roadmap windows added (`docs/roadmap.toml`); shipped work and known gaps are tracked as GitHub issues; README and guide brought up to date.
+- Docs: the README status section is now an image built with the roadmap site (`roadmap/status.svg`). It replaces the `README status` workflow, whose pull requests could not pass the required checks.
 
 ### Fixed
 - Browser build: **Save contract** and report or FEA file downloads work (a plain download link skipped the service worker, and the list of exported files was lost between requests); each exported file has a **Download** button.
