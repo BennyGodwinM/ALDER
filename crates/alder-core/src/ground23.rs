@@ -338,7 +338,7 @@ fn skiplane(x: &Ctx, issues: &mut Vec<Issue>) -> Vec<Special> {
 /// Static reactions of jacks at `points` under weight `w` at `cg`: `V = k0 + k1 x + k2 y` (equally
 /// stiff jacks on a rigid airplane; statically exact for three points). `None` when the points do not
 /// define a plane.
-fn jack_reactions(points: &[[f64; 3]], cg: [f64; 3], w: f64) -> Option<Vec<f64>> {
+pub(crate) fn jack_reactions(points: &[[f64; 3]], cg: [f64; 3], w: f64) -> Option<Vec<f64>> {
     if points.len() < 3 {
         return None;
     }
@@ -494,6 +494,44 @@ fn aux_tow_loads() -> [(&'static str, f64, Dir); 8] {
     ]
 }
 
+/// Towing loads applied at gear units and reacted as in 23.509(c) and 25.509(c): the static wheel loads
+/// `statics` at `points`, then for each loaded unit (leg, static vertical, drag, side) the load at its
+/// towing fitting (taken at the axle) and the reactions. A side load at a main gear is reacted at the
+/// static ground line of that wheel; a drag load there, and any load at the auxiliary gear, by a force
+/// at the axle up to the wheel's vertical reaction. The airplane inertia takes the rest.
+pub(crate) fn tow_reacted(
+    clause: &str,
+    label: String,
+    statics: &[LegLoad],
+    points: &[[f64; 3]],
+    loaded: &[(&GearLeg, f64, f64, f64)],
+    main: bool,
+) -> Special {
+    let mut legs = statics.to_vec();
+    let mut pts = points.to_vec();
+    for &(l, v, drag, side) in loaded {
+        legs.push(leg(&format!("towing fitting {}", l.name), 0.0, drag, side));
+        pts.push(axle(l));
+        let (rd, rs) = if main {
+            for g in legs.iter_mut().filter(|g| g.leg == l.name) {
+                g.side_n = 0.0 - side;
+            }
+            (0.0 - drag.signum() * drag.abs().min(v), 0.0)
+        } else {
+            let h = (drag * drag + side * side).sqrt();
+            let k = if h > 0.0 { (v / h).min(1.0) } else { 0.0 };
+            (0.0 - k * drag, 0.0 - k * side)
+        };
+        legs.push(leg(&format!("{} axle reaction", l.name), 0.0, rd, rs));
+        pts.push(axle(l));
+    }
+    Special {
+        case: case(label, clause, legs),
+        points: Some(pts),
+        torques: Vec::new(),
+    }
+}
+
 /// 23.509 towing: each load at one tow fitting with 1.0 g vertical at the CG (static wheel loads),
 /// reacted as in (c); tow points off the gear as in (b).
 fn towing(x: &Ctx) -> Vec<Special> {
@@ -501,31 +539,8 @@ fn towing(x: &Ctx) -> Vec<Special> {
     let statics = x.statics();
     let points: Vec<[f64; 3]> = x.gear.legs.iter().map(|l| l.position_m).collect();
     let fitting = |l: &GearLeg, label: String, mag: f64, d: Dir, main: bool| {
-        let v = x.stat(l);
-        let (drag, side) = (mag * d.0, mag * d.1);
-        let mut legs = statics.clone();
-        let mut pts = points.clone();
-        legs.push(leg(&format!("towing fitting {}", l.name), 0.0, drag, side));
-        pts.push(axle(l));
-        // (c)(1): the side component at the main gear is reacted at the static ground line of that wheel.
-        let (rd, rs) = if main {
-            for g in legs.iter_mut().filter(|g| g.leg == l.name) {
-                g.side_n = 0.0 - side;
-            }
-            (0.0 - drag.signum() * drag.abs().min(v), 0.0)
-        } else {
-            // (c)(2)(i): a reaction up to the vertical reaction at the axle of the loaded wheel.
-            let h = (drag * drag + side * side).sqrt();
-            let k = if h > 0.0 { (v / h).min(1.0) } else { 0.0 };
-            (0.0 - k * drag, 0.0 - k * side)
-        };
-        legs.push(leg(&format!("{} axle reaction", l.name), 0.0, rd, rs));
-        pts.push(axle(l));
-        Special {
-            case: case(label, "23.509", legs),
-            points: Some(pts),
-            torques: Vec::new(),
-        }
+        let loaded = [(l, x.stat(l), mag * d.0, mag * d.1)];
+        tow_reacted("23.509", label, &statics, &points, &loaded, main)
     };
     for l in &x.lay.mains {
         for (no, d) in main_tow_loads() {
@@ -707,21 +722,13 @@ pub struct TieDownLoad {
     pub pieces: u32,
 }
 
-/// 23.415(c): control surface, system and gust lock loads tied down in a 65 knot wind (CS: 120 km/h), from the
-/// 23.415 hinge moment `K c S q` at that speed. Tie-down point loads are not computed.
+/// 23.415(c): control surface, system and gust lock loads tied down in a 65 knot wind (CS: 120 km/h),
+/// from the 23.415 hinge moment `K c S q` at that speed. The loads at the tie-down points are in
+/// [`crate::tiedown`].
 pub(crate) fn tie_down(c: &Contract, issues: &mut Vec<Issue>) -> Vec<TieDownLoad> {
     // CS 23.415(c) prints the wind as 120 km/h (65 knots); 14 CFR prints 65 knots.
     let cs = c.aircraft.cert_basis == crate::contract::CertBasis::Cs23;
-    let (v, wind) = if cs {
-        (120.0 / 3.6, "120 km/h")
-    } else {
-        (65.0 * MS_PER_KT, "65 knots")
-    };
-    issues.push(issue(
-        "gear",
-        "23.415(c): loads at the tie-down points and their structure are not computed (they need the wind force coefficients of the airplane and the tie-down geometry)",
-        format!("Compute them from wind tunnel or handbook coefficients at {wind}."),
-    ));
+    let v = if cs { 120.0 / 3.6 } else { 65.0 * MS_PER_KT };
     let rows = if c.control_surfaces.is_empty() {
         Vec::new()
     } else {

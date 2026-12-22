@@ -1742,3 +1742,118 @@ pub fn mil_general(o: &alder_core::milspec_general::Output) -> Analysis {
     }
     a
 }
+
+/// `alder mil-test`.
+pub fn mil_test(r: &alder_core::milspec_test::Report) -> Analysis {
+    use alder_core::milspec_test::Verdict;
+    let mut a = military(
+        "Ground test programme",
+        "MIL-A-8867C(AS) with Amendment 1 (Navy version)",
+        "tables and factors read from the page images; the programme inputs and test results are yours, and ALDER ran no test",
+    );
+    a.assumptions = r.assumptions.clone();
+    a.limitations = r.not_computed.clone();
+    a.notes.push(format!(
+        "{}. Test articles (3.3): {}. Ultimate = {} x limit.",
+        r.program,
+        r.test_articles.join(", "),
+        r.ultimate_factor
+    ));
+    a.table(
+        "static test matrix, 3.4.1 Tables I to IX",
+        &[
+            "Test",
+            "Phase",
+            "Magnitude",
+            "% of limit",
+            "Component",
+            "Condition",
+        ],
+        r.matrix
+            .iter()
+            .map(|x| {
+                vec![
+                    x.test.clone(),
+                    x.phase.to_string(),
+                    x.magnitude.words().into(),
+                    num(x.pct_limit, 0),
+                    x.component.clone(),
+                    x.condition.clone(),
+                ]
+            })
+            .collect(),
+    );
+    if !r.levels.is_empty() {
+        a.table(
+            "proof, pressure and other test levels",
+            &["Clause", "Item", "Value", "Unit", "Basis"],
+            r.levels
+                .iter()
+                .map(|l| {
+                    vec![
+                        l.clause.to_string(),
+                        l.item.to_string(),
+                        num(l.value, 3),
+                        l.unit.to_string(),
+                        l.basis.to_string(),
+                    ]
+                })
+                .collect(),
+        );
+    }
+    if let Some(d) = &r.drop {
+        a.table(
+            "drop tests, 3.5 Table X",
+            &["Test", "Condition", "Weight", "Attitude", "Sinking speed"],
+            d.rows
+                .iter()
+                .map(|x| {
+                    vec![
+                        x.test.clone(),
+                        x.condition.clone(),
+                        x.weight.clone(),
+                        x.attitude.clone(),
+                        x.sink.clone(),
+                    ]
+                })
+                .collect(),
+        );
+        a.notes.push(format!(
+            "Drop tests: {} kg, maximum design sinking speed {} ft/s ({}).",
+            num(d.weight_kg, 0),
+            num(d.design_sink_fps, 2),
+            d.sink_source
+        ));
+    }
+    if let Some(p) = &r.landing {
+        a.notes.push(format!(
+            "{}: scatter factor {}, {} repeated drops, {} fixture landings, {} gear retraction cycles.",
+            p.clause, p.scatter_factor, p.drops, p.fixture, p.retraction_cycles
+        ));
+    }
+    if let Some(t) = &r.fatigue {
+        a.notes.push(format!(
+            "3.7.1 fatigue test: {} test hours to demonstrate, {} to terminate.",
+            num(t.hours_demonstrate, 0),
+            num(t.hours_terminate, 0)
+        ));
+    }
+    if !r.checks.is_empty() {
+        a.table(
+            "checks of your results",
+            &["Clause", "Item", "Result", "Detail"],
+            r.checks
+                .iter()
+                .map(|c| {
+                    let v = match c.verdict {
+                        Verdict::Pass => "PASS",
+                        Verdict::Fail => "FAIL",
+                        Verdict::Incomplete => "INCOMPLETE",
+                    };
+                    vec![c.clause.clone(), c.item.clone(), v.into(), c.detail.clone()]
+                })
+                .collect(),
+        );
+    }
+    a
+}

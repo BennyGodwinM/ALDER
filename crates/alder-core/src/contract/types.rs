@@ -45,6 +45,14 @@ pub struct Contract {
     /// Loads of special devices (slots, spoilers) from test data (14 CFR 23.459, 25.459).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub special_devices: Vec<SpecialDeviceLoad>,
+    /// Flap positions and speed-control devices for the high-lift and drag-device conditions
+    /// (14 CFR 23.345, 23.373, 25.335(e)(f), 25.345, 25.373, 25.457); without it `alder highlift`
+    /// does not compute them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub high_lift: Option<HighLift>,
+    /// Structural reserve fuel condition (14 CFR 23.343(c), 25.343).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structural_reserve_fuel: Option<ReserveFuel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aero: Option<Aero>,
     pub mass: Mass,
@@ -68,6 +76,13 @@ pub struct Contract {
     /// Geometry of a rear lift truss (23.369).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rear_lift_truss: Option<RearLiftTruss>,
+    /// Rational aerodynamic data for a canard or tandem wing airplane (23.302, 23.341(b), 23.423),
+    /// for `alder special`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward_surface: Option<ForwardSurface>,
+    /// Designer's flick (snap roll) manoeuvre loads for acrobatic category airplanes (23.347(b)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flick_manoeuvres: Vec<FlickManoeuvre>,
     /// Damage-tolerance inputs for the residual-strength load sets of 23.571-23.573 and 25.571.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_tolerance: Option<DamageTolerance>,
@@ -107,7 +122,27 @@ pub struct Contract {
     /// One entry per producing tool or hand-edited file.
     #[serde(default)]
     pub provenance: Vec<Provenance>,
+    /// Special factors from the project's plugin, set at run time by the plugin layer. Never read
+    /// from or written to a contract file.
+    #[serde(skip)]
+    pub special_factors: Vec<SpecialFactor>,
 }
+
+/// A special factor of 14 CFR 23.619 / 25.619 declared by a plugin. It raises the margin checks it
+/// applies to; it never changes loads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpecialFactor {
+    pub id: String,
+    /// `all`, `fittings`, `joints`, `attachments` or `bearings`.
+    pub applies_to: String,
+    pub value: f64,
+    /// Plugin, version and clause, for the output.
+    pub source: String,
+}
+
+/// The `applies_to` classes the wing box check can place; others are recorded only.
+pub const SPECIAL_FACTOR_CLASSES: [&str; 5] =
+    ["all", "fittings", "joints", "attachments", "bearings"];
 
 /// Longitudinal data for the pitch and tail coupling of the vertical gust analysis. Every field is optional; a
 /// missing one is replaced by the stated default and the result says so.
@@ -266,6 +301,10 @@ pub struct Aircraft {
     /// uses Fg = 1 and says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_landing_mass_kg: Option<f64>,
+    /// Design ramp weight (maximum weight for ground handling), 25.489. Default: each loading
+    /// condition's mass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_ramp_mass_kg: Option<f64>,
     /// Maximum zero fuel weight as a mass (kg), for R2 of 14 CFR 25.341(a)(6). When absent
     /// `alder gust` uses Fg = 1 and says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -559,6 +598,66 @@ pub struct NamedLoad {
     pub name: String,
     pub limit: f64,
     pub unit: String,
+}
+
+/// The forward lifting surface of a canard or tandem wing airplane and its mutual interference with
+/// the aft wing. Every value is the designer's (wind tunnel, CFD, flight test or analysis).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ForwardSurface {
+    /// Name in `[[surfaces]]` of the forward surface: a `canard`, or the forward `wing` of a tandem pair.
+    pub surface: String,
+    /// Lift-curve slope of the forward surface per radian, on its own area, out of the aft surface's influence.
+    pub lift_slope_per_rad: f64,
+    /// Lift-curve slope of the aft wing per radian, on its own area, out of the forward surface's influence.
+    pub aft_lift_slope_per_rad: f64,
+    /// Downwash gradient d(epsilon)/d(alpha) at the aft wing from the forward surface (0 to 1).
+    pub downwash_gradient_aft: f64,
+    /// Upwash gradient at the forward surface from the aft wing (0 or more). Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upwash_gradient_forward: Option<f64>,
+    /// Pitch control for the manoeuvres of 23.423, on either surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_control: Option<SurfacePitchControl>,
+    /// Where the data come from. 23.301(b): methods for canard and tandem loads must be validated by
+    /// flight test unless shown to be reliable or conservative.
+    pub data_source: String,
+    /// The load methods have been validated by flight-test measurement (23.301(b)).
+    #[serde(default)]
+    pub flight_test_validated: bool,
+}
+
+/// The pitch control of a canard or tandem airplane (23.423).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SurfacePitchControl {
+    /// Name in `[[surfaces]]` of the surface that carries the control (the forward surface or the aft wing).
+    pub surface: String,
+    /// Lift coefficient per radian of control deflection, on that surface's area.
+    pub cl_delta_per_rad: f64,
+    /// Deflection at VA that raises the nose, up to the stop or the pilot-effort limit (degrees, positive).
+    pub nose_up_deg: f64,
+    /// Deflection at VA that lowers the nose (degrees, positive).
+    pub nose_down_deg: f64,
+}
+
+/// Loads of one flick (snap roll) manoeuvre, from flight test or analysis (23.347(b)).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlickManoeuvre {
+    pub name: String,
+    /// Speed at entry (m/s EAS).
+    pub v_eas_ms: f64,
+    /// Load factor during the manoeuvre.
+    pub n: f64,
+    /// Airload on the left and right semi-wing (N, up positive).
+    pub wing_left_n: f64,
+    pub wing_right_n: f64,
+    /// Airload on the left and right half of the horizontal tail (N, up positive).
+    pub htail_left_n: f64,
+    pub htail_right_n: f64,
+    /// Flight-test report or analysis the values come from.
+    pub source: String,
 }
 
 /// Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.
@@ -915,6 +1014,125 @@ pub struct SecondaryControl {
     /// The torque a pilot is likely to apply to a twist control (N m).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torque_nm: Option<f64>,
+}
+
+/// Flap positions, flap geometry and speed-control devices.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HighLift {
+    /// One entry per flap position used in flight, in order of increasing deflection. With an automatic
+    /// flap load limiter, give each position with the highest speed the mechanism allows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flap_settings: Vec<FlapSetting>,
+    /// Geometry of the flap, and of its mechanism, on one side (needed for the flap loads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flap: Option<FlapGeometry>,
+    /// Speed-control devices for en route use (spoilers, speed brakes, drag flaps), one entry per setting
+    /// (23.373, 25.373). With an automatic or load-limiting device, give each position with the highest
+    /// speed the mechanism allows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub speed_devices: Vec<SpeedDevice>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FlapPhase {
+    Takeoff,
+    Approach,
+    Landing,
+    EnRoute,
+}
+
+/// One flap position. Coefficients are for the whole airplane (or wing-body), flaps in this position.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlapSetting {
+    pub name: String,
+    pub phase: FlapPhase,
+    /// Design flap speed VF for this position, EAS (m/s).
+    pub v_design_eas_ms: f64,
+    /// Operating speed recommended for the position, EAS (m/s), for the margin of 25.335(e)(1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v_operating_eas_ms: Option<f64>,
+    /// The design speed is the highest the automatic flap positioning or load-limiting device allows in
+    /// this position (23.345(b)(3), 25.335(e)(2)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
+    /// Maximum lift coefficient with the flaps in this position.
+    pub cl_max: f64,
+    /// Lift coefficient increment of the flaps at the same incidence, on the wing area (>= 0).
+    pub delta_cl: f64,
+    /// Wing-body pitching-moment coefficient about the wing aerodynamic centre in this position (negative
+    /// = nose down).
+    pub cm_ac: f64,
+    /// Lift-curve slope in this position, per radian; absent: `aero.cl_alpha_per_rad`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cl_alpha_per_rad: Option<f64>,
+    /// Largest flap normal-force coefficient (on flap area) of this position in the flight conditions;
+    /// for the landing position `aero.cn_flap` is used when this is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cn_flap: Option<f64>,
+    /// Centre of pressure of the flap normal force, as a fraction of the flap chord aft of the flap
+    /// leading edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cp_chord_frac: Option<f64>,
+}
+
+/// The flap on one side of the airplane, and the statics of its mechanism.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlapGeometry {
+    /// Inboard end of the flap as a fraction of the wing semi-span.
+    pub eta_start: f64,
+    /// Outboard end of the flap as a fraction of the wing semi-span.
+    pub eta_end: f64,
+    /// Flap area of one side (m2).
+    pub area_m2: f64,
+    /// Mean flap chord (m).
+    pub chord_m: f64,
+    /// Hinge (or track pivot) axis as a fraction of the flap chord aft of the flap leading edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinge_chord_frac: Option<f64>,
+    /// Effective moment arm of the actuator or control rod about the hinge axis (m).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actuator_arm_m: Option<f64>,
+    /// Span positions of the two flap supports, as fractions of the wing semi-span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support_eta: Option<[f64; 2]>,
+}
+
+/// One setting of a speed-control device used en route.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SpeedDevice {
+    pub name: String,
+    /// Design speed for this setting (placard speed; VDD of 25.335(f)), EAS (m/s).
+    pub v_design_eas_ms: f64,
+    /// Speed recommended for operating the device, EAS (m/s).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v_operating_eas_ms: Option<f64>,
+    /// The device is used in high speed descents: VDD may not be less than VD (25.335(f)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub high_speed_descent: bool,
+    /// Lift coefficient change at the same incidence, on the wing area (negative for a spoiler).
+    pub delta_cl: f64,
+    /// Wing-body pitching-moment coefficient about the wing aerodynamic centre with the device extended.
+    pub cm_ac: f64,
+    /// Inboard end of the device as a fraction of the wing semi-span.
+    pub eta_start: f64,
+    /// Outboard end of the device as a fraction of the wing semi-span.
+    pub eta_end: f64,
+}
+
+/// Structural reserve fuel: the minimum fuel of the flight load conditions (23.343(c), 25.343(a), (b)).
+/// The reserve itself is the mass of the named fuel items, which must not be `variable`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ReserveFuel {
+    /// Names of the `[[mass.items]]` that hold the reserve fuel.
+    pub items: Vec<String>,
+    /// Flying time at maximum continuous power that the reserve stands for (minutes), at most 45.
+    pub minutes: f64,
 }
 
 /// A load of a special aerodynamic device taken from test data (23.459, 25.459).
@@ -1339,6 +1557,127 @@ pub struct GearLeg {
     /// (N m per N, that is a length in m), 23.499(e).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedal_steering_ratio_m: Option<f64>,
+    /// Structure that carries this leg's loads in the airframe distribution of the ground cases.
+    /// Default: the wing when the leg is outboard of half the fuselage width, else the fuselage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach: Option<GearAttach>,
+    /// Nominal maximum static brake torque of the braked wheels of this leg together (N m). With
+    /// `axle_height_m` it limits the 25.507(a) reversed-braking load to the load developed by 1.2 times it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_brake_torque_nm: Option<f64>,
+    /// Shock absorber plus tyre deflection in the static attitude of `position_m` (m), for 25.479(d)(2)(ii).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_deflection_m: Option<f64>,
+    /// Shock absorber plus tyre deflection at the maximum ground reaction of 25.473(a)(2) (m), for
+    /// 25.479(d)(2)(ii): the lateral drift case is taken at 75 % of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_reaction_deflection_m: Option<f64>,
+    /// Wheel, tire and strut data for the gear dynamic loads (spin-up and spring-back, rough-ground
+    /// roll, wheel-to-wheel distribution).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamics: Option<LegDynamics>,
+}
+
+/// Designer data of one leg for the gear dynamic loads. Each group of values is independent: a load
+/// whose values are missing is reported as not computed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LegDynamics {
+    /// Polar mass moment of inertia of the rolling assembly of one wheel (wheel, tire, rotating brake
+    /// parts), kg m2. `Iw` of 14 CFR 23 Appendix D.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheel_inertia_kgm2: Option<f64>,
+    /// Effective rolling radius of the tire under impact (m), `re` of Appendix D. Absent:
+    /// `axle_height_m`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolling_radius_m: Option<f64>,
+    /// Peripheral speed of the tire at touchdown (m/s), only if there is a positive means of
+    /// pre-rotation (`Vc` of Appendix D). Absent: 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prerotation_speed_ms: Option<f64>,
+    /// Time from ground contact to the maximum vertical load on the wheel (s), `ts` of Appendix D.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_to_peak_load_s: Option<f64>,
+    /// Fore-and-aft natural frequency of the gear (Hz). Only used by ALDER's extra spring-back case,
+    /// with the vertical load half a period after spin-up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fore_aft_frequency_hz: Option<f64>,
+    /// Vertical stiffness of all the tires of the leg together (N/m), for the rough-ground roll of
+    /// 25.491.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tire_stiffness_npm: Option<f64>,
+    /// Vertical stiffness of the shock strut at its static position (N/m), for 25.491.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strut_stiffness_npm: Option<f64>,
+    /// Damping of the shock strut (N s/m), for 25.491. Absent: undamped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strut_damping_nspm: Option<f64>,
+    /// Most unfavourable combination of tire diameter differences from manufacturing tolerance, tire
+    /// growth and tire wear (m), 25.511(b)(2). 0 is allowed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tire_diameter_differential_m: Option<f64>,
+    /// Lateral distance between the two wheels of an axle (m), for the runway crown of 25.511(b)(4);
+    /// 0 for wheels in tandem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheel_spacing_m: Option<f64>,
+    /// Truck-type units (four or more wheels): the largest fraction of the unit load on one axle pair
+    /// (fore or aft) during the landing impact, from your analysis or test of the truck seesaw motion,
+    /// 25.511(b)(1). Above 0, at most 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truck_pair_fraction: Option<f64>,
+}
+
+/// An overhung mass on the wing (tip tank, engine) for the dynamic response of 23.479(d).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct OverhungMass {
+    pub name: String,
+    /// Mass, with contents (kg).
+    pub mass_kg: f64,
+    /// Fundamental vertical natural frequency of the mass on the flexible wing (Hz), from analysis or
+    /// ground vibration test.
+    pub vertical_frequency_hz: f64,
+    /// Damping ratio of that mode (fraction of critical, 0 to below 1).
+    pub damping_ratio: f64,
+}
+
+/// Airplane-level data for the gear dynamic loads.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GearDynamicsData {
+    /// Tire-to-ground friction coefficient for spin-up, 25.473(e) (it need not exceed 0.8). Absent: 0.8.
+    /// Part 23 fixes 0.8 (23.479(b)) and ignores this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friction_coefficient: Option<f64>,
+    /// Airport pressure altitudes to be approved (m), for the hot-day landing speed VL2 of
+    /// 25.479(a)(2). Absent: sea level only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landing_altitudes_m: Vec<f64>,
+    /// Downwind component for which landing approval is requested (m/s), 25.479(a)(3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailwind_ms: Option<f64>,
+    /// Roughest ground reasonably expected, as points [distance along the ground m, height m] with
+    /// increasing distance, 25.491.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runway_profile_m: Vec<[f64; 2]>,
+    /// Ground speeds at which the profile is run (m/s), 25.491.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roll_speeds_ms: Vec<f64>,
+    /// Vertical load factor at the CG measured over the roughest ground (test), 25.491. Ground
+    /// reaction over weight, so 1.0 is static.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taxi_load_factor: Option<f64>,
+    /// Tip tanks and large overhung masses, 23.479(d).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overhung_masses: Vec<OverhungMass>,
+}
+
+/// Structure a landing gear leg is mounted on.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GearAttach {
+    Wing,
+    Fuselage,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -1359,9 +1698,72 @@ pub struct Gear {
     /// Jacking points on primary flight structure, for the level-attitude case of 23.507.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub jack_points: Vec<GearPoint>,
-    /// Towing fittings that are not on the landing gear, 23.509(b).
+    /// Towing fittings that are not on the landing gear, 23.509(b) and 25.509(b).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tow_points: Vec<GearPoint>,
+    /// Attitude of the tail-down landing of a nose wheel airplane, degrees nose up: the lesser of the
+    /// stalling angle and the largest angle that keeps everything but the main wheels clear of the
+    /// ground, 25.481(c). Absent: the loads are resolved as in the level attitude.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail_down_attitude_deg: Option<f64>,
+    /// An effective drag of 0.8 of the vertical reaction cannot be attained under any likely loading,
+    /// and you have substantiated it (25.493(c)): the braked-roll drag is then limited by
+    /// `max_brake_torque_nm` over `axle_height_m`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brake_drag_substantiated: Option<bool>,
+    /// Maximum approved jacking weight for jacking by the airframe jack points (kg), 25.519(b)(2).
+    /// Default: the design ramp weight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_jacking_mass_kg: Option<f64>,
+    /// Tie-down points, ropes and wind force coefficients for the 65 knot wind of 23.415(c) and 25.519(c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_down: Option<TieDown>,
+    /// Data for the gear dynamic loads: landing speeds, rough ground, overhung masses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamics: Option<GearDynamicsData>,
+}
+
+/// Tie-down of the airplane in wind (14 CFR 23.415(c), 25.519(c)).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TieDown {
+    /// Greatest weight declared for tie-down (kg). Default: all loading conditions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mass_kg: Option<f64>,
+    /// Reference area of the wind force coefficients (m2).
+    pub reference_area_m2: f64,
+    /// Reference length of the wind moment coefficients (m).
+    pub reference_length_m: f64,
+    /// Point the wind moments are taken about (contract frame, m).
+    pub moment_reference_m: [f64; 3],
+    /// Wind force and moment coefficients of the whole tied-down airplane, one row per wind azimuth.
+    pub wind: Vec<WindCoefficients>,
+    /// Tie-down points and the ground anchors of their ropes.
+    pub points: Vec<TieDownPoint>,
+}
+
+/// Aerodynamic coefficients of the parked airplane at one wind azimuth, in the airplane axes
+/// (x aft, y right, z up; moments by the right-hand rule about those axes).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WindCoefficients {
+    /// Direction the wind comes from, degrees: 0 from ahead, 90 from the right.
+    pub azimuth_deg: f64,
+    /// Force coefficients: aft, right, up.
+    pub force: [f64; 3],
+    /// Moment coefficients about x (right wing up), y (nose up), z (nose left).
+    #[serde(default)]
+    pub moment: [f64; 3],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TieDownPoint {
+    pub name: String,
+    /// The tie-down fitting on the airplane (m).
+    pub position_m: [f64; 3],
+    /// Where its rope is anchored, in the airplane frame with the airplane parked (m).
+    pub anchor_m: [f64; 3],
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]

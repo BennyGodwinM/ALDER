@@ -23,37 +23,42 @@
 //! Landing loads act at the axle when `gear.legs[].axle_height_m` is given (25.479(d)(3),
 //! 25.481(a)(3), Appendix A Figures 2, 3, 6 and 7, printed pp. 566 and 568).
 //!
-//! 25.507(a) reversed braking (0.55 of the vertical, forward, on braked wheels) and 25.509 towing (F_TOW and the table of
-//! loads 1-12, printed p. 442-443; the swiveled-45-degree loads 10 and 11 mirror 9 and 12 and are not listed separately).
+//! 25.507 reversed braking (0.55 of the vertical, forward, on braked wheels, or 1.2 times the static brake
+//! torque where given and less) and 25.509 towing (F_TOW, the table of loads 1-12, tow points off the gear and
+//! the reactions of (c), printed pp. 442-443).
 //!
 //! 25.503 pivoting (printed p. 442 and Appendix A Figure 8, printed p. 569): see the comment at the case; the force split is an interpretation of the figure.
 //!
-//! 25.511(e)(2)-(3) braked roll with deflated tires and 25.519(b)(1) jacking by the landing gear, both read from printed
-//! p. 444 (PDF p. 61); see the comments at the cases. Jacking is in 25.519, not in 25.489.
+//! 25.497(b)-(c) tail wheel swivelled 90 degrees and trailing with a lock, 25.499(b)-(e) braking on one side
+//! and steering torque with vertical load (printed pp. 441-442), 25.511(e) braked roll and handling with
+//! deflated tires and 25.519 jacking by the gear and by airframe points (printed p. 444). Tie-down, 25.519(c),
+//! is in [`crate::tiedown`]; the distribution of every complete case into the wing and fuselage with its
+//! inertia loads (25.471(a)(2)) is in [`crate::ground_airframe`].
 //!
 //! What the printed pages hold for the rest (read from the images, PDF pp. 55-61):
-//! * 25.489 (printed p. 440) only fixes the conditions: design ramp weight, no wing lift, shock absorbers and tires static.
-//!   ALDER's braked-roll, reversed-braking, turning and towing cases already use the full-load mass without lift.
+//! * 25.489 (printed p. 440): the ground handling conditions are at the design ramp weight, without wing lift,
+//!   with shock absorbers and tires static (`aircraft.max_ramp_mass_kg`, else the condition mass).
 //! * 25.491 (taxi, take-off and landing roll) gives no value: loads "not less than" those over the roughest ground
-//!   reasonably expected. It needs a runway profile or flight-test data, so it is not computed.
+//!   reasonably expected. It needs a runway profile or test data ([`crate::gear_dyn`]).
 //! * Spin-up and springback are named in 25.473(c)(2) (printed p. 438) as an element the method of analysis must
-//!   include. 25.479, 25.481 and 25.485 do not mention them and no clause gives a value, so they are not computed.
+//!   include. 25.479, 25.481 and 25.485 do not mention them and no clause gives a method; ALDER uses Appendix D of
+//!   Part 23 ([`crate::gear_dyn`]).
 //! * 25.511(b) lists the factors in the wheel-to-wheel distribution (printed p. 443). Only (b)(2) (tire-diameter
 //!   differential of 2/3 of the worst combination), (b)(3) (+-5 % inflation pressure) and (b)(4) (runway crown slope of
-//!   1.5 %) carry numbers; [`unequal_wheel_loads`] covers (b)(2) for a two-wheel rigid axle and is not yet fed by the contract.
+//!   1.5 %) carry numbers; [`crate::gear_dyn::wheel_pair_loads`] combines (b)(2)-(4) from the contract's leg data.
 //!
-//! Not modelled: 25.491, 25.511(b) in the case list (tire stiffness and tolerances are not in the contract), 25.511(c)(2) strut
-//! distribution, 25.511(e)(1) taxiing factors, spin-up and springback (25.473(c)(2)), 25.519(b)(2) jacking by other
-//! structure and 25.519(c) tie-down (no jack points or wind loads in the contract), figures of Appendix A.
-//! Tail-down drag is assumed to be the 25 % of 25.479(d)(1) because Figure 3 of Appendix A was not read.
+//! Not modelled: 25.511(c)(2) strut distribution. Tail-down drag is taken as the 25 % of 25.479(d)(1)
+//! (Appendix A Figure 3, printed p. 566, shows a main-wheel drag without a value).
 //!
 //! Gear leg positions are taken as the ground contact points; the CG height above them is `E`.
 
 use crate::contract::{Contract, Gear, GearLeg, Issue, Severity, SurfaceKind};
+use crate::gear_dyn::DynamicsResults;
 use crate::ground::{
-    dedup_issues, envelope, inertia, layout, Computed, GroundCase, GroundLoads, Layout, LegLoad,
-    ASSUMED_EFFICIENCY,
+    dedup_issues, envelope, inertia, layout, Computed, GearPoints, GroundCase, GroundLoads, Layout,
+    LegLoad, ASSUMED_EFFICIENCY,
 };
+use crate::ground23::{jack_reactions, tow_reacted, Special};
 use crate::loading::{full_load_first, Condition};
 use crate::units::*;
 
@@ -173,6 +178,18 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         ));
     }
     let mut all: Vec<Computed> = Vec::new();
+    let ramp = c.aircraft.max_ramp_mass_kg;
+    let ramp_of = |cond: &Condition| match ramp {
+        Some(r) if cond.name == full.name => cond.mass_kg.max(r),
+        _ => cond.mass_kg,
+    };
+    // 25.499(e): the maximum static reaction on the nose gear, over the conditions at the ramp weight.
+    let max_nose_static = conds
+        .iter()
+        .filter_map(|k| lay.shares(k.cg_m[0]).map(|(_, vf)| ramp_of(k) * G0 * vf))
+        .fold(0.0, f64::max);
+    check_data(gear, &lay, &mut issues);
+    let mut dynamics = DynamicsResults::default();
     for cond in &conds {
         if lay.shares(cond.cg_m[0]).is_none() {
             issues.push(issue(
@@ -188,36 +205,53 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         }
         let m_land = mlw.map_or(cond.mass_kg, |m| cond.mass_kg.min(m));
         let (w_land, w_to) = (m_land * G0, cond.mass_kg * G0);
+        let w_ramp = ramp_of(cond) * G0;
         let heavier = w_to > w_land * (1.0 + 1e-9);
         let inertia = inertia(c, cond);
-        let mut add = |case: GroundCase, w: f64, lift_n: f64| {
-            let mut k = Computed::new(case, &cond.name, cond.cg_m, w, lift_n);
+        let mut add = |special: Special, attitude_deg: f64, w: f64, lift_n: f64| {
+            let mut k = Computed::new(special.case, &cond.name, cond.cg_m, w, lift_n);
+            k.points = special.points;
+            k.torques = special.torques;
             k.inertia_kgm2 = inertia;
+            k.attitude_deg = attitude_deg;
             all.push(k)
         };
-        for case in landing_cases(&lay, cond.cg_m[0], w_land, n, gear) {
-            add(case, w_land, w_land);
+        let attitude = |case: &GroundCase| {
+            if lay.tricycle && case.label.starts_with("tail-down landing") {
+                gear.tail_down_attitude_deg.unwrap_or(0.0)
+            } else {
+                0.0
+            }
+        };
+        for case in landing_cases(&lay, cond.cg_m, w_land, n, gear) {
+            let a = attitude(&case);
+            add(drift_points(gear, case), a, w_land, w_land);
         }
         if heavier {
             six_fps = true;
-            for mut case in landing_cases(&lay, cond.cg_m[0], w_to, n_takeoff, gear) {
+            for mut case in landing_cases(&lay, cond.cg_m, w_to, n_takeoff, gear) {
                 case.label = format!("{}, 6 fps at take-off weight", case.label);
                 case.clause = format!("25.473(a)(3), {}", case.clause);
-                add(case, w_to, w_to);
+                let a = attitude(&case);
+                add(drift_points(gear, case), a, w_to, w_to);
             }
         }
         if c.aircraft.cert_basis == crate::contract::CertBasis::Cs25 {
             for case in discrete_cases(&lay, cond.cg_m[0], w_to) {
-                add(case, w_to, 0.0);
+                add(case.into(), 0.0, w_to, 0.0);
             }
         }
-        for case in ground_cases(&lay, cond, w_land, w_to, gear, &mut issues) {
-            let wc = if case_at_landing_weight(&case) {
-                w_land
-            } else {
-                w_to
-            };
-            add(case, wc, 0.0);
+        let weights = Weights {
+            land: w_land,
+            takeoff: w_to,
+            ramp: w_ramp,
+            max_nose_static,
+        };
+        for (special, w) in ground_cases(c, &lay, cond, &weights, gear, &mut issues) {
+            add(special, 0.0, w, 0.0);
+        }
+        for case in crate::gear_dyn::roll_cases(gear, &lay, cond, &mut dynamics, &mut issues) {
+            add(case.into(), 0.0, w_to, 0.0);
         }
     }
     if all.is_empty() {
@@ -263,12 +297,48 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             "Give each leg's axle height above the ground contact point.",
         ));
     }
-    let (cases, balance) = envelope(all, gear, &["25.473", "25.479", "25.481", "25.483"]);
+    let mut dynamics_assumptions = Vec::new();
+    crate::gear_dyn::roll_notes(gear, &mut dynamics_assumptions, &mut issues);
+    crate::gear_dyn::overhung(
+        c,
+        gear,
+        &lay,
+        &all,
+        &mut dynamics,
+        &mut dynamics_assumptions,
+        &mut issues,
+    );
+    crate::gear_dyn::add_spin_up(
+        c,
+        gear,
+        &mut all,
+        &mut dynamics,
+        &mut dynamics_assumptions,
+        &mut issues,
+    );
+    let points = GearPoints {
+        gear,
+        axle_clauses: &["25.473", "25.479", "25.481", "25.483"],
+    };
+    let airframe = crate::ground_airframe::compute(c, &all, &points);
+    if let Some(a) = &airframe {
+        issues.extend(a.issues.iter().cloned());
+    }
+    let tie_points = crate::tiedown::compute(c, "25.519(c)", &mut issues);
+    let (cases, balance) = envelope(all, &points);
+    crate::gear_dyn::prune_spin_up(&cases, &mut dynamics);
+    crate::gear_dyn::wheel_loads(
+        gear,
+        &cases,
+        &mut dynamics,
+        &mut dynamics_assumptions,
+        &mut issues,
+    );
     dedup_issues(&mut issues);
     issues.push(issue(
         Severity::Warning,
         "gear",
-        "25.511(b) wheel-to-wheel load distribution, (c) and (e) taxiing/braking with deflated tires, and spin-up/springback are not modelled; the 25.503 pivoting forces are ALDER's reading of Figure 8 (a figure, not a table); the tail-down drag is assumed 25 %",
+        "25.305(c) transient stresses and the deflated-tire strut distribution of 25.511(c)(2) are not computed; the 25.503 pivoting forces are ALDER's reading of Figure 8 (a figure, not a table); the tail-down drag is assumed 25 %",
         "Add them before relying on the gear and fuselage attachment loads.",
     ));
     let mut assumptions = vec![
@@ -277,11 +347,20 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             Some(m) => format!("Design landing weight is aircraft.max_landing_mass_kg ({m:.0} kg), or the condition mass when lighter; take-off and ramp weight is the condition mass (no separate ramp weight)."),
             None => "aircraft.max_landing_mass_kg is not given: the design landing weight is the condition mass (conservative), and the 6 fps take-off weight case of 25.473(a)(3) is covered by the 10 fps case.".to_string(),
         },
+        match ramp {
+            Some(r) => format!("25.489: the ground handling conditions of the full load are at the design ramp weight (aircraft.max_ramp_mass_kg = {r:.0} kg) at the full-load CG; 25.493(d) stays at the take-off weight."),
+            None => "25.489: no aircraft.max_ramp_mass_kg, so the condition mass is used as the design ramp weight.".to_string(),
+        },
+        "25.471(a)(2): every case is balanced by linear and angular inertia; complete conditions are also carried into the wing and fuselage. Where a clause names only one unit's loads (25.493(d), 25.497, 25.499(a), (e)), the other wheels take their share of 1 g so that the airplane is in equilibrium (ALDER's completion).".to_string(),
+        "25.479(c)(2), 25.481(b): besides the static wheel shares, the three-wheel contact is also run with the shares that give no pitching acceleration (ALDER's choice; the rule prints no split).".to_string(),
+        "25.499(b)-(c): the braked main carries a drag of 0.8 of its vertical; the nose side load is limited to 0.8 of its vertical with the yawing moment left to inertia; main side loads are split equally; the reductions of (d) for the rest of the structure are not taken (conservative).".to_string(),
+        "25.511(e)(1): turning and reversed braking are repeated for units with deflated tires with 50 % (one) and 40 % (two) of their side or drag factor at 1 g vertical (ALDER's reading of the most severe handling conditions); the loads are per gear unit.".to_string(),
         "Airplane lift of 1.0 W acts at the CG during landing (25.473(b)), so the ground reaction factor is n - 1.".to_string(),
         format!("Limit inertia load factor from an energy estimate (efficiency {ASSUMED_EFFICIENCY}) unless --n-inertia gives the drop-test value."),
         "Wheel shares come from the wheelbase moment balance; leg positions are the ground contact points; landing loads act at the axle where axle_height_m is given.".to_string(),
         "25.485(b): one-half of the level-landing vertical reaction on each main gear (interpretation of 'one-half of the maximum vertical ground reactions').".to_string(),
         "25.489: ground handling cases use no wing lift and static shock struts.".to_string(),
+        "25.519(a): the largest load listed at each jack point or pad is the maximum jack pad load to specify.".to_string(),
         "Loads are limit loads.".to_string(),
     ];
     if six_fps {
@@ -289,6 +368,7 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
             "25.473(a)(3): the 6 fps factor is the energy estimate, not above the 10 fps factor (n = {n_takeoff:.2}); there is no drop-test value for it."
         ));
     }
+    assumptions.extend(dynamics_assumptions);
     issues.extend(crate::basis::cs25_warning(
         c,
         "gear",
@@ -311,6 +391,9 @@ fn compute_rules(c: &Contract, n_inertia_override: Option<f64>) -> Result<Ground
         cases,
         balance,
         tie_down: Vec::new(),
+        tie_points,
+        airframe,
+        dynamics,
         assumptions,
         issues,
     })
@@ -333,10 +416,97 @@ fn mains_with(lay: &Layout, vert_total: f64, drag_total: f64, side_each: f64) ->
         .collect()
 }
 
-/// Deflated-tire variants of 25.511(d) and (f) for the given cases. Landing conditions: the unit load is
+/// Warnings for the designer data that some ground clauses need.
+fn check_data(gear: &Gear, lay: &Layout, issues: &mut Vec<Issue>) {
+    let mut warn = |path: &str, msg: &str, act: &str| {
+        issues.push(issue(Severity::Warning, path, msg, act));
+    };
+    if lay.tricycle {
+        if gear.tail_down_attitude_deg.is_none() {
+            warn(
+                "gear.tail_down_attitude_deg",
+                "25.481(c): no tail-down attitude, so the tail-down loads are resolved as in the level attitude",
+                "Give the lesser of the stalling angle and the ground-clearance angle.",
+            );
+        }
+        if lay.aux.steering_torque_nm.is_none() {
+            warn(
+                "gear.legs.steering_torque_nm",
+                "25.499(e) is not computed: no full steering torque on the nose gear",
+                "Give steering_torque_nm of the nose leg if it is steered by power.",
+            );
+        }
+    }
+    if gear
+        .legs
+        .iter()
+        .any(|l| l.static_deflection_m.is_none() || l.max_reaction_deflection_m.is_none())
+    {
+        warn(
+            "gear.legs",
+            "25.479(d)(2)(ii): no deflection data on every leg, so the lateral drift loads act at the static deflection",
+            "Give static_deflection_m and max_reaction_deflection_m (shock absorber plus tyre).",
+        );
+    }
+    if lay
+        .mains
+        .iter()
+        .any(|l| l.static_brake_torque_nm.is_none() || l.axle_height_m.is_none())
+    {
+        warn(
+            "gear.legs.static_brake_torque_nm",
+            "25.507(a): without the static brake torque and axle height the reversed-braking load is 0.55 of the vertical; the lower load of 1.2 times the torque is not applied",
+            "Give static_brake_torque_nm and axle_height_m on the braked legs to take it.",
+        );
+    }
+    if gear.brake_drag_substantiated == Some(true)
+        && lay
+            .mains
+            .iter()
+            .any(|l| l.max_brake_torque_nm.is_none() || l.axle_height_m.is_none())
+    {
+        warn(
+            "gear.brake_drag_substantiated",
+            "25.493(c): max_brake_torque_nm and axle_height_m are missing on a main leg, so its drag stays 0.8 of the vertical",
+            "Give both on every braked leg.",
+        );
+    }
+}
+
+/// The lateral drift loads of 25.479(d)(2)(ii) act with the shock absorbers and tires at 75 % of the
+/// deflection of the maximum ground reaction: the wheels sit that much higher than in the static attitude.
+fn drift_points(gear: &Gear, case: GroundCase) -> Special {
+    let shift = |l: &GearLeg| match (l.static_deflection_m, l.max_reaction_deflection_m) {
+        (Some(s), Some(m)) => Some(0.75 * m - s),
+        _ => None,
+    };
+    let applies =
+        case.clause.contains("25.479(d)(2)") && gear.legs.iter().any(|l| shift(l).is_some());
+    let points = applies.then(|| {
+        case.legs
+            .iter()
+            .map(|e| {
+                let g = gear
+                    .legs
+                    .iter()
+                    .find(|l| l.name == e.leg)
+                    .expect("landing cases name the legs");
+                let mut p = g.position_m;
+                p[2] += g.axle_height_m.unwrap_or(0.0) + shift(g).unwrap_or(0.0);
+                p
+            })
+            .collect()
+    });
+    Special {
+        case,
+        points,
+        torques: Vec::new(),
+    }
+}
+
+/// Deflated-tire variants of 25.511(d) for the given landing cases. Landing conditions: the unit load is
 /// 60 % (one deflated) or 50 % (two deflated, four or more wheels) of the load with all tires inflated, but
-/// 100 % of the vertical load in the side-load condition of 25.485. Towing: F_TOW is 60 % and 50 %. The load
-/// per inflated wheel is the unit load divided by the number of inflated wheels (tyre diameter differences,
+/// 100 % of the vertical load in the side-load condition of 25.485. The load per inflated wheel is the unit load divided by the number of inflated wheels (tyre diameter differences,
 /// inflation and runway crown of 25.511(b) are not modelled).
 fn deflated(gear: &Gear, base: &[GroundCase]) -> Vec<GroundCase> {
     let wheels = |name: &str| wheel_count(gear, name);
@@ -372,15 +542,7 @@ fn deflated(gear: &Gear, base: &[GroundCase]) -> Vec<GroundCase> {
                     ndef,
                     if ndef == 1 { "" } else { "s" }
                 ),
-                clause: format!(
-                    "{} with {}",
-                    k.clause,
-                    if k.clause.starts_with("25.509") {
-                        "25.511(f)"
-                    } else {
-                        "25.511(d)"
-                    }
-                ),
+                clause: format!("{} with 25.511(d)", k.clause),
                 legs,
             });
         }
@@ -396,7 +558,27 @@ fn wheel_count(gear: &Gear, name: &str) -> u32 {
         .unwrap_or(1)
 }
 
-/// The landing conditions of 25.479-25.485 at weight `w` with inertia load factor `n` (lift = W).
+/// The vertical load on the nose or tail wheel, of `vmax` in all, when the three wheels touch with no
+/// pitching acceleration: drags `k_main` and `k_aux` times the verticals, at the axles. `None` when no
+/// positive split balances the moment.
+fn no_pitch_split(lay: &Layout, cg: [f64; 3], vmax: f64, k_main: f64, k_aux: f64) -> Option<f64> {
+    let at_axle = |l: &GearLeg| {
+        let p = l.position_m;
+        [p[0], p[1], p[2] + l.axle_height_m.unwrap_or(0.0)]
+    };
+    // Nose-up moment about the CG per unit vertical at a wheel.
+    let mu = |p: [f64; 3], k: f64| (p[2] - cg[2]) * k - (p[0] - cg[0]);
+    let nm = lay.mains.len() as f64;
+    let main = lay
+        .mains
+        .iter()
+        .map(|l| mu(at_axle(l), k_main))
+        .sum::<f64>()
+        / nm;
+    let aux = mu(at_axle(lay.aux), k_aux);
+    (main * aux < 0.0).then(|| vmax * main / (main - aux))
+}
+
 /// AMC 25.491 para 5.a and 6 (CS-25 only): the discrete load of the taxi, take-off and landing run,
 /// 1.7 x static on every leg, and on the main legs 0.9 of that with 0.2 drag and 0.2 side.
 fn discrete_cases(lay: &Layout, cgx: f64, w: f64) -> Vec<GroundCase> {
@@ -429,8 +611,9 @@ fn discrete_cases(lay: &Layout, cgx: f64, w: f64) -> Vec<GroundCase> {
     cases
 }
 
-fn landing_cases(lay: &Layout, cgx: f64, w: f64, n: f64, gear: &Gear) -> Vec<GroundCase> {
-    let (vr_share, vf_share) = lay.shares(cgx).expect("checked by the caller");
+/// The landing conditions of 25.479-25.485 at weight `w` with inertia load factor `n` (lift = W).
+fn landing_cases(lay: &Layout, cg: [f64; 3], w: f64, n: f64, gear: &Gear) -> Vec<GroundCase> {
+    let (vr_share, vf_share) = lay.shares(cg[0]).expect("checked by the caller");
     let nm = lay.mains.len() as f64;
     let f = lay.aux;
     let vmax = (n - 1.0).max(0.0) * w;
@@ -449,6 +632,16 @@ fn landing_cases(lay: &Layout, cgx: f64, w: f64, n: f64, gear: &Gear) -> Vec<Gro
             clause: "25.479(c)(2), (d)(1)".into(),
             legs,
         });
+        if let Some(va) = no_pitch_split(lay, cg, vmax, 0.25, 0.25) {
+            let vm = vmax - va;
+            let mut legs = mains_with(lay, vm, 0.25 * vm, 0.0);
+            legs.push(leg(&f.name, va, 0.25 * va, 0.0));
+            cases.push(GroundCase {
+                label: "level landing, three wheels, no pitching acceleration".into(),
+                clause: "25.479(c)(2), (d)(1)".into(),
+                legs,
+            });
+        }
         cases.push(GroundCase {
             label: "tail-down landing".into(),
             clause: "25.481(c), (d)(1)".into(),
@@ -477,6 +670,16 @@ fn landing_cases(lay: &Layout, cgx: f64, w: f64, n: f64, gear: &Gear) -> Vec<Gro
                 clause: clause.into(),
                 legs,
             });
+            if let Some(va) = no_pitch_split(lay, cg, vmax, 0.25, drag) {
+                let vm = vmax - va;
+                let mut legs = mains_with(lay, vm, 0.25 * vm, 0.0);
+                legs.push(leg(&f.name, va, drag * va, 0.0));
+                cases.push(GroundCase {
+                    label: format!("{label}, no pitching acceleration"),
+                    clause: clause.into(),
+                    legs,
+                });
+            }
         }
     }
     // 25.479(d)(2) lateral drift: vertical 75 %, drag 40 % and side 25 % of that vertical.
@@ -521,14 +724,6 @@ fn landing_cases(lay: &Layout, cgx: f64, w: f64, n: f64, gear: &Gear) -> Vec<Gro
     let extra = deflated(gear, &cases);
     cases.extend(extra);
     cases
-}
-
-/// True for the braked roll of 25.493 at the design landing weight (factor 1.2); the other ground
-/// handling conditions are at the take-off (ramp) weight.
-fn case_at_landing_weight(k: &GroundCase) -> bool {
-    k.clause.starts_with("25.493")
-        && !k.label.contains("ramp weight")
-        && !k.label.contains("dynamic")
 }
 
 /// Main-wheel vertical loads in a turn: `total` shared so that the moment about the mean main-gear
@@ -612,21 +807,71 @@ pub(crate) fn pivot_cases(
     cases
 }
 
-/// The ground handling conditions of 25.493-25.519 for one loading condition: the 1.2 braked roll at
-/// the landing weight `w_land`, everything else at the take-off (ramp) weight `w`.
+/// Weights of one loading condition for the ground handling cases (N).
+struct Weights {
+    /// Design landing weight.
+    land: f64,
+    /// Design take-off weight.
+    takeoff: f64,
+    /// Design ramp weight, 25.489.
+    ramp: f64,
+    /// Maximum static reaction on the nose gear at the ramp weight, 25.499(e).
+    max_nose_static: f64,
+}
+
+/// Brake limit on the drag of one unit: `factor x torque / axle height` when both are given.
+fn torque_drag(l: &GearLeg, torque: Option<f64>, factor: f64) -> Option<f64> {
+    match (torque, l.axle_height_m) {
+        (Some(t), Some(r)) if r > 0.0 => Some(factor * t / r),
+        _ => None,
+    }
+}
+
+/// Drag on the braked main gears, `mu` of each vertical `v_each` and not above the brake limit.
+fn braked_drag(
+    mains: &[&GearLeg],
+    v_each: f64,
+    mu: f64,
+    cap: impl Fn(&GearLeg) -> Option<f64>,
+) -> Vec<f64> {
+    mains
+        .iter()
+        .map(|l| (mu * v_each).min(cap(l).unwrap_or(f64::INFINITY)))
+        .collect()
+}
+
+/// Total main-gear vertical for a braked attitude with all wheels down, from the pitching balance
+/// `V_main (A + B) = total A - E H(V_main)`, `H` the total braking force (positive aft).
+fn braked_main_vertical(
+    total: f64,
+    start: f64,
+    a: f64,
+    b: f64,
+    e: f64,
+    h: impl Fn(f64) -> f64,
+) -> f64 {
+    let mut vm = start;
+    for _ in 0..200 {
+        vm = (total * a - e * h(vm)) / (a + b);
+    }
+    vm
+}
+
+/// The ground handling conditions of 25.493-25.519 for one loading condition, each with its weight.
 fn ground_cases(
+    c: &Contract,
     lay: &Layout,
     cond: &Condition,
-    w_land: f64,
-    w: f64,
+    weights: &Weights,
     gear: &Gear,
     issues: &mut Vec<Issue>,
-) -> Vec<GroundCase> {
+) -> Vec<(Special, f64)> {
     let (cgx, cgy) = (cond.cg_m[0], cond.cg_m[1]);
     let (vr_share, vf_share) = lay.shares(cgx).expect("checked by the caller");
     let mains = &lay.mains;
     let nm = mains.len() as f64;
     let f = lay.aux;
+    let w = weights.ramp;
     let e = cond.cg_m[2] - lay.z_ground();
     let a = (cgx - f.position_m[0]).abs();
     let b = (lay.x_main() - cgx).abs();
@@ -638,62 +883,128 @@ fn ground_cases(
             "Give gear leg positions at the ground contact points (z below the CG).",
         ));
     }
-    let mut cases: Vec<GroundCase> = Vec::new();
+    let plain = |label: String, clause: &str, legs: Vec<LegLoad>| GroundCase {
+        label,
+        clause: clause.into(),
+        legs,
+    };
+    // Static wheel loads at 1 g of the weight `wt`, mains first.
+    let statics = |wt: f64| -> Vec<LegLoad> {
+        let mut legs = mains_with(lay, wt * vr_share, 0.0, 0.0);
+        legs.push(leg(&f.name, wt * vf_share, 0.0, 0.0));
+        legs
+    };
+    // Mains sharing `total` equally, after the nose or tail wheel load.
+    let with_mains = |first: LegLoad, total: f64| -> Vec<LegLoad> {
+        let mut legs = vec![first];
+        legs.extend(mains_with(lay, total, 0.0, 0.0));
+        legs
+    };
+    let substantiated = gear.brake_drag_substantiated == Some(true);
+    let cap_493 = |l: &GearLeg| {
+        if substantiated {
+            torque_drag(l, l.max_brake_torque_nm, 1.0)
+        } else {
+            None
+        }
+    };
+    let mut cases: Vec<(GroundCase, f64)> = Vec::new();
+    let mut specials: Vec<(Special, f64)> = Vec::new();
     // 25.493 braked roll: 1.2 at the design landing weight and 1.0 at the ramp weight, drag 0.8 on the
-    // braked (main) wheels.
-    let mut rolls = vec![("", 1.2 * w_land)];
-    if w > w_land * (1.0 + 1e-9) {
-        rolls.push((", ramp weight 1.0", w));
+    // braked (main) wheels unless the brakes cannot reach it, 25.493(c).
+    let mut rolls = vec![("", 1.2 * weights.land, weights.land)];
+    if w > weights.land * (1.0 + 1e-9) {
+        rolls.push((", ramp weight 1.0", w, w));
     }
-    for (tag, vb) in rolls {
-        cases.push(GroundCase {
-            label: format!("braked roll, main wheels only{tag}"),
-            clause: if lay.tricycle {
-                "25.493(b)(2)"
-            } else {
-                "25.493(a)"
-            }
-            .into(),
-            legs: mains_with(lay, vb, 0.8 * vb, 0.0),
-        });
+    for (tag, vb, wt) in rolls {
+        let drags = braked_drag(mains, vb / nm, 0.8, cap_493);
+        let capped = drags.iter().any(|d| *d < 0.8 * vb / nm - 1e-9);
+        let c_tag = if capped { ", (c)" } else { "" };
+        let legs = mains
+            .iter()
+            .zip(&drags)
+            .map(|(l, &d)| leg(&l.name, vb / nm, d, 0.0))
+            .collect();
+        let clause = if lay.tricycle {
+            "25.493(b)(2)"
+        } else {
+            "25.493(a)"
+        };
+        cases.push((
+            plain(
+                format!("braked roll, main wheels only{tag}"),
+                &format!("{clause}{c_tag}"),
+                legs,
+            ),
+            wt,
+        ));
         if lay.tricycle {
             // (b)(1): all wheels on the ground, zero pitching acceleration (Appendix A Figure 6, nose
             // wheel without brakes): the drag at the ground, E below the CG, moves load to the nose.
+            let h = |vm: f64| {
+                braked_drag(mains, vm / nm, 0.8, cap_493)
+                    .iter()
+                    .sum::<f64>()
+            };
             let vm = if e > 0.0 {
-                vb * a / (a + b + 0.8 * e)
+                braked_main_vertical(vb, vb * a / (a + b + 0.8 * e), a, b, e, h)
             } else {
                 vb * vr_share
             };
-            let mut legs = mains_with(lay, vm, 0.8 * vm, 0.0);
+            let drags = braked_drag(mains, vm / nm, 0.8, cap_493);
+            let mut legs: Vec<LegLoad> = mains
+                .iter()
+                .zip(&drags)
+                .map(|(l, &d)| leg(&l.name, vm / nm, d, 0.0))
+                .collect();
             legs.push(leg(&f.name, vb - vm, 0.0, 0.0));
-            cases.push(GroundCase {
-                label: format!("braked roll, all wheels{tag}"),
-                clause: "25.493(b)(1)".into(),
-                legs,
-            });
+            cases.push((
+                plain(
+                    format!("braked roll, all wheels{tag}"),
+                    &format!("25.493(b)(1){c_tag}"),
+                    legs,
+                ),
+                wt,
+            ));
         }
     }
     let rolls_end = cases.len();
     if lay.tricycle && e > 0.0 {
-        // 25.493(d)-(e) dynamic braking on the nose gear.
-        cases.push(GroundCase {
-            label: "nose gear dynamic braking".into(),
-            clause: "25.493(d), (e)".into(),
-            legs: vec![leg(
-                &f.name,
-                nose_dynamic_braking(w, a, b, e, 0.8, 2.0),
-                0.0,
-                0.0,
-            )],
-        });
+        // 25.493(d)-(e) dynamic braking on the nose gear at the take-off weight; the mains carry the rest of 1 g
+        // and the braking drag, the unbalanced pitching moment goes to inertia.
+        let wt = weights.takeoff;
+        let vn = nose_dynamic_braking(wt, a, b, e, 0.8, 2.0);
+        let each = (wt - vn).max(0.0) / nm;
+        let drags = braked_drag(mains, each, 0.8, cap_493);
+        let mut legs = vec![leg(&f.name, vn, 0.0, 0.0)];
+        legs.extend(
+            mains
+                .iter()
+                .zip(&drags)
+                .map(|(l, &d)| leg(&l.name, each, d, 0.0)),
+        );
+        cases.push((
+            plain("nose gear dynamic braking".into(), "25.493(d), (e)", legs),
+            wt,
+        ));
     }
-    // 25.495 turning (Appendix A Figure 7): 1.0 vertical and 0.5 lateral at the CG, side reaction 0.5 of
+    // 25.495 turning (Appendix A Figure 7): 1.0 vertical and `k` = 0.5 lateral at the CG, side reaction k of
     // the vertical on each wheel. The lateral load at height E moves vertical load to the outer main.
     let nv = w * vf_share;
     let yb = mains.iter().map(|l| l.position_m[1]).sum::<f64>() / nm;
-    for (tag, side) in [("+y", 1.0), ("-y", -1.0)] {
-        let moment = w * (cgy - yb) - side * 0.5 * w * e.max(0.0);
+    let turn = |side: f64, k: f64| -> (Vec<LegLoad>, bool) {
+        let moment = w * (cgy - yb) - side * k * w * e.max(0.0);
         let (v, tips) = turn_verticals(lay, w * vr_share, moment);
+        let mut legs: Vec<LegLoad> = mains
+            .iter()
+            .zip(&v)
+            .map(|(l, &v)| leg(&l.name, v, 0.0, side * k * v))
+            .collect();
+        legs.push(leg(&f.name, nv, 0.0, side * k * nv));
+        (legs, tips)
+    };
+    for (tag, side) in [("+y", 1.0), ("-y", -1.0)] {
+        let (legs, tips) = turn(side, 0.5);
         if tips {
             issues.push(issue(
                 Severity::Warning,
@@ -702,168 +1013,235 @@ fn ground_cases(
                 "Check the gear track and the CG height.",
             ));
         }
-        let mut legs: Vec<LegLoad> = mains
-            .iter()
-            .zip(&v)
-            .map(|(l, &v)| leg(&l.name, v, 0.0, side * 0.5 * v))
-            .collect();
-        legs.push(leg(&f.name, nv, 0.0, side * 0.5 * nv));
-        cases.push(GroundCase {
-            label: format!("turning, side reactions {tag}"),
-            clause: "25.495".into(),
-            legs,
-        });
+        cases.push((
+            plain(format!("turning, side reactions {tag}"), "25.495", legs),
+            w,
+        ));
     }
-    if lay.tricycle {
-        // 25.499(a) nose wheel yaw: 1.0 vertical at the CG, side 0.8 of the nose vertical reaction.
-        cases.push(GroundCase {
-            label: "nose wheel yaw".into(),
-            clause: "25.499(a)".into(),
-            legs: vec![leg(&f.name, nv, 0.0, 0.8 * nv)],
-        });
-    } else {
-        cases.push(GroundCase {
-            label: "tail wheel yawing".into(),
-            clause: "25.497(a)".into(),
-            legs: vec![leg(&f.name, nv, 0.0, nv)],
-        });
+    // 25.497 tail wheel, 25.499(a) nose wheel yaw: 1.0 g vertical, the side load on the nose or tail wheel,
+    // both senses; the other wheels keep their static load and inertia takes the side force.
+    for (tag, s) in [("", 1.0), (", opposite direction", -1.0)] {
+        if lay.tricycle {
+            let mut legs = vec![leg(&f.name, nv, 0.0, s * 0.8 * nv)];
+            legs.extend(mains_with(lay, w * vr_share, 0.0, 0.0));
+            cases.push((plain(format!("nose wheel yaw{tag}"), "25.499(a)", legs), w));
+        } else {
+            let tail = leg(&f.name, nv, 0.0, s * nv);
+            cases.push((
+                plain(
+                    format!("tail wheel yawing{tag}"),
+                    "25.497(a)",
+                    with_mains(tail.clone(), w * vr_share),
+                ),
+                w,
+            ));
+            if f.tail_wheel_lock == Some(true) {
+                cases.push((
+                    plain(
+                        format!("tail wheel trailing with lock{tag}"),
+                        "25.497(c)",
+                        with_mains(tail.clone(), w * vr_share),
+                    ),
+                    w,
+                ));
+            }
+            if let Some(trail) = f.swivel_trail_m {
+                // Swivelled 90 degrees: the axle moves forward and sideways by the trail.
+                let legs = with_mains(tail, w * vr_share);
+                let mut points: Vec<[f64; 3]> = Vec::new();
+                let h = f.axle_height_m.unwrap_or(0.0);
+                let p = f.position_m;
+                points.push([p[0] - trail, p[1] + s * trail, p[2] + h]);
+                points.extend(mains.iter().map(|m| m.position_m));
+                specials.push((
+                    Special {
+                        case: plain(
+                            format!("tail wheel swivelled 90 deg{tag}"),
+                            "25.497(b)",
+                            legs,
+                        ),
+                        points: Some(points),
+                        torques: Vec::new(),
+                    },
+                    w,
+                ));
+            }
+        }
     }
-    cases.extend(pivot_cases(
+    if !lay.tricycle && f.swivel_trail_m.is_none() && f.tail_wheel_lock.is_none() {
+        issues.push(issue(
+            Severity::Warning,
+            "gear.legs",
+            "25.497(b), (c): no swivel or lock data for the tail wheel, so only the loads of 25.497(a) are computed",
+            "Give swivel_trail_m for a swivelling wheel and tail_wheel_lock for a lock, steering device or shimmy damper.",
+        ));
+    }
+    if lay.tricycle && e > 0.0 {
+        // 25.499(b)-(c): 1 g, brakes on one side of the main gear, a forward inertia load at the CG equal to
+        // the drag of 0.8 of that side's vertical load, side and vertical loads at the nose for equilibrium.
+        for (tag, side) in [("+y", 1.0), ("-y", -1.0)] {
+            let group = |s: f64| -> Vec<&&GearLeg> {
+                mains.iter().filter(|l| l.position_m[1] * s > 0.0).collect()
+            };
+            let (braked, other) = (group(side), group(-side));
+            if braked.is_empty() || other.is_empty() {
+                continue;
+            }
+            let centre = |g: &[&&GearLeg]| {
+                g.iter().map(|l| l.position_m[1]).sum::<f64>() / g.len() as f64 - cgy
+            };
+            let (p1, p2, pn) = (centre(&braked), centre(&other), f.position_m[1] - cgy);
+            // V1 = alpha + beta Vn from the vertical and roll balances.
+            let (alpha, beta) = (w * p2 / (p2 - p1), (pn - p2) / (p2 - p1));
+            let vn = (b * w + 0.8 * e * alpha) / (a + b - 0.8 * e * beta);
+            let v1 = alpha + beta * vn;
+            let v2 = w - vn - v1;
+            if v1 <= 0.0 || v2 < 0.0 || vn <= 0.0 {
+                issues.push(issue(
+                    Severity::Warning,
+                    "gear.legs",
+                    "25.499(b): a wheel would unload completely with one side braked, so the case is not computed",
+                    "Check the gear track, the wheelbase and the CG height.",
+                ));
+                continue;
+            }
+            let drag = 0.8 * v1;
+            let needed = -p1 * drag / (a + b);
+            let sn = needed.clamp(-0.8 * vn, 0.8 * vn);
+            let capped = (needed - sn).abs() > 1e-9;
+            let mut legs: Vec<LegLoad> = mains
+                .iter()
+                .map(|l| {
+                    let on = l.position_m[1] * side > 0.0;
+                    let n = if on { braked.len() } else { other.len() } as f64;
+                    let v = if on { v1 } else { v2 };
+                    leg(&l.name, v / n, if on { drag / n } else { 0.0 }, -sn / nm)
+                })
+                .collect();
+            legs.push(leg(&f.name, vn, 0.0, sn));
+            cases.push((
+                plain(
+                    format!("one-side braking, {tag} main gear braked"),
+                    if capped {
+                        "25.499(b), (c)"
+                    } else {
+                        "25.499(b)"
+                    },
+                    legs,
+                ),
+                w,
+            ));
+        }
+        // 25.499(e): full steering torque with 1.33 times the maximum static nose reaction.
+        if let Some(t) = f.steering_torque_nm {
+            let vn = 1.33 * weights.max_nose_static;
+            for (tag, s) in [("nose left", 1.0), ("nose right", -1.0)] {
+                let mut legs = vec![leg(&f.name, vn, 0.0, 0.0)];
+                legs.extend(mains_with(lay, (w - vn).max(0.0), 0.0, 0.0));
+                specials.push((
+                    Special {
+                        case: plain(
+                            format!("steering torque with 1.33 x static nose load, {tag}"),
+                            "25.499(e)",
+                            legs,
+                        ),
+                        points: None,
+                        torques: vec![(f.name.clone(), s * t)],
+                    },
+                    w,
+                ));
+            }
+        }
+    }
+    for k in pivot_cases(
         lay,
         &gear.legs,
         w,
         vr_share,
         vf_share,
         "25.503(a), (b), Appendix A Fig. 8",
-    ));
-    // 25.507 reversed braking: three-point static attitude, forward horizontal reactions of 0.55 times the
-    // vertical load at each braked wheel (the 1.2 x nominal brake torque alternative needs brake data).
-    // Positive drag is aft-acting on the gear, so forward is negative.
-    {
-        let (vm, vn_) = (w * vr_share, w * vf_share);
+    ) {
+        cases.push((k, w));
+    }
+    // 25.507 reversed braking: three-point static attitude, forward horizontal reactions at each braked wheel of
+    // 0.55 times the vertical or, if less, the load of 1.2 times the static brake torque. A nose wheel airplane's
+    // pitching moment goes to inertia (b); a tail wheel airplane's resultant passes through the CG (c).
+    let reversed = |factor: f64| -> Vec<LegLoad> {
+        let cap = |l: &GearLeg| torque_drag(l, l.static_brake_torque_nm, 1.2);
+        let h = |vm: f64| braked_drag(mains, vm / nm, 0.55, cap).iter().sum::<f64>() * factor;
+        let vm = if lay.tricycle || e <= 0.0 {
+            w * vr_share
+        } else {
+            // V_main (A + B) = W B_tail - E H, with B_tail the tail wheel arm and H forward.
+            braked_main_vertical(w, w * vr_share, a, b, e, h)
+        };
+        let drags = braked_drag(mains, vm / nm, 0.55, cap);
+        // Positive drag is aft-acting on the gear, so forward is negative.
         let mut legs: Vec<LegLoad> = mains
             .iter()
-            .map(|l| leg(&l.name, vm / nm, -0.55 * vm / nm, 0.0))
+            .zip(&drags)
+            .map(|(l, &d)| leg(&l.name, vm / nm, -d * factor, 0.0))
             .collect();
-        legs.push(leg(&f.name, vn_, 0.0, 0.0));
-        cases.push(GroundCase {
-            label: "reversed braking".into(),
-            clause: "25.507(a)".into(),
-            legs,
-        });
-    }
-    // 25.509 towing: F_TOW from the design ramp weight (the full-load mass stands in), loads at the towing
-    // fittings (forward = negative drag), with a vertical load factor of 1.0 at the CG (static shares).
-    {
-        let wt_lb = w / G0 * LB_PER_KG_;
-        let f_tow = if wt_lb < 30_000.0 {
-            0.3 * w
-        } else if wt_lb <= 100_000.0 {
-            (6.0 * wt_lb + 450_000.0) / 70.0 * (w / wt_lb)
-        } else {
-            0.15 * w
-        };
-        let c30 = 30.0_f64.to_radians();
-        let c45 = 45.0_f64.to_radians();
-        let main_loads: [(&str, f64, f64, &str); 4] = [
-            (
-                "1 forward, parallel to drag axis",
-                -1.0,
-                0.0,
-                "25.509(d) load 1",
-            ),
-            (
-                "2 forward, 30 deg to drag axis",
-                -c30.cos(),
-                c30.sin(),
-                "25.509(d) load 2",
-            ),
-            ("3 aft, parallel to drag axis", 1.0, 0.0, "25.509(d) load 3"),
-            (
-                "4 aft, 30 deg to drag axis",
-                c30.cos(),
-                c30.sin(),
-                "25.509(d) load 4",
-            ),
-        ];
-        let statics = |legs: &mut Vec<LegLoad>| legs.push(leg(&f.name, w * vf_share, 0.0, 0.0));
-        for (name, dx, sy, cl) in main_loads {
-            let mut legs: Vec<LegLoad> = mains
-                .iter()
-                .map(|l| {
-                    leg(
-                        &l.name,
-                        w * vr_share / nm,
-                        0.75 * f_tow * dx,
-                        0.75 * f_tow * sy,
-                    )
-                })
-                .collect();
-            statics(&mut legs);
-            cases.push(GroundCase {
-                label: format!("towing at the main gear, {name}"),
-                clause: cl.into(),
-                legs,
-            });
-        }
+        legs.push(leg(&f.name, w - vm, 0.0, 0.0));
+        legs
+    };
+    let reversed_clause = if lay.tricycle {
+        "25.507(a), (b)"
+    } else {
+        "25.507(a), (c)"
+    };
+    cases.push((
+        plain("reversed braking".into(), reversed_clause, reversed(1.0)),
+        w,
+    ));
+    // 25.511(e)(1), (e)(3): with one or two deflated tires the side or drag factor at the CG is up to 50 % or
+    // 40 % of the most severe taxiing and handling condition, at 1 g.
+    for (ndef, share) in [(1u32, 0.5), (2u32, 0.4)] {
+        let min_wheels = if ndef == 2 { 4 } else { 2 };
+        if !gear
+            .legs
+            .iter()
+            .any(|l| l.wheels.unwrap_or(1) >= min_wheels)
         {
-            let aux: [(&str, f64, f64, &str); 6] = [
-                (
-                    "swiveled forward, forward (5)",
-                    -1.0,
-                    0.0,
-                    "25.509(d) load 5",
-                ),
-                ("swiveled forward, aft (6)", 1.0, 0.0, "25.509(d) load 6"),
-                ("swiveled aft, forward (7)", -1.0, 0.0, "25.509(d) load 7"),
-                ("swiveled aft, aft (8)", 1.0, 0.0, "25.509(d) load 8"),
-                (
-                    "swiveled 45 deg from forward, forward in plane of wheel (9)",
-                    -0.5 * c45.cos(),
-                    0.5 * c45.sin(),
-                    "25.509(d) load 9",
-                ),
-                (
-                    "swiveled 45 deg from aft, aft in plane of wheel (12)",
-                    0.5 * c45.cos(),
-                    0.5 * c45.sin(),
-                    "25.509(d) load 12",
-                ),
-            ];
-            for (name, dx, sy, cl) in aux {
-                let mut legs: Vec<LegLoad> = mains
-                    .iter()
-                    .map(|l| leg(&l.name, w * vr_share / nm, 0.0, 0.0))
-                    .collect();
-                legs.push(leg(&f.name, w * vf_share, f_tow * dx, f_tow * sy));
-                cases.push(GroundCase {
-                    label: format!("towing at the auxiliary gear, {name}"),
-                    clause: cl.into(),
-                    legs,
-                });
-            }
+            continue;
         }
+        let tires = if ndef == 1 { "1 tire" } else { "2 tires" };
+        for (tag, side) in [("+y", 1.0), ("-y", -1.0)] {
+            cases.push((
+                plain(
+                    format!("turning, side reactions {tag}, {tires} deflated"),
+                    "25.495 with 25.511(e)(1), (e)(3)",
+                    turn(side, 0.5 * share).0,
+                ),
+                w,
+            ));
+        }
+        cases.push((
+            plain(
+                format!("reversed braking, {tires} deflated"),
+                &format!("{reversed_clause} with 25.511(e)(1), (e)(3)"),
+                reversed(share),
+            ),
+            w,
+        ));
     }
-    // 25.511(f): towing with deflated tires.
-    let towing: Vec<GroundCase> = cases
-        .iter()
-        .filter(|k| k.clause.starts_with("25.509"))
-        .cloned()
-        .collect();
-    cases.extend(deflated(gear, &towing));
+    // 25.509 towing: F_TOW from the design ramp weight, loads at the towing fittings parallel to the ground,
+    // 1.0 g vertical at the CG, reacted as in (c). 25.511(f): 60 % or 50 % of F_TOW with deflated tires.
+    for k in towing(lay, gear, &statics(w), w) {
+        specials.push((k, w));
+    }
     // 25.511(e)(2)-(3), printed p. 444: braked roll of 25.493(a) and (b)(2) with one or two deflated tires. The vertical
     // load factor at the CG is 60 % or 50 % of the 1.2 with no deflated tires but not below 1 g (so 1.0 in both cases), and
     // the drag on each inflated tire is not less than that on each tire in the symmetrical distribution. ALDER's reading:
     // the unit drag is the symmetrical unit drag times (wheels - deflated) / wheels, which exceeds 0.8 of the reduced vertical.
-    // (e)(1) needs the taxiing factors and is not modelled; (e)(4) says pivoting need not be considered.
+    // (e)(4) says pivoting need not be considered.
     {
-        let base: Vec<GroundCase> = cases[..rolls_end]
+        let base: Vec<(GroundCase, f64)> = cases[..rolls_end]
             .iter()
-            .filter(|k| k.label.starts_with("braked roll, main wheels only"))
+            .filter(|(k, _)| k.label.starts_with("braked roll, main wheels only"))
             .cloned()
             .collect();
-        let mut extra = Vec::new();
-        for k in base {
+        for (k, wt) in base {
             // The factor with no deflated tires: 1.2 at the landing weight, 1.0 at the ramp weight.
             let full: f64 = if k.label.contains("ramp weight") {
                 1.0
@@ -892,26 +1270,34 @@ fn ground_cases(
                     })
                     .collect();
                 if any {
-                    extra.push(GroundCase {
-                        label: format!(
-                            "{}, {} tire{} deflated",
-                            k.label,
-                            ndef,
-                            if ndef == 1 { "" } else { "s" }
-                        ),
-                        clause: format!("{} with 25.511(e)(2), (e)(3)", k.clause),
-                        legs,
-                    });
+                    cases.push((
+                        GroundCase {
+                            label: format!(
+                                "{}, {} tire{} deflated",
+                                k.label,
+                                ndef,
+                                if ndef == 1 { "" } else { "s" }
+                            ),
+                            clause: format!("{} with 25.511(e)(2), (e)(3)", k.clause),
+                            legs,
+                        },
+                        wt,
+                    ));
                 }
             }
         }
-        cases.extend(extra);
     }
-    // 25.519(b)(1), printed p. 444: jacking by the landing gear at the maximum ramp weight (full-load mass stands in).
-    // Each jack point, acting singly, takes 1.33 times its vertical static reaction, alone and combined with a horizontal
-    // load of 0.33 times that static reaction "in any direction". ALDER evaluates aft, forward and lateral (one sign;
-    // the unit is symmetrical); a horizontal load at an intermediate angle is not evaluated. Jack points are taken at the
-    // gear legs, the static reaction is the wheelbase moment-balance share, and the critical CG is not searched.
+    // 25.519(b)(1), printed p. 444: jacking by the landing gear at the maximum ramp weight. Each jack point, acting
+    // singly, takes 1.33 times its vertical static reaction, alone and combined with a horizontal load of 0.33
+    // times that static reaction "in any direction". ALDER evaluates aft, forward and lateral (one sign; the unit
+    // is symmetrical); a horizontal load at an intermediate angle is not evaluated. Jack points are taken at the
+    // gear legs, the static reaction is the wheelbase moment-balance share.
+    const HORIZONTAL: [(&str, f64, f64); 4] = [
+        ("vertical only", 0.0, 0.0),
+        ("with horizontal aft", 0.33, 0.0),
+        ("with horizontal forward", -0.33, 0.0),
+        ("with horizontal lateral", 0.0, 0.33),
+    ];
     for l in &gear.legs {
         let is_main = lay.is_main(&l.name);
         let stat = if is_main {
@@ -919,20 +1305,250 @@ fn ground_cases(
         } else {
             w * vf_share
         };
-        for (what, drag, side) in [
-            ("vertical only", 0.0, 0.0),
-            ("with horizontal aft", 0.33, 0.0),
-            ("with horizontal forward", -0.33, 0.0),
-            ("with horizontal lateral", 0.0, 0.33),
-        ] {
-            cases.push(GroundCase {
-                label: format!("jacking at {}, {}", l.name, what),
-                clause: "25.519(b)(1)".into(),
-                legs: vec![leg(&l.name, 1.33 * stat, drag * stat, side * stat)],
+        for (what, drag, side) in HORIZONTAL {
+            cases.push((
+                GroundCase {
+                    label: format!("jacking at {}, {}", l.name, what),
+                    clause: "25.519(b)(1)".into(),
+                    legs: vec![leg(&l.name, 1.33 * stat, drag * stat, side * stat)],
+                },
+                w,
+            ));
+        }
+    }
+    // 25.519(b)(2): jacking by other structure at the maximum approved jacking weight: 1.33 (structure) and 2.0
+    // (jacking pads and local structure) times the static reaction, each point singly, with 0.33 horizontal.
+    let pts: Vec<[f64; 3]> = gear.jack_points.iter().map(|p| p.position_m).collect();
+    if !pts.is_empty() {
+        let limit = gear
+            .max_jacking_mass_kg
+            .or(c.aircraft.max_ramp_mass_kg)
+            .map_or(f64::INFINITY, |m| m * G0);
+        let wj = w.min(limit);
+        match jack_reactions(&pts, cond.cg_m, wj) {
+            Some(v) if v.iter().all(|r| *r >= 0.0) => {
+                for (p, stat) in gear.jack_points.iter().zip(v) {
+                    for (factor, what, clause) in [
+                        (1.33, "structure", "25.519(b)(2)(i)"),
+                        (2.0, "pad", "25.519(b)(2)(ii)"),
+                    ] {
+                        for (dir, drag, side) in HORIZONTAL
+                            .into_iter()
+                            .chain([("with horizontal lateral, other side", 0.0, -0.33)])
+                        {
+                            specials.push((
+                                Special {
+                                    case: GroundCase {
+                                        label: format!("jacking {what} {}, {dir}", p.name),
+                                        clause: clause.into(),
+                                        legs: vec![leg(
+                                            &format!("jack point {}", p.name),
+                                            factor * stat,
+                                            drag * stat,
+                                            side * stat,
+                                        )],
+                                    },
+                                    points: Some(vec![p.position_m]),
+                                    torques: Vec::new(),
+                                },
+                                wj,
+                            ));
+                        }
+                    }
+                }
+            }
+            _ => issues.push(issue(
+                Severity::Warning,
+                "gear.jack_points",
+                "25.519(b)(2): the jack points do not carry this CG in compression (at least three, not in line, around the CG), so their loads are not computed",
+                "Check the jack positions against the CG range.",
+            )),
+        }
+    } else {
+        issues.push(issue(
+            Severity::Warning,
+            "gear.jack_points",
+            "25.519(b)(2): jacking by airframe structure is not computed (no jack points); jacking at the gear is",
+            "Give [[gear.jack_points]] if the airplane is jacked on its structure.",
+        ));
+    }
+    cases
+        .into_iter()
+        .map(|(k, wt)| (Special::from(k), wt))
+        .chain(specials)
+        .collect()
+}
+
+/// The towing loads of 25.509 at the ramp weight `w`, with the deflated-tire factors of 25.511(f).
+fn towing(lay: &Layout, gear: &Gear, statics: &[LegLoad], w: f64) -> Vec<Special> {
+    let (mains, f) = (&lay.mains, lay.aux);
+    let wt_lb = w / G0 * LB_PER_KG_;
+    let f_tow = if wt_lb < 30_000.0 {
+        0.3 * w
+    } else if wt_lb <= 100_000.0 {
+        (6.0 * wt_lb + 450_000.0) / 70.0 * (w / wt_lb)
+    } else {
+        0.15 * w
+    };
+    let c30 = 30.0_f64.to_radians().cos();
+    let c45 = std::f64::consts::FRAC_1_SQRT_2;
+    let main_loads: [(&str, f64, f64, u32); 6] = [
+        ("1 forward, parallel to drag axis", -1.0, 0.0, 1),
+        ("2 forward, 30 deg to drag axis", -c30, 0.5, 2),
+        (
+            "2 forward, 30 deg to drag axis, opposite side",
+            -c30,
+            -0.5,
+            2,
+        ),
+        ("3 aft, parallel to drag axis", 1.0, 0.0, 3),
+        ("4 aft, 30 deg to drag axis", c30, 0.5, 4),
+        ("4 aft, 30 deg to drag axis, opposite side", c30, -0.5, 4),
+    ];
+    // Factor of F_TOW and direction (aft, right) of the auxiliary gear loads 5-12.
+    let aux_loads: [(&str, f64, f64, f64, u32); 8] = [
+        ("swiveled forward, forward (5)", 1.0, -1.0, 0.0, 5),
+        ("swiveled forward, aft (6)", 1.0, 1.0, 0.0, 6),
+        ("swiveled aft, forward (7)", 1.0, -1.0, 0.0, 7),
+        ("swiveled aft, aft (8)", 1.0, 1.0, 0.0, 8),
+        (
+            "swiveled 45 deg from forward, forward in plane of wheel (9)",
+            0.5,
+            -c45,
+            c45,
+            9,
+        ),
+        (
+            "swiveled 45 deg from forward, aft in plane of wheel (10)",
+            0.5,
+            c45,
+            -c45,
+            10,
+        ),
+        (
+            "swiveled 45 deg from aft, forward in plane of wheel (11)",
+            0.5,
+            -c45,
+            -c45,
+            11,
+        ),
+        (
+            "swiveled 45 deg from aft, aft in plane of wheel (12)",
+            0.5,
+            c45,
+            c45,
+            12,
+        ),
+    ];
+    let points: Vec<[f64; 3]> = statics
+        .iter()
+        .map(|e| {
+            gear.legs
+                .iter()
+                .find(|l| l.name == e.leg)
+                .expect("static loads are on gear legs")
+                .position_m
+        })
+        .collect();
+    let static_of = |name: &str| {
+        statics
+            .iter()
+            .find(|e| e.leg == name)
+            .map_or(0.0, |e| e.vertical_n)
+    };
+    // 25.511(f): towing with one or two deflated tires, F_TOW at 60 % and 50 %.
+    let factors = |units: &[&GearLeg]| -> Vec<(f64, &'static str)> {
+        let most = units
+            .iter()
+            .map(|l| l.wheels.unwrap_or(1))
+            .max()
+            .unwrap_or(1);
+        let mut v = vec![(1.0, "")];
+        if most >= 2 {
+            v.push((0.6, ", 1 tire deflated"));
+        }
+        if most >= 4 {
+            v.push((0.5, ", 2 tires deflated"));
+        }
+        v
+    };
+    let tagged = |clause: String, tag: &str| {
+        if tag.is_empty() {
+            clause
+        } else {
+            format!("{clause} with 25.511(f)")
+        }
+    };
+    let mut out = Vec::new();
+    for (ft, tag) in factors(mains) {
+        for (name, dx, dy, no) in main_loads {
+            let mag = 0.75 * f_tow * ft;
+            let loaded: Vec<(&GearLeg, f64, f64, f64)> = mains
+                .iter()
+                .map(|&l| (l, static_of(&l.name), mag * dx, mag * dy))
+                .collect();
+            out.push(tow_reacted(
+                &tagged(format!("25.509(c), (d) load {no}"), tag),
+                format!("towing at the main gear, {name}{tag}"),
+                statics,
+                &points,
+                &loaded,
+                true,
+            ));
+        }
+    }
+    for (ft, tag) in factors(&[f]) {
+        for (name, factor, dx, dy, no) in aux_loads {
+            let mag = factor * f_tow * ft;
+            let loaded = [(f, static_of(&f.name), mag * dx, mag * dy)];
+            out.push(tow_reacted(
+                &tagged(format!("25.509(c), (d) load {no}"), tag),
+                format!("towing at the auxiliary gear, {name}{tag}"),
+                statics,
+                &points,
+                &loaded,
+                false,
+            ));
+        }
+    }
+    // 25.509(b): fittings off the gear take the auxiliary-gear components near the plane of symmetry and the
+    // main-gear components outboard of the main gear; the airplane inertia reacts them.
+    let half_track = mains
+        .iter()
+        .map(|l| l.position_m[1].abs())
+        .fold(0.0, f64::max);
+    for t in &gear.tow_points {
+        let loads: Vec<(&str, f64, f64, f64, u32)> = if t.position_m[1].abs() > half_track {
+            main_loads
+                .iter()
+                .map(|&(n, dx, dy, no)| (n, 0.75, dx, dy, no))
+                .collect()
+        } else {
+            aux_loads.to_vec()
+        };
+        for (name, factor, dx, dy, no) in loads {
+            let mag = factor * f_tow;
+            let mut legs = statics.to_vec();
+            let mut pts = points.clone();
+            legs.push(leg(
+                &format!("tow point {}", t.name),
+                0.0,
+                mag * dx,
+                mag * dy,
+            ));
+            pts.push(t.position_m);
+            out.push(Special {
+                case: GroundCase {
+                    label: format!("towing at tow point {}, {name}", t.name),
+                    clause: format!("25.509(b), (d) load {no}"),
+                    legs,
+                },
+                points: Some(pts),
+                torques: Vec::new(),
             });
         }
     }
-    cases
+    out
 }
 
 #[cfg(test)]

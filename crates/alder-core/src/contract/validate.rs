@@ -141,6 +141,121 @@ fn special_checks(c: &Contract, v: &mut V) {
             }
         }
     }
+    if let Some(f) = &c.forward_surface {
+        let find = |name: &str| c.surfaces.iter().find(|s| s.name == name);
+        match find(&f.surface).map(|s| s.kind) {
+            Some(SurfaceKind::Canard) => {
+                if !c.surfaces.iter().any(|s| s.kind == SurfaceKind::Wing) {
+                    v.err(
+                        "forward_surface",
+                        "a canard needs an aft wing in [[surfaces]]",
+                        "Add the wing.",
+                    );
+                }
+            }
+            Some(SurfaceKind::Wing) => {
+                if c.surfaces
+                    .iter()
+                    .filter(|s| s.kind == SurfaceKind::Wing)
+                    .count()
+                    < 2
+                {
+                    v.err(
+                        "forward_surface.surface",
+                        "a tandem arrangement needs two wing surfaces",
+                        "Add the second wing, or name a canard surface.",
+                    );
+                }
+            }
+            _ => v.err(
+                "forward_surface.surface",
+                format!("'{}' is not a canard or wing surface", f.surface),
+                "Name a canard or wing in [[surfaces]].",
+            ),
+        }
+        v.pos(
+            "forward_surface.lift_slope_per_rad",
+            f.lift_slope_per_rad,
+            "per radian",
+        );
+        v.pos(
+            "forward_surface.aft_lift_slope_per_rad",
+            f.aft_lift_slope_per_rad,
+            "per radian",
+        );
+        if !(0.0..1.0).contains(&f.downwash_gradient_aft) {
+            v.err(
+                "forward_surface.downwash_gradient_aft",
+                "must be from 0 to below 1",
+                "Give d(epsilon)/d(alpha) at the aft wing.",
+            );
+        }
+        if let Some(u) = f.upwash_gradient_forward {
+            if !(u.is_finite() && u >= 0.0) {
+                v.err(
+                    "forward_surface.upwash_gradient_forward",
+                    "must be zero or more",
+                    "Give the upwash gradient, or leave it out.",
+                );
+            }
+        }
+        if f.data_source.trim().is_empty() {
+            v.err(
+                "forward_surface.data_source",
+                "must say where the data come from",
+                "Name the wind-tunnel, CFD or flight-test report.",
+            );
+        }
+        if let Some(p) = &f.pitch_control {
+            if find(&p.surface).is_none() {
+                v.err(
+                    "forward_surface.pitch_control.surface",
+                    format!("no surface named '{}'", p.surface),
+                    "Name the forward surface or the aft wing.",
+                );
+            }
+            v.pos(
+                "forward_surface.pitch_control.cl_delta_per_rad",
+                p.cl_delta_per_rad,
+                "per radian",
+            );
+            v.pos(
+                "forward_surface.pitch_control.nose_up_deg",
+                p.nose_up_deg,
+                "degrees",
+            );
+            v.pos(
+                "forward_surface.pitch_control.nose_down_deg",
+                p.nose_down_deg,
+                "degrees",
+            );
+        }
+    }
+    for (i, m) in c.flick_manoeuvres.iter().enumerate() {
+        let p = format!("flick_manoeuvres[{i}]");
+        v.pos(&format!("{p}.v_eas_ms"), m.v_eas_ms, "m/s");
+        let loads = [
+            m.n,
+            m.wing_left_n,
+            m.wing_right_n,
+            m.htail_left_n,
+            m.htail_right_n,
+        ];
+        if loads.iter().any(|x| !x.is_finite()) {
+            v.err(
+                p.clone(),
+                "has a non-finite load or load factor",
+                "Give numbers.",
+            );
+        }
+        if m.source.trim().is_empty() {
+            v.err(
+                format!("{p}.source"),
+                "must say where the loads come from",
+                "Name the flight-test report or analysis.",
+            );
+        }
+    }
     if let Some(t) = &c.rear_lift_truss {
         let fr = [t.front_spar_frac, t.rear_spar_frac];
         if !(fr.iter().all(|x| (0.0..=1.0).contains(x)) && t.front_spar_frac < t.rear_spar_frac) {
@@ -190,6 +305,131 @@ fn special_checks(c: &Contract, v: &mut V) {
 }
 
 /// Checks of the hinge, tab, control system, secondary control and special device data.
+/// The flap settings, flap geometry, speed-control devices and reserve fuel.
+fn validate_high_lift(c: &Contract, v: &mut V) {
+    let finite = |v: &mut V, path: String, x: f64| {
+        if !x.is_finite() {
+            v.err(path, "must be a finite number", "Give a number.");
+        }
+    };
+    let span = |v: &mut V, path: String, a: f64, b: f64| {
+        if !(a.is_finite() && b.is_finite() && 0.0 <= a && a < b && b <= 1.0) {
+            v.err(
+                path,
+                format!("eta_start {a} and eta_end {b} must satisfy 0 <= eta_start < eta_end <= 1"),
+                "Give the span range as fractions of the wing semi-span.",
+            );
+        }
+    };
+    if let Some(h) = &c.high_lift {
+        let mut names = std::collections::BTreeSet::new();
+        for (i, f) in h.flap_settings.iter().enumerate() {
+            let p = format!("high_lift.flap_settings[{i}]");
+            if !names.insert(f.name.as_str()) {
+                v.err(
+                    format!("{p}.name"),
+                    format!("'{}' is used twice", f.name),
+                    "Give every flap setting and speed device its own name.",
+                );
+            }
+            v.pos(&format!("{p}.v_design_eas_ms"), f.v_design_eas_ms, "m/s");
+            v.pos(&format!("{p}.cl_max"), f.cl_max, "(dimensionless)");
+            if !(f.delta_cl.is_finite() && f.delta_cl >= 0.0) {
+                v.err(
+                    format!("{p}.delta_cl"),
+                    "must be zero or positive",
+                    "Give the lift coefficient increment of the flaps.",
+                );
+            }
+            finite(v, format!("{p}.cm_ac"), f.cm_ac);
+            for (name, x, unit) in [
+                ("v_operating_eas_ms", f.v_operating_eas_ms, "m/s"),
+                ("cl_alpha_per_rad", f.cl_alpha_per_rad, "per rad"),
+                ("cn_flap", f.cn_flap, "(dimensionless)"),
+            ] {
+                if let Some(x) = x {
+                    v.pos(&format!("{p}.{name}"), x, unit);
+                }
+            }
+            if f.cp_chord_frac.is_some_and(|x| !(0.0..=1.0).contains(&x)) {
+                v.err(
+                    format!("{p}.cp_chord_frac"),
+                    "must be between 0 and 1",
+                    "Give the centre of pressure as a fraction of the flap chord.",
+                );
+            }
+        }
+        if let Some(g) = &h.flap {
+            span(v, "high_lift.flap".into(), g.eta_start, g.eta_end);
+            v.pos("high_lift.flap.area_m2", g.area_m2, "m2");
+            v.pos("high_lift.flap.chord_m", g.chord_m, "m");
+            if let Some(x) = g.hinge_chord_frac {
+                finite(v, "high_lift.flap.hinge_chord_frac".into(), x);
+            }
+            if let Some(x) = g.actuator_arm_m {
+                v.pos("high_lift.flap.actuator_arm_m", x, "m");
+            }
+            if let Some([a, b]) = g.support_eta {
+                if !(a.is_finite() && b.is_finite() && 0.0 <= a && a < b && b <= 1.0) {
+                    v.err(
+                        "high_lift.flap.support_eta",
+                        "must be two increasing span fractions between 0 and 1",
+                        "Give the inboard and outboard support positions.",
+                    );
+                }
+            }
+        }
+        for (i, d) in h.speed_devices.iter().enumerate() {
+            let p = format!("high_lift.speed_devices[{i}]");
+            if !names.insert(d.name.as_str()) {
+                v.err(
+                    format!("{p}.name"),
+                    format!("'{}' is used twice", d.name),
+                    "Give every flap setting and speed device its own name.",
+                );
+            }
+            v.pos(&format!("{p}.v_design_eas_ms"), d.v_design_eas_ms, "m/s");
+            if let Some(x) = d.v_operating_eas_ms {
+                v.pos(&format!("{p}.v_operating_eas_ms"), x, "m/s");
+            }
+            finite(v, format!("{p}.delta_cl"), d.delta_cl);
+            finite(v, format!("{p}.cm_ac"), d.cm_ac);
+            span(v, p, d.eta_start, d.eta_end);
+        }
+    }
+    if let Some(r) = &c.structural_reserve_fuel {
+        if !(r.minutes.is_finite() && r.minutes > 0.0 && r.minutes <= 45.0) {
+            v.err(
+                "structural_reserve_fuel.minutes",
+                "must be greater than 0 and at most 45 (23.343(c), 25.343(a))",
+                "A structural reserve fuel may not exceed 45 minutes of fuel.",
+            );
+        }
+        if r.items.is_empty() {
+            v.err(
+                "structural_reserve_fuel.items",
+                "names no mass item",
+                "Name the [[mass.items]] that hold the reserve fuel.",
+            );
+        }
+        for name in &r.items {
+            match c.mass.items.iter().find(|it| &it.name == name) {
+                None => v.err(
+                    "structural_reserve_fuel.items",
+                    format!("no mass item named '{name}'"),
+                    "Use the name of an entry in [[mass.items]].",
+                ),
+                Some(it) if it.group != MassGroup::Fuel || it.variable => v.err(
+                    "structural_reserve_fuel.items",
+                    format!("'{name}' must be a fuel item with variable = false"),
+                    "Split the fuel into a fixed reserve item and variable usable fuel items.",
+                ),
+                Some(_) => {}
+            }
+        }
+    }
+}
+
 fn validate_controls(c: &Contract, v: &mut V) {
     let finite = |v: &mut V, path: String, x: f64| {
         if !x.is_finite() {
@@ -571,6 +811,107 @@ fn check_water(v: &mut V, c: &Contract, w: &Water) {
     }
 }
 
+/// Ranges of the gear dynamic data (spin-up, rough ground, wheel distribution, overhung masses).
+fn validate_gear_dynamics(c: &Contract, v: &mut V) {
+    let Some(g) = &c.gear else { return };
+    let non_negative = |v: &mut V, path: String, x: Option<f64>| {
+        if x.is_some_and(|x| !(x.is_finite() && x >= 0.0)) {
+            v.err(
+                &path,
+                "must be zero or positive",
+                "Give a value of 0 or more.",
+            );
+        }
+    };
+    for (i, l) in g.legs.iter().enumerate() {
+        let Some(d) = &l.dynamics else { continue };
+        let at = |f: &str| format!("gear.legs[{i}].dynamics.{f}");
+        for (field, x, unit) in [
+            ("wheel_inertia_kgm2", d.wheel_inertia_kgm2, "kg m2"),
+            ("rolling_radius_m", d.rolling_radius_m, "m"),
+            ("time_to_peak_load_s", d.time_to_peak_load_s, "s"),
+            ("fore_aft_frequency_hz", d.fore_aft_frequency_hz, "Hz"),
+            ("tire_stiffness_npm", d.tire_stiffness_npm, "N/m"),
+            ("strut_stiffness_npm", d.strut_stiffness_npm, "N/m"),
+        ] {
+            if let Some(x) = x {
+                v.pos(&at(field), x, unit);
+            }
+        }
+        non_negative(v, at("prerotation_speed_ms"), d.prerotation_speed_ms);
+        non_negative(v, at("strut_damping_nspm"), d.strut_damping_nspm);
+        non_negative(v, at("wheel_spacing_m"), d.wheel_spacing_m);
+        non_negative(
+            v,
+            at("tire_diameter_differential_m"),
+            d.tire_diameter_differential_m,
+        );
+        if d.truck_pair_fraction
+            .is_some_and(|f| !(f > 0.0 && f <= 1.0))
+        {
+            v.err(
+                at("truck_pair_fraction"),
+                "must be above 0 and not above 1",
+                "Give the largest share of the unit load on one axle pair.",
+            );
+        }
+    }
+    let Some(d) = &g.dynamics else { return };
+    if d.friction_coefficient
+        .is_some_and(|m| !(m > 0.0 && m <= 1.0))
+    {
+        v.err(
+            "gear.dynamics.friction_coefficient",
+            "must be above 0 and not above 1",
+            "25.473(e): it need not be more than 0.8.",
+        );
+    }
+    for (i, h) in d.landing_altitudes_m.iter().enumerate() {
+        if !(-500.0..=6000.0).contains(h) {
+            v.err(
+                format!("gear.dynamics.landing_altitudes_m[{i}]"),
+                "must be an airport altitude between -500 and 6000 m",
+                "Give the pressure altitude of the airport in metres.",
+            );
+        }
+    }
+    non_negative(v, "gear.dynamics.tailwind_ms".into(), d.tailwind_ms);
+    let p = &d.runway_profile_m;
+    let profile_ok = p.iter().all(|q| q[0].is_finite() && q[1].is_finite())
+        && p.windows(2).all(|w| w[1][0] > w[0][0]);
+    if !p.is_empty() && !(p.len() >= 2 && profile_ok) {
+        v.err(
+            "gear.dynamics.runway_profile_m",
+            "needs at least two [distance, height] points with increasing distance",
+            "Give the surveyed profile in metres.",
+        );
+    }
+    for (i, s) in d.roll_speeds_ms.iter().enumerate() {
+        v.pos(&format!("gear.dynamics.roll_speeds_ms[{i}]"), *s, "m/s");
+    }
+    if let Some(n) = d.taxi_load_factor {
+        if !(n.is_finite() && n >= 1.0) {
+            v.err(
+                "gear.dynamics.taxi_load_factor",
+                "must be 1.0 or more (ground reaction over weight)",
+                "Give the total vertical load factor, not the increment.",
+            );
+        }
+    }
+    for (i, m) in d.overhung_masses.iter().enumerate() {
+        let at = |f: &str| format!("gear.dynamics.overhung_masses[{i}].{f}");
+        v.pos(&at("mass_kg"), m.mass_kg, "kg");
+        v.pos(&at("vertical_frequency_hz"), m.vertical_frequency_hz, "Hz");
+        if !(m.damping_ratio >= 0.0 && m.damping_ratio < 1.0) {
+            v.err(
+                at("damping_ratio"),
+                "must be 0 or more and below 1",
+                "Give the fraction of critical damping, for example 0.02.",
+            );
+        }
+    }
+}
+
 pub fn validate(c: &Contract) -> Vec<Issue> {
     let mut issues = validate_rules(c);
     if c.aircraft.cert_basis.is_easa() {
@@ -613,6 +954,18 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
     v.pos("aircraft.mtow_kg", c.aircraft.mtow_kg, "kg");
     if let Some(w) = &c.water {
         check_water(&mut v, c, w);
+    }
+    if let Some(x) = c.aircraft.max_ramp_mass_kg {
+        if !(x.is_finite() && x >= c.aircraft.mtow_kg) {
+            v.err(
+                "aircraft.max_ramp_mass_kg",
+                format!(
+                    "must be at least mtow_kg ({} kg), got {x}",
+                    c.aircraft.mtow_kg
+                ),
+                "Give the design ramp weight in kg, or omit it.",
+            );
+        }
     }
     for (path, x) in [
         (
@@ -1190,6 +1543,13 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                 "N m",
             ),
             ("pedal_steering_ratio_m", l.pedal_steering_ratio_m, "m"),
+            ("static_brake_torque_nm", l.static_brake_torque_nm, "N m"),
+            ("static_deflection_m", l.static_deflection_m, "m"),
+            (
+                "max_reaction_deflection_m",
+                l.max_reaction_deflection_m,
+                "m",
+            ),
         ] {
             if let Some(x) = x {
                 v.pos(&format!("gear.legs[{i}].{field}"), x, unit);
@@ -1203,6 +1563,59 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
         if let Some(b) = &g.tail_bumper {
             v.finite3("gear.tail_bumper.position_m", b.position_m);
             v.finite3("gear.tail_bumper", [b.vertical_n, b.drag_n, b.side_n]);
+        }
+        if let Some(a) = g.tail_down_attitude_deg {
+            if !(0.0..=30.0).contains(&a) {
+                v.err(
+                    "gear.tail_down_attitude_deg",
+                    format!("{a} deg is not a plausible ground attitude"),
+                    "Give the lesser of the stalling angle and the ground-clearance angle, 0 to 30 degrees nose up.",
+                );
+            }
+        }
+        if let Some(x) = g.max_jacking_mass_kg {
+            v.pos("gear.max_jacking_mass_kg", x, "kg");
+        }
+        if let Some(t) = &g.tie_down {
+            v.pos("gear.tie_down.reference_area_m2", t.reference_area_m2, "m2");
+            v.pos(
+                "gear.tie_down.reference_length_m",
+                t.reference_length_m,
+                "m",
+            );
+            if let Some(x) = t.max_mass_kg {
+                v.pos("gear.tie_down.max_mass_kg", x, "kg");
+            }
+            v.finite3("gear.tie_down.moment_reference_m", t.moment_reference_m);
+            if t.wind.is_empty() || t.points.is_empty() {
+                v.err(
+                    "gear.tie_down",
+                    "needs at least one wind row and one tie-down point",
+                    "Give [[gear.tie_down.wind]] rows and [[gear.tie_down.points]].",
+                );
+            }
+            for (i, w) in t.wind.iter().enumerate() {
+                v.finite3(&format!("gear.tie_down.wind[{i}].force"), w.force);
+                v.finite3(&format!("gear.tie_down.wind[{i}].moment"), w.moment);
+                v.finite3(
+                    &format!("gear.tie_down.wind[{i}].azimuth_deg"),
+                    [w.azimuth_deg, 0.0, 0.0],
+                );
+            }
+            for (i, p) in t.points.iter().enumerate() {
+                v.finite3(
+                    &format!("gear.tie_down.points[{i}].position_m"),
+                    p.position_m,
+                );
+                v.finite3(&format!("gear.tie_down.points[{i}].anchor_m"), p.anchor_m);
+                if p.anchor_m[2] >= p.position_m[2] {
+                    v.err(
+                        format!("gear.tie_down.points[{i}].anchor_m"),
+                        "the anchor is not below the tie-down point",
+                        "Give the ground anchor position in the airplane frame.",
+                    );
+                }
+            }
         }
         for (list, points) in [
             ("jack_points", &g.jack_points),
@@ -1264,6 +1677,7 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
             );
         }
     }
+    validate_gear_dynamics(c, &mut v);
     for (i, p) in c.propulsion.iter().enumerate() {
         if let Some(f) = &p.engine_failure {
             let q = format!("propulsion[{i}].engine_failure");
@@ -1417,6 +1831,7 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
     }
 
     special_checks(c, &mut v);
+    validate_high_lift(c, &mut v);
 
     // Structure.
     if let Some(st) = &c.structure {

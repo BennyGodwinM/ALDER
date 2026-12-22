@@ -17,8 +17,9 @@
 use crate::contract::{Contract, FuselageBox, FuselageBoxStation, Issue, Severity};
 use crate::fuselage::{section_at, FuselageLoads};
 use crate::wingbox::{
-    allowables, column_stress, crippling_stress, finish, issue, johnson_euler, k_compression,
-    k_shear, margin, plate_elastic, reduce, Allowables, BoxCheck, BoxResult, SectionMargins,
+    allowables, apply_special, column_stress, crippling_stress, finish, issue, johnson_euler,
+    k_compression, k_shear, margin, plate_elastic, reduce, special_note, Allowables, BoxCheck,
+    BoxResult, SectionMargins,
 };
 use std::f64::consts::PI;
 
@@ -352,7 +353,11 @@ pub fn compute(c: &Contract, b: &FuselageBox, f: &FuselageLoads) -> Result<BoxRe
         let best = reduce(
             states(f, st.x_m)
                 .iter()
-                .flat_map(|s| checks(st, &ring, &m, s, ult)),
+                .flat_map(|s| checks(st, &ring, &m, s, ult))
+                .map(|mut ck| {
+                    apply_special(&mut ck, None, &c.special_factors);
+                    ck
+                }),
         );
         let len = (f.x_tail_m - f.x_nose_m).max(1e-9);
         sections.push(SectionMargins::new(
@@ -361,12 +366,13 @@ pub fn compute(c: &Contract, b: &FuselageBox, f: &FuselageLoads) -> Result<BoxRe
             best,
         ));
     }
-    let assumptions = vec![
+    let mut assumptions = vec![
         "PRELIMINARY SIZING, not a stress analysis: thin elliptical shell with the stringers smeared into the skin thickness, engineer's bending theory and Bredt-Batho torsion.".to_string(),
         "Skin panels are flat plates of one stringer pitch by one frame pitch (curvature not credited, which is conservative for buckling); no post-buckling credit.".to_string(),
         "With cabin pressure every flight case is run without and with the relief valve setting (23.365(a), 25.365(a)); the pressure alone is factored by 23.365(d) or 25.365(d) and then by the ultimate factor. Hoop stress is carried by the skin alone, at the larger half-dimension.".to_string(),
         "The emergency-landing forward axial force of the fuselage loads is applied as a uniform compression.".to_string(),
         "Not modelled: cut-outs and their reinforcement, frames, bulkheads, floors, local loads, fatigue and damage tolerance.".to_string(),
     ];
+    assumptions.extend(special_note(c));
     Ok(finish("fuselage", path, ult, sections, assumptions, notes))
 }

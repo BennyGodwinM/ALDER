@@ -189,6 +189,14 @@ pub fn lookup(clause: &str) -> Option<Verification> {
             checked: DATE_CONTROLS,
         });
     }
+    // Appendix A flight, load factor and engine-mount conditions (A23.1 to A23.9).
+    if clause.contains("A23.") {
+        return Some(Verification {
+            document: CFR23,
+            pages: "PDF pp. 164-174 (printed 340-350), Figures A1 to A4 and Table 1",
+            checked: "2026-12-22",
+        });
+    }
     if let Some((document, pages)) = first_section(clause).and_then(water_pages) {
         return Some(Verification {
             document,
@@ -200,7 +208,41 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     if clause.contains(&format!("CS {section}")) || clause.contains(&format!("AMC {section}")) {
         return lookup_cs(section);
     }
+    // Ground balance, handling and tie-down: Part 25 ground pages and Appendix A read again.
+    let ground_pages = match section {
+        "25.471" => Some("PDF p. 55 (printed 438)"),
+        "25.479" | "25.481" => Some(
+            "PDF pp. 55-56 (printed 438-439), Appendix A Figures 2-3 (PDF p. 183, printed 566)",
+        ),
+        "25.489" | "25.493" => {
+            Some("PDF pp. 57-58 (printed 440-441), Appendix A Figure 6 (PDF p. 185, printed 568)")
+        }
+        "25.497" | "25.499" => Some("PDF pp. 58-59 (printed 441-442)"),
+        "25.507" | "25.509" | "25.511" => Some("PDF pp. 59-61 (printed 442-444)"),
+        "25.519" => Some("PDF p. 61 (printed 444)"),
+        _ => None,
+    };
+    if let Some(pages) = ground_pages {
+        return Some(Verification {
+            document: CFR25,
+            pages,
+            checked: "2026-12-22",
+        });
+    }
     // Pitch manoeuvres, flap tail loads: pages read again for them.
+    let special_pages = match section {
+        "23.302" => Some((CFR23, "PDF p. 40 (printed 216)")),
+        "23.341" if clause.contains("(b)") => Some((CFR23, "PDF p. 44 (printed 220)")),
+        "23.347" if clause.contains("(b)") => Some((CFR23, "PDF p. 45 (printed 221)")),
+        _ => None,
+    };
+    if let Some((document, pages)) = special_pages {
+        return Some(Verification {
+            document,
+            pages,
+            checked: "2026-12-22",
+        });
+    }
     let pitch_pages = match section {
         "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),
         "25.331" => Some((CFR25, "PDF pp. 40-42 (printed 423-425)")),
@@ -219,7 +261,8 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.333" | "23.415" | "23.425" | "23.443" | "23.471" | "23.473" | "23.477" | "23.479"
         | "23.481" | "23.483" | "23.485" | "23.493" | "23.497" | "23.499" | "23.505" | "23.507"
         | "23.509" | "23.511" | "25.473" | "25.477" | "25.479" | "25.481" | "25.483" | "25.485"
-        | "25.489" | "25.493" | "25.495" | "25.497" | "25.499" => DATE_GROUND,
+        | "25.489" | "25.491" | "25.493" | "25.495" | "25.497" | "25.499" | "25.511" | "23.725"
+        | "25.305" => DATE_GROUND,
         // Rolling, engine-failure, pitch and empennage sections read again on 2026-12-22.
         "23.331" | "23.347" | "23.349" | "23.367" | "23.427" | "23.445" | "25.337" | "25.349"
         | "25.351" | "25.367" | "25.371" | "25.427" | "25.445" => "2026-12-22",
@@ -228,6 +271,9 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         | "23.573" | "25.302" | "25.361" | "25.362" | "25.365" | "25.561" | "25.571" => {
             "2026-12-22"
         }
+        // High-lift, speed-control and fuel load sections read again from the page images.
+        "23.335" | "23.343" | "23.345" | "23.373" | "25.335" | "25.343" | "25.345" | "25.373"
+        | "25.457" => "2026-12-22",
         _ => DATE,
     };
     let (document, pages) = match section {
@@ -255,7 +301,13 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "23.367" => (CFR23, "PDF pp. 46-47 (printed 222-223)"),
         "25.367" => (CFR25, "PDF p. 51 (printed 434)"),
         "23.471" | "23.473" | "23.477" => (CFR23, "PDF pp. 54-55 (printed 230-231)"),
-        "23.479" | "23.481" | "23.483" | "23.485" => (
+        "23.479" => (
+            CFR23,
+            "PDF p. 55 (printed 231), Appendix C and Appendix D (PDF pp. 175-176, printed 351-352)",
+        ),
+        "23.725" => (CFR23, "PDF pp. 76-77 (printed 252-253)"),
+        "25.305" => (CFR25, "PDF p. 39 (printed 422)"),
+        "23.481" | "23.483" | "23.485" => (
             CFR23,
             "PDF pp. 55-56 (printed 231-232), Appendix C (PDF pp. 174-175, printed 350-351)",
         ),
@@ -282,7 +334,11 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.351" => (CFR25, "PDF pp. 48-49 (printed 431-432)"),
         "25.349" => (CFR25, "PDF p. 48 (printed 431)"),
         "25.345" => (CFR25, "PDF pp. 47-48 (printed 430-431)"),
-        "25.427" | "25.445" => (CFR25, "PDF p. 54 (printed 437)"),
+        "25.427" | "25.445" | "25.457" => (CFR25, "PDF p. 54 (printed 437)"),
+        "23.343" => (CFR23, "PDF p. 44 (printed 220)"),
+        "23.373" => (CFR23, "PDF p. 47 (printed 223)"),
+        "25.343" => (CFR25, "PDF p. 47 (printed 430)"),
+        "25.373" => (CFR25, "PDF p. 51 (printed 434)"),
         "25.341" => (CFR25, "PDF pp. 45-46 (printed 428-429)"),
         "25.333" | "25.335" | "25.337" => (CFR25, "PDF pp. 42-46"),
         _ => return None,
@@ -354,6 +410,16 @@ mod tests {
         assert!(
             g.document.contains("Part 25") && g.pages.contains("428") && g.pages.contains("45")
         );
+        // High-lift, speed-control and reserve fuel pages.
+        assert!(lookup("23.373(a)").unwrap().pages.contains("223"));
+        assert!(lookup("25.373(a), 25.333(b)")
+            .unwrap()
+            .pages
+            .contains("434"));
+        assert!(lookup("25.457").unwrap().pages.contains("437"));
+        assert!(lookup("23.343(c)(1)").unwrap().pages.contains("220"));
+        assert!(lookup("25.343(b)(1)").unwrap().pages.contains("430"));
+        assert_eq!(lookup("25.345(a)(2)").unwrap().checked, "2026-12-22");
         // Control surface and system loads: Part 23 pp. 223-225, Part 25 pp. 434-437.
         assert!(lookup("23.415(b)").unwrap().pages.contains("225"));
         assert!(lookup("23.397(b)").unwrap().pages.contains("224"));

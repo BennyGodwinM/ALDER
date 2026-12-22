@@ -150,21 +150,65 @@ pub fn elastic_axis_x(s: &crate::contract::Surface, y: f64) -> f64 {
     p.x_le(y.abs()) + p.ea * p.chord(y.abs())
 }
 
+fn user_distribution<'a>(
+    c: &'a Contract,
+    wing: &crate::contract::Surface,
+) -> Option<&'a crate::contract::SectionalDistribution> {
+    c.aero
+        .as_ref()
+        .and_then(|a| a.sectional.iter().find(|d| d.surface == wing.name))
+}
+
+/// Spanwise lift density of one semi-span at the stations `y` (m), not yet normalised: the supplied
+/// sectional distribution of `aero.sectional`, else Schrenk's mean of chord and ellipse.
+pub(crate) fn lift_density(
+    c: &Contract,
+    wing: &crate::contract::Surface,
+    pf: &Planform,
+    y: &[f64],
+) -> Vec<f64> {
+    let user = user_distribution(c, wing);
+    y.iter()
+        .map(|&yy| {
+            let e = yy / pf.s;
+            match user {
+                Some(d) => {
+                    let mut v = d.cl_c_over_cref[d.cl_c_over_cref.len() - 1];
+                    for w in 0..d.eta.len().saturating_sub(1) {
+                        if e <= d.eta[w + 1] {
+                            let t = (e - d.eta[w]) / (d.eta[w + 1] - d.eta[w]);
+                            v = d.cl_c_over_cref[w]
+                                + t * (d.cl_c_over_cref[w + 1] - d.cl_c_over_cref[w]);
+                            break;
+                        }
+                    }
+                    v
+                }
+                None => {
+                    let trap = pf.chord(yy) / (pf.area / 2.0);
+                    let ell = 4.0 / (PI * pf.s) * (1.0 - e * e).max(0.0).sqrt();
+                    0.5 * (trap + ell)
+                }
+            }
+        })
+        .collect()
+}
+
 /// Planform of one semi-span (trapezoidal, with sweep and dihedral).
-struct Planform {
-    s: f64,
+pub(crate) struct Planform {
+    pub(crate) s: f64,
     cr: f64,
     lambda: f64,
     tan_le: f64,
-    root: [f64; 3],
-    ea: f64,
+    pub(crate) root: [f64; 3],
+    pub(crate) ea: f64,
     mac: f64,
     y_mac: f64,
     area: f64,
 }
 
 impl Planform {
-    fn new(s: &crate::contract::Surface, ea_default: f64) -> Planform {
+    pub(crate) fn new(s: &crate::contract::Surface, ea_default: f64) -> Planform {
         let lambda = s.taper;
         let cr = 2.0 * s.area_m2 / (s.span_m * (1.0 + lambda));
         Planform {
@@ -179,10 +223,10 @@ impl Planform {
             area: s.area_m2,
         }
     }
-    fn chord(&self, y: f64) -> f64 {
+    pub(crate) fn chord(&self, y: f64) -> f64 {
         self.cr * (1.0 - (1.0 - self.lambda) * y / self.s)
     }
-    fn x_le(&self, y: f64) -> f64 {
+    pub(crate) fn x_le(&self, y: f64) -> f64 {
         self.root[0] + y * self.tan_le
     }
     fn x_ac_mac(&self) -> f64 {
@@ -421,11 +465,7 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
     };
 
     // Unit lift density (per newton of semi-span lift).
-    let user = c
-        .aero
-        .as_ref()
-        .and_then(|a| a.sectional.iter().find(|d| d.surface == wing.name));
-    let mut unit_density: Vec<f64> = if let Some(d) = user {
+    if let Some(d) = user_distribution(c, wing) {
         issues.push(issue(
             Severity::Warning,
             "aero.sectional",
@@ -435,30 +475,9 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             ),
             "Check it was computed for the wing alone or with the right interference.",
         ));
-        (0..=N)
-            .map(|k| {
-                let e = eta[k];
-                let mut v = d.cl_c_over_cref[d.cl_c_over_cref.len() - 1];
-                for w in 0..d.eta.len().saturating_sub(1) {
-                    if e <= d.eta[w + 1] {
-                        let t = (e - d.eta[w]) / (d.eta[w + 1] - d.eta[w]);
-                        v = d.cl_c_over_cref[w]
-                            + t * (d.cl_c_over_cref[w + 1] - d.cl_c_over_cref[w]);
-                        break;
-                    }
-                }
-                v
-            })
-            .collect()
-    } else {
-        (0..=N)
-            .map(|k| {
-                let trap = chord[k] / (pf.area / 2.0);
-                let ell = 4.0 / (PI * pf.s) * (1.0 - eta[k] * eta[k]).max(0.0).sqrt();
-                0.5 * (trap + ell)
-            })
-            .collect()
-    };
+    }
+    let user = user_distribution(c, wing);
+    let mut unit_density = lift_density(c, wing, &pf, &y);
     let area_under: f64 = (0..N)
         .map(|k| 0.5 * (unit_density[k] + unit_density[k + 1]) * (y[k + 1] - y[k]))
         .sum();
@@ -536,6 +555,15 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             "mass.items",
             "point masses on the right and left wing differ; `root` is the right wing and `root_left` the left, with the net rolling moment at the root reported",
             "Aerodynamic loads are symmetric, so the mass difference shows up as an unbalanced rolling moment that the fuselage reacts by inertia; check the asymmetric case against the requirement.",
+        ));
+    }
+
+    if c.structural_reserve_fuel.is_some() {
+        issues.push(issue(
+            Severity::Warning,
+            "structural_reserve_fuel",
+            "the zero-fuel-in-the-wing cases of 23.343(c)(1) / 25.343(b)(1) are not part of these wing loads",
+            "Run `alder fuel` and cover its cases too.",
         ));
     }
 

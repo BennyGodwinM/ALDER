@@ -128,14 +128,6 @@
             "number",
             "null"
           ]
-        },
-        "section_cm_delta_per_rad": {
-          "description": "Section pitching-moment coefficient about the quarter chord per radian of aileron deflection,\non the local wing chord, over the aileron span; negative for the down-going aileron (nose\ndown). Used for the wing torsion of the 25.349(a) conditions; absent: torsion not computed.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
         }
       },
       "required": [
@@ -180,6 +172,14 @@
         },
         "max_landing_mass_kg": {
           "description": "Maximum landing weight as a mass (kg). 14 CFR 25.341(a)(6) needs it for the flight profile\nalleviation factor (R1 = maximum landing weight / maximum take-off weight). When absent\n`alder gust` takes the heaviest `mass.conditions` entry whose name contains \"landing\", else\nuses Fg = 1 and says so.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_ramp_mass_kg": {
+          "description": "Design ramp weight (maximum weight for ground handling), 25.489. Default: each loading\ncondition's mass.",
           "format": "double",
           "type": [
             "number",
@@ -1004,85 +1004,6 @@
       },
       "type": "object"
     },
-    "EmpennageLoad": {
-      "additionalProperties": false,
-      "description": "An unsymmetrical empennage load of yours from slipstream, aerodynamic interference or buffet\n(23.427(a), 25.427(a) and (d)).",
-      "properties": {
-        "left_n": {
-          "description": "Limit load on the left half, N, up.",
-          "format": "double",
-          "type": "number"
-        },
-        "name": {
-          "type": "string"
-        },
-        "right_n": {
-          "description": "Limit load on the right half, N, up.",
-          "format": "double",
-          "type": "number"
-        },
-        "source": {
-          "$ref": "#/$defs/EmpennageLoadSource"
-        },
-        "surface": {
-          "description": "Name of a horizontal tail surface.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "source",
-        "surface",
-        "left_n",
-        "right_n"
-      ],
-      "type": "object"
-    },
-    "EmpennageLoadSource": {
-      "enum": [
-        "slipstream",
-        "interference",
-        "buffet"
-      ],
-      "type": "string"
-    },
-    "EngineFailure": {
-      "additionalProperties": false,
-      "description": "Thrust decay and drag build-up after a failure of this engine (23.367, 25.367(a)(3): from\ntest or other data of the engine-propeller combination).",
-      "properties": {
-        "disconnect_decay_s": {
-          "description": "Time of the thrust loss after a disconnection of the compressor from the turbine or a loss\nof turbine blades, s. Absent: instantaneous.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "disconnect_drag_n": {
-          "description": "Drag after that disconnection or blade loss, N (the ultimate condition). Absent: the\nultimate condition is not computed.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "thrust_decay_s": {
-          "description": "Time over which the thrust decays to zero and the drag builds up after a fuel flow\ninterruption, s.",
-          "format": "double",
-          "type": "number"
-        },
-        "windmill_drag_n": {
-          "description": "Drag of the failed engine and propeller, N, with a single malfunction of the propeller drag\nlimiting system for a turbopropeller (the limit condition).",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "thrust_decay_s",
-        "windmill_drag_n"
-      ],
-      "type": "object"
-    },
     "Envelope": {
       "additionalProperties": false,
       "description": "Weight and centre-of-gravity envelope (14 CFR 23.23, 23.25, 25.23 to 25.27). The limits vary linearly\nwith mass between the points and are constant beyond the first and last one.",
@@ -1239,32 +1160,151 @@
       ],
       "type": "object"
     },
-    "FinInterference": {
+    "FlapGeometry": {
       "additionalProperties": false,
-      "description": "Influence of the outboard fins on the horizontal tail that carries them.",
+      "description": "The flap on one side of the airplane, and the statics of its mechanism.",
       "properties": {
-        "endplate_factor": {
-          "description": "End-plate factor on the fin loading of 23.445(b) / 25.445(b) (23.445(c)), at least 1.",
+        "actuator_arm_m": {
+          "description": "Effective moment arm of the actuator or control rod about the hinge axis (m).",
           "format": "double",
           "type": [
             "number",
             "null"
           ]
         },
-        "force_height_m": {
-          "description": "Height of the side-force centre of the fins above the horizontal surface, m (negative below).",
+        "area_m2": {
+          "description": "Flap area of one side (m2).",
           "format": "double",
           "type": "number"
         },
-        "induced_load_ratio": {
-          "description": "Horizontal load induced on each half of the horizontal surface per unit of total fin side\nforce (antisymmetric: up on one side, down on the other). Zero if negligible.",
+        "chord_m": {
+          "description": "Mean flap chord (m).",
           "format": "double",
           "type": "number"
+        },
+        "eta_end": {
+          "description": "Outboard end of the flap as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "eta_start": {
+          "description": "Inboard end of the flap as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "hinge_chord_frac": {
+          "description": "Hinge (or track pivot) axis as a fraction of the flap chord aft of the flap leading edge.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "support_eta": {
+          "description": "Span positions of the two flap supports, as fractions of the wing semi-span.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
-        "force_height_m",
-        "induced_load_ratio"
+        "eta_start",
+        "eta_end",
+        "area_m2",
+        "chord_m"
+      ],
+      "type": "object"
+    },
+    "FlapPhase": {
+      "enum": [
+        "takeoff",
+        "approach",
+        "landing",
+        "en_route"
+      ],
+      "type": "string"
+    },
+    "FlapSetting": {
+      "additionalProperties": false,
+      "description": "One flap position. Coefficients are for the whole airplane (or wing-body), flaps in this position.",
+      "properties": {
+        "automatic": {
+          "description": "The design speed is the highest the automatic flap positioning or load-limiting device allows in\nthis position (23.345(b)(3), 25.335(e)(2)).",
+          "type": "boolean"
+        },
+        "cl_alpha_per_rad": {
+          "description": "Lift-curve slope in this position, per radian; absent: `aero.cl_alpha_per_rad`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cl_max": {
+          "description": "Maximum lift coefficient with the flaps in this position.",
+          "format": "double",
+          "type": "number"
+        },
+        "cm_ac": {
+          "description": "Wing-body pitching-moment coefficient about the wing aerodynamic centre in this position (negative\n= nose down).",
+          "format": "double",
+          "type": "number"
+        },
+        "cn_flap": {
+          "description": "Largest flap normal-force coefficient (on flap area) of this position in the flight conditions;\nfor the landing position `aero.cn_flap` is used when this is absent.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cp_chord_frac": {
+          "description": "Centre of pressure of the flap normal force, as a fraction of the flap chord aft of the flap\nleading edge.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "delta_cl": {
+          "description": "Lift coefficient increment of the flaps at the same incidence, on the wing area (>= 0).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/FlapPhase"
+        },
+        "v_design_eas_ms": {
+          "description": "Design flap speed VF for this position, EAS (m/s).",
+          "format": "double",
+          "type": "number"
+        },
+        "v_operating_eas_ms": {
+          "description": "Operating speed recommended for the position, EAS (m/s), for the margin of 25.335(e)(1).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "phase",
+        "v_design_eas_ms",
+        "cl_max",
+        "delta_cl",
+        "cm_ac"
       ],
       "type": "object"
     },
@@ -1305,6 +1345,119 @@
       "required": [
         "source",
         "modes"
+      ],
+      "type": "object"
+    },
+    "FlickManoeuvre": {
+      "additionalProperties": false,
+      "description": "Loads of one flick (snap roll) manoeuvre, from flight test or analysis (23.347(b)).",
+      "properties": {
+        "htail_left_n": {
+          "description": "Airload on the left and right half of the horizontal tail (N, up positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "htail_right_n": {
+          "format": "double",
+          "type": "number"
+        },
+        "n": {
+          "description": "Load factor during the manoeuvre.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "description": "Flight-test report or analysis the values come from.",
+          "type": "string"
+        },
+        "v_eas_ms": {
+          "description": "Speed at entry (m/s EAS).",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_left_n": {
+          "description": "Airload on the left and right semi-wing (N, up positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "wing_right_n": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "v_eas_ms",
+        "n",
+        "wing_left_n",
+        "wing_right_n",
+        "htail_left_n",
+        "htail_right_n",
+        "source"
+      ],
+      "type": "object"
+    },
+    "ForwardSurface": {
+      "additionalProperties": false,
+      "description": "The forward lifting surface of a canard or tandem wing airplane and its mutual interference with\nthe aft wing. Every value is the designer's (wind tunnel, CFD, flight test or analysis).",
+      "properties": {
+        "aft_lift_slope_per_rad": {
+          "description": "Lift-curve slope of the aft wing per radian, on its own area, out of the forward surface's influence.",
+          "format": "double",
+          "type": "number"
+        },
+        "data_source": {
+          "description": "Where the data come from. 23.301(b): methods for canard and tandem loads must be validated by\nflight test unless shown to be reliable or conservative.",
+          "type": "string"
+        },
+        "downwash_gradient_aft": {
+          "description": "Downwash gradient d(epsilon)/d(alpha) at the aft wing from the forward surface (0 to 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "flight_test_validated": {
+          "default": false,
+          "description": "The load methods have been validated by flight-test measurement (23.301(b)).",
+          "type": "boolean"
+        },
+        "lift_slope_per_rad": {
+          "description": "Lift-curve slope of the forward surface per radian, on its own area, out of the aft surface's influence.",
+          "format": "double",
+          "type": "number"
+        },
+        "pitch_control": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SurfacePitchControl"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Pitch control for the manoeuvres of 23.423, on either surface."
+        },
+        "surface": {
+          "description": "Name in `[[surfaces]]` of the forward surface: a `canard`, or the forward `wing` of a tandem pair.",
+          "type": "string"
+        },
+        "upwash_gradient_forward": {
+          "description": "Upwash gradient at the forward surface from the aft wing (0 or more). Absent: none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "surface",
+        "lift_slope_per_rad",
+        "aft_lift_slope_per_rad",
+        "downwash_gradient_aft",
+        "data_source"
       ],
       "type": "object"
     },
@@ -1480,6 +1633,24 @@
     "Gear": {
       "additionalProperties": false,
       "properties": {
+        "brake_drag_substantiated": {
+          "description": "An effective drag of 0.8 of the vertical reaction cannot be attained under any likely loading,\nand you have substantiated it (25.493(c)): the braked-roll drag is then limited by\n`max_brake_torque_nm` over `axle_height_m`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "dynamics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GearDynamicsData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Data for the gear dynamic loads: landing speeds, rough ground, overhung masses."
+        },
         "jack_points": {
           "description": "Jacking points on primary flight structure, for the level-attitude case of 23.507.",
           "items": {
@@ -1496,6 +1667,14 @@
             "$ref": "#/$defs/GearLeg"
           },
           "type": "array"
+        },
+        "max_jacking_mass_kg": {
+          "description": "Maximum approved jacking weight for jacking by the airframe jack points (kg), 25.519(b)(2).\nDefault: the design ramp weight.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "ski_side_force_point_m": {
           "description": "Where the 23.505 side force acts, near the tail assembly (m). Absent: the horizontal tail.",
@@ -1528,8 +1707,27 @@
           ],
           "description": "Tail bumper or energy absorber and the design load established for it (23.497(c))."
         },
+        "tail_down_attitude_deg": {
+          "description": "Attitude of the tail-down landing of a nose wheel airplane, degrees nose up: the lesser of the\nstalling angle and the largest angle that keeps everything but the main wheels clear of the\nground, 25.481(c). Absent: the loads are resolved as in the level attitude.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tie_down": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TieDown"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tie-down points, ropes and wind force coefficients for the 65 knot wind of 23.415(c) and 25.519(c)."
+        },
         "tow_points": {
-          "description": "Towing fittings that are not on the landing gear, 23.509(b).",
+          "description": "Towing fittings that are not on the landing gear, 23.509(b) and 25.509(b).",
           "items": {
             "$ref": "#/$defs/GearPoint"
           },
@@ -1541,9 +1739,95 @@
       ],
       "type": "object"
     },
+    "GearAttach": {
+      "description": "Structure a landing gear leg is mounted on.",
+      "enum": [
+        "wing",
+        "fuselage"
+      ],
+      "type": "string"
+    },
+    "GearDynamicsData": {
+      "additionalProperties": false,
+      "description": "Airplane-level data for the gear dynamic loads.",
+      "properties": {
+        "friction_coefficient": {
+          "description": "Tire-to-ground friction coefficient for spin-up, 25.473(e) (it need not exceed 0.8). Absent: 0.8.\nPart 23 fixes 0.8 (23.479(b)) and ignores this.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "landing_altitudes_m": {
+          "description": "Airport pressure altitudes to be approved (m), for the hot-day landing speed VL2 of\n25.479(a)(2). Absent: sea level only.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "overhung_masses": {
+          "description": "Tip tanks and large overhung masses, 23.479(d).",
+          "items": {
+            "$ref": "#/$defs/OverhungMass"
+          },
+          "type": "array"
+        },
+        "roll_speeds_ms": {
+          "description": "Ground speeds at which the profile is run (m/s), 25.491.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "runway_profile_m": {
+          "description": "Roughest ground reasonably expected, as points [distance along the ground m, height m] with\nincreasing distance, 25.491.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "tailwind_ms": {
+          "description": "Downwind component for which landing approval is requested (m/s), 25.479(a)(3).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "taxi_load_factor": {
+          "description": "Vertical load factor at the CG measured over the roughest ground (test), 25.491. Ground\nreaction over weight, so 1.0 is static.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "GearLeg": {
       "additionalProperties": false,
       "properties": {
+        "attach": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GearAttach"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Structure that carries this leg's loads in the airframe distribution of the ground cases.\nDefault: the wing when the leg is outboard of half the fuselage width, else the fuselage."
+        },
         "axle_height_m": {
           "description": "Height of the wheel axle above the ground contact point `position_m` in the static attitude (m).\n14 CFR 25.479(d)(3) and 25.481(a)(3) take the vertical and drag loads of the landing cases as\nacting at the axle; without it they act at the ground contact point and the result says so.",
           "format": "double",
@@ -1552,8 +1836,27 @@
             "null"
           ]
         },
+        "dynamics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LegDynamics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Wheel, tire and strut data for the gear dynamic loads (spin-up and spring-back, rough-ground\nroll, wheel-to-wheel distribution)."
+        },
         "max_brake_torque_nm": {
           "description": "Limit brake torque of the braked wheels of this leg together (N m). With `axle_height_m` (the\nrolling radius) it caps the braking drag of 23.493(c).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_reaction_deflection_m": {
+          "description": "Shock absorber plus tyre deflection at the maximum ground reaction of 25.473(a)(2) (m), for\n25.479(d)(2)(ii): the lateral drift case is taken at 75 % of it.",
           "format": "double",
           "type": [
             "number",
@@ -1579,6 +1882,22 @@
           "maxItems": 3,
           "minItems": 3,
           "type": "array"
+        },
+        "static_brake_torque_nm": {
+          "description": "Nominal maximum static brake torque of the braked wheels of this leg together (N m). With\n`axle_height_m` it limits the 25.507(a) reversed-braking load to the load developed by 1.2 times it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "static_deflection_m": {
+          "description": "Shock absorber plus tyre deflection in the static attitude of `position_m` (m), for 25.479(d)(2)(ii).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "steering_torque_limit_nm": {
           "description": "Largest torque a torque limiter in the steering allows (N m), 23.499(d).",
@@ -1672,6 +1991,38 @@
         "none"
       ],
       "type": "string"
+    },
+    "HighLift": {
+      "additionalProperties": false,
+      "description": "Flap positions, flap geometry and speed-control devices.",
+      "properties": {
+        "flap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlapGeometry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Geometry of the flap, and of its mechanism, on one side (needed for the flap loads)."
+        },
+        "flap_settings": {
+          "description": "One entry per flap position used in flight, in order of increasing deflection. With an automatic\nflap load limiter, give each position with the highest speed the mechanism allows.",
+          "items": {
+            "$ref": "#/$defs/FlapSetting"
+          },
+          "type": "array"
+        },
+        "speed_devices": {
+          "description": "Speed-control devices for en route use (spoilers, speed brakes, drag flaps), one entry per setting\n(23.373, 25.373). With an automatic or load-limiting device, give each position with the highest\nspeed the mechanism allows.",
+          "items": {
+            "$ref": "#/$defs/SpeedDevice"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
     },
     "HingeData": {
       "additionalProperties": false,
@@ -1789,6 +2140,101 @@
           "type": "string"
         }
       ]
+    },
+    "LegDynamics": {
+      "additionalProperties": false,
+      "description": "Designer data of one leg for the gear dynamic loads. Each group of values is independent: a load\nwhose values are missing is reported as not computed.",
+      "properties": {
+        "fore_aft_frequency_hz": {
+          "description": "Fore-and-aft natural frequency of the gear (Hz). Only used by ALDER's extra spring-back case,\nwith the vertical load half a period after spin-up.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prerotation_speed_ms": {
+          "description": "Peripheral speed of the tire at touchdown (m/s), only if there is a positive means of\npre-rotation (`Vc` of Appendix D). Absent: 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rolling_radius_m": {
+          "description": "Effective rolling radius of the tire under impact (m), `re` of Appendix D. Absent:\n`axle_height_m`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strut_damping_nspm": {
+          "description": "Damping of the shock strut (N s/m), for 25.491. Absent: undamped.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strut_stiffness_npm": {
+          "description": "Vertical stiffness of the shock strut at its static position (N/m), for 25.491.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time_to_peak_load_s": {
+          "description": "Time from ground contact to the maximum vertical load on the wheel (s), `ts` of Appendix D.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tire_diameter_differential_m": {
+          "description": "Most unfavourable combination of tire diameter differences from manufacturing tolerance, tire\ngrowth and tire wear (m), 25.511(b)(2). 0 is allowed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tire_stiffness_npm": {
+          "description": "Vertical stiffness of all the tires of the leg together (N/m), for the rough-ground roll of\n25.491.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "truck_pair_fraction": {
+          "description": "Truck-type units (four or more wheels): the largest fraction of the unit load on one axle pair\n(fore or aft) during the landing impact, from your analysis or test of the truck seesaw motion,\n25.511(b)(1). Above 0, at most 1.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wheel_inertia_kgm2": {
+          "description": "Polar mass moment of inertia of the rolling assembly of one wheel (wheel, tire, rotating brake\nparts), kg m2. `Iw` of 14 CFR 23 Appendix D.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wheel_spacing_m": {
+          "description": "Lateral distance between the two wheels of an axle (m), for the runway crown of 25.511(b)(4);\n0 for wheels in tandem.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "Lengthwise": {
       "additionalProperties": false,
@@ -2173,6 +2619,37 @@
         }
       ]
     },
+    "OverhungMass": {
+      "additionalProperties": false,
+      "description": "An overhung mass on the wing (tip tank, engine) for the dynamic response of 23.479(d).",
+      "properties": {
+        "damping_ratio": {
+          "description": "Damping ratio of that mode (fraction of critical, 0 to below 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_kg": {
+          "description": "Mass, with contents (kg).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vertical_frequency_hz": {
+          "description": "Fundamental vertical natural frequency of the mass on the flexible wing (Hz), from analysis or\nground vibration test.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "mass_kg",
+        "vertical_frequency_hz",
+        "damping_ratio"
+      ],
+      "type": "object"
+    },
     "Partition": {
       "additionalProperties": false,
       "description": "A floor, bulkhead or partition between pressurised compartments.",
@@ -2341,17 +2818,6 @@
     "Propulsor": {
       "additionalProperties": false,
       "properties": {
-        "engine_failure": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/EngineFailure"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Engine-failure data for the unsymmetrical loads of 23.367 and 25.367."
-        },
         "engine_failure_torque_nm": {
           "description": "Ultimate torque (N m) of the most critical transient dynamic load from a blade, shaft, bearing or\nbearing-support failure or a bird strike, as determined by dynamic analysis (25.362(a)). It is\ncombined with 1 g flight loads.",
           "format": "double",
@@ -2609,6 +3075,29 @@
       ],
       "type": "object"
     },
+    "ReserveFuel": {
+      "additionalProperties": false,
+      "description": "Structural reserve fuel: the minimum fuel of the flight load conditions (23.343(c), 25.343(a), (b)).\nThe reserve itself is the mass of the named fuel items, which must not be `variable`.",
+      "properties": {
+        "items": {
+          "description": "Names of the `[[mass.items]]` that hold the reserve fuel.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "minutes": {
+          "description": "Flying time at maximum continuous power that the reserve stands for (minutes), at most 45.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "minutes"
+      ],
+      "type": "object"
+    },
     "RotationSense": {
       "description": "Direction a propeller turns as seen from behind the airplane looking forward (the pilot's view).",
       "enum": [
@@ -2652,14 +3141,6 @@
         },
         "deflection_vc_deg": {
           "description": "Deflection reached with the limit pilot force at VC (and VD): 200 lb for far25, 133 lb for far23\ncommuter airplanes (23.441(b)(1)); at most the stop.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "fuselage_cy_beta_per_rad": {
-          "description": "Fuselage (and nacelle) side-force coefficient per radian of sideslip, on the wing area,\npositive. It gives the body side force of the 25.351 conditions; absent: not computed.",
           "format": "double",
           "type": [
             "number",
@@ -2911,6 +3392,61 @@
       ],
       "type": "object"
     },
+    "SpeedDevice": {
+      "additionalProperties": false,
+      "description": "One setting of a speed-control device used en route.",
+      "properties": {
+        "cm_ac": {
+          "description": "Wing-body pitching-moment coefficient about the wing aerodynamic centre with the device extended.",
+          "format": "double",
+          "type": "number"
+        },
+        "delta_cl": {
+          "description": "Lift coefficient change at the same incidence, on the wing area (negative for a spoiler).",
+          "format": "double",
+          "type": "number"
+        },
+        "eta_end": {
+          "description": "Outboard end of the device as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "eta_start": {
+          "description": "Inboard end of the device as a fraction of the wing semi-span.",
+          "format": "double",
+          "type": "number"
+        },
+        "high_speed_descent": {
+          "description": "The device is used in high speed descents: VDD may not be less than VD (25.335(f)).",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "v_design_eas_ms": {
+          "description": "Design speed for this setting (placard speed; VDD of 25.335(f)), EAS (m/s).",
+          "format": "double",
+          "type": "number"
+        },
+        "v_operating_eas_ms": {
+          "description": "Speed recommended for operating the device, EAS (m/s).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "v_design_eas_ms",
+        "delta_cl",
+        "cm_ac",
+        "eta_start",
+        "eta_end"
+      ],
+      "type": "object"
+    },
     "Speeds": {
       "additionalProperties": false,
       "description": "Equivalent airspeeds in m/s. Optional speeds are those a basis does not always define.",
@@ -3119,17 +3655,6 @@
             "null"
           ]
         },
-        "fin_interference": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FinInterference"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Horizontal tail only: aerodynamic influence of outboard fins (23.445(a), (c), (d),\n25.445(a)), from your aerodynamic data."
-        },
         "incidence_deg": {
           "default": 0.0,
           "format": "double",
@@ -3155,13 +3680,6 @@
           "description": "Full span, tip to tip (m). For a vertical surface, the height.",
           "format": "double",
           "type": "number"
-        },
-        "supported_by_vertical_tail": {
-          "description": "Horizontal tail only: it is carried by the vertical tail (T-tail or cruciform), so the\ncombined surface loads of 23.427(c) and 25.427(c) apply whatever its dihedral.",
-          "type": [
-            "boolean",
-            "null"
-          ]
         },
         "sweep_le_deg": {
           "format": "double",
@@ -3231,6 +3749,38 @@
         "boom"
       ],
       "type": "string"
+    },
+    "SurfacePitchControl": {
+      "additionalProperties": false,
+      "description": "The pitch control of a canard or tandem airplane (23.423).",
+      "properties": {
+        "cl_delta_per_rad": {
+          "description": "Lift coefficient per radian of control deflection, on that surface's area.",
+          "format": "double",
+          "type": "number"
+        },
+        "nose_down_deg": {
+          "description": "Deflection at VA that lowers the nose (degrees, positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "nose_up_deg": {
+          "description": "Deflection at VA that raises the nose, up to the stop or the pilot-effort limit (degrees, positive).",
+          "format": "double",
+          "type": "number"
+        },
+        "surface": {
+          "description": "Name in `[[surfaces]]` of the surface that carries the control (the forward surface or the aft wing).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "cl_delta_per_rad",
+        "nose_up_deg",
+        "nose_down_deg"
+      ],
+      "type": "object"
     },
     "TabData": {
       "additionalProperties": false,
@@ -3391,6 +3941,96 @@
       ],
       "type": "object"
     },
+    "TieDown": {
+      "additionalProperties": false,
+      "description": "Tie-down of the airplane in wind (14 CFR 23.415(c), 25.519(c)).",
+      "properties": {
+        "max_mass_kg": {
+          "description": "Greatest weight declared for tie-down (kg). Default: all loading conditions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "moment_reference_m": {
+          "description": "Point the wind moments are taken about (contract frame, m).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "points": {
+          "description": "Tie-down points and the ground anchors of their ropes.",
+          "items": {
+            "$ref": "#/$defs/TieDownPoint"
+          },
+          "type": "array"
+        },
+        "reference_area_m2": {
+          "description": "Reference area of the wind force coefficients (m2).",
+          "format": "double",
+          "type": "number"
+        },
+        "reference_length_m": {
+          "description": "Reference length of the wind moment coefficients (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "wind": {
+          "description": "Wind force and moment coefficients of the whole tied-down airplane, one row per wind azimuth.",
+          "items": {
+            "$ref": "#/$defs/WindCoefficients"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reference_area_m2",
+        "reference_length_m",
+        "moment_reference_m",
+        "wind",
+        "points"
+      ],
+      "type": "object"
+    },
+    "TieDownPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor_m": {
+          "description": "Where its rope is anchored, in the airplane frame with the airplane parked (m).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position_m": {
+          "description": "The tie-down fitting on the airplane (m).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "position_m",
+        "anchor_m"
+      ],
+      "type": "object"
+    },
     "TransientLoad": {
       "additionalProperties": false,
       "description": "One ultimate transient load set of 14 CFR 25.362(a) at the engine CG, without the 1 g flight load.\nBody axes x aft, y right, z up.",
@@ -3545,6 +4185,47 @@
         "twin_float"
       ],
       "type": "string"
+    },
+    "WindCoefficients": {
+      "additionalProperties": false,
+      "description": "Aerodynamic coefficients of the parked airplane at one wind azimuth, in the airplane axes\n(x aft, y right, z up; moments by the right-hand rule about those axes).",
+      "properties": {
+        "azimuth_deg": {
+          "description": "Direction the wind comes from, degrees: 0 from ahead, 90 from the right.",
+          "format": "double",
+          "type": "number"
+        },
+        "force": {
+          "description": "Force coefficients: aft, right, up.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "moment": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "description": "Moment coefficients about x (right wing up), y (nose up), z (nose left).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "azimuth_deg",
+        "force"
+      ],
+      "type": "object"
     },
     "WingBox": {
       "additionalProperties": false,
@@ -3790,13 +4471,6 @@
       ],
       "description": "Flags and geometry for the emergency-landing conditions of 23.561, 23.562(d) and 25.561."
     },
-    "empennage_loads": {
-      "description": "Unsymmetrical empennage loads from slipstream, interference and buffet (23.427(a),\n25.427(a) and (d)); without them that part is reported as not computed.",
-      "items": {
-        "$ref": "#/$defs/EmpennageLoad"
-      },
-      "type": "array"
-    },
     "failure_conditions": {
       "description": "System failure conditions of 25.302(c), from the system safety assessment.",
       "items": {
@@ -3810,6 +4484,24 @@
         "$ref": "#/$defs/FlexibleModel"
       },
       "type": "array"
+    },
+    "flick_manoeuvres": {
+      "description": "Designer's flick (snap roll) manoeuvre loads for acrobatic category airplanes (23.347(b)).",
+      "items": {
+        "$ref": "#/$defs/FlickManoeuvre"
+      },
+      "type": "array"
+    },
+    "forward_surface": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ForwardSurface"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Rational aerodynamic data for a canard or tandem wing airplane (23.302, 23.341(b), 23.423),\nfor `alder special`."
     },
     "frame": {
       "$ref": "#/$defs/Frame",
@@ -3848,6 +4540,17 @@
           "type": "null"
         }
       ]
+    },
+    "high_lift": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HighLift"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Flap positions and speed-control devices for the high-lift and drag-device conditions\n(14 CFR 23.345, 23.373, 25.335(e)(f), 25.345, 25.373, 25.457); without it `alder highlift`\ndoes not compute them."
     },
     "longitudinal": {
       "anyOf": [
@@ -3939,6 +4642,17 @@
     "speeds": {
       "$ref": "#/$defs/Speeds"
     },
+    "structural_reserve_fuel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReserveFuel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Structural reserve fuel condition (14 CFR 23.343(c), 25.343)."
+    },
     "structure": {
       "anyOf": [
         {
@@ -3994,5 +4708,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.32"
+  "x-schema-version": "0.35"
 }
