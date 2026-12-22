@@ -37,6 +37,9 @@ under **Unreleased**.
 - `alder import modes` can split a full-airplane model into symmetric and antisymmetric modes: give the left-side grid as a third column of the node map.
 
 ### Fixed
+- Browser build: **Save contract** and report or FEA file downloads work (a plain download link skipped the service worker, and the list of exported files was lost between requests); each exported file has a **Download** button.
+- Browser build: Undo in the project editor works again. In both builds Undo keeps one history per file, so it can no longer write one project's text into another.
+- Browser build: a run that needs more memory than the browser allows says so, files over 20 MB are refused, the engine no longer logs every file operation to the console, and visiting Plugins no longer removes the Save contract button.
 - `alder import modes`: the guidance on `--mass-scale` was wrong. ALDER needs the generalised mass of the whole airplane, so a full-airplane model keeps 1 (not 0.5) and a half model takes 2. If you imported with `--mass-scale 0.5`, import again.
 - `alder import modes` skips a mode whose displacement on the mapped grids is only solver noise, instead of importing it.
 

@@ -20,7 +20,8 @@ On the welcome screen, drop a contract `.toml` file on the box or choose one, or
 |---|---|---|
 | Files | Paths on your disk | Stored in the browser; open by upload |
 | AVIDES and ORION import | Reads their output folders or files you choose | Choose the exported files from your computer (open or create a project first, then use the Import screen) |
-| Saving | The contract file is on your disk | **Save contract** in the header downloads the open contract |
+| Saving | The contract file is on your disk | **Save contract** in the header downloads the open contract; each exported report or FEA file has a **Download** button |
+| Memory and file size | Your computer's memory | The browser's limit per tab; the examples peak under 10 MB. A run that does not fit stops with a message. Files over 20 MB are refused |
 | Updates | In-app update dialog | Always the version the page serves; reload to get a new one |
 | Speed | Native | WebAssembly: every screen's request takes about 5 to 35 ms on the transport example (report export about 1.5 times the native time). Flexible gust and turbulence (`alder gust`, `alder turbulence`) have no screen yet, so they are not in the web build |
 
