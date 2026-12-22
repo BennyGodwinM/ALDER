@@ -1,6 +1,6 @@
 # Releasing
 
-Versions are tied to milestones: M1 ships 0.1.0, M2 0.2.0, and so on.
+Versions follow releases; M1 shipped 0.1.0, and later milestone work can ship in any later version.
 
 1. Move the **Unreleased** entries in `CHANGELOG.md` under a new `## [x.y.z] - date` heading.
 2. Bump `[workspace.package] version` in `Cargo.toml` to `x.y.z` in the same PR.
