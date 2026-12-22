@@ -5,6 +5,7 @@
 
 pub mod atmosphere;
 pub mod cabin;
+pub mod cancel;
 pub mod contract;
 pub mod controls;
 pub mod engine;
@@ -21,6 +22,7 @@ pub mod loading;
 pub mod manifest;
 pub mod milspec;
 pub mod milspec_check;
+pub mod milspec_crack;
 pub mod milspec_fatigue;
 pub mod milspec_field;
 pub mod milspec_flutter;
@@ -31,6 +33,7 @@ pub mod milspec_oei;
 pub mod milspec_pitch;
 pub mod milspec_spin;
 pub mod milspec_supp;
+pub mod milspec_translate;
 pub mod plot;
 pub mod residual;
 pub mod rolling;
