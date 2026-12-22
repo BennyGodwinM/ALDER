@@ -792,6 +792,15 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
             );
         }
     }
+    if let Some(vmc) = s.vmc_eas_ms {
+        if !(vmc > 0.0 && vmc < s.vc_eas_ms) {
+            v.err(
+                "speeds.vmc_eas_ms",
+                "must be positive and below vc",
+                "Check units (m/s) and the value.",
+            );
+        }
+    }
     if !s.design_altitude_m.is_finite() || !(-500.0..=20_000.0).contains(&s.design_altitude_m) {
         v.err(
             "speeds.design_altitude_m",
@@ -876,6 +885,7 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
         for (path, d) in [
             ("rudder.deflection_va_deg", r.deflection_va_deg),
             ("rudder.deflection_vc_deg", r.deflection_vc_deg),
+            ("rudder.deflection_200lb_va_deg", r.deflection_200lb_va_deg),
         ] {
             if let Some(d) = d {
                 if !(d > 0.0 && d <= r.max_deflection_deg) {
@@ -885,6 +895,15 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                         "Give the pilot-force-limited deflection in degrees, not above rudder.max_deflection_deg.",
                     );
                 }
+            }
+        }
+        if let Some(y) = r.max_attainable_yaw_deg {
+            if !(y > 0.0 && y <= 15.0) {
+                v.err(
+                    "rudder.max_attainable_yaw_deg",
+                    "must be positive and at most 15 degrees (23.441(c))",
+                    "Give the justified yaw angle in degrees, or leave it out.",
+                );
             }
         }
         if let Some(z) = r.yaw_damping_ratio {

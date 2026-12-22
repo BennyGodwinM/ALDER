@@ -532,6 +532,9 @@ pub struct Speeds {
     /// it; when absent that gust is not drawn and the result says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vg_eas_ms: Option<f64>,
+    /// Minimum control speed VMC, for the rudder reversals of 25.353.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vmc_eas_ms: Option<f64>,
     /// Maximum speed in level flight with maximum continuous power (VH). Only used for the relief
     /// "VC min need not exceed 0.9 VH" of Figure A3 of Appendix A to Part 23.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -544,17 +547,19 @@ pub struct Speeds {
     pub max_operating_altitude_m: Option<f64>,
 }
 
-/// Rudder and vertical-tail data for the yaw manoeuvre of 14 CFR 25.351. Every value is the
+/// Rudder and vertical-tail data for the yaw manoeuvres of 14 CFR 23.441, 25.351 and 25.353. Every value is the
 /// designer's: ALDER does not estimate the control system.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Rudder {
     /// Rudder deflection at the control stops (degrees, positive magnitude).
     pub max_deflection_deg: f64,
-    /// Deflection reached with the limit pilot force of 300 lb at VA (25.351(a)(2)); at most the stop.
+    /// Deflection reached with the limit pilot force at VA: 300 lb for far25 (25.351(a)(2)), 200 lb for far23
+    /// (23.441(a)(1), (b)(1)); at most the stop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deflection_va_deg: Option<f64>,
-    /// Deflection reached with the limit pilot force of 200 lb at VC (and VD); at most the stop.
+    /// Deflection reached with the limit pilot force at VC (and VD): 200 lb for far25, 133 lb for far23
+    /// commuter airplanes (23.441(b)(1)); at most the stop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deflection_vc_deg: Option<f64>,
     /// Vertical-tail side-force coefficient per radian of rudder deflection (on the vertical-tail area).
@@ -569,6 +574,17 @@ pub struct Rudder {
     /// an undamped response (factor 2, conservative).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yaw_damping_ratio: Option<f64>,
+    /// The rudder surface is powered: 25.353 then applies. Absent: not stated, and 25.353 is not computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub powered: Option<bool>,
+    /// Deflection reached with 200 lb at VA and VMC (25.353); at most the stop. Absent: the stop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deflection_200lb_va_deg: Option<f64>,
+    /// 23.441(c): largest yaw angle that cannot be exceeded in steady slips, uncoordinated rolls from steep
+    /// banks or an engine failure with delayed action, when you have justified one below the 15 degrees of
+    /// 23.441(a)(3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_attainable_yaw_deg: Option<f64>,
 }
 
 /// Pitch-control and static/dynamic stability derivatives of the whole airplane for the short-period model of

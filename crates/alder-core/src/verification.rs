@@ -204,6 +204,8 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     let pitch_pages = match section {
         "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),
         "25.331" => Some((CFR25, "PDF pp. 40-42 (printed 423-425)")),
+        "23.441" => Some((CFR23, "PDF pp. 51-53 (printed 227-229)")),
+        "23.443" | "23.445" => Some((CFR23, "PDF p. 53 (printed 229)")),
         _ => None,
     };
     if let Some((document, pages)) = pitch_pages {
@@ -246,7 +248,6 @@ pub fn lookup(clause: &str) -> Option<Verification> {
         "25.393" | "25.395" | "25.397" | "25.399" | "25.405" => (CFR25, "PDF p. 52 (printed 435)"),
         "25.407" | "25.409" | "25.415" => (CFR25, "PDF pp. 53-54 (printed 436-437)"),
         "23.421" | "23.423" | "23.425" | "23.427" => (CFR23, "PDF pp. 50-51 (printed 226-227)"),
-        "23.441" | "23.443" => (CFR23, "PDF pp. 51-53 (printed 227-229)"),
         "23.471" | "23.473" | "23.477" => (CFR23, "PDF pp. 54-55 (printed 230-231)"),
         "23.479" | "23.481" | "23.483" | "23.485" => (
             CFR23,
