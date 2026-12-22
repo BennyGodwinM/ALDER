@@ -25,7 +25,7 @@ Amdt 23-48 (the 1 January 2017 edition), not against extracted text.
 
 ### Conditions
 
-ALDER builds loading conditions from `[[mass.items]]`: the full load, then every combination of
+Declared loadings and weight and CG envelope limit cases ([Weight and balance](../weight-balance.md)) are load cases too. ALDER builds loading conditions from `[[mass.items]]`: the full load, then every combination of
 the variable groups (fuel, payload, ...) removed. The envelope is computed for each, because the
 gust load factor rises as weight falls and the stall boundary moves with weight
 (23.321(b)(2)-(3), 23.343(a)).

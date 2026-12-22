@@ -18,6 +18,7 @@ pub mod import;
 pub mod jssg;
 pub mod loading;
 pub mod manifest;
+pub mod massprops;
 pub mod milspec;
 pub mod milspec_check;
 pub mod milspec_fatigue;

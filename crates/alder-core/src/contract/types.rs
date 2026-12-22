@@ -559,6 +559,85 @@ pub struct MassItem {
     /// a point. `position_m` stays its overall centre of gravity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spanwise: Option<Spanwise>,
+    /// The item is spread along the fuselage (structure, systems, a cargo floor) instead of acting at a
+    /// point. `position_m` stays its centre of gravity and `y` must be 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lengthwise: Option<Lengthwise>,
+    /// Order in which variable fuel items burn (lowest first; equal numbers burn together in
+    /// proportion). Fuel without it burns last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub burn_order: Option<u32>,
+}
+
+/// A mass spread along the fuselage between two stations, with a density that varies linearly so that
+/// its centre of gravity is the item's `position_m` x. The x must lie in the middle third of the range.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Lengthwise {
+    pub x_start_m: f64,
+    pub x_end_m: f64,
+}
+
+/// A declared loading case (fuel, payload, stores). Items that are not `variable` are always present;
+/// a variable item is present only if listed.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Loading {
+    pub name: String,
+    #[serde(default)]
+    pub fill: Vec<Fill>,
+}
+
+/// How much of one variable mass item a loading carries: `fraction` of the item's mass, or `mass_kg`.
+/// Neither means the whole item.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Fill {
+    /// Name of the entry in `[[mass.items]]`.
+    pub item: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fraction: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_kg: Option<f64>,
+}
+
+/// One point of a forward or aft centre-of-gravity limit. Give exactly one of `x_m` (contract axes)
+/// and `pct_mac` (percent of the wing mean aerodynamic chord aft of its leading edge).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CgLimit {
+    pub mass_kg: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pct_mac: Option<f64>,
+}
+
+/// Weight and centre-of-gravity envelope (14 CFR 23.23, 23.25, 25.23 to 25.27). The limits vary linearly
+/// with mass between the points and are constant beyond the first and last one.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Envelope {
+    /// Minimum flying mass (kg).
+    pub min_mass_kg: f64,
+    /// Maximum mass of the envelope (kg). Absent: `aircraft.mtow_kg`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mass_kg: Option<f64>,
+    /// Forward limit points, by increasing mass.
+    pub forward: Vec<CgLimit>,
+    /// Aft limit points, by increasing mass.
+    pub aft: Vec<CgLimit>,
+    /// Whether ALDER adds loading conditions at the forward and aft limits to the load cases. Default true.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub cases: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(b: &bool) -> bool {
+    *b
 }
 
 /// A mass spread along one surface in proportion to local chord, over a span fraction range.
@@ -589,6 +668,15 @@ pub struct Mass {
     pub items: Vec<MassItem>,
     #[serde(default)]
     pub conditions: Vec<LoadingCondition>,
+    /// Declared loading cases; each becomes a loading condition of the load cases.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loadings: Vec<Loading>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<Envelope>,
+    /// Whether the combinations built by switching variable groups off stay in the load cases when
+    /// loadings or envelope limit cases exist. Default true.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub derived_conditions: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

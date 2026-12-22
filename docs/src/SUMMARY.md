@@ -24,6 +24,7 @@
 - [ALDER in the browser](web.md)
 - [FEA export](fea.md)
   - [Report & FEA screen](ui/report.md)
+- [Weight and balance](weight-balance.md)
 - [Wing box margins](box.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)

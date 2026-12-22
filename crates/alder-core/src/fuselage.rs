@@ -217,6 +217,7 @@ fn make_case(
         }
     }
     let mut components: Vec<Contribution> = loads.iter().map(|l| contribution(l, xm)).collect();
+    merge_by_name(&mut components);
     components.retain(|c| c.shear_n != 0.0 || c.bending_nm != 0.0 || c.torsion_nm != 0.0);
     components.sort_by(|a, b| b.bending_nm.abs().partial_cmp(&a.bending_nm.abs()).unwrap());
     // Closure: everything, taken about the aft end.
@@ -242,9 +243,69 @@ fn make_case(
     }
 }
 
+/// Point masses an item with a lengthwise range is split into.
+const SEGMENTS: usize = 20;
+
+/// The contract and conditions with every lengthwise item replaced by [`SEGMENTS`] point masses of
+/// the same name. Totals and centres of gravity are unchanged.
+fn expand_lengthwise(c: &Contract, conds: &[Condition]) -> (Contract, Vec<Condition>) {
+    let mut out = c.clone();
+    out.mass.items.clear();
+    // For each original item: (new index, share of its mass).
+    let mut map: Vec<Vec<(usize, f64)>> = Vec::new();
+    for it in &c.mass.items {
+        let parts = match &it.lengthwise {
+            Some(l) => crate::massprops::segments(l, it.position_m[0], SEGMENTS),
+            None => vec![(1.0, it.position_m[0])],
+        };
+        let mut row = Vec::new();
+        for (share, x) in parts {
+            let mut p = it.clone();
+            p.lengthwise = None;
+            p.mass_kg = it.mass_kg * share;
+            p.position_m[0] = x;
+            row.push((out.mass.items.len(), share));
+            out.mass.items.push(p);
+        }
+        map.push(row);
+    }
+    let conds = conds
+        .iter()
+        .map(|k| {
+            let mut k2 = k.clone();
+            k2.items = k
+                .items
+                .iter()
+                .flat_map(|&(i, m)| map[i].iter().map(move |&(j, s)| (j, m * s)))
+                .collect();
+            k2
+        })
+        .collect();
+    (out, conds)
+}
+
+/// One component per load name: the segments of a lengthwise item add up.
+fn merge_by_name(v: &mut Vec<Contribution>) {
+    let mut out: Vec<Contribution> = Vec::new();
+    for c in v.drain(..) {
+        match out
+            .iter_mut()
+            .find(|o| o.name == c.name && o.kind == c.kind)
+        {
+            Some(o) => {
+                o.shear_n += c.shear_n;
+                o.bending_nm += c.bending_nm;
+                o.torsion_nm += c.torsion_nm;
+            }
+            None => out.push(c),
+        }
+    }
+    *v = out;
+}
+
 /// Items the wing carries, as in `wing::compute`: a `spanwise` entry on the wing, or an
 /// off-centre point mass inside the semi-span (an engine, a pod, a tip tank).
-fn is_wing_carried(c: &Contract, i: usize) -> bool {
+pub(crate) fn is_wing_carried(c: &Contract, i: usize) -> bool {
     let it = &c.mass.items[i];
     let semi = c
         .surfaces
@@ -269,17 +330,17 @@ fn lateral_inertia(
     at: [f64; 3],
 ) -> Vec<(usize, f64, f64, f64)> {
     let (mut mt, mut izz, mut ixx, mut pxz) = (0.0, 0.0, 0.0, 0.0);
-    for &i in &cond.item_indices {
+    for &(i, m) in &cond.items {
         let it = &c.mass.items[i];
         let d = [
             it.position_m[0] - cond.cg_m[0],
             it.position_m[1] - cond.cg_m[1],
             it.position_m[2] - cond.cg_m[2],
         ];
-        mt += it.mass_kg;
-        izz += it.mass_kg * (d[0] * d[0] + d[1] * d[1]);
-        ixx += it.mass_kg * (d[1] * d[1] + d[2] * d[2]);
-        pxz += it.mass_kg * d[0] * d[2];
+        mt += m;
+        izz += m * (d[0] * d[0] + d[1] * d[1]);
+        ixx += m * (d[1] * d[1] + d[2] * d[2]);
+        pxz += m * d[0] * d[2];
     }
     let ay0 = fy / mt;
     // [izz -pxz; -pxz ixx] [psi; phi] = [fy*dx_t; -fy*dz_t]
@@ -290,9 +351,9 @@ fn lateral_inertia(
     } else {
         (0.0, 0.0)
     };
-    cond.item_indices
+    cond.items
         .iter()
-        .map(|&i| {
+        .map(|&(i, m)| {
             let it = &c.mass.items[i];
             let d = [
                 it.position_m[0] - cond.cg_m[0],
@@ -302,7 +363,7 @@ fn lateral_inertia(
             let ay = ay0 + psi * d[0] - phi * d[2];
             let az = phi * d[1];
             let ax = -psi * d[1];
-            (i, -it.mass_kg * ay, -it.mass_kg * az, -it.mass_kg * ax)
+            (i, -m * ay, -m * az, -m * ax)
         })
         .collect()
 }
@@ -325,7 +386,13 @@ pub fn compute(
         "Mass items are point masses at their positions; the shear diagram is stepped.".to_string(),
         "Rigid airframe, quasi-static, no pitch acceleration in the flight cases (as the wing loads).".to_string(),
     ];
-    let conds = conditions(c);
+    // Items spread along the fuselage act as a row of point masses, which smooths the diagrams.
+    let original = c;
+    let (expanded, conds) = expand_lengthwise(c, &conditions(c));
+    let c = &expanded;
+    if original.mass.items.iter().any(|i| i.lengthwise.is_some()) {
+        assumptions.push(format!("Items with a lengthwise range are split into {SEGMENTS} point masses with a linearly varying density whose centre of gravity is the item position."));
+    }
     let (x_nose, x_tail) = if fus.stations.len() >= 2 {
         let lo = fus
             .stations
@@ -378,7 +445,7 @@ pub fn compute(
             continue;
         };
         let mut loads: Vec<Load> = Vec::new();
-        for &i in &cond.item_indices {
+        for &(i, m) in &cond.items {
             if is_wing_carried(c, i) {
                 continue;
             }
@@ -387,7 +454,7 @@ pub fn compute(
                 name: it.name.clone(),
                 kind: "mass",
                 x_m: it.position_m[0],
-                force_n: -wc.n * it.mass_kg * G0,
+                force_n: -wc.n * m * G0,
                 couple_nm: 0.0,
                 roll_nm: 0.0,
             });
@@ -579,9 +646,8 @@ pub fn compute(
         let part25 = c.aircraft.cert_basis == CertBasis::Far25;
         let acro = c.aircraft.category == Category::GaAerobatic;
         let up_occ = if acro { 4.5 } else { 3.0 };
-        let base = &conds[0];
-        for &i in &base.item_indices {
-            let it = &c.mass.items[i];
+        // Every item at its full mass, listed once.
+        for it in &original.mass.items {
             let occupant = matches!(it.group, MassGroup::Crew | MassGroup::Passengers);
             let cabin_item = matches!(
                 it.group,
@@ -621,11 +687,13 @@ pub fn compute(
         let dx = (x_tail - x_nose) / NSTA as f64;
         for k in 0..=NSTA {
             let x = x_nose + dx * k as f64;
-            let n: f64 = base
-                .item_indices
+            let n: f64 = c
+                .mass
+                .items
                 .iter()
-                .filter(|&&i| !is_wing_carried(c, i) && c.mass.items[i].position_m[0] > x)
-                .map(|&i| 9.0 * c.mass.items[i].mass_kg * G0)
+                .enumerate()
+                .filter(|(i, it)| !is_wing_carried(c, *i) && it.position_m[0] > x)
+                .map(|(_, it)| 9.0 * it.mass_kg * G0)
                 .sum();
             crash_axial.push((x, n));
         }

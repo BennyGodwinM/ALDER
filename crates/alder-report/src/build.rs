@@ -740,6 +740,8 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         }
     }
 
+    b.0.extend(crate::wb::blocks(c));
+
     // ---------------------------------------------------------------- 5 Cert basis and speeds
     b.h2(S_CERT, "Certification basis and design speeds");
     b.p(format!(
