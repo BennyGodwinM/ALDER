@@ -42,6 +42,12 @@ pub struct OeiResult {
     pub issues: Vec<Issue>,
 }
 
+/// Thrust lost when this engine fails at `v` m/s: `thrust_n`, or `0.8 P / V` for a propulsor with
+/// `power_w` only. `None` when neither is given.
+pub(crate) fn lost_thrust_n(e: &crate::contract::Propulsor, v: f64) -> Option<f64> {
+    e.thrust_n.or_else(|| e.power_w.map(|p| 0.8 * p / v))
+}
+
 pub fn compute(c: &Contract, limits: &dyn Fn(f64) -> (f64, f64)) -> Result<OeiResult, Vec<Issue>> {
     let err = |p: &str, m: &str, a: &str| {
         vec![Issue {
@@ -117,10 +123,9 @@ pub fn compute(c: &Contract, limits: &dyn Fn(f64) -> (f64, f64)) -> Result<OeiRe
         }
         for e in &engines {
             for (vname, v) in [("VA", va), ("VC", c.speeds.vc_eas_ms)] {
-                let t = match (e.thrust_n, e.power_w) {
-                    (Some(t), _) => t,
-                    (None, Some(p)) => 0.8 * p / v,
-                    _ => {
+                let t = match lost_thrust_n(e, v) {
+                    Some(t) => t,
+                    None => {
                         issues.push(Issue {
                             severity: Severity::Warning,
                             path: format!("propulsion.{}", e.name),

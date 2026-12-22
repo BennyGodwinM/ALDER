@@ -15,6 +15,7 @@ fn setup() -> (Contract, alder_core::wing::WingLoads) {
         }
     }
     c.aileron = Some(Aileron {
+        section_cm_delta_per_rad: None,
         eta_start: 0.6,
         eta_end: 1.0,
         max_deflection_deg: 20.0,

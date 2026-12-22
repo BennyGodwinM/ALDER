@@ -116,9 +116,9 @@ fn round_trip(m: &NodalLoadModel, format: Format, p: &mut Parsed) {
         if !p.nodes.is_empty() {
             let r = p.nodes[&m.nodes[0].id];
             let (mut f, mut mx, mut my) = (0.0, 0.0, 0.0);
-            // Sum of the term magnitudes: the round-off of a self-balanced set scales with it, not
-            // with its near-zero resultant.
-            let mut gross = 0.0;
+            // Sums of magnitudes: a balanced set has resultants near zero, and the file rounding of
+            // its large loads does not cancel.
+            let (mut gf, mut gmx, mut gmy) = (0.0f64, 0.0f64, 0.0f64);
             for ((id, dof), v) in got {
                 let n = p.nodes.get(id).copied().unwrap_or(r);
                 match dof {
@@ -126,16 +126,28 @@ fn round_trip(m: &NodalLoadModel, format: Format, p: &mut Parsed) {
                         f += v;
                         mx += v * (n[1] - r[1]);
                         my -= v * (n[0] - r[0]);
-                        gross += v.abs() * (n[1] - r[1]).abs().max((n[0] - r[0]).abs()).max(1.0);
+                        gf += v.abs();
+                        gmx += (v * (n[1] - r[1])).abs();
+                        gmy += (v * (n[0] - r[0])).abs();
                     }
-                    4 => mx += v,
-                    _ => my += v,
+                    4 => {
+                        mx += v;
+                        gmx += v.abs();
+                    }
+                    _ => {
+                        my += v;
+                        gmy += v.abs();
+                    }
                 }
             }
             let (ef, emx, emy) = s.sum_about_root(&m.nodes);
             let scale = ef.abs().max(emx.abs()).max(emy.abs()).max(1.0);
-            for (name, a, b) in [("shear", f, ef), ("Mx", mx, emx), ("My", my, emy)] {
-                if (a - b).abs() > 1e-6 * scale + 1e-8 * gross {
+            for (name, a, b, gross) in [
+                ("shear", f, ef, gf),
+                ("Mx", mx, emx, gmx),
+                ("My", my, emy, gmy),
+            ] {
+                if (a - b).abs() > (1e-6 * scale).max(1e-8 * gross) {
                     msgs.push(format!(
                         "round trip: set {} root {name} from the file is {a:e}, from the model {b:e}",
                         s.id

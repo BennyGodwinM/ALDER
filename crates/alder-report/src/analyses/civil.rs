@@ -512,15 +512,72 @@ pub fn tail(t: &TailLoads, part25: bool) -> Analysis {
             })
             .collect(),
     );
+    if !t.empennage.is_empty() {
+        a.table(
+            "combined, unsymmetrical and fin-interference empennage cases",
+            &[
+                "Case",
+                "Clause",
+                "V EAS m/s",
+                "Left N",
+                "Right N",
+                "Fin N",
+                "Rolling moment N m",
+            ],
+            t.empennage
+                .iter()
+                .map(|k| {
+                    vec![
+                        k.label.clone(),
+                        k.clause.clone(),
+                        num(k.v_eas_ms, 1),
+                        num(k.left_n, 0),
+                        num(k.right_n, 0),
+                        num(k.fin_n, 0),
+                        num(k.rolling_moment_nm, 0),
+                    ]
+                })
+                .collect(),
+        );
+    }
+    if !t.pitch_rates.is_empty() {
+        a.table(
+            "pitch rates of the pull-up and steady-turn manoeuvres",
+            &[
+                "Condition",
+                "Point",
+                "Manoeuvre",
+                "V EAS m/s",
+                "n",
+                "Pitch rate deg/s",
+                "Yaw rate deg/s",
+            ],
+            t.pitch_rates
+                .iter()
+                .map(|k| {
+                    vec![
+                        k.condition.clone(),
+                        k.point.clone(),
+                        k.manoeuvre.to_string(),
+                        num(k.v_eas_ms, 1),
+                        num(k.n, 2),
+                        num(k.pitch_rate_rad_s.to_degrees(), 2),
+                        num(k.yaw_rate_rad_s.to_degrees(), 2),
+                    ]
+                })
+                .collect(),
+        );
+    }
     a.assumptions = t.assumptions.clone();
     a.limitations = if part25 {
         lines(&[
-            "25.331(c) dynamic pitch-control manoeuvres and the dynamic gust of 25.341.",
-            "25.427(a) slipstream and interference effects and 25.427(c) dihedral over 10 degrees.",
+            "25.331(c) dynamic pitch-control manoeuvres (run `alder pitch`) and the dynamic gust of 25.341.",
+            "Slipstream, interference and buffet loads of 25.427(a) come only from [[empennage_loads]] inputs; none are predicted.",
         ])
     } else {
         lines(&[
-            "23.423(a) abrupt pitch control, 23.441 rudder and yaw manoeuvres, 23.445 fins and flap conditions.",
+            "23.423(a) abrupt pitch control (run `alder pitch`) and the 23.441 rudder and yaw manoeuvres (run `alder yaw`).",
+            "Slipstream, interference and buffet loads of 23.427(a) come only from [[empennage_loads]] inputs; none are predicted.",
         ])
     };
     a
@@ -1657,7 +1714,7 @@ pub fn roll_manoeuvres(m: &[RollManoeuvre], mil: bool) -> Analysis {
             "Flap airloads in the 3.3.2 landing approach: the clean wing is used.",
         ])
     } else {
-        lines(&["Angular acceleration of outboard masses (25.349(a), zero roll rate)."])
+        lines(&["The 25.349(a)(1) angular acceleration at zero roll rate is printed by `alder roll` and not included in this report."])
     };
     a
 }

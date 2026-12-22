@@ -50,6 +50,11 @@ pub struct TailCase {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TailLoads {
     pub cases: Vec<TailCase>,
+    /// Combined, induced and unsymmetrical loads of 23.427, 23.445, 25.427 and 25.445
+    /// ([`crate::empennage`]).
+    pub empennage: Vec<crate::empennage::EmpennageCase>,
+    /// Pitch rates of the pull-up and steady-turn manoeuvres, 25.337(a) ([`crate::pitch::rates`]).
+    pub pitch_rates: Vec<crate::pitch::PitchRate>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
 }
@@ -60,6 +65,14 @@ fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<Strin
         path: path.into(),
         message: msg.into(),
         action: act.into(),
+    }
+}
+
+impl TailCase {
+    /// The outboard-fin loading of 23.445(b) / 25.445(b): a side force listed with the horizontal
+    /// surface that carries the fins, not a vertical load on it.
+    pub fn is_fin_side_load(&self) -> bool {
+        self.label.contains("outboard fins")
     }
 }
 
@@ -205,7 +218,10 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
 
 fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoads, Vec<Issue>> {
     if c.aircraft.cert_basis.is_part25() {
-        return crate::tail25::compute(c, vn, wing);
+        let mut t = crate::tail25::compute(c, vn, wing)?;
+        crate::empennage::add(c, wing, &mut t);
+        t.pitch_rates = crate::pitch::rates(c, vn);
+        return Ok(t);
     }
     if !c.aircraft.cert_basis.is_part23() {
         return Err(vec![issue(
@@ -221,12 +237,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
         "for a T-tail, the induced rolling moment of AMC 23.441 and 23.443 (0.3 Sh rho0/2 beta V^2 bh, and its gust form) is not computed",
         "Add it to the fin and tailplane attachment loads of a T-tail.",
     );
-    let mut issues = vec![issue(
-        Severity::Warning,
-        "tail",
-        "23.445(a), (c) and (d) (induced loads and end-plate effects of outboard fins) are not modelled",
-        "Add them from your aerodynamic analysis.",
-    )];
+    let mut issues = Vec::new();
     issues.extend(t_tail);
     let mut assumptions = vec![
         "Loads are limit loads. Horizontal loads are positive up, vertical loads toward +y.".to_string(),
@@ -257,7 +268,12 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
     })?;
     let a_w = aero.cl_alpha_per_rad;
     let ar_w = wing_s.span_m * wing_s.span_m / wing_s.area_m2;
-    let one_minus_de = (1.0 - 2.0 * a_w / (PI * ar_w)).max(0.1);
+    // 23.331(c): the wing's downwash on the tail, the designer's gradient where given.
+    let de = c.longitudinal.as_ref().and_then(|l| l.downwash_gradient);
+    if let Some(de) = de {
+        assumptions.push(format!("23.331(c): downwash gradient {de} at the tail from [longitudinal] (mutual influence of the surfaces)."));
+    }
+    let one_minus_de = (1.0 - de.unwrap_or(2.0 * a_w / (PI * ar_w))).max(0.1);
     let cbar_w = wing_s.area_m2 / wing_s.span_m;
     let conds: Vec<Condition> = conditions(c);
     let htail = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail);
@@ -496,11 +512,15 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLo
     assumptions.push(
         "23.427(b) split: the heavier side carries total/2, the other side that times (100 - 10(n-1))% limited to 80%.".to_string(),
     );
-    Ok(TailLoads {
+    let mut t = TailLoads {
         cases,
+        empennage: Vec::new(),
+        pitch_rates: crate::pitch::rates(c, vn),
         assumptions,
         issues,
-    })
+    };
+    crate::empennage::add(c, wing, &mut t);
+    Ok(t)
 }
 
 pub fn to_json(t: &TailLoads) -> String {
@@ -516,13 +536,19 @@ pub fn to_json(t: &TailLoads) -> String {
             "increment_n": k.increment_n, "total_n": k.total_n,
             "side_loaded_n": k.side_loaded_n, "side_opposite_n": k.side_opposite_n,
         })).collect::<Vec<_>>(),
+        "empennage": crate::empennage::to_json(&t.empennage),
+        "pitch_rates": t.pitch_rates.iter().map(|k| json!({
+            "condition": k.condition, "point": k.point, "manoeuvre": k.manoeuvre, "v_eas_ms": k.v_eas_ms,
+            "n": k.n, "pitch_rate_rad_s": k.pitch_rate_rad_s, "yaw_rate_rad_s": k.yaw_rate_rad_s,
+            "tail_alpha_increment_deg": k.tail_alpha_deg, "elevator_increment_deg": k.elevator_deg,
+        })).collect::<Vec<_>>(),
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
 
 crate::cite_fields! {
     TailCase { label, condition, clause }
-    TailLoads { cases, assumptions, issues }
+    TailLoads { cases, empennage, assumptions, issues }
 }
 crate::cs_result!(TailLoads);
 

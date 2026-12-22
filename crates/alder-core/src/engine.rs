@@ -208,15 +208,15 @@ fn compute_rules(
         issue(
             Severity::Warning,
             "propulsion",
-            "Part 25: the 25.362 transient loads come only from your failure_loads (or the engine_failure_torque_nm torque), and the 25.371 gyroscopic loads of the yaw, roll, gust and landing conditions (25.341, 25.349, 25.351, 25.473, 25.479, 25.481: no angular velocities are printed, so give them in [[angular_conditions]]) are not modelled; a steady roll about the spin axis gives no gyroscopic moment",
+            "Part 25: the 25.362 transient loads come only from your failure_loads (or the engine_failure_torque_nm torque), and the 25.371 gyroscopic loads of the gust and landing conditions (25.341, 25.473, 25.479, 25.481: no angular velocities are computed, so give them in [[angular_conditions]]) are not modelled; a steady roll about the spin axis gives no gyroscopic moment",
             "Take the transient loads of 25.362 and the angular velocities from your dynamic analysis; gyroscopic moment = H x angular velocity, H is in the gyroscopic table.",
         )
     } else {
         issue(
             Severity::Warning,
             "propulsion",
-            "engine failure (23.367) is not modelled by `alder engine`",
-            "Take the unsymmetrical engine-failure loads from your own analysis.",
+            "engine failure (23.367) is not in the mount loads of `alder engine`",
+            "Run `alder yaw <contract>` for the 23.367 unsymmetrical loads.",
         )
     }];
     if !part25 {
@@ -247,7 +247,8 @@ fn compute_rules(
     let mut transient = Vec::new();
     // 25.363(a): the lateral factor is at least the largest obtained in the yawing conditions of 25.351.
     let n_yaw = if part25 {
-        crate::tail25::yaw_lateral_factor(c)
+        let x: Vec<f64> = c.propulsion.iter().map(|p| p.position_m[0]).collect();
+        crate::tail25::yaw_lateral_factor(c, &x)
     } else {
         None
     };
@@ -259,6 +260,15 @@ fn compute_rules(
             "Add [rudder] to include the yaw-condition lateral factor.",
         ));
     }
+    let computed = computed_rates(c, vn, v_a, &mut issues);
+    if part25 && n_yaw.is_some() && c.directional.as_ref().and_then(|d| d.izz_kgm2).is_none() {
+        issues.push(issue(
+            Severity::Warning,
+            "directional.izz_kgm2",
+            "25.363(a): the yaw acceleration at the engine stations is not included: no izz_kgm2 (point masses would give a meaningless value)",
+            "Give [directional] izz_kgm2.",
+        ));
+    }
     let gc = GyroCtx {
         part25,
         n_a,
@@ -266,6 +276,7 @@ fn compute_rules(
         cs23: c.aircraft.cert_basis == crate::contract::CertBasis::Cs23,
         n_aerobatic: (c.aircraft.category == Category::GaAerobatic).then_some(vn.n_pos),
         user: &c.angular_conditions,
+        computed: &computed,
     };
     // 23.371(c): commuter category, the engine mount must also meet the gust conditions of 23.341.
     let commuter = !part25 && c.aircraft.category == Category::Commuter;
@@ -562,6 +573,112 @@ fn angular_momentum(e: &Propulsor, part25: bool) -> (Option<f64>, Vec<&'static s
     (h, missing)
 }
 
+/// Angular rates for 23.371(a)(1) and 25.371 from ALDER's manoeuvre models: the level steady turn at
+/// condition A (25.337(a)), the peak pitch rate of the 23.423(a) / 25.331(c) histories
+/// (`[pitch_control]`) and the peak yaw rate of the sudden rudder input of 23.441(a)(1) / 25.351(a)
+/// (`[rudder]`, damped second-order response).
+fn computed_rates(
+    c: &Contract,
+    vn: &VnResult,
+    v_a: Option<f64>,
+    issues: &mut Vec<Issue>,
+) -> Vec<(String, String, f64, f64, f64)> {
+    let part25 = c.aircraft.cert_basis.is_part25();
+    let (sec, pitch_clause, yaw_clause) = if part25 {
+        ("25.371", "25.331(c)", "25.351(a)")
+    } else {
+        ("23.371(a)(1)", "23.423(a)", "23.441(a)")
+    };
+    let mut out = Vec::new();
+    if let Some(v) = v_a.filter(|v| *v > 0.0) {
+        let n = vn.n_pos;
+        if n > 1.0 {
+            out.push((
+                "level steady turn at condition A (computed)".to_string(),
+                format!("{sec}, {}", if part25 { "25.337(a)" } else { "23.351" }),
+                G0 * (n - 1.0 / n) / v,
+                G0 * (1.0 - 1.0 / (n * n)).sqrt() / v,
+                n,
+            ));
+        }
+    }
+    let pitch = c.pitch_control.as_ref().and_then(|_| {
+        let wing = crate::wing::compute(c, vn).ok()?;
+        crate::pitch::compute(c, vn, &wing).ok()
+    });
+    match pitch {
+        Some(p) => {
+            let mut clauses: Vec<&str> = p.manoeuvres.iter().map(|m| m.clause.as_str()).collect();
+            clauses.dedup();
+            clauses.sort_unstable();
+            clauses.dedup();
+            for clause in clauses {
+                if let Some(m) =
+                    p.manoeuvres
+                        .iter()
+                        .filter(|m| m.clause == clause)
+                        .max_by(|a, b| {
+                            a.pitch_rate_max_rad_s
+                                .abs()
+                                .total_cmp(&b.pitch_rate_max_rad_s.abs())
+                        })
+                {
+                    out.push((
+                        format!(
+                            "{clause} peak pitch rate, {} {} (computed)",
+                            m.condition, m.speed
+                        ),
+                        format!("{sec}, {clause}"),
+                        m.pitch_rate_max_rad_s,
+                        0.0,
+                        m.n_extreme,
+                    ));
+                }
+            }
+        }
+        None => issues.push(issue(
+            Severity::Warning,
+            "pitch_control",
+            format!("{sec}: no computed pitch rate of {pitch_clause} without [pitch_control]"),
+            "Add [pitch_control], or give the rates in [[angular_conditions]].",
+        )),
+    }
+    let vt = c
+        .surfaces
+        .iter()
+        .find(|s| s.kind == crate::contract::SurfaceKind::Vtail);
+    match (vt, c.rudder.as_ref(), c.speeds.va_eas_ms) {
+        (Some(_), Some(_), Some(va)) => {
+            let mut best: Option<(f64, String)> = None;
+            for cond in crate::loading::conditions(c) {
+                for (name, v) in [("VA", va), ("VC", c.speeds.vc_eas_ms), ("VD", c.speeds.vd_eas_ms)] {
+                    if let Some(rate) = crate::engine_failure::rudder_yaw_rate(c, &cond, name, v) {
+                        if best.as_ref().is_none_or(|b| rate > b.0) {
+                            best = Some((rate, format!("{} {name}", cond.name)));
+                        }
+                    }
+                }
+            }
+            if let Some((r, at)) = best {
+                out.push((
+                    format!("{yaw_clause} peak yaw rate, {at} (computed)"),
+                    format!("{sec}, {yaw_clause}"),
+                    0.0,
+                    r,
+                    1.0,
+                ));
+            }
+        }
+        _ => issues.push(issue(
+            Severity::Warning,
+            "rudder",
+            format!("{sec}: no computed yaw rate of {yaw_clause} without [rudder], a vertical tail and VA"),
+            "Add them, or give the rates in [[angular_conditions]].",
+        )),
+    }
+    out
+}
+
 /// The gyroscopic conditions for one engine (23.371(a) for Part 23, 25.371 for Part 25). Without the
 /// inertia and rpm nothing is computed and a warning says why.
 struct GyroCtx<'a> {
@@ -573,6 +690,8 @@ struct GyroCtx<'a> {
     /// Limit positive load factor of the category, for the aerobatic combined-rate row of 23.371(b).
     n_aerobatic: Option<f64>,
     user: &'a [AngularCondition],
+    /// Rates ALDER computed from its own manoeuvre models: (label, clause, pitch, yaw, load factor).
+    computed: &'a [(String, String, f64, f64, f64)],
 }
 
 fn gyro_cases(e: &Propulsor, gc: &GyroCtx, out: &mut Vec<GyroCase>, issues: &mut Vec<Issue>) {
@@ -736,6 +855,7 @@ fn gyro_cases(e: &Propulsor, gc: &GyroCtx, out: &mut Vec<GyroCase>, issues: &mut
             }
         }
     }
+    conds.extend(gc.computed.iter().cloned());
     for (label, clause, q, r, n) in conds {
         let signed = e
             .rotation_sense

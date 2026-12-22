@@ -538,6 +538,89 @@ pub(crate) fn for_tail(
     }
 }
 
+/// Pitch rate of one manoeuvre point of the V-n diagram (25.337(a), 25.331(a)(2)), sea level.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PitchRate {
+    pub condition: String,
+    pub point: String,
+    /// "pull-up" or "steady turn".
+    pub manoeuvre: &'static str,
+    pub v_eas_ms: f64,
+    pub n: f64,
+    pub pitch_rate_rad_s: f64,
+    /// Yaw rate of the steady turn (zero in the pull-up), rad/s.
+    pub yaw_rate_rad_s: f64,
+    /// Angle-of-attack increment at the horizontal tail from the pitch rate, `q l / V`, degrees.
+    pub tail_alpha_deg: f64,
+    /// Elevator increment from 1 g trim, degrees nose-up positive; needs `[pitch_control]`.
+    pub elevator_deg: Option<f64>,
+}
+
+/// Pitch rates appropriate to the pull-up (`q = g (n - 1) / V`) and level steady turn
+/// (`q = g (n - 1/n) / V`, `r = g sqrt(1 - 1/n^2) / V`) at the manoeuvre points of the V-n diagrams.
+pub fn rates(c: &Contract, vn: &VnResult) -> Vec<PitchRate> {
+    use crate::contract::SurfaceKind;
+    let surface = |k: SurfaceKind| c.surfaces.iter().find(|s| s.kind == k);
+    let (Some(wing), Some(ht)) = (surface(SurfaceKind::Wing), surface(SurfaceKind::Htail)) else {
+        return Vec::new();
+    };
+    let x_t = crate::tail::x_ac_horizontal(ht).0;
+    let conds = crate::loading::conditions(c);
+    let cbar = crate::tail::x_ac_horizontal(wing).1;
+    let cl_a_est = crate::tail::helmbold_slope(wing.span_m * wing.span_m / wing.area_m2);
+    let mut out = Vec::new();
+    for d in &vn.diagrams {
+        let Some(cond) = conds.iter().find(|k| k.name == d.condition) else {
+            continue;
+        };
+        let l = x_t - cond.cg_m[0];
+        for p in d
+            .points
+            .iter()
+            .filter(|p| ["A", "D", "F", "G", "E"].contains(&p.label.as_str()))
+        {
+            let (n, v) = (p.n, p.v_eas_ms);
+            if v <= 0.0 {
+                continue;
+            }
+            let pull = G * (n - 1.0) / v;
+            let mut kinds = vec![("pull-up", pull, 0.0)];
+            if n > 1.0 {
+                kinds.push((
+                    "steady turn",
+                    G * (n - 1.0 / n) / v,
+                    G * (1.0 - 1.0 / (n * n)).sqrt() / v,
+                ));
+            }
+            for (manoeuvre, q, r) in kinds {
+                let elevator_deg = c.pitch_control.as_ref().and_then(|pc| {
+                    // dCL = CLa da + CLd dd, 0 = Cma da + Cmd dd + Cmq q c / 2V.
+                    let dcl = (n - 1.0) * cond.mass_kg * G
+                        / (0.5 * crate::atmosphere::RHO0 * v * v * wing.area_m2);
+                    let cl_a = pc.cl_alpha_per_rad.unwrap_or(cl_a_est);
+                    let cl_d = pc.cl_delta_per_rad.unwrap_or(0.0);
+                    let m_q = pc.cm_q_per_rad * q * cbar / (2.0 * v);
+                    let det = cl_a * pc.cm_delta_per_rad - cl_d * pc.cm_alpha_per_rad;
+                    (det.abs() > 1e-12)
+                        .then(|| ((-cl_a * m_q - pc.cm_alpha_per_rad * dcl) / det).to_degrees())
+                });
+                out.push(PitchRate {
+                    condition: cond.name.clone(),
+                    point: p.label.clone(),
+                    manoeuvre,
+                    v_eas_ms: v,
+                    n,
+                    pitch_rate_rad_s: q,
+                    yaw_rate_rad_s: r,
+                    tail_alpha_deg: (q * l / v).to_degrees(),
+                    elevator_deg,
+                });
+            }
+        }
+    }
+    out
+}
+
 pub fn to_json(p: &PitchLoads) -> String {
     use serde_json::json;
     let sample = |s: &PitchSample| {

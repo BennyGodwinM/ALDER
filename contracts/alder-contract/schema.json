@@ -128,6 +128,14 @@
             "number",
             "null"
           ]
+        },
+        "section_cm_delta_per_rad": {
+          "description": "Section pitching-moment coefficient about the quarter chord per radian of aileron deflection,\non the local wing chord, over the aileron span; negative for the down-going aileron (nose\ndown). Used for the wing torsion of the 25.349(a) conditions; absent: torsion not computed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1004,6 +1012,85 @@
       },
       "type": "object"
     },
+    "EmpennageLoad": {
+      "additionalProperties": false,
+      "description": "An unsymmetrical empennage load of yours from slipstream, aerodynamic interference or buffet\n(23.427(a), 25.427(a) and (d)).",
+      "properties": {
+        "left_n": {
+          "description": "Limit load on the left half, N, up.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "right_n": {
+          "description": "Limit load on the right half, N, up.",
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "$ref": "#/$defs/EmpennageLoadSource"
+        },
+        "surface": {
+          "description": "Name of a horizontal tail surface.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "surface",
+        "left_n",
+        "right_n"
+      ],
+      "type": "object"
+    },
+    "EmpennageLoadSource": {
+      "enum": [
+        "slipstream",
+        "interference",
+        "buffet"
+      ],
+      "type": "string"
+    },
+    "EngineFailure": {
+      "additionalProperties": false,
+      "description": "Thrust decay and drag build-up after a failure of this engine (23.367, 25.367(a)(3): from\ntest or other data of the engine-propeller combination).",
+      "properties": {
+        "disconnect_decay_s": {
+          "description": "Time of the thrust loss after a disconnection of the compressor from the turbine or a loss\nof turbine blades, s. Absent: instantaneous.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "disconnect_drag_n": {
+          "description": "Drag after that disconnection or blade loss, N (the ultimate condition). Absent: the\nultimate condition is not computed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "thrust_decay_s": {
+          "description": "Time over which the thrust decays to zero and the drag builds up after a fuel flow\ninterruption, s.",
+          "format": "double",
+          "type": "number"
+        },
+        "windmill_drag_n": {
+          "description": "Drag of the failed engine and propeller, N, with a single malfunction of the propeller drag\nlimiting system for a turbopropeller (the limit condition).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "thrust_decay_s",
+        "windmill_drag_n"
+      ],
+      "type": "object"
+    },
     "Envelope": {
       "additionalProperties": false,
       "description": "Weight and centre-of-gravity envelope (14 CFR 23.23, 23.25, 25.23 to 25.27). The limits vary linearly\nwith mass between the points and are constant beyond the first and last one.",
@@ -1157,6 +1244,35 @@
       },
       "required": [
         "item"
+      ],
+      "type": "object"
+    },
+    "FinInterference": {
+      "additionalProperties": false,
+      "description": "Influence of the outboard fins on the horizontal tail that carries them.",
+      "properties": {
+        "endplate_factor": {
+          "description": "End-plate factor on the fin loading of 23.445(b) / 25.445(b) (23.445(c)), at least 1.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "force_height_m": {
+          "description": "Height of the side-force centre of the fins above the horizontal surface, m (negative below).",
+          "format": "double",
+          "type": "number"
+        },
+        "induced_load_ratio": {
+          "description": "Horizontal load induced on each half of the horizontal surface per unit of total fin side\nforce (antisymmetric: up on one side, down on the other). Zero if negligible.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "force_height_m",
+        "induced_load_ratio"
       ],
       "type": "object"
     },
@@ -2852,6 +2968,17 @@
     "Propulsor": {
       "additionalProperties": false,
       "properties": {
+        "engine_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EngineFailure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Engine-failure data for the unsymmetrical loads of 23.367 and 25.367."
+        },
         "engine_failure_torque_nm": {
           "description": "Ultimate torque (N m) of the most critical transient dynamic load from a blade, shaft, bearing or\nbearing-support failure or a bird strike, as determined by dynamic analysis (25.362(a)). It is\ncombined with 1 g flight loads.",
           "format": "double",
@@ -3175,6 +3302,14 @@
         },
         "deflection_vc_deg": {
           "description": "Deflection reached with the limit pilot force at VC (and VD): 200 lb for far25, 133 lb for far23\ncommuter airplanes (23.441(b)(1)); at most the stop.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fuselage_cy_beta_per_rad": {
+          "description": "Fuselage (and nacelle) side-force coefficient per radian of sideslip, on the wing area,\npositive. It gives the body side force of the 25.351 conditions; absent: not computed.",
           "format": "double",
           "type": [
             "number",
@@ -3713,6 +3848,17 @@
             "null"
           ]
         },
+        "fin_interference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FinInterference"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Horizontal tail only: aerodynamic influence of outboard fins (23.445(a), (c), (d),\n25.445(a)), from your aerodynamic data."
+        },
         "incidence_deg": {
           "default": 0.0,
           "format": "double",
@@ -3738,6 +3884,13 @@
           "description": "Full span, tip to tip (m). For a vertical surface, the height.",
           "format": "double",
           "type": "number"
+        },
+        "supported_by_vertical_tail": {
+          "description": "Horizontal tail only: it is carried by the vertical tail (T-tail or cruciform), so the\ncombined surface loads of 23.427(c) and 25.427(c) apply whatever its dihedral.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "sweep_le_deg": {
           "format": "double",
@@ -4529,6 +4682,13 @@
       ],
       "description": "Flags and geometry for the emergency-landing conditions of 23.561, 23.562(d) and 25.561."
     },
+    "empennage_loads": {
+      "description": "Unsymmetrical empennage loads from slipstream, interference and buffet (23.427(a),\n25.427(a) and (d)); without them that part is reported as not computed.",
+      "items": {
+        "$ref": "#/$defs/EmpennageLoad"
+      },
+      "type": "array"
+    },
     "failure_conditions": {
       "description": "System failure conditions of 25.302(c), from the system safety assessment.",
       "items": {
@@ -4777,5 +4937,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.36"
+  "x-schema-version": "0.37"
 }

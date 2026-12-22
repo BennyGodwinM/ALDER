@@ -423,6 +423,13 @@ Mach, thrust, flexibility or nonlinear effects, and the surface deflection is ta
 control. Not computed: stick pushers and other system inputs (25.331(c)(2)(iv)), the out-of-trim conditions of
 25.255 (25.331(a)(2)), canard airplanes. Sources: printed Part 23 p. 226 and Part 25 pp. 423-425.
 
+**Pitching velocities (25.337(a), 25.331(a)(2)).** `alder tail` lists, at the manoeuvre points A, D, E, F and G of each
+loading condition (sea level), the pitch rate of the pull-up `q = g (n - 1) / V` and of the level steady turn
+`q = g (n - 1/n) / V`, `r = g sqrt(1 - 1/n^2) / V`, with the angle-of-attack increment `q l / V` at the horizontal tail.
+With `[pitch_control]` it also gives the elevator increment from 1 g trim, including `Cm_q`, for your chordwise tail
+loading. **Condition I (25.331(b)).** For Part 25, with `speeds.vf_eas_ms` and `aero.cm_ac_flaps`, `alder tail` adds the
+flaps-down balancing tail loads at VF, n = 1 and 2.0; without them it says they are not computed.
+
 ## Ground and landing loads (14 CFR Part 23)
 
 `alder ground <contract> [--n-inertia n]` needs a `[gear]` section (kind and one `[[gear.legs]]` entry per
@@ -491,7 +498,7 @@ For Part 25 (`cert_basis = "far25"`) `alder engine` gives the torque cases of 25
 | Engine failure or bird strike, ULTIMATE, engine mount and pylon | 25.362(a), (b)(1) | `engine_failure_torque_nm` x 1.0 | 1 g |
 | Engine failure or bird strike, ULTIMATE, adjacent supporting airframe | 25.362(a), (b)(2) | `engine_failure_torque_nm` x 1.25 | 1 g |
 
-The 1 Jan 2017 printed text has no engine paragraphs (b) and (c) in 25.361: (b) is the auxiliary power unit (see below). The contract holds one maximum accelerating torque, used for the takeoff and the maximum continuous case (conservative if they differ). The sudden-stop, maximum accelerating and engine failure torques are manufacturer data that no formula gives; a case whose datum is missing is skipped with a warning, and `alder validate` warns too. 25.362 asks for the most critical transient dynamic loads from dynamic analysis. Give all six components in `failure_loads` (contract 0.27; `engine_failure_torque_nm` remains for a torque-only value): each is combined with the 1 g engine weight and the whole condition is multiplied by 1.0 on mounts and pylons and 1.25 on adjacent airframe (25.362(b)). 25.371 (printed p. 434) requires gyroscopic loads from the conditions of 25.331, 25.341, 25.349, 25.351, 25.473, 25.479 and 25.481 at the maximum rotating speed, with the 25.331(c)(1) pitch manoeuvre carried to point A2 of 25.333(b); it prints no angular velocity. ALDER gives H = (propeller `prop_polar_inertia_kgm2` x `max_continuous_rpm` + `rotor_polar_inertia_kgm2` x `max_rotor_rpm`) x 2 pi / 60 and the yawing moment H q for a steady pull-up rate q = g (n - 1) / VA at point A (A2 coincides with A because ALDER takes VA = VS1 sqrt(n1)); that rate is an estimate and is flagged. For the yaw, roll, gust and landing conditions multiply H by the rates from your manoeuvre simulation. The 25.363(a) side load is the larger of 1.33, one third of the condition A factor and the lateral factor of the 25.351 yaw conditions (see below).
+The 1 Jan 2017 printed text has no engine paragraphs (b) and (c) in 25.361: (b) is the auxiliary power unit (see below). The contract holds one maximum accelerating torque, used for the takeoff and the maximum continuous case (conservative if they differ). The sudden-stop, maximum accelerating and engine failure torques are manufacturer data that no formula gives; a case whose datum is missing is skipped with a warning, and `alder validate` warns too. 25.362 asks for the most critical transient dynamic loads from dynamic analysis. Give all six components in `failure_loads` (contract 0.37; `engine_failure_torque_nm` remains for a torque-only value): each is combined with the 1 g engine weight and the whole condition is multiplied by 1.0 on mounts and pylons and 1.25 on adjacent airframe (25.362(b)). 25.371 (printed p. 434) requires gyroscopic loads from the conditions of 25.331, 25.341, 25.349, 25.351, 25.473, 25.479 and 25.481 at the maximum rotating speed, with the 25.331(c)(1) pitch manoeuvre carried to point A2 of 25.333(b); it prints no angular velocity. ALDER gives H = (propeller `prop_polar_inertia_kgm2` x `max_continuous_rpm` + `rotor_polar_inertia_kgm2` x `max_rotor_rpm`) x 2 pi / 60 and the yawing moment H q for a steady pull-up rate q = g (n - 1) / VA at point A (A2 coincides with A because ALDER takes VA = VS1 sqrt(n1)); that rate is an estimate and is flagged. ALDER also computes, as rows labelled "(computed)": the level steady turn at condition A, the peak pitch rate of the 25.331(c) histories (needs `[pitch_control]`) and the peak yaw rate of the sudden rudder input of 25.351(a) (needs `[rudder]`; damped second-order response); Part 23 gets the same from 23.423(a) and 23.441(a). For the gust and landing conditions multiply H by the rates from your manoeuvre simulation. The 25.363(a) side load is the larger of 1.33, one third of the condition A factor and the lateral factor of the 25.351 yaw conditions (see below).
 
 | Item | Clause |
 | --- | --- |
@@ -505,7 +512,7 @@ Mean torque is `power_w / angular speed` from `power_w` and `rpm`; the contract 
 for both torque cases (conservative). A piston engine needs `--cylinders`; without it ALDER assumes four and warns.
 Electric motors: 23.361(c) prints no factor, so the (a)(1), (2) torque cases need the designer's `limit_torque_factor` (contract 0.27) with
 `power_w` and `rpm`; without it they are not computed and a warning says so. Turbofans and turbojets have no printed (a) factor either:
-only their (b) cases are computed. Engine failure (23.367) is not computed by `alder engine`.
+only their (b) cases are computed. Engine failure (23.367) is in `alder yaw`, not in the mount loads of `alder engine`.
 
 **Supporting structure** (23.361(a), 23.363, 25.361(a)(1), 25.363(a): the structure that carries the mount takes the same loads).
 `alder engine` lists, per case, the engine inertia force, its moment about the wing elastic axis at the engine span station (engines off the
@@ -535,9 +542,9 @@ the propeller aerodynamic moments of 23.371(a); thrust (`thrust_n`, taken as max
 
 **APU (25.361(b), printed p. 432).** Give an auxiliary power unit as a `[[propulsion]]` entry with `kind = "apu"`. Its mount and adjacent structure carry 1 g flight loads with the limit torque of each of (1) sudden maximum deceleration (`sudden_stop_torque_nm`) and (2) the maximum acceleration (`max_accelerating_torque_nm`), considered separately. The engine-only cases (25.361(a), 25.362) are not applied to it; 25.363 side load and 25.371 gyroscopic loads are (the clauses say "engine and auxiliary power unit").
 
-**Yaw side load (25.363(a), printed p. 433).** The lateral factor is at least the largest obtained in the yawing conditions, but not less than 1.33 or nA / 3. ALDER takes the 25.351 yaw cases (needs `[rudder]`) and divides each vertical-tail force by the weight of its loading condition. This reads the net lateral force as the fin force: the fuselage side force and the yaw acceleration at the engine station are not included. The table label says which term governs. Without `[rudder]` only the minimum is applied and a warning says so.
+**Yaw side load (25.363(a), printed p. 433).** The lateral factor is at least the largest obtained in the yawing conditions, but not less than 1.33 or nA / 3. ALDER takes the 25.351 yaw cases (needs `[rudder]`) and divides each vertical-tail force by the weight of its loading condition. This reads the net lateral force as the fin force: the fuselage side force is not included. With `[directional] izz_kgm2` the yaw acceleration `F l / Izz` times the engine's distance from the CG is added at the engine stations; without it that term is left out and a warning says so (point masses would give a meaningless value). The table label says which term governs. Without `[rudder]` only the minimum is applied and a warning says so.
 
-**Angular conditions (25.371, 23.371).** 25.371 asks for gyroscopic loads from the conditions of 25.331, 25.341, 25.349, 25.351, 25.473, 25.479 and 25.481 but prints no angular velocities, so ALDER cannot invent them. Add `[[angular_conditions]]` (contract 0.12) with the clause, the peak pitch and yaw rates in rad/s and the load factor from your manoeuvre simulation; `alder engine` then gives `H x rate` for every rotating engine, labelled "(designer's rates)". A steady roll about the propeller or rotor axis gives no gyroscopic moment (the angular velocity is parallel to H); only the pitch and yaw rates matter, and the angular acceleration of an outboard engine in the 25.349(a) roll is not modelled.
+**Angular conditions (25.371, 23.371).** 25.371 asks for gyroscopic loads from the conditions of 25.331, 25.341, 25.349, 25.351, 25.473, 25.479 and 25.481 but prints no angular velocities, so ALDER cannot invent them. Add `[[angular_conditions]]` (contract 0.12) with the clause, the peak pitch and yaw rates in rad/s and the load factor from your manoeuvre simulation; `alder engine` then gives `H x rate` for every rotating engine, labelled "(designer's rates)". A steady roll about the propeller or rotor axis gives no gyroscopic moment (the angular velocity is parallel to H); only the pitch and yaw rates matter; the angular acceleration of an outboard engine in the 25.349(a)(1) roll is in `alder roll`.
 
 **Part 23 categories.** Aerobatic (23.371(b)): the (a)(2) rates are paired with the limit positive load factor of the category, flagged as an estimate because the rule asks for the load factors expected at the designer's combined maximum yaw and pitch velocities; give the real values in `[[angular_conditions]]`. Commuter (23.371(c), printed p. 223): the engine mount must also meet the gust conditions of 23.341; ALDER gives the vertical inertia at the largest positive and negative gust load factors of the V-n diagram and, as a conservative reading, the lateral inertia of the 23.443 fin gust (fin side force divided by airplane weight, with 1 g; fuselage side force and yaw acceleration not included). No gust rotation rates.
 
@@ -568,7 +575,7 @@ For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
 
 ## High-lift and speed-control devices (14 CFR 23.345, 23.373, 25.335(e)-(f), 25.345, 25.373, 25.457)
 
-`alder highlift <contract>` needs `[high_lift]` (contract 0.36): `flap_settings` (name, phase, design speed, `cl_max`,
+`alder highlift <contract>` needs `[high_lift]` (contract 0.32): `flap_settings` (name, phase, design speed, `cl_max`,
 lift increment `delta_cl`, `cm_ac`; optional operating speed, lift slope, flap `cn_flap` and centre of pressure), the
 `flap` geometry of one side and `speed_devices` (design speed, `delta_cl`, `cm_ac`, span). All coefficients are yours.
 Without the block, or without a value a clause needs, the output says what is not computed.
@@ -761,7 +768,19 @@ appendix). Movable-surface loadings, hinge moments and control-system loads (A23
 side and 75 % on the other (acrobatic: 60 %, conditions A and F). It reports each side's root loads and the rolling
 moment and shear the fuselage and centre section must react. Inertia relief stays at 100 % on both sides; With `--aileron <eta0>:<eta1>:<deg>`
 the 23.349(b) torsion increment (`dCm = -0.01 delta`, delta the down deflection in degrees, over the aileron span) is added
-at points A and C+; the deflection is an input because 23.455 gives it by speed and control layout.
+at points A and C+, and again with the load factor at two thirds of the positive manoeuvring factor (the least the
+clause names); the deflection is an input because 23.455 gives it by speed and control layout.
+
+**Roll inertia (23.347(a), 25.349).** The unbalanced rolling moment of each unsymmetrical case is reacted by the
+principal masses: `alder roll` gives the roll acceleration `moment / Ixx` and the root shear and Mx of both wings with
+the inertia of the wing-carried masses. Ixx is `[directional] ixx_kgm2`, else the mass items (`spanwise` items spread
+with the local chord). It warns when the radius of gyration from the items is under 5 % of the span.
+
+**Maximum angular acceleration (25.349(a)(1)).** With `[aileron]`, the deflections of (a)(2) to (a)(4) are also applied
+with no roll velocity, at load factors 0 and 2/3: roll acceleration = aileron rolling moment / Ixx, root loads of both
+wings with the airload and the inertia, and the vertical load-factor increment `p' y / g` of each engine and off-centre
+point mass. With `aileron.section_cm_delta_per_rad` the wing torsion increment of the aileron is given for these and the
+steady-roll cases (without it: not computed). Estimates, strip theory.
 
 For Part 25 (`cert_basis = "far25"`) `alder roll` applies the unsymmetrical gust of 25.349(b) (printed page 431, 1 Jan 2017 edition): 100 % of the
 wing airload on one side and 80 % on the other, at the gust points of the V-n diagram. These are the preliminary rigid gust points, so the
@@ -778,8 +797,7 @@ roll-damping lift is proportional to chord times span station, scaled so the two
 increment is therefore zero and the root shear increment and the bending at the aileron's inboard end are reported; the wing with the down-going
 aileron carries the symmetric part plus the increment and the other wing the symmetric part minus it. The symmetric part is the point A case scaled linearly
 (lift and inertia terms with n, the section pitching moment with V squared; the tail balance is not re-solved). The wing's torsional flexibility (25.349(a), 25.301(b)) is in
-the `cl_delta_per_rad` you supply; wing torsion from the aileron is not computed for Part 25. Not modelled: the angular acceleration of
-engines and other weight concentrations outboard of the fuselage (the rule allows zero roll rate for that case), which `alder roll` lists in a warning.
+the `cl_delta_per_rad` you supply.
 
 ## Asymmetric masses
 
@@ -797,6 +815,46 @@ condition) and a vertical-tail lateral gust. The lateral gust is a preliminary r
 formula of 23.443(c) with Ude = Uref (VC) and Uref/2 (VD) from 25.341(a)(5). It is not the dynamic analysis of 25.341 (see `alder gust --lateral`
 for that). The yaw manoeuvre of 25.351 needs `[rudder]`, described below. The rudder reversal of 25.353 is in `alder yaw`. With `[pitch_control]`
 the 25.331(c) pitch manoeuvres above are included.
+
+## Combined, induced and unsymmetrical empennage loads
+
+`alder tail` (Part 23 and Part 25) adds a table of limit loads per half of the horizontal tail, normal to the surface,
+with the fin side force and the rolling moment into the support.
+
+| Clause | Computed | Needs |
+| --- | --- | --- |
+| 25.427(c), 23.427(c) | the 25.341(a)(5) (Part 25) or 23.333(c) (Part 23) gust turned to 0, 45, 90, 135 and 180 degrees from vertical: each half `(dH/2)(cos th cos G -/+ sin th sin G / k)`, fin load x sin th, plus the 1 g balancing load | more than 10 degrees of htail dihedral `G`, or `supported_by_vertical_tail = true` |
+| 25.445(a), 23.445(a), (c), (d) | induced antisymmetric load and moment of the outboard fins, with the 1 g and the largest horizontal load; end-plate factor on the fin loading | `fin_above_m2` / `fin_below_m2` and `fin_interference` |
+| 25.427(a), (d), 23.427(a) | your slipstream, interference or buffet increments added to the largest up and down symmetric tail load | `[[empennage_loads]]` |
+| 23.427(a), 25.427(b) | the largest unsymmetrical split of each condition; `alder fuselage` carries every rolling moment as torsion between the tail and the wing | - |
+
+Estimates: the dihedral limit of 10 degrees is that of 25.427(c) and ALDER also reads 23.427(c)'s "appreciable
+dihedral" so; `dH` is the rigid gust formula of 23.425(d) with its downwash factor `k` (or
+`[longitudinal] downwash_gradient`, which also serves the tail gusts of 23.425: 23.331(c), mutual influence). Not
+computed: sideslip-induced loads on the horizontal tail in yawing manoeuvres, fin interference in pitch and roll
+manoeuvres. A case without its data is listed as not computed. Sources: printed Part 23 pp. 227 and 229, Part 25 p. 437.
+
+**Pitching inertia (23.331(b), 25.331).** For every horizontal-tail case with a manoeuvre or gust increment,
+`alder fuselage` adds a free body with that tail load, the fuselage masses at `n g` plus the pitching acceleration
+`increment x arm / Iyy`, and the wing root force and couple that close it.
+
+## Engine failure: 23.367 and 25.367
+
+`alder yaw <contract>` integrates the sideslip after the failure of each off-centre engine (turbopropellers only for
+Part 23) as one degree of freedom, `b'' + 2 z w b' + w^2 b = w^2 (N / N_b - k d)`: `N = |y| (thrust + drag)` ramped over
+your thrust-decay time, `N_b = q S_v a_d l / k` from `[rudder]`, `w^2 = N_b / Izz`. The pilot's rudder
+(`deflection_va_deg`, the pilot-force value) is applied at the first maximum of the yawing velocity, not before 2 s. The
+load is the largest fin side force `q S_v (a b + a_d d)`. Conditions: (a)(1) fuel-flow interruption, limit, at VMC (if
+given), VA, VC and VD; (a)(2) compressor disconnection or blade loss, ultimate, at VMC, VA and VC. Per engine:
+
+    [propulsion.engine_failure]
+    thrust_decay_s = 1.0
+    windmill_drag_n = 900.0      # turbopropeller: with one drag-limiting malfunction
+    disconnect_decay_s = 0.2     # optional, else instantaneous
+    disconnect_drag_n = 2500.0   # optional; without it (a)(2) is not computed
+
+Estimate: no roll, no flight-path response; large sideslips at low speed are beyond the linear model (warned). Without
+the data the clause is reported as not computed. Sources: printed Part 23 pp. 222-223, Part 25 p. 434.
 
 ## Part 25 ground loads
 
@@ -952,6 +1010,12 @@ dutch-roll damping ratio. It gives the fin load for (a) sudden rudder displaceme
 (c) static equilibrium sideslip and (d) rudder returned to neutral, both directions, at VA, VC and VD, and
 `alder fuselage` reacts each with the airplane inertia. These are the designer's rudder and sideslip values, not ALDER's
 estimates; without `[rudder]` the report says the manoeuvre was not computed.
+
+With `speeds.vmc_eas_ms` the cases are also given at VMC (the VA deflection scaled by `(VA/VMC)^2` for the same 300 lb,
+not above the stop). Where the stop limits at VA but the pilot force at VC, they are added at the speed where the force
+(linear from 300 lb at VA to 200 lb at VC, 25.351(a)(2)) stops reaching the stop. With
+`rudder.fuselage_cy_beta_per_rad` (on wing area) `alder yaw` lists the fuselage side force `q S_w Cy_beta b` of (b), (c)
+and (d); it is not added to the fin loads or to the fuselage load cases.
 
 ### Pressure combinations and emergency-landing cases (contract 0.28)
 

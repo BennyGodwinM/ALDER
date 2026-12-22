@@ -7,6 +7,7 @@ const RHO: f64 = 1.225;
 
 fn rudder() -> Rudder {
     Rudder {
+        fuselage_cy_beta_per_rad: None,
         max_deflection_deg: 30.0,
         deflection_va_deg: Some(20.0),
         deflection_vc_deg: Some(12.0),

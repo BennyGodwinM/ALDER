@@ -172,6 +172,7 @@ fn trim_tab_assists_the_pilot_when_the_load_is_pilot_limited() {
 fn aileron_deflections_and_cases_follow_23_455() {
     let mut c = twin();
     c.aileron = Some(alder_core::contract::Aileron {
+        section_cm_delta_per_rad: None,
         eta_start: 0.6,
         eta_end: 0.95,
         max_deflection_deg: 20.0,

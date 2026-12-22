@@ -129,6 +129,7 @@ fn yaw_factor_governs_the_part25_side_load_when_larger() {
 fn apu_gets_the_25_361_b_cases() {
     let mut c = c25();
     c.propulsion.push(Propulsor {
+        engine_failure: None,
         name: "APU".into(),
         kind: PropulsorKind::Apu,
         position_m: [20.0, 0.0, 0.5],

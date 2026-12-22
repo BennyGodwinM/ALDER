@@ -447,6 +447,19 @@ pub(crate) fn cs25_warning(c: &Contract, path: &str, message: &str, action: &str
     (c.aircraft.cert_basis == CertBasis::Cs25).then(|| warning(path, message, action))
 }
 
+/// A warning for a CS project: `conditions` were written from the FAA rule only.
+pub(crate) fn cs_not_compared(c: &Contract, path: &str, conditions: &str) -> Option<Issue> {
+    c.aircraft.cert_basis.is_easa().then(|| {
+        warning(
+            path,
+            format!(
+                "{conditions} were written from the FAA rule text; the EASA text was not compared"
+            ),
+            "Check the CS paragraph and its AMC.",
+        )
+    })
+}
+
 /// A warning that only a CS-23 project gets.
 pub(crate) fn cs23_warning(c: &Contract, path: &str, message: &str, action: &str) -> Option<Issue> {
     (c.aircraft.cert_basis == CertBasis::Cs23).then(|| warning(path, message, action))

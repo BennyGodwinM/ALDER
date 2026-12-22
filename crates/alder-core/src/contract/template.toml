@@ -95,6 +95,35 @@ cl_alpha_per_rad = 5.0
 # yaw_damping_ratio = 0.1
 # powered = true                # far25 only, for 25.353; with deflection_200lb_va_deg
 # max_attainable_yaw_deg = 12.0 # far23 only, justified under 23.441(c)
+# fuselage_cy_beta_per_rad = 0.3  # body side force per rad sideslip, on wing area (25.351)
+
+# Aileron data (25.349(a) rolling and roll-acceleration conditions; `alder roll`).
+# [aileron]
+# eta_start = 0.6
+# eta_end = 0.95
+# max_deflection_deg = 20.0
+# cl_delta_per_rad = 0.2
+# cl_p = -0.5
+# section_cm_delta_per_rad = -0.6  # for the wing torsion
+
+# Engine-failure data, per engine (23.367, 25.367; `alder yaw`): put under its [[propulsion]].
+# [propulsion.engine_failure]
+# thrust_decay_s = 1.0        # fuel flow interruption, from test data
+# windmill_drag_n = 900.0     # with one drag-limiting malfunction (turbopropeller)
+# disconnect_decay_s = 0.2    # compressor disconnect / blade loss (ultimate)
+# disconnect_drag_n = 2500.0
+
+# Unsymmetrical empennage loads of your own (23.427(a), 25.427(a), (d)).
+# [[empennage_loads]]
+# name = "slipstream in sideslip"
+# source = "slipstream"        # slipstream | interference | buffet
+# surface = "htail"
+# left_n = 1200.0
+# right_n = -300.0
+
+# On the htail surface: supported_by_vertical_tail = true (T-tail, 23.427(c), 25.427(c)), and
+# fin_interference = { force_height_m = 0.4, induced_load_ratio = 0.3, endplate_factor = 1.1 }
+# for outboard fins (23.445(a), (c), (d), 25.445(a)).
 
 # One [[mass.items]] per item: group, mass_kg, position_m; variable = true for fuel/payload.
 [[mass.items]]

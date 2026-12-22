@@ -387,28 +387,28 @@ stringer_material = "7075-T6 extrusion (illustrative)"
 [[fuselage_box.stations]]
 x_m = 0.0
 skin_thickness_m = 1.2e-3
-stringers = 24
+stringers = 28
 stringer = { corners = 2, form = "extruded", area_m2 = 1.0e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 7.0e-3 }
 frame_pitch_m = 0.40
 
 [[fuselage_box.stations]]
 x_m = 1.5
 skin_thickness_m = 1.2e-3
-stringers = 24
+stringers = 28
 stringer = { corners = 2, form = "extruded", area_m2 = 1.0e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 7.0e-3 }
 frame_pitch_m = 0.40
 
 [[fuselage_box.stations]]
 x_m = 3.0
 skin_thickness_m = 1.2e-3
-stringers = 24
+stringers = 28
 stringer = { corners = 2, form = "extruded", area_m2 = 1.0e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 7.0e-3 }
 frame_pitch_m = 0.40
 
 [[fuselage_box.stations]]
 x_m = 4.5
 skin_thickness_m = 1.2e-3
-stringers = 24
+stringers = 28
 stringer = { corners = 2, form = "extruded", area_m2 = 1.0e-4, thickness_m = 1.2e-3, radius_of_gyration_m = 7.0e-3 }
 frame_pitch_m = 0.40
 
