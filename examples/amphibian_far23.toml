@@ -1,0 +1,192 @@
+# SYNTHETIC EXAMPLE of an amphibian for `alder water`. Every number is a placeholder, including
+# the whole hull and float geometry; none comes from a real aircraft. Replace them with your own.
+schema_version = "0.23"
+
+[aircraft]
+name = "Example amphibian"
+category = "ga_normal"
+cert_basis = "far23"
+cert_amendment = "Amdt 23-64"
+layout = "conventional"
+mtow_kg = 2000.0
+
+[frame]
+origin = "wing_root_leading_edge"
+axes = "x_aft_y_right_z_up"
+
+[[surfaces]]
+name = "wing"
+kind = "wing"
+area_m2 = 17.0
+span_m = 12.0
+taper = 0.5
+sweep_le_deg = 2.0
+dihedral_deg = 3.0
+root_le_m = [0.0, 0.0, 0.0]
+elastic_axis_frac = 0.4
+airfoil = "NACA 2412"
+thickness_ratio = 0.12
+# cm_ac not given: ALDER estimates it from "NACA 2412" and flags the result as estimated.
+
+[[surfaces]]
+name = "htail"
+kind = "htail"
+area_m2 = 3.6
+span_m = 4.0
+taper = 0.6
+sweep_le_deg = 5.0
+root_le_m = [5.6, 0.0, 0.6]
+
+[[surfaces]]
+name = "vtail"
+kind = "vtail"
+area_m2 = 2.0
+span_m = 1.8
+taper = 0.55
+sweep_le_deg = 15.0
+root_le_m = [5.2, 0.0, 0.5]
+
+[speeds]
+vs1_eas_ms = 35.4
+vs0_eas_ms = 30.0
+va_eas_ms = 69.0
+vc_eas_ms = 90.0
+vd_eas_ms = 125.0
+design_altitude_m = 3000.0
+
+[aero]
+cl_max_clean = 1.5
+cl_max_neg = 1.0
+cl_alpha_per_rad = 5.0
+
+[[mass.items]]
+name = "wing structure"
+group = "structure"
+mass_kg = 240.0
+position_m = [0.8, 0.0, 0.0]
+spanwise = { surface = "wing", eta_start = 0.0, eta_end = 1.0 }
+
+[[mass.items]]
+name = "fuselage and tail structure"
+group = "structure"
+mass_kg = 330.0
+position_m = [2.0, 0.0, 0.2]
+
+[[mass.items]]
+name = "engine left"
+group = "propulsion"
+mass_kg = 190.0
+position_m = [-0.8, -2.2, 0.0]
+
+[[mass.items]]
+name = "engine right"
+group = "propulsion"
+mass_kg = 190.0
+position_m = [-0.8, 2.2, 0.0]
+
+[[mass.items]]
+name = "systems and equipment"
+group = "systems"
+mass_kg = 270.0
+position_m = [0.5, 0.0, 0.3]
+
+[[mass.items]]
+name = "fuel"
+group = "fuel"
+mass_kg = 220.0
+position_m = [0.7, 0.0, 0.0]
+spanwise = { surface = "wing", eta_start = 0.15, eta_end = 0.65 }
+variable = true
+
+[[mass.items]]
+name = "payload"
+group = "payload"
+mass_kg = 560.0
+position_m = [0.5, 0.0, 0.3]
+variable = true
+
+[[mass.conditions]]
+name = "mtow"
+mass_kg = 2000.0
+cg_m = [0.5585, 0.0, 0.1575]
+
+[[propulsion]]
+name = "engine left"
+kind = "piston"
+position_m = [-0.8, -2.2, 0.0]
+mass_kg = 190.0
+power_w = 190000.0
+
+[[propulsion]]
+name = "engine right"
+kind = "piston"
+position_m = [-0.8, 2.2, 0.0]
+mass_kg = 190.0
+power_w = 190000.0
+
+# Water loads, 14 CFR 23.521-23.537 (contract 0.23). `alder water` needs [water].
+[water]
+arrangement = "hull"
+takeoff_mass_kg = 2000.0
+vs1_takeoff_eas_ms = 33.0
+pitch_radius_of_gyration_m = 1.9
+roll_radius_of_gyration_m = 2.2
+
+[water.hull]
+bow_x_m = -2.0
+step_x_m = 1.2
+stern_x_m = 5.0
+
+[[water.hull.stations]]
+x_m = -2.0
+deadrise_deg = 40.0
+keel_z_m = -0.7
+chine_half_beam_m = 0.25
+chine_z_m = -0.490
+
+[[water.hull.stations]]
+x_m = -1.0
+deadrise_deg = 28.0
+keel_z_m = -0.95
+chine_half_beam_m = 0.55
+chine_z_m = -0.658
+
+[[water.hull.stations]]
+x_m = 1.2
+deadrise_deg = 20.0
+keel_z_m = -1.0
+chine_half_beam_m = 0.6
+chine_z_m = -0.782
+
+[[water.hull.stations]]
+x_m = 1.5
+deadrise_deg = 22.0
+keel_z_m = -0.88
+chine_half_beam_m = 0.55
+chine_z_m = -0.658
+
+[[water.hull.stations]]
+x_m = 5.0
+deadrise_deg = 22.0
+keel_z_m = -0.45
+chine_half_beam_m = 0.15
+chine_z_m = -0.389
+
+# Wing tip floats, one of the pair.
+[water.aux_float]
+y_m = 5.0
+volume_m3 = 0.25
+bow_x_m = 0.0
+step_x_m = 1.4
+deadrise_deg = 20.0
+step_keel_angle_deg = 0.0
+bow_keel_angle_deg = -5.0
+
+[structure]
+ultimate_factor = 1.5
+
+[[provenance]]
+covers = "all"
+tool = "hand-written synthetic example"
+tool_version = "0"
+basis = "estimated"

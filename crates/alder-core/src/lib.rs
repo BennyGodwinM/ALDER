@@ -41,6 +41,7 @@ pub mod verification;
 pub mod vn;
 pub mod vn25;
 pub mod vn_user;
+pub mod water;
 pub mod wing;
 pub mod wingbox;
 

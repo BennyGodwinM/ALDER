@@ -79,7 +79,7 @@ loads are reported **per component**, not only as a total.
 
 | Area | State |
 |---|---|
-| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.22) |
+| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.23) |
 | AVIDES and ORION importers | Implemented |
 | V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25 (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (0.1.0) (`alder vn`) |
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (0.1.0) (`alder loads`) |
@@ -89,6 +89,7 @@ loads are reported **per component**, not only as a total.
 | Wing box section stresses and margins of safety from the critical-case loads, for a user-defined two-spar box and your allowables, clearly preliminary sizing | Implemented (0.1.0) (`alder box`, contract 0.16) |
 | Control surface and system loads (`alder controls`), Part 25 dynamic gust (flexible modes, continuous turbulence, lateral, round-the-clock, gust penetration) and `alder import modes` for Nastran F06 modes | Implemented (0.1.0). MYSTRAN F06 import check and OP2/punch import, downwash lag and 25.341(c) nacelle loads are in open pull requests |
 | MIL requirements as user-defined, labelled cases: MIL-A-8861B(AS) (`--mil-class`, `pitch`, `yaw`, `oei`, `spin`), MIL-A-8863C(AS) (`mil-ground`, `mil-gear`, `mil-landing`), MIL-A-8870C(AS) and MIL-A-8866C(AS) records (`mil-check`) and the MIL-A-8866C fatigue usage spectrum (`mil-spectrum`), JSSG-2006 blanks (`jssg`) | Implemented (0.1.0), Navy versions, partly estimates; each command states what it does not model. ASTM F3116/F3114 are not started (program-specific; companies add them as plugins) |
+| Seaplane and amphibian water loads (`alder water`): 23.521-23.537 with Appendix I, 25.521-25.537 with Appendix B, from your hull and float geometry | On main, not yet released |
 | Detailed weight and balance (AVIDES keeps the basic version) | Planned |
 | Technical report export (`alder report`): PDF, HTML, Markdown, XLSX, CSV, JSON, LaTeX | Implemented (0.1.0) |
 | Company and program design-spec plugins (`alder plugin`) | Implemented: signing, trust store, load cases, factors, checks, WebAssembly compute with an approval step, and the plugin manager in `alder ui` |

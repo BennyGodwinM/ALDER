@@ -866,3 +866,5 @@ half the fuselage width count as wing-mounted. For each mass item ALDER computes
 asks for net loads, airloads plus inertia, or limits from spin data approved by the acquiring activity: ALDER has no spin
 aerodynamics, so add your own airloads. The sign of the yaw velocity (right spin positive) is ALDER's reading, because the table prints the
 magnitude once. Classes VS, VW, VR and VP have no spin requirement and are refused.
+
+Seaplanes and amphibians: [water loads](water-loads.md) (`alder water`, 23.521-23.537 and 25.521-25.537).

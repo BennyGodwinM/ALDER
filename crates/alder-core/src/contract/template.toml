@@ -148,3 +148,40 @@ covers = "all"
 tool = "hand-written synthetic example"
 tool_version = "0"
 basis = "estimated"
+
+# Seaplanes and amphibians only: water loads, 14 CFR 23.521-23.537 / 25.521-25.537 (`alder water`,
+# schema 0.23). Also give speeds.vs0_eas_ms. All geometry is yours; ALDER estimates none of it.
+# [water]
+# arrangement = "hull"                 # hull | single_float | twin_float ([water.hull] = one float)
+# design_landing_mass_kg = 1900.0      # default: aircraft.max_landing_mass_kg, else mtow_kg
+# takeoff_mass_kg = 2000.0             # maximum for water taxi and take-off run; default mtow_kg
+# vs1_takeoff_eas_ms = 33.0            # take-off flaps; default speeds.vs1_eas_ms
+# pitch_radius_of_gyration_m = 1.9     # default: longitudinal.iyy_kgm2, else mass.items (flagged)
+# roll_radius_of_gyration_m = 2.2      # for auxiliary floats; default: directional.ixx_kgm2
+# water_density_kgm3 = 1025.0          # default 1025 (sea water, assumed)
+# [water.hull]
+# bow_x_m = -2.0
+# step_x_m = 1.2
+# stern_x_m = 5.0
+# [[water.hull.stations]]              # bow to stern; cover bow + 1/5 forebody to 85 % afterbody
+# x_m = -2.0
+# deadrise_deg = 40.0                  # beta, Appendix I figure 1
+# keel_deadrise_deg = 45.0             # beta_k, flared bottoms only
+# keel_z_m = -0.7                      # optional: keel line
+# chine_half_beam_m = 0.25             # optional, with chine_z_m: where side loads act
+# chine_z_m = -0.49
+# [water.aux_float]                    # one of the pair of tip floats
+# y_m = 5.0
+# volume_m3 = 0.25
+# bow_x_m = 0.0
+# step_x_m = 1.4
+# deadrise_deg = 20.0                  # at 3/4 of bow to step
+# flared = false
+# step_keel_angle_deg = 0.0            # optional, positive rising aft
+# bow_keel_angle_deg = -5.0            # optional, at 1/4 of bow to step
+# submergence_factor = 0.8             # K of 23.535(f)
+# [[water.seawing_loads]]              # 23.537: from tests only
+# name = "seawing"
+# source = "test report"
+# force_n = [0.0, 0.0, 10000.0]
+# point_m = [0.5, 1.0, -0.8]
