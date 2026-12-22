@@ -20,7 +20,7 @@ use crate::atmosphere::isa;
 use crate::contract::{CertBasis, Contract, Issue, Severity, Surface, SurfaceKind};
 use crate::loading::{conditions, Condition};
 use crate::units::*;
-use crate::vn::{gust_load_factor_us, VnResult};
+use crate::vn::{gust_altitudes, gust_load_factor_us, gust_velocity_fps, VnResult};
 use crate::wing::{balancing_tail_load, WingLoads};
 use std::f64::consts::PI;
 
@@ -106,15 +106,35 @@ pub(crate) fn x_ac_vertical(s: &Surface) -> (f64, f64) {
     )
 }
 
-/// Vertical-tail lateral gust cases, `L = Kgt Ude V a S / 498` (23.443(c)), at VC and VD with the given
-/// gust velocities (ft/s EAS) and clause text. Part 25 uses it as a preliminary rigid estimate.
+/// The altitude (m) among `altitudes_m` with the largest `factor(density slug/ft3) * Ude(altitude ft)`
+/// (the only altitude-dependent terms of the tail gust formulas), with that factor and Ude.
+fn critical_gust(
+    altitudes_m: &[f64],
+    factor: impl Fn(f64) -> f64,
+    ude_fps: impl Fn(f64) -> f64,
+) -> (f64, f64, f64) {
+    let mut best = (0.0, 0.0, 0.0);
+    for &h in altitudes_m {
+        let k = factor(isa(h).density_kgm3 / KGM3_PER_SLUGFT3);
+        let u = ude_fps(m_to_ft(h));
+        if k * u > best.1 * best.2 {
+            best = (h, k, u);
+        }
+    }
+    best
+}
+
+/// Vertical-tail lateral gust cases, `L = Kgt Ude V a S / 498` (23.443(c)), at VC and VD with the gust
+/// velocities `ude_fps(altitude ft) -> (VC, VD)` in ft/s EAS and the clause text, each at its critical
+/// altitude. Part 25 uses it as a preliminary rigid estimate.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn vertical_gust_cases(
     c: &Contract,
     vt: &Surface,
     conds: &[Condition],
-    vc: (f64, f64),
-    vd: (f64, f64),
+    vc_ms: f64,
+    vd_ms: f64,
+    ude_fps: &dyn Fn(f64) -> (f64, f64),
     clause: &str,
     cases: &mut Vec<TailCase>,
     issues: &mut Vec<Issue>,
@@ -123,7 +143,7 @@ pub(crate) fn vertical_gust_cases(
     let (_, mac_v) = x_ac_vertical(vt);
     let ar_v = vt.span_m * vt.span_m / vt.area_m2;
     let a_v = helmbold_slope(ar_v);
-    let rho = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
+    let alts = gust_altitudes(&c.speeds);
     for cond in conds {
         let l_vt = x_v - cond.cg_m[0];
         if l_vt <= 0.0 {
@@ -139,18 +159,28 @@ pub(crate) fn vertical_gust_cases(
         let k_gyr = (izz / cond.mass_kg).sqrt();
         let w_lb = cond.mass_kg * G0 / 4.448_221_615_260_5;
         let s_ft2 = vt.area_m2 / (M_PER_FT * M_PER_FT);
-        let mu =
-            2.0 * w_lb / (rho * m_to_ft(mac_v) * G0_FTS2 * a_v * s_ft2) * (k_gyr / l_vt).powi(2);
-        let kgt = 0.88 * mu / (5.3 + mu);
-        for (vname, v, ude) in [("VC", vc.0, vc.1), ("VD", vd.0, vd.1)] {
-            let l_lb = kgt * ude * ms_to_kt(v) * a_v * s_ft2 / 498.0;
+        let kgt = |rho: f64| {
+            let mu = 2.0 * w_lb / (rho * m_to_ft(mac_v) * G0_FTS2 * a_v * s_ft2)
+                * (k_gyr / l_vt).powi(2);
+            0.88 * mu / (5.3 + mu)
+        };
+        for (vname, v) in [("VC", vc_ms), ("VD", vd_ms)] {
+            let (h, k, ude) = critical_gust(&alts, kgt, |ft| {
+                let u = ude_fps(ft);
+                if vname == "VC" {
+                    u.0
+                } else {
+                    u.1
+                }
+            });
+            let l_lb = k * ude * ms_to_kt(v) * a_v * s_ft2 / 498.0;
             let l_n = l_lb * 4.448_221_615_260_5;
             for (sgn, tag) in [(1.0, "right"), (-1.0, "left")] {
                 cases.push(TailCase {
                     label: format!("{} / {tag} lateral gust {vname}", cond.name),
                     surface: vt.name.clone(),
                     condition: cond.name.clone(),
-                    clause: clause.into(),
+                    clause: format!("{clause}; gust at {:.0} ft", m_to_ft(h)),
                     v_eas_ms: v,
                     n: 1.0,
                     balancing_n: 0.0,
@@ -187,7 +217,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
         "Tail lift-curve slopes use the Helmbold formula from the aspect ratio (estimated, 23.425(d) and 23.443(c) 'a').".to_string(),
         "Downwash factor 1 - de/da with de/da = 2 a_wing / (pi AR_wing) (estimated).".to_string(),
         "Pitch and yaw inertia come from the mass items about the CG, point masses unless an item gives its own inertia (an under-estimate otherwise).".to_string(),
-        "Vertical gust uses sea-level density and Ude at VC 50 ft/s and VD 25 ft/s (23.333(c)).".to_string(),
+        "Tail gusts use Ude of 23.333(c) (VC 50 ft/s, VD 25 ft/s, reducing above 20,000 ft) at the critical altitude between sea level and the highest contract altitude (the alleviation factor grows with altitude).".to_string(),
     ];
     let wing_s = c
         .surfaces
@@ -217,6 +247,7 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
     let htail = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Htail);
     let vtail = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail);
     let sp = &c.speeds;
+    let alts = gust_altitudes(sp);
     let nm = vn.n_pos;
     let va = sp.va_eas_ms.unwrap_or_else(|| {
         vn.diagrams
@@ -296,12 +327,17 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
                     iyy * acc / arm,
                 );
             }
-            // 23.425: gust at VC and VD (Ude 50 and 25 ft/s), added to the 1 g balancing load.
+            // 23.425: gust at VC and VD, added to the 1 g balancing load, at the critical altitude.
             let w_psf = cond.mass_kg * G0 / wing_s.area_m2 / PA_PER_PSF;
-            let rho = isa(0.0).density_kgm3 / KGM3_PER_SLUGFT3;
-            for (vname, v, ude) in [("VC", sp.vc_eas_ms, 50.0), ("VD", sp.vd_eas_ms, 25.0)] {
-                let (_, kg, _) =
-                    gust_load_factor_us(w_psf, rho, m_to_ft(cbar_w), a_w, ms_to_kt(v), ude);
+            for (vname, v, base, at_50k) in [
+                ("VC", sp.vc_eas_ms, 50.0, 25.0),
+                ("VD", sp.vd_eas_ms, 25.0, 12.5),
+            ] {
+                let (h, kg, ude) = critical_gust(
+                    &alts,
+                    |rho| gust_load_factor_us(w_psf, rho, m_to_ft(cbar_w), a_w, ms_to_kt(v), 1.0).1,
+                    |ft| gust_velocity_fps(base, at_50k, ft),
+                );
                 let dl_lb = kg
                     * ude
                     * ms_to_kt(v)
@@ -310,10 +346,11 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
                     * one_minus_de
                     / 498.0;
                 let dl = dl_lb * 4.448_221_615_260_5;
+                let clause = format!("23.425(a), (d), gust at {:.0} ft", m_to_ft(h));
                 for (sgn, tag) in [(1.0, "up"), (-1.0, "down")] {
                     push(
                         &format!("{tag}-gust {vname}"),
-                        "23.425(a), (d)",
+                        &clause,
                         v,
                         1.0,
                         bal(1.0, v),
@@ -336,8 +373,14 @@ pub fn compute(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<TailLoad
             c,
             vt,
             &conds,
-            (sp.vc_eas_ms, 50.0),
-            (sp.vd_eas_ms, 25.0),
+            sp.vc_eas_ms,
+            sp.vd_eas_ms,
+            &|ft| {
+                (
+                    gust_velocity_fps(50.0, 25.0, ft),
+                    gust_velocity_fps(25.0, 12.5, ft),
+                )
+            },
             "23.443(a), (c)",
             &mut cases,
             &mut issues,
