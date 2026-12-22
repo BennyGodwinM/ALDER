@@ -751,6 +751,88 @@ vibroacoustic life exposure. `alder mil-balance` gives the 3.2.1.1.1.3 balance-w
 installed natural frequency of 3.2.1.1.1.2 (twice the flutter mode). The freeplay and balance requirements that need
 hardware (mass-balance location, rigidity, flutter-model tests) stay in the record `mil-check`.
 
+### MIL-A-8870C(AS) vibroacoustic exposure and sonic fatigue estimate
+
+    alder mil-exposure --flight-hours 6000 --catapults 1000 --condition low-level=600
+    alder mil-sonic examples/mil/sonic_panel_SYNTHETIC.toml
+
+`mil-exposure` computes the service-life exposure of 3.1.2.1 (Navy version): 30 s at maximum power on the shipboard
+catapult per launch, 30 s behind a raised jet blast deflector (one wait per launch unless `--jbd` says otherwise), and 15 min
+per 50 flight hours each for ground runs and hush house operations (pro rata). Flight-condition hours per your MIL-A-8866
+usage and mission profiles are inputs (`--condition name=hours`). The demonstration time applies the scatter factor 2 of
+3.1.2.2b.
+
+`mil-sonic` is an **ESTIMATE** for one mode of one panel. Its input file requires `flight_hours` and `catapult_launches`
+(0 if never catapulted), a `[panel]`, an `[sn]` curve and one `[[condition]]` per exposure. The specification prescribes the factors and the times, and refers
+to AFFDL TR-74-112 as a guide for the analysis method (4.2.2.4). ALDER does not implement that guide; its method is its own
+choice:
+
+- Miles single-mode response: `stress_rms = Kt * sqrt((pi/2) fn Q W(fn)) * s0`, where `W` is the one-sided pressure PSD at
+  the natural frequency `fn` (times 1.5 squared for the 1.5 factor on pressure, 3.1.2.2a), `Q = 1/(2 zeta)` and `s0` the
+  static stress per unit pressure. Levels are **spectrum levels (1 Hz band)** in dB re 2e-5 Pa (6.5.33), or a PSD in Pa^2/Hz.
+  Convert a one-third octave band level first: subtract `10 log10(0.2316 f)`. An overall level is not a spectrum level.
+- Miner damage of `fn` cycles per second with Rayleigh peaks on `N = c / S^b` (`S` in MPa):
+  `D = fn T (sqrt(2) stress_rms)^b Gamma(1 + b/2) / c`. With `stress = "rms"` (random-amplitude S-N data, preferred by
+  4.2.2.4.1b) it is `D = fn T stress_rms^b / c`.
+- Damage is summed over the conditions, then doubled for the scatter factor 2 on life exposure. The limit is 1.
+- A level backed by fewer than three data samples (`data_samples`) gets the 3.5 dB margin of 4.2.2.6d. Without
+  `data_samples` your level is taken as the maximum predicted environment.
+
+The result is `INCOMPLETE` (exit 1) when a prescribed condition with exposure, or any flight condition, has no level. One
+mode and linear response only; mean stress, temperature, combined environments (4.2.2.4.1d) and nonlinear stiffening are not
+included. Demonstration is by test (4.3.7).
+
+### MIL-A-8870C(AS) torsional divergence estimate
+
+    alder mil-divergence examples/mil/divergence_wing_SYNTHETIC.toml
+
+An **ESTIMATE** by strip theory for a cantilever surface, unswept or aft-swept: `(GJ theta')' + q c e a theta = 0`, clamped at
+the root and free at the tip, solved for the lowest positive dynamic pressure (finite elements and bisection). Inputs per
+station: `y_m`, `chord_m`, `e_m` (aerodynamic centre **ahead** of the elastic axis) and `gj_nm2`, measured along and normal to
+the elastic axis, plus `lift_slope_per_rad` (include finite-span effects). `limit_mach` applies Prandtl-Glauert at 1.15 ML
+(the compressibility correction of 4.2.1.2e; refused at Mach 0.8 and above). The divergence equivalent airspeed
+`sqrt(2 q_D / rho0)` is compared with 1.15 VL (3.1.1a); exit 1 if it is lower. A uniform wing reproduces
+`q_D = (pi / (2 L))^2 GJ / (e c a0)`.
+
+Forward sweep is refused: bending then adds nose-up incidence and lowers the divergence speed, so torsion alone would be
+unconservative. Aft sweep gets no credit. Not included: root flexibility, tip loss, stores (with and without tip stores,
+4.2.1.2a), pylon-mounted bodies (4.2.1.2b), doors (4.2.1.2c) and heating.
+
+### MIL-A-8870C(AS) store carriage configurations (3.2.1.2)
+
+    alder mil-stores examples/mil/stores_SYNTHETIC.toml
+    alder mil-stores examples/mil/stores_SYNTHETIC.toml --results examples/mil/stores_results_SYNTHETIC.csv
+
+The input lists `[[store]]` (mass, and `empty_mass_kg` and `fuel_tank` for expendable ones), `[[loadout]]` (store, number on
+the rack, rack mass, downloadings) and `[[station]]` (`y_m` above 0 is a left and right pair; `wingtip`; `internal`). ALDER
+lists every configuration with its total store mass, lateral mass moment (kg m, right positive) and tags for the items of
+3.2.1.2: with and without wingtip stores, single and multiple carriage, downloadings, mixed loading, hung stores, internal
+stowed and deployed, symmetric and asymmetric, partial expenditure (fuel tanks: full, half-full forward, half-full aft and
+empty, 4.2.1.1.1.1a). It says which items your input cannot produce. A left and right mirror image is listed once, so the
+airplane is assumed laterally symmetric. Multiple carriage is counted by number on the rack, not by which position is empty;
+if the position matters, analyse each.
+
+Each id is derived from the loading and masses, so a change of input gives new ids, and results for ids that no longer exist
+are an error. Your results file is `config_id, flutter_eas_mps, damping_g`; each configuration needs a flutter speed at least
+15 percent above the with-stores limit speed and damping g of at least 0.03 (exit 1 on a failure). The others are reported
+`UNTESTED` or `INCOMPLETE`; they do not change the exit code, so read the summary. This is the equivalent-airspeed ratio only;
+use `mil-flutter` for constant Mach and constant altitude over an envelope.
+
+The number of configurations grows as the product of the station choices. The limit is 5000 (`--max`, at most 100000). Above
+it, ALDER refuses. `scope = "symmetric-plus-one"` lists only the symmetric loadings and those that differ on one side of one
+station pair; the output says it does **not** cover all combinations.
+
+### What stays outside ALDER (MIL-A-8870C(AS))
+
+ALDER is a workflow tool, not a solver. You bring these results from your own analyses and tests:
+
+- **Flutter solution** (3.1.1, 4.2.1.1): needs unsteady compressible aerodynamics and calculated or measured modes.
+- **Transonic aeroelasticity** (3.2.1.5): shock-induced phenomena need transonic CFD or wind-tunnel models.
+- **Panel flutter** (3.2.1.4, 4.2.1.1.9): needs local supersonic flow and panel in-plane stress; see AFFDL TR-67-140.
+- **Whirl flutter** (3.2.1.7, 4.2.1.1.10): needs propeller or rotor, mount and drive dynamics.
+- **Aeroservoelastic analysis** (3.1.1.1): needs the flight control laws; `mil-check` compares margins you computed.
+- **Vibroacoustic environment** (4.2.2.1): pressure levels and vibration spectra are your predictions or measurements.
+
 ### MIL-A-8870C(AS) and MIL-A-8866C(AS): record and check only
 
     alder mil-check --vflutter 120 --vl 100 --g 0.04 --surface all-movable --freeplay-deg 0.03 \

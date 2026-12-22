@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Build the Gantt roadmap page from GitHub milestones and issues.
+"""Build the Gantt roadmap page and the README status image from GitHub milestones and issues.
 
 Usage: roadmap.py OUTPUT.html [--repo OWNER/NAME]
+Also writes status.svg next to OUTPUT.html; the README shows it from the Pages site.
 Needs the `gh` CLI (or GH_TOKEN) for live data. Planned windows live in docs/roadmap.toml.
 """
 import datetime as dt, html, json, re, subprocess, sys, tomllib, pathlib
@@ -111,4 +112,34 @@ footer{{color:var(--mut);font-size:13px;padding:8px 0 40px}}
 <footer>Generated {dt.datetime.now(dt.timezone.utc):%Y-%m-%d %H:%M} UTC by scripts/roadmap.py. Click a bar for its GitHub page.</footer></main></body></html>'''
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(page)
+
+# Status image for the README: one line per milestone. main requires checks on every commit, so the
+# README cannot be rewritten by a bot; it embeds this file from the Pages site instead.
+rel = subprocess.run(["gh", "api", f"repos/{repo}/releases/latest", "--jq", ".tag_name"], capture_output=True, text=True)
+release = rel.stdout.strip() if rel.returncode == 0 else "none yet"
+ms = [r for r in rows if r[0] == "m"]
+SW, SRH, STOP = 840, 24, 92
+
+def meter(x, y, width, frac):
+    fill = f'<rect class="fill" x="{x}" y="{y}" width="{width*frac:.1f}" height="10" rx="3"/>' if frac else ""
+    return f'<rect class="track" x="{x}" y="{y}" width="{width}" height="10" rx="3"/>{fill}'
+
+share = len(done) / len(total) if total else 0
+s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SW} {STOP+len(ms)*SRH+28}" width="{SW}" role="img" aria-label="ALDER milestone progress">',
+     "<style>svg{font:13px system-ui,sans-serif}.bg{fill:#fff;stroke:#d8dee7}text{fill:#11151b}.mut{fill:#56606e}.track{fill:#c9d6e8}.fill{fill:#1f5fd6}"
+     "@media(prefers-color-scheme:dark){.bg{fill:#0d1117;stroke:#30363d}text{fill:#ececec}.mut{fill:#8c8c8c}.track{fill:#1f3a66}.fill{fill:#5a9cf8}}</style>",
+     f'<rect class="bg" x="0.5" y="0.5" width="{SW-1}" height="{STOP+len(ms)*SRH+27}" rx="8"/>',
+     f'<text x="16" y="28" font-weight="700">{len(done)} of {len(total)} planned issues closed ({round(100*share)}%)</text>',
+     f'<text class="mut" x="{SW-16}" y="28" text-anchor="end">Latest release {e(release)} · updated {today:%d %b %Y} (UTC)</text>',
+     meter(16, 40, SW - 32, share),
+     '<text class="mut" x="16" y="76">Milestone</text><text class="mut" x="430" y="76">State</text>'
+     '<text class="mut" x="520" y="76">Planned end</text><text class="mut" x="640" y="76">Progress</text>']
+for n, (_, label, start, end, frac, count, _url) in enumerate(ms):
+    y = STOP + n * SRH + 8
+    state = "Done" if frac == 1 else "In progress" if start <= today else "Planned"
+    s.append(f'<text x="16" y="{y}">{e(label)}</text><text x="430" y="{y}">{state}</text>'
+             f'<text x="520" y="{y}">{end:%d %b %Y}</text>{meter(640, y-9, 120, frac)}'
+             f'<text class="mut" x="{SW-16}" y="{y}" text-anchor="end">{count.split()[0]}</text>')
+s.append(f'<text class="mut" x="16" y="{STOP+len(ms)*SRH+16}">Planned windows are estimates, not commitments.</text></svg>')
+(out.parent / "status.svg").write_text("".join(s))
 print(f"wrote {out}: {len(rows)} rows")

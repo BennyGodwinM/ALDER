@@ -74,11 +74,11 @@ args = ["--mil-class", "VS"]
 $ alder report my_aircraft.toml --analyses analyses.toml --out report
 ```
 
-`command` is any of `yaw`, `pitch`, `oei`, `spin`, `mil-translate`, `mil-crack`, `mil-ground`, `mil-gear`, `mil-field`,
+`command` is any of `yaw`, `pitch`, `oei`, `spin`, `mil-translate`, `mil-crack`, `mil-exposure`, `mil-sonic`, `mil-divergence`, `mil-stores`, `mil-ground`, `mil-gear`, `mil-field`,
 `mil-supplement`, `mil-landing`, `mil-spectrum`, `mil-flutter`, `mil-balance`, `mil-check`, `jssg`,
 or one of the Part 23 and 25 commands with other flags. `args` are the command's own flags; leave out
 the contract path. A file named in `args` (the `jssg` program, the `mil-flutter` envelope, the
-`mil-crack` case and spectrum, the `--exceedance` and `--sequence` tables) is found relative to the
+`mil-crack` case and spectrum, the other input files, the `--exceedance`, `--sequence` and `--results` tables) is found relative to the
 analyses file. Flags that write files (`--json`, `--svg`, `--sequence-csv`, `--csv`)
 are refused. A command that cannot compute appears as "Not computed" with
 its reason and is listed under Open items. `examples/mil/report_analyses_SYNTHETIC.toml` exercises

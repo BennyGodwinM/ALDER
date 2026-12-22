@@ -132,6 +132,10 @@ fn example_analyses_file_puts_each_command_in_the_report() {
             &["3.2.2.2"],
         ),
         ("mil-crack", "Damage tolerance crack growth", &["3.4.2.1"]),
+        ("mil-exposure", "Vibroacoustic exposure time", &["3.1.2.1a"]),
+        ("mil-sonic", "Sonic fatigue", &["4.2.2.4"]),
+        ("mil-divergence", "Torsional divergence", &["3.1.1a"]),
+        ("mil-stores", "Store carriage configurations", &["3.2.1.2"]),
     ] {
         assert!(
             md.lines()

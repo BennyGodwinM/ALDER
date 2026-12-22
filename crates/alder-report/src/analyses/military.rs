@@ -1361,3 +1361,268 @@ pub fn mil_crack(
     ];
     a
 }
+
+/// Why the flutter and vibration commands stop where they do.
+const OUTSIDE_8870: &str = "Not computed, because ALDER is not a solver: the flutter solution itself, transonic aeroelasticity (3.2.1.5), panel flutter (3.2.1.4), whirl flutter (3.2.1.7) and aeroservoelastic analysis (3.1.1.1).";
+
+/// `alder mil-exposure`.
+pub fn mil_exposure(
+    e: &[alder_core::milspec_vibro::Exposure],
+    flight_conditions: usize,
+    warning: Option<&str>,
+) -> Analysis {
+    let mut a = Analysis::new(
+        AnalysisGroup::Military,
+        "Vibroacoustic exposure time",
+        "MIL-A-8870C(AS) 3.1.2.1 and 3.1.2.2b (Navy version)",
+    );
+    a.verification = "3.1.2.1 and 3.1.2.2 read from the page images; ground-run and hush-house time pro rata of flight hours, and one JBD wait per catapult launch when none is given, are ALDER choices".into();
+    if flight_conditions == 0 {
+        a.notes.push("Warning: no flight conditions given. 3.1.2.1 also needs the exposure of the service usage and mission profiles up to VL/ML.".into());
+    }
+    if let Some(w) = warning {
+        a.notes.push(format!("Warning: {w}"));
+    }
+    a.table(
+        "service-life exposure (not added: the noise levels differ)",
+        &["Condition", "Clause", "Service h", "Demonstrate h", "Basis"],
+        e.iter()
+            .map(|x| {
+                vec![
+                    x.name.clone(),
+                    x.clause.to_string(),
+                    num(x.hours, 2),
+                    num(x.demonstration_hours(), 2),
+                    x.basis.clone(),
+                ]
+            })
+            .collect(),
+    );
+    a
+}
+
+/// `alder mil-sonic`.
+pub fn mil_sonic(
+    input: &alder_core::milspec_vibro::SonicInput,
+    r: &alder_core::milspec_vibro::SonicResult,
+) -> Analysis {
+    use alder_core::milspec_vibro as vb;
+    let mut a = Analysis::new(
+        AnalysisGroup::Military,
+        "Sonic fatigue",
+        "MIL-A-8870C(AS) 4.2.2.4 (Navy version)",
+    );
+    a.estimated = true;
+    a.verification = "factors and times read from the page images (printed pp. 4, 21, 22 and 44); the Miles single-mode response and Rayleigh-peak Miner sum are ALDER's method, not prescribed by the specification and not compared with test".into();
+    a.notes = r
+        .warnings
+        .iter()
+        .map(|w| format!("Warning: {w}"))
+        .chain(r.missing.iter().map(|m| format!("NOT ASSESSED: {m}")))
+        .collect();
+    a.notes.push(format!(
+        "Panel '{}' (yours): fn = {} Hz, damping ratio {}, pressure factor {} (3.1.2.2a), scatter factor {} on exposure (3.1.2.2b).",
+        input.panel.name,
+        input.panel.natural_frequency_hz,
+        num(r.damping_ratio, 4),
+        vb::PRESSURE_FACTOR,
+        vb::SCATTER_FACTOR
+    ));
+    a.table(
+        "damage by condition (ESTIMATE)",
+        &[
+            "Condition",
+            "Clause",
+            "Service h",
+            "PSD Pa^2/Hz",
+            "RMS MPa",
+            "Cycles",
+            "Damage (1 life)",
+            "Note",
+        ],
+        r.conditions
+            .iter()
+            .map(|c| {
+                vec![
+                    c.name.clone(),
+                    c.clause.to_string(),
+                    num(c.hours, 2),
+                    format!("{:.4e}", c.psd_pa2_hz),
+                    num(c.stress_rms_mpa, 3),
+                    format!("{:.3e}", c.cycles),
+                    format!("{:.4e}", c.damage_one_life),
+                    if c.few_samples_margin {
+                        "+3.5 dB (4.2.2.6d)".into()
+                    } else {
+                        String::new()
+                    },
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "result",
+        &["Item", "Value", "Clause"],
+        vec![vec![
+            "Miner damage with scatter factor 2 (limit 1)".into(),
+            format!(
+                "{:.4e}: {}",
+                r.damage_with_scatter,
+                match r.pass() {
+                    Some(true) => "PASS (ESTIMATE)",
+                    Some(false) => "FAIL (ESTIMATE)",
+                    None => "INCOMPLETE",
+                }
+            ),
+            "4.2.2.4".into(),
+        ]],
+    );
+    a.limitations = vec!["One mode, linear response, flat spectrum near fn. Not included: other modes, mean stress, temperature, in-plane loads and combined environments (4.2.2.4.1d), nonlinear panel stiffening. Levels and S-N data are yours; qualify by test (4.3.7).".into()];
+    a
+}
+
+/// `alder mil-divergence`.
+pub fn mil_divergence(
+    input: &alder_core::milspec_divergence::WingInput,
+    r: &alder_core::milspec_divergence::DivergenceResult,
+) -> Analysis {
+    let mut a = Analysis::new(
+        AnalysisGroup::Military,
+        "Torsional divergence",
+        "MIL-A-8870C(AS) 3.1.1a and 4.2.1.2 (Navy version)",
+    );
+    a.estimated = true;
+    a.verification = "3.1.1a, 4.2.1.2 and 6.5.13 read from the page images (printed pp. 3, 18, 19 and 43); the specification gives no method, the strip-theory solution is ALDER's and is not compared with test".into();
+    let row = |k: &str, v: String| vec![k.to_string(), v, "3.1.1a".to_string()];
+    let mut rows = vec![row(
+        "lift-curve slope used",
+        format!("{} /rad", num(r.lift_slope_used, 3)),
+    )];
+    match (r.q_pa, r.eas_mps, r.margin) {
+        (Some(q), Some(v), Some(m)) => {
+            rows.push(row(
+                "divergence dynamic pressure",
+                format!("{} Pa", num(q, 0)),
+            ));
+            rows.push(row("divergence speed", format!("{} m/s EAS", num(v, 1))));
+            rows.push(row(
+                "required speed (1.15 x VL)",
+                format!("{} m/s EAS", num(r.required_eas_mps, 1)),
+            ));
+            rows.push(row("margin over VL", format!("{} %", num(100.0 * m, 1))));
+        }
+        _ => rows.push(row(
+            "divergence",
+            "none: the aerodynamic centre is nowhere ahead of the elastic axis".into(),
+        )),
+    }
+    rows.push(row(
+        "result",
+        if r.pass {
+            "PASS (ESTIMATE)"
+        } else {
+            "FAIL (ESTIMATE)"
+        }
+        .into(),
+    ));
+    a.table(
+        &format!(
+            "surface '{}', VL {} m/s EAS (yours)",
+            input.name,
+            num(input.limit_speed_eas_mps, 1)
+        ),
+        &["Item", "Value", "Clause"],
+        rows,
+    );
+    a.limitations = vec![
+        "Rigid root, torsion only, no tip loss, no stores or pylons (4.2.1.2a and b), no heating (4.2.1.2f), no credit for aft sweep. Each surface, leading edge and door named in 4.2.1.2 needs its own run or analysis.".into(),
+        OUTSIDE_8870.into(),
+    ];
+    a
+}
+
+/// `alder mil-stores`. A long configuration list is summarised: failures and gaps are listed first,
+/// up to 200 rows.
+pub fn mil_stores(
+    vl_eas_mps: f64,
+    e: &alder_core::milspec_stores::Enumeration,
+    status: &[alder_core::milspec_stores::Status],
+) -> Analysis {
+    use alder_core::milspec_stores::{Status, MARGIN, MIN_DAMPING};
+    const SHOWN: usize = 200;
+    let mut a = Analysis::new(
+        AnalysisGroup::Military,
+        "Store carriage configurations",
+        "MIL-A-8870C(AS) 3.2.1.2 (Navy version)",
+    );
+    a.verification = "configurations follow 3.2.1.2 from your stores file; the flutter speeds and damping are yours and are not checked".into();
+    let word = |s: &Status| match s {
+        Status::Pass => "PASS",
+        Status::Fail => "FAIL",
+        Status::Incomplete => "INCOMPLETE",
+        Status::Untested => "UNTESTED",
+    };
+    let count = |w: &str| status.iter().filter(|s| word(s) == w).count();
+    a.notes.push(format!(
+        "VL with stores {} m/s EAS, required flutter speed {} m/s (15 %), damping g >= {}.",
+        num(vl_eas_mps, 1),
+        num((1.0 + MARGIN) * vl_eas_mps, 1),
+        MIN_DAMPING
+    ));
+    a.notes.push(format!(
+        "{} configurations: {} pass, {} fail, {} incomplete (speed or damping missing), {} untested.",
+        e.configurations.len(),
+        count("PASS"),
+        count("FAIL"),
+        count("INCOMPLETE"),
+        count("UNTESTED")
+    ));
+    let mut order: Vec<usize> = (0..e.configurations.len().min(status.len())).collect();
+    order.sort_by_key(|&i| match status[i] {
+        Status::Fail => 0,
+        Status::Incomplete => 1,
+        Status::Untested => 2,
+        Status::Pass => 3,
+    });
+    if order.len() > SHOWN {
+        a.notes.push(format!(
+            "The first {SHOWN} are listed, failures and gaps first; run alder mil-stores for all of them."
+        ));
+        order.truncate(SHOWN);
+    }
+    a.table(
+        "configurations",
+        &[
+            "Config",
+            "Status",
+            "Mass kg",
+            "Lateral moment kg.m",
+            "Tags",
+            "Loading",
+            "Clause",
+        ],
+        order
+            .into_iter()
+            .map(|i| {
+                let c = &e.configurations[i];
+                vec![
+                    c.id.clone(),
+                    word(&status[i]).into(),
+                    num(c.mass_kg, 1),
+                    num(c.lateral_moment_kgm, 1),
+                    c.tags.join(" "),
+                    c.description.clone(),
+                    "3.2.1.2".into(),
+                ]
+            })
+            .collect(),
+    );
+    a.limitations = e
+        .not_covered
+        .iter()
+        .map(|m| format!("Not covered: {m}"))
+        .collect();
+    a.limitations.push("Only the equivalent-airspeed ratio is checked: check constant Mach and altitude with mil-flutter. Failure of pylon, rack and store supports (3.2.1.3c), external fuel sequencing (3.2.1.2.1) and mass-property variations (4.2.1.1.1.1) are not checked.".into());
+    a.limitations.push(OUTSIDE_8870.into());
+    a
+}

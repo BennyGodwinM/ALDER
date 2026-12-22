@@ -104,3 +104,20 @@ args = ["--mil-class", "VS", "--dlc-dcl", "0.15", "--dlc-x-m", "13.0"]
 [[analysis]]
 command = "mil-crack"
 args = ["crack_case_SYNTHETIC.toml", "crack_spectrum_SYNTHETIC.csv"]
+
+# MIL-A-8870C(AS) vibroacoustic exposure, sonic fatigue, divergence and stores (SYNTHETIC files)
+[[analysis]]
+command = "mil-exposure"
+args = ["--flight-hours", "6000", "--catapults", "1000", "--condition", "high-speed-cruise=600"]
+
+[[analysis]]
+command = "mil-sonic"
+args = ["sonic_panel_SYNTHETIC.toml"]
+
+[[analysis]]
+command = "mil-divergence"
+args = ["divergence_wing_SYNTHETIC.toml"]
+
+[[analysis]]
+command = "mil-stores"
+args = ["stores_SYNTHETIC.toml", "--results", "stores_results_SYNTHETIC.csv"]

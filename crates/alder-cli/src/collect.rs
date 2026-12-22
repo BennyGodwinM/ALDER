@@ -200,6 +200,38 @@ fn commands() -> Vec<Command> {
             "MIL-A-8866C(AS) 3.4",
         ),
         c(
+            "mil-exposure",
+            crate::mil8870::exposure_cmd,
+            Flags,
+            Military,
+            "Vibroacoustic exposure time",
+            "MIL-A-8870C(AS) 3.1.2.1",
+        ),
+        c(
+            "mil-sonic",
+            crate::mil8870::sonic_cmd,
+            File,
+            Military,
+            "Sonic fatigue",
+            "MIL-A-8870C(AS) 4.2.2.4",
+        ),
+        c(
+            "mil-divergence",
+            crate::mil8870::divergence_cmd,
+            File,
+            Military,
+            "Torsional divergence",
+            "MIL-A-8870C(AS) 3.1.1a and 4.2.1.2",
+        ),
+        c(
+            "mil-stores",
+            crate::mil8870::stores_cmd,
+            File,
+            Military,
+            "Store carriage configurations",
+            "MIL-A-8870C(AS) 3.2.1.2",
+        ),
+        c(
             "mil-ground",
             crate::mil_ground_cmd,
             C,
@@ -465,7 +497,8 @@ fn resolve_files(
         } else {
             i == 0 && cmd.takes == Takes::File
         };
-        let is_file = positional || after("--exceedance") || after("--sequence");
+        let is_file =
+            positional || after("--exceedance") || after("--sequence") || after("--results");
         if !is_file {
             continue;
         }
