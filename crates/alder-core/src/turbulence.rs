@@ -176,6 +176,14 @@ pub fn compute(
     with_discrete: bool,
     unsteady: bool,
 ) -> Result<TurbResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, with_discrete, unsteady))
+}
+
+fn compute_rules(
+    c: &Contract,
+    with_discrete: bool,
+    unsteady: bool,
+) -> Result<TurbResult, Vec<Issue>> {
     let g = compute_with_cases(c, unsteady)?;
     let mut issues = g.issues.clone();
     // The rigid-heave warning of gust25 does not apply here; keep the data warnings only.
@@ -302,6 +310,12 @@ pub fn to_json(r: &TurbResult) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    TurbRow { label, source }
+    TurbResult { clause_set, rows, assumptions, issues }
+}
+crate::cs_result!(TurbResult);
 
 #[cfg(test)]
 mod tests {

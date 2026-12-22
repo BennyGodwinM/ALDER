@@ -415,8 +415,10 @@ fn run(cmd: &Command, args: &[String]) -> Result<Vec<Analysis>, String> {
 /// The commands that need nothing but the contract, with why each is or is not run.
 fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &'static str>)> {
     let need = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
-    let part = matches!(c.aircraft.cert_basis, CertBasis::Far23 | CertBasis::Far25);
-    let far25 = c.aircraft.cert_basis == CertBasis::Far25;
+    let part = c.aircraft.cert_basis.is_part23() || c.aircraft.cert_basis.is_part25();
+    let far25 = c.aircraft.cert_basis.is_part25();
+    // CS-25 has no water load requirements.
+    let has_water_rules = part && c.aircraft.cert_basis != CertBasis::Cs25;
     let tail = c
         .surfaces
         .iter()
@@ -429,7 +431,7 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             vec![],
             need(
                 part && tail,
-                "needs a tail surface and cert_basis far23 or far25",
+                "needs a tail surface and cert_basis far23, far25, cs23 or cs25",
             ),
         ),
         (
@@ -437,20 +439,20 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             vec![],
             need(
                 part && c.pitch_control.is_some(),
-                "needs [pitch_control] and cert_basis far23 or far25",
+                "needs [pitch_control] and cert_basis far23, far25, cs23 or cs25",
             ),
         ),
         (
             "flaps",
             vec![],
-            need(part, "needs cert_basis far23 or far25"),
+            need(part, "needs cert_basis far23, far25, cs23 or cs25"),
         ),
         (
             "controls",
             vec![],
             need(
                 part && !c.control_surfaces.is_empty(),
-                "needs [[control_surfaces]] and cert_basis far23 or far25",
+                "needs [[control_surfaces]] and cert_basis far23, far25, cs23 or cs25",
             ),
         ),
         (
@@ -458,7 +460,7 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             vec![],
             need(
                 part && c.gear.is_some(),
-                "needs [gear] and cert_basis far23 or far25",
+                "needs [gear] and cert_basis far23, far25, cs23 or cs25",
             ),
         ),
         (
@@ -466,28 +468,28 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             vec![],
             need(
                 part && c.fuselage.is_some(),
-                "needs [fuselage] and cert_basis far23 or far25",
+                "needs [fuselage] and cert_basis far23, far25, cs23 or cs25",
             ),
         ),
         (
             "truss",
             vec![],
             need(
-                c.aircraft.cert_basis == CertBasis::Far23 && alder_core::truss::applies(c),
-                "needs a rear lift truss and cert_basis far23",
+                c.aircraft.cert_basis.is_part23() && alder_core::truss::applies(c),
+                "needs a rear lift truss and cert_basis far23 or cs23",
             ),
         ),
         (
             "residual",
             vec![],
-            need(part, "needs cert_basis far23 or far25"),
+            need(part, "needs cert_basis far23, far25, cs23 or cs25"),
         ),
         (
             "water",
             vec![],
             need(
-                part && c.water.is_some(),
-                "needs [water] and cert_basis far23 or far25",
+                has_water_rules && c.water.is_some(),
+                "needs [water] and cert_basis far23, far25 or cs23",
             ),
         ),
         (
@@ -495,7 +497,7 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             vec![],
             need(
                 part && !c.propulsion.is_empty(),
-                "needs [[propulsion]] and cert_basis far23 or far25",
+                "needs [[propulsion]] and cert_basis far23, far25, cs23 or cs25",
             ),
         ),
         (
@@ -503,33 +505,36 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             vec![],
             need(
                 part && c.aileron.is_some(),
-                "needs [aileron] and cert_basis far23 or far25",
+                "needs [aileron] and cert_basis far23, far25, cs23 or cs25",
             ),
         ),
         (
             "gust",
             vec![],
-            need(far25, "25.341 applies to cert_basis far25"),
+            need(far25, "25.341 applies to cert_basis far25 or cs25"),
         ),
         (
             "gust",
             vec!["--lateral"],
             need(
                 far25 && directional,
-                "needs [directional] and cert_basis far25",
+                "needs [directional] and cert_basis far25 or cs25",
             ),
         ),
         (
             "turbulence",
             vec![],
-            need(far25 && flexible, "needs [[flexible]] and cert_basis far25"),
+            need(
+                far25 && flexible,
+                "needs [[flexible]] and cert_basis far25 or cs25",
+            ),
         ),
         (
             "turbulence",
             vec!["--lateral"],
             need(
                 far25 && directional,
-                "needs [directional] and cert_basis far25",
+                "needs [directional] and cert_basis far25 or cs25",
             ),
         ),
     ]

@@ -218,16 +218,25 @@ pub fn compute(
     wing: &WingLoads,
     tail: Option<&TailLoads>,
 ) -> Result<ResidualLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, wing, tail))
+}
+
+fn compute_rules(
+    c: &Contract,
+    wing: &WingLoads,
+    tail: Option<&TailLoads>,
+) -> Result<ResidualLoads, Vec<Issue>> {
     let basis = c.aircraft.cert_basis;
-    if !matches!(basis, CertBasis::Far23 | CertBasis::Far25) {
+    if !(basis.is_part23() || basis.is_part25()) {
         return Err(vec![Issue {
             severity: Severity::Error,
             path: "aircraft.cert_basis".into(),
-            message: "residual-strength load sets are implemented for far23 and far25 only".into(),
-            action: "Use cert_basis = \"far23\" or \"far25\".".into(),
+            message: "residual-strength load sets need a FAR or CS Part 23 or 25 basis".into(),
+            action: "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".".into(),
         }]);
     }
-    let part25 = basis == CertBasis::Far25;
+    let part25 = basis.is_part25();
+    let cs25 = basis == CertBasis::Cs25;
     let mut out = ResidualLoads::default();
     let vc = c.speeds.vc_eas_ms;
     let data = c.damage_tolerance.clone().unwrap_or_default();
@@ -355,12 +364,12 @@ pub fn compute(
             out.issues.push(issue(
                 "failure_conditions",
                 "25.302 is a Part 25 rule; the failure conditions are ignored",
-                "Use cert_basis = \"far25\" or remove failure_conditions.",
+                "Use cert_basis = \"far25\" or \"cs25\", or remove failure_conditions.",
             ));
         }
     }
     if part25 {
-        failure_conditions(c, op.is_some(), &mut out);
+        failure_conditions(c, cs25, op.is_some(), &mut out);
     }
     Ok(out)
 }
@@ -408,14 +417,24 @@ fn discrete_source(
             ));
         }
     }
+    if c.aircraft.cert_basis == CertBasis::Cs25 {
+        out.assumptions
+            .push("CS 25.571(e) names bird impact (CS 25.631) as the discrete source.".into());
+    }
     out.assumptions.push("25.571(e): wing root shear and bending are scaled from the largest case up to VC by the ratio of load factors (approximate); torsion, tail, fuselage and pressure loads after the damage are not computed, and the bird-strike speed does not enter.".into());
 }
 
-fn failure_conditions(c: &Contract, pressurised: bool, out: &mut ResidualLoads) {
+fn failure_conditions(c: &Contract, cs25: bool, pressurised: bool, out: &mut ResidualLoads) {
+    // CS 25.302 points to Appendix K, where the factors and figures are.
+    let rule = if cs25 {
+        "CS-25 Appendix K25.2"
+    } else {
+        "25.302"
+    };
     if c.failure_conditions.is_empty() {
         out.issues.push(issue(
             "failure_conditions",
-            "25.302: no system failure conditions given, so no interaction of systems and structures is computed",
+            format!("{rule}: no system failure conditions given, so no interaction of systems and structures is computed"),
             "Add [[failure_conditions]] if a system affects structural performance.",
         ));
         return;
@@ -434,7 +453,7 @@ fn failure_conditions(c: &Contract, pressurised: bool, out: &mut ResidualLoads) 
             out.issues.push(issue(
                 "failure_conditions",
                 format!(
-                    "25.302(c)(2): no continuation factor for '{}', time_in_condition_h not given",
+                    "{rule}(c)(2): no continuation factor for '{}', time_in_condition_h not given",
                     f.name
                 ),
                 "Give the average time spent in the failure condition.",
@@ -468,13 +487,30 @@ fn failure_conditions(c: &Contract, pressurised: bool, out: &mut ResidualLoads) 
         if applies && f.occurrence_loads.is_empty() && f.continuation_loads.is_empty() {
             out.issues.push(issue(
                 "failure_conditions",
-                format!("25.302: '{}' has factors of safety but no loads", f.name),
+                format!("{rule}: '{}' has factors of safety but no loads", f.name),
                 "Give occurrence_loads and continuation_loads from your system simulation.",
             ));
         }
     }
-    out.assumptions.push("25.302 (89 FR 68732): the loads are your system analysis (limit); ALDER applies Figure 1 and Figure 2, interpolating linearly in log10 of the probability (the printed axes are schematic). Residual strength is two thirds of the ultimate load".to_string() + if pressurised { ", combined with the normal operating differential." } else { "." });
-    out.assumptions.push("25.302(b) (system working: limit loads including its behaviour), (c)(1)(iv) oscillatory failures, (d) failure indication (including the 1.25 strength margin) and (e) dispatch are not computed.".into());
+    let source = if cs25 {
+        "CS 25.302 and CS-25 Appendix K25.2"
+    } else {
+        "25.302 (89 FR 68732)"
+    };
+    out.assumptions.push(format!(
+        "{source}: the loads are your system analysis (limit); ALDER applies Figure 1 and Figure 2, \
+         interpolating linearly in log10 of the probability (the printed axes are schematic). \
+         Residual strength is two thirds of the ultimate load{}",
+        if pressurised {
+            ", combined with the normal operating differential."
+        } else {
+            "."
+        }
+    ));
+    if cs25 {
+        out.assumptions.push("Appendix K25.2(c) names conditions not shown to be extremely improbable; ALDER also keeps single failures in, as for 14 CFR (CS 25.1309(b)(1)(ii) does not accept a catastrophic failure condition from a single failure).".into());
+    }
+    out.assumptions.push(format!("{rule}: the system working (limit loads including its behaviour), oscillatory failures, failure indication (including its strength margin), dispatch and the flutter speeds are not computed."));
 }
 
 pub fn to_json(r: &ResidualLoads) -> String {
@@ -499,3 +535,10 @@ pub fn to_json(r: &ResidualLoads) -> String {
     });
     serde_json::to_string_pretty(&v).expect("json")
 }
+
+crate::cite_fields! {
+    ResidualRow { clause, description }
+    ResidualPressure { clause, description }
+    ResidualLoads { rows, pressure, assumptions, issues }
+}
+crate::cs_result!(ResidualLoads);

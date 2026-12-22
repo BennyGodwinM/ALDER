@@ -184,7 +184,7 @@ function draw(body, side, d, reload, scope) {
   body.replaceChildren(...issueList(d.issues), el("div", {class: "row", style: "flex-wrap:wrap"}, cases, right), staged);
 }
 
-const BASIS = {Far23: "FAR 23", Far25: "FAR 25"};
+const BASIS = {Far23: "FAR 23", Far25: "FAR 25", Cs23: "CS-23", Cs25: "CS-25"};
 const stored = k => sessionStorage.getItem("alder-man-" + k) || "";
 
 function manoeuvre(ctx, side, body, scope) {
@@ -236,7 +236,7 @@ function manForm(scope, d, again) {
   if (scope === "pitch") fields.push(text("cm_alpha_dot", "Cm alpha-dot, per rad", "optional"));
   if (scope === "spin") fields.push(select("engines", "Engine position", [["", "From project"], ["wing", "Wing"], ["fuselage", "Fuselage"]]));
   const note = scope !== "roll" ? null : mil ? "MIL cases need cert_basis = \"none\" and [aileron]."
-    : "Fill all three aileron boxes to add the 23.349(b) torsion increment.";
+    : `Fill all three aileron boxes to add the ${d.cert_basis.startsWith("Cs") ? "CS " : ""}23.349(b) torsion increment.`;
   return el("form", {class: "card", novalidate: true, onsubmit: e => { e.preventDefault(); save(); again("cases-m-go"); }},
     el("div", {class: "cases-man"}, ...fields, el("button", {type: "submit", class: "primary", id: "cases-m-go"}, "Compute")),
     note ? el("div", {class: "sub"}, note) : null);

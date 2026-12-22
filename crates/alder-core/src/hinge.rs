@@ -15,8 +15,8 @@
 
 use crate::atmosphere::RHO0;
 use crate::contract::{
-    Contract, ControlKind, ControlSurface, ControlSystem, Issue, PilotControl, SecondaryDevice,
-    Severity, SpecialDeviceLoad, SurfaceKind, TabFunction,
+    CertBasis, Contract, ControlKind, ControlSurface, ControlSystem, Issue, PilotControl,
+    SecondaryDevice, Severity, SpecialDeviceLoad, SurfaceKind, TabFunction,
 };
 use crate::controls::{AppendixA, GroundGustCase, PilotForce};
 use crate::units::*;
@@ -137,7 +137,7 @@ pub struct SecondaryLoad {
     pub clause: String,
     pub force_n: Option<f64>,
     pub torque_nm: Option<f64>,
-    pub basis: &'static str,
+    pub basis: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -763,19 +763,29 @@ fn tab_loads(c: &Contract, part25: bool, out: &mut FlightLoads) {
 
 fn secondary_loads(c: &Contract, part25: bool, out: &mut FlightLoads) {
     let clause = if part25 { "25.405" } else { "23.405" };
+    // CS 25.405 prints rounded metric values of its own.
+    let cs25 = c.aircraft.cert_basis == CertBasis::Cs25;
     for s in &c.secondary_controls {
         let (mut force, mut torque, mut basis) = (None, None, "your value");
         match s.device {
             SecondaryDevice::Twist => {
                 torque = s.torque_nm;
-                if torque.is_none() && part25 {
+                if torque.is_none() && cs25 {
+                    torque = Some(15.0);
+                    basis = "15 Nm of the 25.405 table";
+                } else if torque.is_none() && part25 {
                     torque = Some(133.0 * M_PER_IN * N_PER_LBF);
                     basis = "133 in-lb of the 25.405 table";
                 }
             }
             SecondaryDevice::Lever => {
                 force = s.force_n;
-                if force.is_none() && part25 {
+                if force.is_none() && cs25 {
+                    force = s
+                        .radius_m
+                        .map(|r| ((25.4 + r * 1000.0) / 76.2 * 222.0).clamp(222.0, 667.0));
+                    basis = "((25.4 + R)/76.2) x 222 N, 222 to 667 N, R in mm (25.405 table)";
+                } else if force.is_none() && part25 {
                     force = s.radius_m.map(|r| {
                         ((1.0 + r / M_PER_IN) / 3.0 * 50.0).clamp(50.0, 150.0) * N_PER_LBF
                     });
@@ -802,7 +812,7 @@ fn secondary_loads(c: &Contract, part25: bool, out: &mut FlightLoads) {
             clause: clause.to_string(),
             force_n: force,
             torque_nm: torque,
-            basis,
+            basis: basis.to_string(),
         });
     }
     if c.secondary_controls.is_empty() {
@@ -946,4 +956,13 @@ pub fn compute(
         );
     }
     out
+}
+
+crate::cite_fields! {
+    HingeCase { clause, condition, limit_note }
+    AileronDeflection { clause }
+    SystemLoad { clause, condition }
+    TabLoad { clause, condition }
+    SecondaryLoad { clause, basis }
+    FlightLoads { aileron_deflections, cases, systems, tabs, secondary, assumptions, not_computed, issues }
 }

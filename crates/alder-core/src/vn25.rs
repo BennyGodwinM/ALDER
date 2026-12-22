@@ -63,6 +63,10 @@ fn gust(
 }
 
 pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     let mut errs = Vec::new();
     if c.aircraft.category != Category::Transport {
         errs.push(err(
@@ -122,10 +126,16 @@ pub fn compute(c: &Contract) -> Result<VnResult, Vec<Issue>> {
         ),
         warn(
             "speeds.vd_eas_ms",
-            "VD margin cannot be checked here; 25.335(b) requires an upset analysis (or the 25.335(b)(1) minimum margin at Mach limits)",
+            "VD margin cannot be checked here; 25.335(b) requires an upset analysis (or the 25.335(b)(2) minimum Mach margin)",
             "Show the 25.335(b) margin separately.",
         ),
     ];
+    issues.extend(crate::basis::cs25_warning(
+        c,
+        "speeds.vd_eas_ms",
+        "with a high speed protection function, CS 25.335(b)(1)(ii) sets VD from the greater of two protected upsets; neither is computed",
+        "Take VD from the flight mechanics analysis.",
+    ));
     let alt = sp.design_altitude_m;
     let alts = crate::vn::gust_altitudes(sp);
     let mut diagrams = Vec::new();
