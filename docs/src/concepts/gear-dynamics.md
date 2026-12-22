@@ -1,7 +1,7 @@
 # Gear dynamic loads
 
 `alder ground` computes these from designer data in `gear.legs[].dynamics` and `gear.dynamics`
-(contract 0.31; `alder new` writes a commented example). A load whose data is missing is reported as
+(contract 0.34; `alder new` writes a commented example). A load whose data is missing is reported as
 not computed. All values are SI, loads are limit loads.
 
 Most of these clauses say what must be considered and give no method. The table says which is which.

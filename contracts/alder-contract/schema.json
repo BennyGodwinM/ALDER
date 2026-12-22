@@ -1625,6 +1625,17 @@
     "Gear": {
       "additionalProperties": false,
       "properties": {
+        "dynamics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GearDynamicsData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Data for the gear dynamic loads: landing speeds, rough ground, overhung masses."
+        },
         "jack_points": {
           "description": "Jacking points on primary flight structure, for the level-attitude case of 23.507.",
           "items": {
@@ -1686,6 +1697,73 @@
       ],
       "type": "object"
     },
+    "GearDynamicsData": {
+      "additionalProperties": false,
+      "description": "Airplane-level data for the gear dynamic loads.",
+      "properties": {
+        "friction_coefficient": {
+          "description": "Tire-to-ground friction coefficient for spin-up, 25.473(e) (it need not exceed 0.8). Absent: 0.8.\nPart 23 fixes 0.8 (23.479(b)) and ignores this.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "landing_altitudes_m": {
+          "description": "Airport pressure altitudes to be approved (m), for the hot-day landing speed VL2 of\n25.479(a)(2). Absent: sea level only.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "overhung_masses": {
+          "description": "Tip tanks and large overhung masses, 23.479(d).",
+          "items": {
+            "$ref": "#/$defs/OverhungMass"
+          },
+          "type": "array"
+        },
+        "roll_speeds_ms": {
+          "description": "Ground speeds at which the profile is run (m/s), 25.491.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "runway_profile_m": {
+          "description": "Roughest ground reasonably expected, as points [distance along the ground m, height m] with\nincreasing distance, 25.491.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "tailwind_ms": {
+          "description": "Downwind component for which landing approval is requested (m/s), 25.479(a)(3).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "taxi_load_factor": {
+          "description": "Vertical load factor at the CG measured over the roughest ground (test), 25.491. Ground\nreaction over weight, so 1.0 is static.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "GearLeg": {
       "additionalProperties": false,
       "properties": {
@@ -1696,6 +1774,17 @@
             "number",
             "null"
           ]
+        },
+        "dynamics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LegDynamics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Wheel, tire and strut data for the gear dynamic loads (spin-up and spring-back, rough-ground\nroll, wheel-to-wheel distribution)."
         },
         "max_brake_torque_nm": {
           "description": "Limit brake torque of the braked wheels of this leg together (N m). With `axle_height_m` (the\nrolling radius) it caps the braking drag of 23.493(c).",
@@ -1966,6 +2055,101 @@
           "type": "string"
         }
       ]
+    },
+    "LegDynamics": {
+      "additionalProperties": false,
+      "description": "Designer data of one leg for the gear dynamic loads. Each group of values is independent: a load\nwhose values are missing is reported as not computed.",
+      "properties": {
+        "fore_aft_frequency_hz": {
+          "description": "Fore-and-aft natural frequency of the gear (Hz). Only used by ALDER's extra spring-back case,\nwith the vertical load half a period after spin-up.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prerotation_speed_ms": {
+          "description": "Peripheral speed of the tire at touchdown (m/s), only if there is a positive means of\npre-rotation (`Vc` of Appendix D). Absent: 0.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rolling_radius_m": {
+          "description": "Effective rolling radius of the tire under impact (m), `re` of Appendix D. Absent:\n`axle_height_m`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strut_damping_nspm": {
+          "description": "Damping of the shock strut (N s/m), for 25.491. Absent: undamped.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strut_stiffness_npm": {
+          "description": "Vertical stiffness of the shock strut at its static position (N/m), for 25.491.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time_to_peak_load_s": {
+          "description": "Time from ground contact to the maximum vertical load on the wheel (s), `ts` of Appendix D.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tire_diameter_differential_m": {
+          "description": "Most unfavourable combination of tire diameter differences from manufacturing tolerance, tire\ngrowth and tire wear (m), 25.511(b)(2). 0 is allowed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tire_stiffness_npm": {
+          "description": "Vertical stiffness of all the tires of the leg together (N/m), for the rough-ground roll of\n25.491.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "truck_pair_fraction": {
+          "description": "Truck-type units (four or more wheels): the largest fraction of the unit load on one axle pair\n(fore or aft) during the landing impact, from your analysis or test of the truck seesaw motion,\n25.511(b)(1). Above 0, at most 1.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wheel_inertia_kgm2": {
+          "description": "Polar mass moment of inertia of the rolling assembly of one wheel (wheel, tire, rotating brake\nparts), kg m2. `Iw` of 14 CFR 23 Appendix D.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wheel_spacing_m": {
+          "description": "Lateral distance between the two wheels of an axle (m), for the runway crown of 25.511(b)(4);\n0 for wheels in tandem.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "Lengthwise": {
       "additionalProperties": false,
@@ -2349,6 +2533,37 @@
           "type": "string"
         }
       ]
+    },
+    "OverhungMass": {
+      "additionalProperties": false,
+      "description": "An overhung mass on the wing (tip tank, engine) for the dynamic response of 23.479(d).",
+      "properties": {
+        "damping_ratio": {
+          "description": "Damping ratio of that mode (fraction of critical, 0 to below 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "mass_kg": {
+          "description": "Mass, with contents (kg).",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vertical_frequency_hz": {
+          "description": "Fundamental vertical natural frequency of the mass on the flexible wing (Hz), from analysis or\nground vibration test.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "mass_kg",
+        "vertical_frequency_hz",
+        "damping_ratio"
+      ],
+      "type": "object"
     },
     "Partition": {
       "additionalProperties": false,
@@ -4277,5 +4492,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.33"
+  "x-schema-version": "0.34"
 }

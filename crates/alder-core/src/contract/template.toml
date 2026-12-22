@@ -239,7 +239,7 @@ rotation_sense = "counterclockwise"
 # stroke_m = 0.22
 # wheels = 1
 # axle_height_m = 0.20              # axle above the ground contact point
-# [gear.legs.dynamics]              # gear dynamic loads (contract 0.31); every value is yours
+# [gear.legs.dynamics]              # gear dynamic loads (contract 0.34); every value is yours
 # wheel_inertia_kgm2 = 0.15         # one wheel with tire and rotating brake parts (spin-up)
 # rolling_radius_m = 0.19           # default axle_height_m
 # time_to_peak_load_s = 0.10        # ground contact to maximum vertical load

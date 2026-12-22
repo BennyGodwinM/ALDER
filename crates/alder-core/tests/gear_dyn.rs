@@ -393,7 +393,8 @@ fn bad_gear_dynamic_data_is_refused() {
 
 #[test]
 fn the_commented_template_gear_block_parses() {
-    let t = alder_core::contract::TEMPLATE;
+    // A Windows checkout may give the embedded template CRLF line endings.
+    let t = alder_core::contract::TEMPLATE.replace("\r\n", "\n");
     let block = &t[t.find("# [gear]\n").unwrap()..t.find("# Add [[structure.materials]]").unwrap()];
     let open: String = block
         .lines()
