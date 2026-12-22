@@ -187,6 +187,9 @@ fn alder(k: &Fc, zeta: f64) -> (OeiResult, f64, f64) {
         cl_alpha_per_rad: Some(A_FIN),
         sideslip_per_deflection: ndr / nb,
         yaw_damping_ratio: Some(zeta),
+        deflection_200lb_va_deg: None,
+        max_attainable_yaw_deg: None,
+        powered: None,
     });
     let r = compute(&c, &|_| (2.5, -1.0)).unwrap();
     (r, q_pa, l)
