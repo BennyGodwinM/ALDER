@@ -678,6 +678,94 @@
       ],
       "type": "object"
     },
+    "FuselageBox": {
+      "additionalProperties": false,
+      "description": "Idealised stiffened fuselage shell, checked by `alder box` with the loads of the fuselage module:\na thin elliptical skin with evenly spaced stringers. Needs `[fuselage]`.",
+      "properties": {
+        "skin_material": {
+          "description": "`structure.materials` name of the skin.",
+          "type": "string"
+        },
+        "stations": {
+          "description": "Stations to check, nose to tail (`x_m` strictly increasing).",
+          "items": {
+            "$ref": "#/$defs/FuselageBoxStation"
+          },
+          "type": "array"
+        },
+        "stringer_material": {
+          "description": "`structure.materials` name of the stringers.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "skin_material",
+        "stringer_material",
+        "stations"
+      ],
+      "type": "object"
+    },
+    "FuselageBoxStation": {
+      "additionalProperties": false,
+      "description": "One checked fuselage station.",
+      "properties": {
+        "end_fixity": {
+          "description": "End fixity coefficient of the stringer column between frames. Default 1 (pin ended).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "frame_pitch_m": {
+          "description": "Frame spacing, m: skin panel length and stringer column length.",
+          "format": "double",
+          "type": "number"
+        },
+        "height_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "skin_thickness_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "stringer": {
+          "$ref": "#/$defs/Stiffener",
+          "description": "One stringer: corners, form, area and thickness, with `radius_of_gyration_m` for the column check."
+        },
+        "stringers": {
+          "description": "Number of evenly spaced stringers around the section.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width_m": {
+          "description": "Outer width and height of the section, m. Default: interpolated from `fuselage.stations`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "x_m": {
+          "description": "Fuselage station, m (same x as the mass items).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_m",
+        "skin_thickness_m",
+        "stringers",
+        "stringer",
+        "frame_pitch_m"
+      ],
+      "type": "object"
+    },
     "FuselageStation": {
       "additionalProperties": false,
       "properties": {
@@ -1760,6 +1848,53 @@
       ],
       "type": "string"
     },
+    "TailBox": {
+      "additionalProperties": false,
+      "description": "Idealised two-spar box of a horizontal or vertical tail, checked by `alder box` like the wing box\nwith the loads of `alder tail`. The sections run from the root (`eta` = 0) to the tip.",
+      "properties": {
+        "cap_material": {
+          "description": "`structure.materials` name of the spar caps and stringers.",
+          "type": "string"
+        },
+        "cp_chord_fracs": {
+          "description": "Chordwise positions of the tail force to try, fractions of the local chord. Default 0.25 and 0.5.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/WingBoxSection"
+          },
+          "type": "array"
+        },
+        "skin_material": {
+          "description": "`structure.materials` name of the skins.",
+          "type": "string"
+        },
+        "surface": {
+          "description": "Name of the htail or vtail surface.",
+          "type": "string"
+        },
+        "web_material": {
+          "description": "`structure.materials` name of the spar webs.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "cap_material",
+        "skin_material",
+        "web_material",
+        "sections"
+      ],
+      "type": "object"
+    },
     "WingBox": {
       "additionalProperties": false,
       "description": "Idealised two-spar wing box for the preliminary stress and margin check of `alder box`. Caps\ncarry bending (stringers and effective skin lumped into the cap areas), webs carry shear, and\nthe closed cell carries torsion. Preliminary sizing only: it is not a stress analysis or a\nsubstantiation of the structure.",
@@ -1988,6 +2123,17 @@
         }
       ]
     },
+    "fuselage_box": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FuselageBox"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Stiffened fuselage shell for the preliminary margin check."
+    },
     "gear": {
       "anyOf": [
         {
@@ -2080,6 +2226,13 @@
       },
       "type": "array"
     },
+    "tail_boxes": {
+      "description": "Tail boxes for the preliminary margin check.",
+      "items": {
+        "$ref": "#/$defs/TailBox"
+      },
+      "type": "array"
+    },
     "wing_box": {
       "anyOf": [
         {
@@ -2100,5 +2253,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.23"
+  "x-schema-version": "0.25"
 }

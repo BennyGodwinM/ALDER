@@ -48,6 +48,12 @@ pub struct Contract {
     /// Two-spar wing box definition for the preliminary section stress and margin check (`alder box`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wing_box: Option<WingBox>,
+    /// Tail boxes for the preliminary margin check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tail_boxes: Vec<TailBox>,
+    /// Stiffened fuselage shell for the preliminary margin check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuselage_box: Option<FuselageBox>,
     /// Plugins used by this project, pinned by version (and optionally content hash).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PluginRef>,
@@ -847,6 +853,61 @@ pub struct WingBox {
     pub web_material: String,
     /// Sections along the semi-span, root first. Each is checked at its own span station.
     pub sections: Vec<WingBoxSection>,
+}
+
+/// Idealised two-spar box of a horizontal or vertical tail, checked by `alder box` like the wing box
+/// with the loads of `alder tail`. The sections run from the root (`eta` = 0) to the tip.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TailBox {
+    /// Name of the htail or vtail surface.
+    pub surface: String,
+    /// `structure.materials` name of the spar caps and stringers.
+    pub cap_material: String,
+    /// `structure.materials` name of the skins.
+    pub skin_material: String,
+    /// `structure.materials` name of the spar webs.
+    pub web_material: String,
+    /// Chordwise positions of the tail force to try, fractions of the local chord. Default 0.25 and 0.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cp_chord_fracs: Option<Vec<f64>>,
+    pub sections: Vec<WingBoxSection>,
+}
+
+/// Idealised stiffened fuselage shell, checked by `alder box` with the loads of the fuselage module:
+/// a thin elliptical skin with evenly spaced stringers. Needs `[fuselage]`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FuselageBox {
+    /// `structure.materials` name of the skin.
+    pub skin_material: String,
+    /// `structure.materials` name of the stringers.
+    pub stringer_material: String,
+    /// Stations to check, nose to tail (`x_m` strictly increasing).
+    pub stations: Vec<FuselageBoxStation>,
+}
+
+/// One checked fuselage station.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FuselageBoxStation {
+    /// Fuselage station, m (same x as the mass items).
+    pub x_m: f64,
+    /// Outer width and height of the section, m. Default: interpolated from `fuselage.stations`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_m: Option<f64>,
+    pub skin_thickness_m: f64,
+    /// Number of evenly spaced stringers around the section.
+    pub stringers: u32,
+    /// One stringer: corners, form, area and thickness, with `radius_of_gyration_m` for the column check.
+    pub stringer: Stiffener,
+    /// Frame spacing, m: skin panel length and stringer column length.
+    pub frame_pitch_m: f64,
+    /// End fixity coefficient of the stringer column between frames. Default 1 (pin ended).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_fixity: Option<f64>,
 }
 
 /// One wing box section. All dimensions in metres (areas in m2) at span fraction `eta`.
