@@ -61,14 +61,15 @@ pub fn write(m: &NodalLoadModel, d: Dialect, check_model: bool) -> String {
             "** Root resultant: shear {:.6e} N, Mx {:.6e} N m, My {:.6e} N m\n",
             s.root_shear_n, s.root_mx_nm, s.root_my_nm
         ));
-        let name: String = s
-            .label
+        // Abaqus names are at most 80 characters; case labels come from the user's contract.
+        let name: String = format!("ALDER_{}_{}", s.id, s.label)
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .take(80)
             .collect();
         match d {
             Dialect::CalculiX => t.push_str("*STEP\n*STATIC\n"),
-            Dialect::Abaqus => t.push_str(&format!("*Step, name=ALDER_{}_{name}\n*Static\n", s.id)),
+            Dialect::Abaqus => t.push_str(&format!("*Step, name={name}\n*Static\n")),
         }
         t.push_str(&format!(
             "{}\n",
@@ -88,7 +89,10 @@ pub fn write(m: &NodalLoadModel, d: Dialect, check_model: bool) -> String {
         if check_model {
             match d {
                 Dialect::CalculiX => t.push_str("*NODE PRINT, NSET=ALDERROOT\nRF\n"),
-                Dialect::Abaqus => t.push_str("*Output, field\n*Node Output, nset=ALDERROOT\nRF\n"),
+                Dialect::Abaqus => t.push_str(
+                    "*Output, field\n*Node Output, nset=ALDERROOT\nRF\n\
+                     *Node Print, nset=ALDERROOT\nRF, RM\n",
+                ),
             }
         }
         t.push_str(match d {
