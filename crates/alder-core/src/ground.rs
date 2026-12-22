@@ -28,7 +28,7 @@
 
 use crate::contract::{CertBasis, Contract, Gear, GearLeg, GearType, Issue, Severity};
 use crate::ground23::{Ctx, Special, TieDownLoad};
-use crate::loading::{conditions, Condition};
+use crate::loading::{full_load_first, Condition};
 use crate::units::*;
 
 const LB_PER_KG: f64 = 2.204_622_621_848_776;
@@ -113,15 +113,16 @@ impl Computed {
 pub(crate) fn inertia(c: &Contract, cond: &Condition) -> [f64; 3] {
     let (iyy, izz) = crate::tail::inertias(c, cond);
     let ixx: f64 = cond
-        .item_indices
+        .items
         .iter()
-        .map(|&i| {
+        .map(|&(i, mass_kg)| {
             let it = &c.mass.items[i];
             let (dy, dz) = (
                 it.position_m[1] - cond.cg_m[1],
                 it.position_m[2] - cond.cg_m[2],
             );
-            it.mass_kg * (dy * dy + dz * dz) + it.inertia_kgm2.map_or(0.0, |o| o[0])
+            mass_kg * (dy * dy + dz * dz)
+                + it.inertia_kgm2.map_or(0.0, |o| o[0]) * cond.fraction(c, i)
         })
         .sum();
     let d = c.directional.as_ref();
@@ -428,7 +429,7 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
             "Add [gear] with kind and one [[gear.legs]] entry per leg (name, position_m, stroke_m).",
         )]);
     };
-    let conds = conditions(c);
+    let conds = full_load_first(c);
     let Some(full) = conds.first() else {
         return Err(vec![issue(
             Severity::Error,
@@ -625,11 +626,10 @@ pub fn compute(c: &Contract, n_inertia_override: Option<f64>) -> Result<GroundLo
 /// 23.473(b), (c): the lowest design landing weight a small reduction may use.
 fn check_design_landing_mass(c: &Contract, full: &Condition, mlw: f64, issues: &mut Vec<Issue>) {
     let fuel: f64 = full
-        .item_indices
+        .items
         .iter()
-        .map(|&i| &c.mass.items[i])
-        .filter(|i| i.group == crate::contract::MassGroup::Fuel)
-        .map(|i| i.mass_kg)
+        .filter(|(i, _)| c.mass.items[*i].group == crate::contract::MassGroup::Fuel)
+        .map(|(_, mass_kg)| mass_kg)
         .sum();
     let mtow = c.aircraft.mtow_kg;
     let lowest = (0.95 * mtow).min(mtow - 0.25 * fuel);
