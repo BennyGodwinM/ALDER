@@ -13,7 +13,7 @@ fs.mkdirSync(out, { recursive: true });
 const failures = [];
 const fail = (m) => { console.error("FAIL: " + m); failures.push(m); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".svg": "image/svg+xml" };
 const srv = createServer((q, r) => {
   let p = new URL(q.url, "http://x").pathname;
   if (p.endsWith("/")) p += "index.html";
