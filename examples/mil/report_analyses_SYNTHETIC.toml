@@ -135,3 +135,84 @@ args = ["misc_loads_SYNTHETIC.toml"]
 [[analysis]]
 command = "mil-test"
 args = ["ground_tests_SYNTHETIC.toml"]
+
+# MIL-A-8863C(AS): deck reactions (digitised figures), skis, barricade, drop test, retraction, hook
+[[analysis]]
+command = "mil-deck"
+args = [
+    "--area", "carrier", "--rated-load-n", "94747", "--tire-pa", "2757903",
+    "--rated-tire-pa", "2482113", "--dual-spacing-m", "0.3556", "--load-n", "main=800000",
+]
+
+[[analysis]]
+command = "mil-ski"
+args = [
+    "--length-m", "3", "--width-m", "0.5", "--vertical-n", "40000", "--drag-n", "10000",
+    "--side-n", "8000",
+]
+
+[[analysis]]
+command = "mil-barricade"
+args = ["--drag-n", "1000000", "--sweep-deg", "20", "--span-m", "26", "--inboard-m", "1.4"]
+
+[[analysis]]
+command = "mil-drop"
+args = [
+    "--type", "cb-a", "--vpa-kn", "135", "--cl-max-pa", "1.8", "--cl-alpha-pa", "5",
+    "--alpha0-pa-deg", "-4",
+]
+
+[[analysis]]
+command = "mil-retract"
+args = [
+    "--cda-m2", "0.5", "--limit-speed-ms", "100", "--gear-mass-kg", "200", "--n-max", "2",
+    "--n-min", "0", "--accel-rad-s2", "3", "--cg-radius-m", "0.8", "--rate-rad-s", "0.4",
+    "--vs-ms", "55", "--rolling-radius-m", "0.4", "--wheel-inertia-kgm2", "3", "--wheels", "2",
+    "--brake-torque-nm", "20000",
+]
+
+[[analysis]]
+command = "mil-hook"
+args = [
+    "--inertia-kgm2", "40", "--mass-kg", "60", "--cg-radius-m", "1.2", "--up-deg", "-5",
+    "--down-deg", "45", "--drive-torque-nm", "500", "--stop-travel-deg", "4",
+    "--stop-efficiency", "0.6", "--stop-arm-m", "0.25",
+]
+
+# mil-bumper needs [pitch_control] and take-off lift data, which transport_far25.toml does not
+# have. Add them to your contract and remove the comment marks.
+# [[analysis]]
+# command = "mil-bumper"
+# args = [
+#     "--cl0", "0.6", "--cm0", "0.1", "--cl-max", "2.4", "--takeoff-speed-ms", "90",
+#     "--bumper-x-m", "14", "--bumper-z-m", "-1.6", "--stroke-m", "0.2", "--efficiency", "0.5",
+# ]
+
+# 3.13.3.2 emergency hoisting and 3.11.3.1 multivariate landing impact conditions
+[[analysis]]
+command = "mil-hoist"
+args = ["--hoist-m", "8,0,1"]
+
+[[analysis]]
+command = "mil-multivariate"
+args = ["--type", "cb-a", "--vpa-kn", "135", "--pitch-deg", "6", "--orders", "1,2"]
+
+# Design CG positions, with the store asymmetry of the SYNTHETIC stores file
+[[analysis]]
+command = "mil-cg"
+args = ["--stores", "stores_SYNTHETIC.toml"]
+
+# MIL-A-8861B(AS): general flight clauses and gust. The 3.1.13 V-n points of mil-flight need
+# --mil-class and cert_basis "none", so they are not asked for here.
+[[analysis]]
+command = "mil-flight"
+args = [
+    "--relief-pa", "55000", "--valve-tol-pa", "2000", "--tab-area-m2", "0.2", "--tab-cn-delta",
+    "2.5", "--tab-deflection-deg", "10", "--sideslip-deg", "10", "--speed-ms", "120",
+    "--fig1-a-m", "1.5", "--fig1-b-m", "0.5", "--fig1-c-m", "2", "--dsf-n", "20000",
+    "--dsf-x-m", "8",
+]
+
+[[analysis]]
+command = "mil-gust"
+args = ["--mil-class", "VS"]

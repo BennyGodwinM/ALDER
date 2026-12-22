@@ -262,3 +262,220 @@ fn water_loads_are_in_the_report_when_the_contract_has_water_data() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Write an example contract with `edits` (old, new) applied and `extra` appended.
+fn edited(dir: &Path, name: &str, edits: &[(&str, &str)], extra: &str) -> String {
+    let mut text = std::fs::read_to_string(example(name)).unwrap();
+    for (old, new) in edits {
+        assert!(text.contains(old), "{name}: no '{old}'");
+        text = text.replacen(old, new, 1);
+    }
+    let contract = dir.join("edited.toml");
+    std::fs::write(&contract, text + extra).unwrap();
+    contract.to_str().unwrap().to_string()
+}
+
+fn covered(md: &str, command: &str) {
+    let row = format!("| alder {command} | included |");
+    assert!(md.contains(&row), "coverage table: no '{row}'");
+}
+
+#[test]
+fn high_lift_is_in_the_report() {
+    let dir = scratch("highlift");
+    let contract = edited(
+        &dir,
+        "light_twin_far23.toml",
+        &[],
+        r#"
+[[high_lift.flap_settings]]
+name = "landing"
+phase = "landing"
+v_design_eas_ms = 60.0
+cl_max = 2.2
+delta_cl = 0.7
+cm_ac = -0.2
+cn_flap = 1.2
+cp_chord_frac = 0.4
+
+[high_lift.flap]
+eta_start = 0.1
+eta_end = 0.6
+area_m2 = 1.0
+chord_m = 0.3
+hinge_chord_frac = 0.1
+actuator_arm_m = 0.06
+"#,
+    );
+    let md = report(&dir, &contract, &[]);
+    covered(&md, "highlift");
+    check(
+        &md,
+        "High-lift and speed-control devices",
+        "highlift",
+        &[
+            "design speed checks",
+            "23.345(b)",
+            "airplane cases, right wing root",
+            "flap loads, one side",
+            "23.345(d)(1)",
+            "Assumptions:",
+        ],
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn zero_wing_fuel_is_in_the_report() {
+    let dir = scratch("fuel");
+    let contract = edited(
+        &dir,
+        "transport_far25.toml",
+        &[(
+            "position_m = [7.5, 0.0, 0.0]\nvariable = true",
+            "position_m = [7.5, 0.0, 0.0]\nspanwise = { surface = \"wing\", eta_start = 0.0, eta_end = 0.6 }\nvariable = true",
+        )],
+        r#"
+[[mass.items]]
+name = "reserve fuel"
+group = "fuel"
+mass_kg = 400.0
+position_m = [7.5, 0.0, 0.0]
+
+[structural_reserve_fuel]
+items = ["reserve fuel"]
+minutes = 45.0
+"#,
+    );
+    let md = report(&dir, &contract, &[]);
+    covered(&md, "fuel");
+    check(
+        &md,
+        "Zero fuel in the wing (structural reserve fuel)",
+        "fuel",
+        &["25.343(b)(1)", "wing fuel removed", "continuous turbulence"],
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn appendix_a_is_in_the_report_when_it_applies() {
+    let dir = scratch("appendixa");
+    let contract = edited(
+        &dir,
+        "light_twin_far23.toml",
+        &[
+            ("span_m = 12.0", "span_m = 10.5"),
+            ("span_m = 4.0", "span_m = 3.6"),
+            ("area_m2 = 2.0\nspan_m = 1.8", "area_m2 = 1.6\nspan_m = 1.6"),
+            ("va_eas_ms = 69.0", "va_eas_ms = 75.0"),
+        ],
+        "",
+    );
+    // One engine only (A23.1): drop the second [[propulsion]].
+    let text = std::fs::read_to_string(&contract).unwrap();
+    let second = text.rfind("[[propulsion]]").unwrap();
+    let end = text[second + 1..]
+        .find("\n[")
+        .map_or(text.len(), |i| second + 1 + i);
+    std::fs::write(&contract, format!("{}{}", &text[..second], &text[end..])).unwrap();
+    let md = report(&dir, &contract, &[]);
+    covered(&md, "appendix-a");
+    check(
+        &md,
+        "Simplified design load criteria (Appendix A)",
+        "appendix-a",
+        &["A23.9(b)(1)(i)", "A23.9(c)(2)", "A23.11(c)(1)", "digitised"],
+    );
+    // As given, the twin does not meet A23.1 and the report says why.
+    let md = report(&dir, &example("light_twin_far23.toml"), &[]);
+    assert!(md.contains("| alder appendix-a | not run: aircraft: Appendix A to Part 23 does not"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn special_configurations_are_in_the_report() {
+    let dir = scratch("special");
+    let contract = edited(
+        &dir,
+        "light_twin_far23.toml",
+        &[],
+        r#"
+[[flick_manoeuvres]]
+name = "flick right"
+v_eas_ms = 60.0
+n = 4.5
+wing_left_n = 25000.0
+wing_right_n = 12000.0
+htail_left_n = 1500.0
+htail_right_n = -800.0
+source = "SYNTHETIC"
+"#,
+    );
+    let md = report(&dir, &contract, &[]);
+    covered(&md, "special");
+    check(
+        &md,
+        "Special configurations (canard, tandem wing, flick manoeuvre)",
+        "special",
+        &["flick manoeuvre loads", "23.347(b)", "flick right"],
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn rudder_reversal_is_in_the_report_as_ultimate_loads() {
+    let dir = scratch("reversal");
+    let powered = (
+        "yaw_damping_ratio = 0.1",
+        "yaw_damping_ratio = 0.1\npowered = true",
+    );
+    let title = "Rudder control reversal (ULTIMATE loads)";
+    let contract = edited(&dir, "transport_far25.toml", &[powered], "");
+    let md = report(&dir, &contract, &[]);
+    covered(&md, "yaw");
+    check(
+        &md,
+        title,
+        "yaw",
+        &["25.353(a)", "25.353(e)", "Side force N (ultimate)", "VMC"],
+    );
+    let contract = edited(
+        &dir,
+        "transport_far25.toml",
+        &[powered, ("cert_basis = \"far25\"", "cert_basis = \"cs25\"")],
+        "",
+    );
+    let md = report(&dir, &contract, &[]);
+    check(&md, title, "yaw", &["CS 25.353(a)", "ULTIMATE"]);
+    // Asked for where it does not apply: not computed, under the civil title.
+    let md = report(&dir, &example("light_twin_far23.toml"), &[&["yaw"]]);
+    let s = subsection(&md, title, "yaw");
+    assert!(s.contains("Not computed.") && s.contains("25.353 applies"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn weight_and_balance_is_in_section_4_and_covered() {
+    let dir = scratch("wb");
+    let md = report(&dir, &example("light_twin_wb_far23.toml"), &[]);
+    assert!(md.contains("| alder wb | included (Section 4) |"));
+    assert!(!md.contains("| alder wb | not included"));
+    for text in [
+        "Wing mean aerodynamic chord",
+        "Loading conditions",
+        "Zero fuel kg",
+        "Moments of inertia about the CG",
+        "Weight and CG envelope limits",
+        "CG travel as the variable fuel burns",
+        "Variable items carried",
+        "Spread mass along one semi-span",
+        "Point masses on the wing",
+        "Mass along the fuselage",
+        "carried by the wing",
+        "Warning: mass.envelope",
+    ] {
+        assert!(md.contains(text), "missing {text}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}

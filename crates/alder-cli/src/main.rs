@@ -526,10 +526,31 @@ fn civil_yaw_cmd(args: &[String]) -> i32 {
     0
 }
 
+/// Civil `alder yaw` for the report: the 25.353 rudder reversals.
+fn collect_civil_yaw(args: &[String]) -> i32 {
+    let (contract, _) = match contract_and_json("yaw", args) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    match alder_core::yaw::rudder_reversal(&contract) {
+        Ok(t) => {
+            collect::push(alder_report::analyses::rudder_reversal(&t));
+            0
+        }
+        Err(issues) => {
+            print_issues(&issues);
+            1
+        }
+    }
+}
+
 fn yaw_cmd(args: &[String]) -> i32 {
     let given = args;
     let (args, _) = extract_limits(args);
     if MIL_CLASS.get().is_none() {
+        if collect::active() {
+            return collect_civil_yaw(&args);
+        }
         return civil_yaw_cmd(&args);
     }
     let Some(path) = args.first() else {
@@ -2477,6 +2498,10 @@ fn highlift_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::highlift(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "High-lift and speed-control devices, 14 CFR Part {} (limit loads)",
@@ -2562,6 +2587,10 @@ fn fuel_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::reserve_fuel(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "Zero fuel in the wing, {} (limit loads)",
@@ -4040,6 +4069,10 @@ fn appendix_a_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::appendix_a(&r, cylinders));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!(
         "Appendix A to Part 23, simplified design load criteria (limit; ultimate = limit x 1.5)"
@@ -4187,6 +4220,10 @@ fn special_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if collect::active() {
+        collect::push(alder_report::analyses::special(&r));
+        return 0;
+    }
     let errors = print_issues(&r.issues);
     println!("Special configurations, 14 CFR Part 23 (limit; ultimate = limit x 1.5)");
     if let Some(f) = &r.forward {
