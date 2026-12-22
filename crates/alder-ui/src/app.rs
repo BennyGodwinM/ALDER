@@ -17,6 +17,8 @@ mod margins_api;
 mod project_api;
 #[path = "api/spanwise.rs"]
 pub mod spanwise_api;
+#[path = "api/weight.rs"]
+mod weight_api;
 use crate::service::{self, Ctx, Scope};
 use rand_core::RngCore;
 use serde_json::{json, Value};
@@ -181,6 +183,9 @@ impl App {
                 400,
             );
         }
+        if get && url == "/api/weight" {
+            return result_reply(weight_api::weight(self.ctx().contract.as_deref()), 400);
+        }
         if get && url == "/api/vn" {
             return result_reply(api_vn::vn(&self.ctx(), query), 400);
         }
@@ -249,6 +254,7 @@ impl App {
                 let dir = service::install(&self.ctx(), &s(&v, "token")?, scope)?;
                 Ok(json!({"installed": dir}))
             }
+            "/api/weight/items-csv" => weight_api::import_items(&self.ctx(), body),
             u if u.starts_with("/api/import/") => {
                 import_api::handle(&self.ctx(), u, body, file_name)
             }

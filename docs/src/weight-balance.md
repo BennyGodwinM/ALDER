@@ -9,6 +9,8 @@ gust analyses, the FEA export and the report.
 alder wb examples/light_twin_wb_far23.toml --svg out --csv out --json out/wb.json
 ```
 
+The same results are on the [Weight and balance screen](ui/weight.md) of `alder ui`.
+
 ## Mass items
 
 Each `[[mass.items]]` entry has a `name`, `group`, `mass_kg` and `position_m` (x aft, y right,

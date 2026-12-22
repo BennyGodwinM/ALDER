@@ -36,7 +36,7 @@ function start(bin, args, env = {}) {
 }
 
 // ---- Part 1: every screen, in Chromium and WebKit, desktop and iPad size.
-const ROUTES = ["overview", "project", "import", "vn", "cases", "margins", "spanwise", "report", "trace", "plugins", "update"];
+const ROUTES = ["overview", "project", "import", "weight", "vn", "cases", "margins", "spanwise", "report", "trace", "plugins", "update"];
 const matrix = [
   ["chromium-desktop", chromium, { viewport: { width: 1440, height: 900 } }, false],
   ["webkit-desktop", webkit, { viewport: { width: 1440, height: 900 } }, false],

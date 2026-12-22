@@ -24,7 +24,7 @@ const srv = createServer((q, r) => {
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://localhost:${srv.address().port}/app/`;
-const ROUTES = ["overview", "project", "import", "vn", "cases", "margins", "spanwise", "gust", "report", "trace", "plugins"];
+const ROUTES = ["overview", "project", "import", "weight", "vn", "cases", "margins", "spanwise", "gust", "report", "trace", "plugins"];
 const matrix = [
   ["chromium-desktop", chromium, { viewport: { width: 1440, height: 900 } }, false],
   ["webkit-desktop", webkit, { viewport: { width: 1440, height: 900 } }, false],

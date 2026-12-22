@@ -17,11 +17,11 @@ const ALDER = (() => {
   }
   const ICON = {
     overview: "M3 11l9-7 9 7v9H3z", project: "M6 3h9l4 4v14H6zM9 12h7M9 16h7", import: "M12 3v12m-5-5l5 5 5-5M4 20h16",
-    vn: "M4 4v16h16M7 15c3-8 6-9 12-9", cases: "M3 19V8l5 4 4-7 4 7 5-4v11z", spanwise: "M3 18c6 0 10-2 18-12M3 21h18", margins: "M3 7h18v10H3zM8 7v10M16 7v10", gust: "M3 8h11a3 3 0 100-3M3 13h16a3 3 0 110 3M3 18h8",
+    vn: "M4 4v16h16M7 15c3-8 6-9 12-9", cases: "M3 19V8l5 4 4-7 4 7 5-4v11z", spanwise: "M3 18c6 0 10-2 18-12M3 21h18", margins: "M3 7h18v10H3zM8 7v10M16 7v10", weight: "M12 4v16M6 20h12M4 8h16M4 8l-2 6h5zM20 8l-3 6h5z", gust: "M3 8h11a3 3 0 100-3M3 13h16a3 3 0 110 3M3 18h8",
     report: "M6 3h9l4 4v14H6zM9 11h7M9 15h5", trace: "M5 6a2 2 0 100 .01M19 6a2 2 0 100 .01M12 19a2 2 0 100 .01M7 7l4 10M17 7l-4 10",
   };
   // Primary navigation: [route id, tab label, short label for the iPad bar]
-  const NAV = [["overview", "Overview", "Overview"], ["project", "Project", "Project"], ["import", "Import", "Import"], ["vn", "V-n", "V-n"],
+  const NAV = [["overview", "Overview", "Overview"], ["project", "Project", "Project"], ["import", "Import", "Import"], ["weight", "Weight", "Weight"], ["vn", "V-n", "V-n"],
     ["cases", "Load cases", "Loads"], ["margins", "Margins", "Margins"], ["spanwise", "Spanwise", "Span"], ["gust", "Gust & turbulence", "Gust"], ["report", "Report & FEA", "Report"], ["trace", "Traceability", "Trace"]];
   const screens = {};
   let current = null, info = null;

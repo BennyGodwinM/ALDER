@@ -14,6 +14,7 @@
   - [Import screen](ui/import.md)
   - [Project editor](ui/project.md)
   - [V-n diagram screen](ui/vn.md)
+  - [Weight and balance screen](ui/weight.md)
   - [Load cases screen](ui/cases.md)
   - [Wing box margins screen](ui/margins.md)
   - [Welcome screen](ui/welcome.md)
