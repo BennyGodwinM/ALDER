@@ -898,6 +898,45 @@
       },
       "type": "object"
     },
+    "DeviceDirectional": {
+      "additionalProperties": false,
+      "description": "Fin and rudder values that change with a speed-control device extended.",
+      "properties": {
+        "fin_cl_alpha_per_rad": {
+          "description": "As `rudder.cl_alpha_per_rad` (the yawing manoeuvres; the gust formula keeps its own fin slope).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rudder_cl_delta_per_rad": {
+          "description": "As `rudder.cl_delta_per_rad`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sideslip_per_deflection": {
+          "description": "As `rudder.sideslip_per_deflection`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "yaw_damping_ratio": {
+          "description": "As `rudder.yaw_damping_ratio`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Directional": {
       "additionalProperties": false,
       "description": "Directional (lateral) data for the lateral gust analysis of 25.341. Every field is optional; a missing\none is replaced by the stated default and the result says so.",
@@ -2906,6 +2945,61 @@
       ],
       "type": "object"
     },
+    "Mistrim": {
+      "additionalProperties": false,
+      "description": "The degree of out-of-trim of 25.255(a), applied in both directions: the greater of the trim movement in\nthree seconds (limited by the trim stops) and the mistrim the autopilot can sustain. Angles are those of\nthe trim surface (usually the stabiliser).",
+      "properties": {
+        "autopilot_mistrim_deg": {
+          "description": "Largest mistrim the autopilot can sustain in level flight at high speed cruise, degrees\n(25.255(a)(2)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "control_per_trim_deg": {
+          "description": "Pitch control deflection with the same pitching moment as one degree of trim, degrees per degree.",
+          "format": "double",
+          "type": "number"
+        },
+        "equivalent_trim_deg": {
+          "description": "For an airplane without power-operated trim: the equivalent degree of trim, degrees.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "travel_nose_down_deg": {
+          "description": "As `travel_nose_up_deg`, nose-down.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "travel_nose_up_deg": {
+          "description": "Trim travel left in the nose-up direction from the trimmed position, degrees. Absent: not limiting.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "trim_rate_deg_s": {
+          "description": "Trim system rate with no aerodynamic load, degrees per second (25.255(a)(1)).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "control_per_trim_deg"
+      ],
+      "type": "object"
+    },
     "ModeSymmetry": {
       "enum": [
         "symmetric",
@@ -3096,6 +3190,28 @@
             "number",
             "null"
           ]
+        },
+        "mistrim": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mistrim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Out-of-trim conditions of 25.255(a) for the pitch manoeuvres (25.331(a)(2), Part 25 only). Absent:\nthe manoeuvres start in trim."
+        },
+        "system_input": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PitchSystemInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A system that moves the pitch control, such as a stick pusher (25.331(c)(2)(iv), Part 25 only)."
         }
       },
       "required": [
@@ -3103,6 +3219,58 @@
         "cm_delta_per_rad",
         "cm_alpha_per_rad",
         "cm_q_per_rad"
+      ],
+      "type": "object"
+    },
+    "PitchSystemInput": {
+      "additionalProperties": false,
+      "description": "A system input added to the pilot's pitch control: it moves the control nose-down from the instant the\nairplane reaches the activation condition. Give exactly one of `activation_n` and `activation_cl`.",
+      "properties": {
+        "activation_cl": {
+          "description": "Lift coefficient (as of an angle-of-attack sensor) at which it acts.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "activation_n": {
+          "description": "Load factor at which it acts; 1 or less: it acts from the start of the manoeuvre, at 1 g.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deflection_deg": {
+          "description": "Nose-down control deflection it adds, degrees (positive magnitude).",
+          "format": "double",
+          "type": "number"
+        },
+        "duration_s": {
+          "description": "Time it holds the full deflection before moving back at the same rate, s. Absent: held.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "What the system is, for the output (for example \"stick pusher\").",
+          "type": "string"
+        },
+        "rate_deg_s": {
+          "description": "Rate at which it moves the control, degrees per second. Absent: instantaneous.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "deflection_deg"
       ],
       "type": "object"
     },
@@ -3764,6 +3932,17 @@
           "description": "Lift coefficient change at the same incidence, on the wing area (negative for a spoiler).",
           "format": "double",
           "type": "number"
+        },
+        "directional": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceDirectional"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Directional data with the device extended, for the yawing manoeuvres and lateral gusts of 23.373(a)\nand 25.373(a). Each value absent: the clean value of `[rudder]`."
         },
         "eta_end": {
           "description": "Outboard end of the device as a fraction of the wing semi-span.",
@@ -5217,5 +5396,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.39"
+  "x-schema-version": "0.40"
 }

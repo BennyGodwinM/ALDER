@@ -199,7 +199,7 @@ pub const TOOLS: &[Tool] = &[
         "yaw",
         "Yaw and rudder",
         FLIGHT,
-        "14 CFR 25.353; with a class, MIL-A-8861B(AS) 3.3.3",
+        "14 CFR 25.351, 25.353 and 23.367 or 25.367; with a class, MIL-A-8861B(AS) 3.3.3",
         true,
         [MIL_CLASS]
     ),

@@ -21,10 +21,19 @@
 //!
 //! `w` is the undamped short-period frequency of the model, but not less than `pi V / (2 VA)`.
 //!
-//! Not modelled: stick pushers and other system inputs (25.331(c)(2)(iv)), control-system dynamics, the
-//! out-of-trim conditions of 25.255 (25.331(a)(2)), Mach, thrust and flexibility effects, nonlinear lift.
+//! * 25.331(c)(2)(iv): `[pitch_control.system_input]` (a stick pusher or similar) moves the control nose-down
+//!   from the instant the load factor reaches its activation value; (i)-(iii) are then solved again with it.
+//! * 25.331(a)(2) out-of-trim (25.255(a), read from printed p. 421): `[pitch_control.mistrim]` gives the
+//!   degree of out-of-trim `eps` in both directions. The airplane is in 1 g flight with the control holding
+//!   the mistrim at `-/+ eps k`, so the travel left to the stops and to the pilot limit moves by the same
+//!   amount (`k` = control degrees per degree of trim).
+//!
+//! Not modelled: control-system dynamics, the chordwise load distribution of the tail (25.331(a)(2)), Mach,
+//! thrust and flexibility effects, nonlinear lift.
 
-use crate::contract::{CertBasis, Contract, Issue, PitchControl, Severity, SurfaceKind};
+use crate::contract::{
+    CertBasis, Contract, Issue, Mistrim, PitchControl, PitchSystemInput, Severity, SurfaceKind,
+};
 use crate::milspec_pitch::{Airframe, Sample, ShortPeriod, STEP_S};
 use crate::vn::VnResult;
 use crate::wing::{balancing_tail_load, WingLoads};
@@ -37,6 +46,8 @@ const EVERY: usize = 20;
 const T_HELD: f64 = 10.0;
 /// 25.331(c)(2)(iii): the hold need not exceed five seconds.
 const HOLD_MAX_S: f64 = 5.0;
+/// 25.255(a)(1): the duration of the trim movement, s.
+const TRIM_TIME_S: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PitchSample {
@@ -56,7 +67,7 @@ pub struct PitchSample {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manoeuvre {
     pub condition: String,
-    /// "23.423(a)", "25.331(c)(1)" or "25.331(c)(2)".
+    /// "23.423(a)", "25.331(c)(1)", "25.331(c)(2)" or "25.331(c)(2)(iv)".
     pub clause: String,
     pub nose_up: bool,
     pub speed: &'static str,
@@ -66,8 +77,13 @@ pub struct Manoeuvre {
     pub omega_rad_s: Option<f64>,
     /// Hold `dt` of 25.331(c)(2)(iii), s; zero for the plain sine.
     pub hold_s: f64,
-    /// Largest control deflection of the input after scaling, degrees, signed.
+    /// Largest control deflection of the input after scaling, degrees from the initial position, signed.
     pub control_deg: f64,
+    /// Out-of-trim state at the start as equivalent control deflection, degrees, positive for a nose-up
+    /// mistrim (25.255(a)); the control angle from its in-trim position is `control_deg - trim_offset_deg`.
+    pub trim_offset_deg: f64,
+    /// The system input included in this manoeuvre, 25.331(c)(2)(iv).
+    pub system: Option<String>,
     /// Amplitude scale of 25.331(c)(2)(ii), 1 or less.
     pub scale: f64,
     /// The target load factor was reached (25.331(c)(2) only; otherwise true when the history was cut at it).
@@ -115,6 +131,84 @@ fn checked_shape(t: f64, w: f64, dt: f64, rev: f64) -> f64 {
     v.max(-rev)
 }
 
+/// Degree of out-of-trim of 25.255(a) as equivalent control deflection, degrees: (nose-up, nose-down).
+pub fn mistrim_control_deg(m: &Mistrim) -> (f64, f64) {
+    let movement = m
+        .trim_rate_deg_s
+        .map(|r| TRIM_TIME_S * r)
+        .or(m.equivalent_trim_deg)
+        .unwrap_or(0.0);
+    let one = |travel: Option<f64>| {
+        // (1) is limited by the trim stops; (2) is what the autopilot sustains.
+        let moved = travel.map_or(movement, |t| movement.min(t));
+        moved.max(m.autopilot_mistrim_deg.unwrap_or(0.0)) * m.control_per_trim_deg
+    };
+    (one(m.travel_nose_up_deg), one(m.travel_nose_down_deg))
+}
+
+/// The system input of 25.331(c)(2)(iv) at one dynamic pressure and mass.
+#[derive(Clone, Copy)]
+struct System {
+    n_on: f64,
+    /// Nose-down deflection, rad.
+    deflection: f64,
+    rate: Option<f64>,
+    duration: Option<f64>,
+}
+
+impl System {
+    fn new(s: &PitchSystemInput, qbar_s: f64, mass_kg: f64) -> Self {
+        System {
+            n_on: s
+                .activation_n
+                .unwrap_or_else(|| s.activation_cl.unwrap_or(0.0) * qbar_s / (mass_kg * G)),
+            deflection: s.deflection_deg.to_radians(),
+            rate: s.rate_deg_s.map(f64::to_radians),
+            duration: s.duration_s,
+        }
+    }
+
+    /// Nose-down deflection (positive) at `tau` seconds after activation.
+    fn at(&self, tau: f64) -> f64 {
+        if tau < 0.0 {
+            return 0.0;
+        }
+        let d = self.deflection;
+        let rise = self.rate.map_or(0.0, |r| d / r);
+        if tau < rise {
+            return self.rate.map_or(d, |r| r * tau);
+        }
+        match self.duration {
+            Some(hold) if tau > rise + hold => self
+                .rate
+                .map_or(0.0, |r| (d - r * (tau - rise - hold)).max(0.0)),
+            _ => d,
+        }
+    }
+}
+
+/// The control history with the system's share: the system acts from the first instant the response to the
+/// pilot alone reaches its load factor (the two histories are the same until then), and the sum stays within
+/// the surface travel `(up, down)`, rad. Returns the activation time.
+fn with_system<'a>(
+    model: &ShortPeriod,
+    system: System,
+    pilot: &'a dyn Fn(f64) -> f64,
+    travel: (f64, f64),
+    t_end: f64,
+) -> (Option<f64>, impl Fn(f64) -> f64 + 'a) {
+    let t_on = model
+        .response(pilot, t_end)
+        .iter()
+        .position(|x| 1.0 + x.dn >= system.n_on)
+        .map(|k| k as f64 * STEP_S);
+    let d = move |t: f64| match t_on {
+        Some(on) => (pilot(t) - system.at(t - on)).clamp(-travel.1, travel.0),
+        None => pilot(t),
+    };
+    (t_on, d)
+}
+
 struct Case<'a> {
     model: ShortPeriod,
     cond: &'a str,
@@ -124,6 +218,7 @@ struct Case<'a> {
     cm_ac: f64,
     arm: f64,
     v: f64,
+    trim_offset_deg: f64,
 }
 
 impl Case<'_> {
@@ -190,6 +285,8 @@ impl Case<'_> {
                 .map(|x| x.control_deg)
                 .max_by(|a, b| (sign * a).total_cmp(&(sign * b)))
                 .expect("non-empty"),
+            trim_offset_deg: self.trim_offset_deg,
+            system: None,
             scale: 1.0,
             reached: cut,
             n_extreme,
@@ -295,6 +392,31 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
         .max_deflection_nose_down_deg
         .unwrap_or(pc.max_deflection_deg);
     let rate = pc.max_rate_deg_s.map(f64::to_radians);
+    // 25.331(a)(2): in trim, and out of trim by 25.255(a) both ways.
+    let mut trims = vec![0.0];
+    if let Some(m) = pc.mistrim.as_ref() {
+        if far25 {
+            let (up, dn) = mistrim_control_deg(m);
+            trims.extend([up, -dn].into_iter().filter(|x| x.abs() > 1e-9));
+        } else {
+            issues.push(issue(
+                Severity::Warning,
+                "pitch_control.mistrim",
+                "not used: the out-of-trim conditions belong to 25.331(a)(2)",
+                "Remove it for a Part 23 airplane.",
+            ));
+        }
+    }
+    let system = pc.system_input.as_ref().filter(|_| far25);
+    if pc.system_input.is_some() && !far25 {
+        issues.push(issue(
+            Severity::Warning,
+            "pitch_control.system_input",
+            "not used: the system inputs belong to 25.331(c)(2)(iv)",
+            "Remove it for a Part 23 airplane.",
+        ));
+    }
+    let mut system_acted = false;
     let mut alts = vec![0.0];
     if c.speeds.design_altitude_m > 0.0 {
         alts.push(c.speeds.design_altitude_m);
@@ -333,133 +455,197 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
             for &alt in &alts {
                 let qbar = 0.5 * rho0 * v * v;
                 let v_tas = v * (rho0 / crate::atmosphere::isa(alt).density_kgm3).sqrt();
-                let case = Case {
-                    model: ShortPeriod::new(
-                        &Airframe {
-                            area_m2: s,
-                            chord_m: cbar,
-                            mass_kg: cond.mass_kg,
-                            iyy_kgm2: iyy,
-                            cl_alpha: cla,
-                            cl_delta: cld,
-                            cm_alpha: pc.cm_alpha_per_rad,
-                            cm_q: pc.cm_q_per_rad,
-                            cm_alpha_dot: 0.0,
-                            cm_delta: pc.cm_delta_per_rad,
-                        },
-                        qbar,
-                        v_tas,
-                    ),
-                    cond: &cond.name,
-                    mass_kg: cond.mass_kg,
-                    cg_x: cond.cg_m[0],
-                    iyy,
-                    cm_ac: wing.cm_ac,
-                    arm,
-                    v,
-                };
-                let lim_up = pilot.unwrap_or(stop_up).min(stop_up).to_radians();
-                let lim_dn = pilot.unwrap_or(stop_dn).min(stop_dn).to_radians();
-                let held = |d1: f64| {
-                    move |t: f64| match rate {
-                        Some(r) => d1.signum() * (r * t).min(d1.abs()),
-                        None => d1,
+                for &offset in &trims {
+                    let case = Case {
+                        model: ShortPeriod::new(
+                            &Airframe {
+                                area_m2: s,
+                                chord_m: cbar,
+                                mass_kg: cond.mass_kg,
+                                iyy_kgm2: iyy,
+                                cl_alpha: cla,
+                                cl_delta: cld,
+                                cm_alpha: pc.cm_alpha_per_rad,
+                                cm_q: pc.cm_q_per_rad,
+                                cm_alpha_dot: 0.0,
+                                cm_delta: pc.cm_delta_per_rad,
+                            },
+                            qbar,
+                            v_tas,
+                        ),
+                        cond: &cond.name,
+                        mass_kg: cond.mass_kg,
+                        cg_x: cond.cg_m[0],
+                        iyy,
+                        cm_ac: wing.cm_ac,
+                        arm,
+                        v,
+                        trim_offset_deg: offset,
+                    };
+                    // Travel from the initial control position, which holds the mistrim at -offset.
+                    let from_start =
+                        |up: f64, dn: f64| ((up + offset).max(0.0), (dn - offset).max(0.0));
+                    let (lim_up, lim_dn) = from_start(
+                        pilot.unwrap_or(stop_up).min(stop_up),
+                        pilot.unwrap_or(stop_dn).min(stop_dn),
+                    );
+                    let (lim_up, lim_dn) = (lim_up.to_radians(), lim_dn.to_radians());
+                    let travel = from_start(stop_up, stop_dn);
+                    let travel = (travel.0.to_radians(), travel.1.to_radians());
+                    if lim_up <= 0.0 || lim_dn <= 0.0 {
+                        issues.push(issue(
+                            Severity::Error,
+                            "pitch_control.mistrim",
+                            format!("the out-of-trim of {offset:.1} degrees leaves no control travel in one direction at {vname}: no manoeuvre computed from that state"),
+                            "Check control_per_trim_deg, the trim data and the control travel.",
+                        ));
+                        continue;
                     }
-                };
-                if !far25 {
-                    // 23.423(a). The linear model has no stall, so the history ends where the load factor
-                    // passes the stall value of [aero].
-                    let w = cond.mass_kg * G;
-                    let cap = |cl: f64| qbar * s * cl / w;
-                    let (n_hi, n_lo) = c.aero.as_ref().map_or((n_pos, vn.n_neg), |a| {
-                        let neg = a.cl_max_neg.map(f64::abs).unwrap_or(a.cl_max_clean);
-                        (cap(a.cl_max_clean), -cap(neg))
-                    });
-                    for (nose_up, d1) in [(true, lim_up), (false, -lim_dn)] {
+                    let held = |d1: f64| {
+                        move |t: f64| match rate {
+                            Some(r) => d1.signum() * (r * t).min(d1.abs()),
+                            None => d1,
+                        }
+                    };
+                    if !far25 {
+                        // 23.423(a). The linear model has no stall, so the history ends where the load
+                        // factor passes the stall value of [aero].
+                        let w = cond.mass_kg * G;
+                        let cap = |cl: f64| qbar * s * cl / w;
+                        let (n_hi, n_lo) = c.aero.as_ref().map_or((n_pos, vn.n_neg), |a| {
+                            let neg = a.cl_max_neg.map(f64::abs).unwrap_or(a.cl_max_clean);
+                            (cap(a.cl_max_clean), -cap(neg))
+                        });
+                        for (nose_up, d1) in [(true, lim_up), (false, -lim_dn)] {
+                            let (m, _) = case.reduce(
+                                c,
+                                ("23.423(a)", nose_up, vname, alt),
+                                &held(d1),
+                                T_HELD,
+                                &|n| if nose_up { n >= n_hi } else { n <= n_lo },
+                            );
+                            out.push(m);
+                        }
+                        continue;
+                    }
+                    if vname == "VA" {
+                        // (c)(1): loads after n exceeds the positive limit need not be considered.
                         let (m, _) = case.reduce(
                             c,
-                            ("23.423(a)", nose_up, vname, alt),
-                            &held(d1),
+                            ("25.331(c)(1)", true, vname, alt),
+                            &held(lim_up),
                             T_HELD,
-                            &|n| if nose_up { n >= n_hi } else { n <= n_lo },
+                            &|n| n > n_pos,
                         );
                         out.push(m);
                     }
-                    continue;
-                }
-                if vname == "VA" {
-                    // (c)(1): loads after n exceeds the positive limit need not be considered.
-                    let (m, _) = case.reduce(
-                        c,
-                        ("25.331(c)(1)", true, vname, alt),
-                        &held(lim_up),
-                        T_HELD,
-                        &|n| n > n_pos,
-                    );
-                    out.push(m);
-                }
-                // (c)(2).
-                let m = &case.model;
-                // NaN for a statically unstable airplane, so the floor then applies.
-                let w = m.frequency_damping().0.max(PI * v / (2.0 * va));
-                for nose_up in [true, false] {
-                    let (d1, d_rev, sign) = if nose_up {
-                        (lim_up, lim_dn, 1.0)
-                    } else {
-                        (lim_dn, lim_up, -1.0)
-                    };
-                    let rev = d_rev / d1;
-                    // Load factor change needed: to n+ going up, to 0 g going down.
-                    let target = if nose_up { n_pos - 1.0 } else { 1.0 };
-                    let t_max = |dt: f64| 3.0 * PI / (2.0 * w) + dt;
-                    let peak = |dt: f64| {
-                        m.response(&|t| sign * d1 * checked_shape(t, w, dt, rev), t_max(dt))
-                            .iter()
-                            .map(|x| sign * x.dn)
-                            .fold(0.0, f64::max)
-                    };
-                    let p0 = peak(0.0);
-                    let (dt, scale, reached) = if p0 >= target {
-                        (0.0, target / p0, true)
-                    } else if peak(HOLD_MAX_S) < target {
-                        (HOLD_MAX_S, 1.0, false)
-                    } else {
-                        let (mut lo, mut hi) = (0.0, HOLD_MAX_S);
-                        for _ in 0..30 {
-                            let mid = 0.5 * (lo + hi);
-                            if peak(mid) >= target {
-                                hi = mid;
+                    // (c)(2), with the pilot alone and then with the system of (iv).
+                    let m = &case.model;
+                    // NaN for a statically unstable airplane, so the floor then applies.
+                    let w = m.frequency_damping().0.max(PI * v / (2.0 * va));
+                    let mut systems = vec![None];
+                    systems.extend(system.map(|x| Some(System::new(x, qbar * s, cond.mass_kg))));
+                    for nose_up in [true, false] {
+                        let (d1, d_rev, sign) = if nose_up {
+                            (lim_up, lim_dn, 1.0)
+                        } else {
+                            (lim_dn, lim_up, -1.0)
+                        };
+                        let rev = d_rev / d1;
+                        // Load factor change needed: to n+ going up, to 0 g going down.
+                        let target = if nose_up { n_pos - 1.0 } else { 1.0 };
+                        let t_max = |dt: f64| 3.0 * PI / (2.0 * w) + dt;
+                        for &sys in &systems {
+                            let peak = |scale: f64, dt: f64| {
+                                let pilot =
+                                    |t: f64| sign * scale * d1 * checked_shape(t, w, dt, rev);
+                                let largest = |d: &dyn Fn(f64) -> f64| {
+                                    m.response(d, t_max(dt))
+                                        .iter()
+                                        .map(|x| sign * x.dn)
+                                        .fold(0.0, f64::max)
+                                };
+                                match sys {
+                                    Some(sys) => {
+                                        largest(&with_system(m, sys, &pilot, travel, t_max(dt)).1)
+                                    }
+                                    None => largest(&pilot),
+                                }
+                            };
+                            let bisect = |f: &dyn Fn(f64) -> f64, top: f64| {
+                                let (mut lo, mut hi) = (0.0, top);
+                                for _ in 0..30 {
+                                    let mid = 0.5 * (lo + hi);
+                                    if f(mid) >= target {
+                                        hi = mid;
+                                    } else {
+                                        lo = mid;
+                                    }
+                                }
+                                hi
+                            };
+                            let p0 = peak(1.0, 0.0);
+                            let (dt, scale, reached) = if p0 >= target {
+                                // Linear in the amplitude without the system.
+                                let scale = match sys {
+                                    Some(_) => bisect(&|k| peak(k, 0.0), 1.0),
+                                    None => target / p0,
+                                };
+                                (0.0, scale, true)
+                            } else if peak(1.0, HOLD_MAX_S) < target {
+                                (HOLD_MAX_S, 1.0, false)
                             } else {
-                                lo = mid;
-                            }
+                                (bisect(&|dt| peak(1.0, dt), HOLD_MAX_S), 1.0, true)
+                            };
+                            let pilot = |t: f64| sign * scale * d1 * checked_shape(t, w, dt, rev);
+                            // (v): loads after n goes below 0 g (nose-up) or above n+ (nose-down).
+                            let stop = |n: f64| {
+                                if nose_up {
+                                    n < 0.0
+                                } else {
+                                    n > n_pos
+                                }
+                            };
+                            let mut man = match sys {
+                                Some(sys) => {
+                                    let (t_on, d) = with_system(m, sys, &pilot, travel, t_max(dt));
+                                    if t_on.is_none() {
+                                        continue;
+                                    }
+                                    system_acted = true;
+                                    let meta = ("25.331(c)(2)(iv)", nose_up, vname, alt);
+                                    let mut man = case.reduce(c, meta, &d, t_max(dt), &stop).0;
+                                    man.system = system.map(|x| x.name.clone());
+                                    man
+                                }
+                                None => {
+                                    let meta = ("25.331(c)(2)", nose_up, vname, alt);
+                                    case.reduce(c, meta, &pilot, t_max(dt), &stop).0
+                                }
+                            };
+                            man.omega_rad_s = Some(w);
+                            man.hold_s = dt;
+                            man.scale = scale;
+                            man.reached = reached;
+                            out.push(man);
                         }
-                        (hi, 1.0, true)
-                    };
-                    let (mut man, _) = case.reduce(
-                        c,
-                        ("25.331(c)(2)", nose_up, vname, alt),
-                        &|t| sign * scale * d1 * checked_shape(t, w, dt, rev),
-                        t_max(dt),
-                        // (v): loads after n goes below 0 g (nose-up) or above n+ (nose-down).
-                        &|n| {
-                            if nose_up {
-                                n < 0.0
-                            } else {
-                                n > n_pos
-                            }
-                        },
-                    );
-                    man.omega_rad_s = Some(w);
-                    man.hold_s = dt;
-                    man.scale = scale;
-                    man.reached = reached;
-                    out.push(man);
+                    }
                 }
             }
         }
     }
+    if let Some(x) = system {
+        if !system_acted {
+            issues.push(issue(
+                Severity::Warning,
+                "pitch_control.system_input",
+                format!("'{}' never reaches its activation condition in the checked manoeuvres: they are unaffected", x.name),
+                "Check activation_n or activation_cl.",
+            ));
+        }
+    }
     let mut assumptions = vec![format!(
-        "{what}: linear two-degree-of-freedom short-period model at constant speed from 1 g trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}), used unchanged for every loading condition; surface deflection proportional to the flight deck control; Cm_alphadot is taken as zero (less pitch damping than the airplane has). Tail load = balancing load at the instantaneous n and entry speed minus Iyy q' over the {arm:.2} m between the wing and tail aerodynamic centres (wing pitching moment only, no fuselage moment). Sea level and {:.0} m; no Mach, thrust or flexibility effects. Stick pushers and other system inputs (25.331(c)(2)(iv)) and out-of-trim conditions (25.255) are not modelled.",
+        "{what}: linear two-degree-of-freedom short-period model at constant speed from 1 g trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}), used unchanged for every loading condition; surface deflection proportional to the flight deck control; Cm_alphadot is taken as zero (less pitch damping than the airplane has). Tail load = balancing load at the instantaneous n and entry speed minus Iyy q' over the {arm:.2} m between the wing and tail aerodynamic centres (wing pitching moment only, no fuselage moment). Sea level and {:.0} m; no Mach, thrust or flexibility effects.",
         pc.cm_alpha_per_rad,
         pc.cm_q_per_rad,
         pc.cm_delta_per_rad,
@@ -472,6 +658,27 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
         format!("23.423(a): control moved {} to the stop or pilot limit and held. The history ends when n reaches the stall value q S CLmax / W of [aero] (the linear model has no stall) or after {T_HELD:.0} s; the regulation states no cut-off.",
             if rate.is_some() { "at max_rate_deg_s" } else { "instantaneously (conservative)" })
     });
+    if far25 {
+        assumptions.push(match pc.mistrim.as_ref() {
+            Some(m) => {
+                let (up, dn) = mistrim_control_deg(m);
+                format!("25.331(a)(2), 25.255(a): every manoeuvre is also started out of trim, {up:.2} degrees (nose-up mistrim) and {dn:.2} degrees (nose-down) of equivalent control, from your trim rate or manual-trim equivalent over 3 s (limited by the trim travel) or your autopilot mistrim, whichever is greater. The control holds the mistrim at 1 g, so the travel left to the stops and the pilot limit moves by the same amount; control deflections are from that initial position. The same out-of-trim is applied at every speed; the tail's chordwise load distribution is not computed.")
+            }
+            None => "25.331(a)(2): manoeuvres start in trim; the out-of-trim conditions of 25.255 are not computed (give [pitch_control.mistrim]).".into(),
+        });
+        assumptions.push(match system {
+            Some(x) => format!("25.331(c)(2)(iv): '{}' adds {} degrees nose-down{}{} from the instant the load factor reaches {}, within the surface stops; (c)(2)(i)-(iii) are solved again with it and both histories are kept (the pilot-only one is the envelope if the system is inoperative). Not applied to (c)(1); re-activation is not modelled.",
+                x.name,
+                x.deflection_deg,
+                x.rate_deg_s.map_or(String::new(), |r| format!(" at {r} deg/s")),
+                x.duration_s.map_or(String::new(), |t| format!(" for {t} s")),
+                match (x.activation_n, x.activation_cl) {
+                    (Some(n), _) => format!("n = {n}"),
+                    (None, cl) => format!("CL = {}", cl.unwrap_or(0.0)),
+                }),
+            None => "25.331(c)(2)(iv): no system input given ([pitch_control.system_input], for example a stick pusher); if the airplane has one, its effect is not computed.".into(),
+        });
+    }
     Ok(PitchLoads {
         manoeuvres: out,
         assumptions,
@@ -503,8 +710,21 @@ pub fn governing(p: &PitchLoads) -> Vec<(&Manoeuvre, PitchSample, &'static str)>
 
 /// Short label of a tail case taken from a manoeuvre, without the loading condition.
 pub(crate) fn case_label(m: &Manoeuvre, s: &PitchSample, tag: &str) -> String {
+    let trim = if m.trim_offset_deg == 0.0 {
+        String::new()
+    } else {
+        format!(
+            " mistrim {} {:.1} deg",
+            if m.trim_offset_deg > 0.0 {
+                "nose-up"
+            } else {
+                "nose-down"
+            },
+            m.trim_offset_deg.abs()
+        )
+    };
     format!(
-        "{} {} {} h={:.0} m t={:.2} s, largest {tag}",
+        "{} {} {} h={:.0} m{trim} t={:.2} s, largest {tag}",
         m.clause,
         if m.nose_up { "nose-up" } else { "nose-down" },
         m.speed,
@@ -554,6 +774,9 @@ pub struct PitchRate {
     pub tail_alpha_deg: f64,
     /// Elevator increment from 1 g trim, degrees nose-up positive; needs `[pitch_control]`.
     pub elevator_deg: Option<f64>,
+    /// The same increment when out of trim by 25.255(a), from the in-trim position: with the nose-up
+    /// mistrim and with the nose-down mistrim (25.331(a)(2), Part 25, needs `[pitch_control.mistrim]`).
+    pub elevator_mistrim_deg: Option<(f64, f64)>,
 }
 
 /// Pitch rates appropriate to the pull-up (`q = g (n - 1) / V`) and level steady turn
@@ -604,6 +827,16 @@ pub fn rates(c: &Contract, vn: &VnResult) -> Vec<PitchRate> {
                     (det.abs() > 1e-12)
                         .then(|| ((-cl_a * m_q - pc.cm_alpha_per_rad * dcl) / det).to_degrees())
                 });
+                let elevator_mistrim_deg = c
+                    .pitch_control
+                    .as_ref()
+                    .and_then(|pc| pc.mistrim.as_ref())
+                    .filter(|_| c.aircraft.cert_basis.is_part25())
+                    .zip(elevator_deg)
+                    .map(|(m, e)| {
+                        let (up, dn) = mistrim_control_deg(m);
+                        (e - up, e + dn)
+                    });
                 out.push(PitchRate {
                     condition: cond.name.clone(),
                     point: p.label.clone(),
@@ -614,6 +847,7 @@ pub fn rates(c: &Contract, vn: &VnResult) -> Vec<PitchRate> {
                     yaw_rate_rad_s: r,
                     tail_alpha_deg: (q * l / v).to_degrees(),
                     elevator_deg,
+                    elevator_mistrim_deg,
                 });
             }
         }
@@ -639,6 +873,7 @@ pub fn to_json(p: &PitchLoads) -> String {
             "condition": m.condition, "clause": m.clause, "nose_up": m.nose_up, "speed": m.speed,
             "v_eas_ms": m.v_eas_ms, "altitude_m": m.altitude_m, "omega_rad_s": m.omega_rad_s,
             "hold_s": m.hold_s, "control_deg": m.control_deg, "scale": m.scale, "reached": m.reached,
+            "trim_offset_deg": m.trim_offset_deg, "system": m.system,
             "n_extreme": m.n_extreme, "pitch_accel_max_rad_s2": m.pitch_accel_max_rad_s2,
             "pitch_rate_max_rad_s": m.pitch_rate_max_rad_s, "end_s": m.end_s,
             "max_up": sample(&m.max_up), "max_down": sample(&m.max_down),

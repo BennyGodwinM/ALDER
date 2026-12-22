@@ -853,6 +853,62 @@ pub struct PitchControl {
     /// Lift coefficient per radian of deflection. Absent: zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cl_delta_per_rad: Option<f64>,
+    /// Out-of-trim conditions of 25.255(a) for the pitch manoeuvres (25.331(a)(2), Part 25 only). Absent:
+    /// the manoeuvres start in trim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mistrim: Option<Mistrim>,
+    /// A system that moves the pitch control, such as a stick pusher (25.331(c)(2)(iv), Part 25 only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_input: Option<PitchSystemInput>,
+}
+
+/// The degree of out-of-trim of 25.255(a), applied in both directions: the greater of the trim movement in
+/// three seconds (limited by the trim stops) and the mistrim the autopilot can sustain. Angles are those of
+/// the trim surface (usually the stabiliser).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Mistrim {
+    /// Trim system rate with no aerodynamic load, degrees per second (25.255(a)(1)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim_rate_deg_s: Option<f64>,
+    /// For an airplane without power-operated trim: the equivalent degree of trim, degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equivalent_trim_deg: Option<f64>,
+    /// Largest mistrim the autopilot can sustain in level flight at high speed cruise, degrees
+    /// (25.255(a)(2)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autopilot_mistrim_deg: Option<f64>,
+    /// Trim travel left in the nose-up direction from the trimmed position, degrees. Absent: not limiting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub travel_nose_up_deg: Option<f64>,
+    /// As `travel_nose_up_deg`, nose-down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub travel_nose_down_deg: Option<f64>,
+    /// Pitch control deflection with the same pitching moment as one degree of trim, degrees per degree.
+    pub control_per_trim_deg: f64,
+}
+
+/// A system input added to the pilot's pitch control: it moves the control nose-down from the instant the
+/// airplane reaches the activation condition. Give exactly one of `activation_n` and `activation_cl`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PitchSystemInput {
+    /// What the system is, for the output (for example "stick pusher").
+    pub name: String,
+    /// Load factor at which it acts; 1 or less: it acts from the start of the manoeuvre, at 1 g.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation_n: Option<f64>,
+    /// Lift coefficient (as of an angle-of-attack sensor) at which it acts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation_cl: Option<f64>,
+    /// Nose-down control deflection it adds, degrees (positive magnitude).
+    pub deflection_deg: f64,
+    /// Rate at which it moves the control, degrees per second. Absent: instantaneous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_deg_s: Option<f64>,
+    /// Time it holds the full deflection before moving back at the same rate, s. Absent: held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_s: Option<f64>,
 }
 
 /// Thrust decay and drag build-up after a failure of this engine (23.367, 25.367(a)(3): from
@@ -1196,6 +1252,28 @@ pub struct SpeedDevice {
     pub eta_start: f64,
     /// Outboard end of the device as a fraction of the wing semi-span.
     pub eta_end: f64,
+    /// Directional data with the device extended, for the yawing manoeuvres and lateral gusts of 23.373(a)
+    /// and 25.373(a). Each value absent: the clean value of `[rudder]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directional: Option<DeviceDirectional>,
+}
+
+/// Fin and rudder values that change with a speed-control device extended.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceDirectional {
+    /// As `rudder.cl_delta_per_rad`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rudder_cl_delta_per_rad: Option<f64>,
+    /// As `rudder.cl_alpha_per_rad` (the yawing manoeuvres; the gust formula keeps its own fin slope).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fin_cl_alpha_per_rad: Option<f64>,
+    /// As `rudder.sideslip_per_deflection`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sideslip_per_deflection: Option<f64>,
+    /// As `rudder.yaw_damping_ratio`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw_damping_ratio: Option<f64>,
 }
 
 /// Load factors lower than the regulation minima, 23.337(c) / 25.337(d).

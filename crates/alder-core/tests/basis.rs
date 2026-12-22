@@ -273,6 +273,8 @@ fn pitch_manoeuvres_run_on_cs_and_join_the_tail_cases() {
             cm_q_per_rad: -20.0,
             cl_alpha_per_rad: Some(5.5),
             cl_delta_per_rad: Some(-0.3),
+            mistrim: None,
+            system_input: None,
         });
         c.longitudinal = Some(Longitudinal {
             iyy_kgm2: Some(iyy),

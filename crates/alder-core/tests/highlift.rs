@@ -1,6 +1,6 @@
 use alder_core::contract::{
-    validate, Contract, FlapGeometry, FlapPhase, FlapSetting, HighLift, ReserveFuel, Severity,
-    SpeedDevice,
+    validate, Contract, DeviceDirectional, FlapGeometry, FlapPhase, FlapSetting, HighLift,
+    ReserveFuel, Severity, SpeedDevice,
 };
 use alder_core::{fuel, highlift};
 
@@ -176,6 +176,7 @@ fn part_25_gust_speed_checks_and_transition() {
             cm_ac: -0.05,
             eta_start: 0.3,
             eta_end: 0.6,
+            directional: None,
         }],
     });
     let r = highlift::compute(&c).unwrap();
@@ -314,4 +315,168 @@ fn reserve_fuel_is_validated() {
     let mut e = commuter_with_reserve();
     e.aircraft.category = alder_core::contract::Category::GaNormal;
     assert!(fuel::compute(&e).is_err());
+}
+
+#[test]
+fn zero_wing_fuel_tail_and_fuselage_loads() {
+    let mut c = commuter_with_reserve();
+    c.fuselage =
+        Contract::from_toml_str(include_str!("../../../examples/light_twin_gear_far23.toml"))
+            .unwrap()
+            .fuselage;
+    let r = fuel::compute(&c).unwrap();
+    let t = r.tail.as_ref().expect("tail loads");
+    // The same airplane without its wing fuel, at full gust velocity.
+    let mut dry = c.clone();
+    dry.structural_reserve_fuel = None;
+    for i in fuel::wing_fuel_items(&dry) {
+        dry.mass.items[i].mass_kg = 0.0;
+    }
+    let vn = alder_core::vn::compute(&dry).unwrap();
+    let w = alder_core::wing::compute(&dry, &vn).unwrap();
+    let full = alder_core::tail::compute(&dry, &vn, &w).unwrap();
+    let pick = |cases: &[alder_core::tail::TailCase], label: &str| {
+        cases
+            .iter()
+            .find(|k| k.label.ends_with(label))
+            .unwrap_or_else(|| panic!("no {label}"))
+            .increment_n
+    };
+    // 23.343(c)(1)(ii): 85 % of the gust velocities on both tails.
+    for label in ["up-gust VC", "right lateral gust VC"] {
+        let (a, b) = (pick(&t.cases, label), pick(&full.cases, label));
+        assert!(close(a, 0.85 * b, 1e-6), "{label}: {a} {b}");
+    }
+    // (c)(1)(i): 90 % of the 23.337 load factor in the checked manoeuvre of 23.423(b).
+    let n = |cases: &[alder_core::tail::TailCase]| {
+        cases
+            .iter()
+            .find(|k| k.label.ends_with("nose-down pitch VC"))
+            .unwrap()
+            .n
+    };
+    assert!(close(n(&t.cases), 0.9 * n(&full.cases), 1e-9));
+    assert!(t
+        .cases
+        .iter()
+        .all(|k| k.clause.starts_with("23.343(c)(1), ")));
+    assert!(!r.fuselage.is_empty());
+    assert!(r
+        .fuselage
+        .iter()
+        .all(|k| k.clause.starts_with("23.343(c)(1), ")));
+    assert!(r.fuselage.iter().any(|k| k.plane == "lateral"));
+}
+
+#[test]
+fn fin_loads_with_a_speed_control_device_extended() {
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let (vc, vd) = (c.speeds.vc_eas_ms, c.speeds.vd_eas_ms);
+    let device = |name: &str, v: f64, dir| SpeedDevice {
+        name: name.into(),
+        v_design_eas_ms: v,
+        v_operating_eas_ms: None,
+        high_speed_descent: false,
+        delta_cl: -0.2,
+        cm_ac: -0.05,
+        eta_start: 0.3,
+        eta_end: 0.6,
+        directional: dir,
+    };
+    let vmid = 0.5 * (vc + vd);
+    let low = 0.9 * c.speeds.va_eas_ms.unwrap();
+    c.high_lift = Some(HighLift {
+        flap_settings: Vec::new(),
+        flap: None,
+        speed_devices: vec![
+            device("mid", vmid, None),
+            device("slow", low, None),
+            device(
+                "damped",
+                vmid,
+                Some(DeviceDirectional {
+                    sideslip_per_deflection: Some(0.2),
+                    ..Default::default()
+                }),
+            ),
+        ],
+    });
+    let r = highlift::compute(&c).unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let clean = alder_core::tail::compute(&c, &vn, &w).unwrap();
+    let find = |device: &str, what: &str| {
+        r.fin_cases
+            .iter()
+            .find(|k| k.label.starts_with(&format!("{device}: ")) && k.label.ends_with(what))
+            .unwrap_or_else(|| panic!("no {device} {what}"))
+    };
+    let clean_of = |what: &str| {
+        clean
+            .cases
+            .iter()
+            .find(|k| k.label.ends_with(what))
+            .unwrap()
+    };
+    // No device data: the VA manoeuvre is the clean one.
+    let a = find("mid", "yaw VA (a) rudder displaced, right");
+    assert!(close(
+        a.total_n,
+        clean_of("yaw VA (a) rudder displaced, right").total_n,
+        1e-6
+    ));
+    assert!(a.clause.starts_with("25.373(a), 25.351"));
+    // Nothing above the device speed, and the VD slot is at it.
+    assert!(r.fin_cases.iter().all(|k| k.v_eas_ms <= vmid + 1e-9));
+    assert!(close(
+        find("mid", "yaw VD (a) rudder displaced, right").v_eas_ms,
+        vmid,
+        1e-9
+    ));
+    // Lateral gust between VC and VD: Uref falls linearly to half, the load goes as Ude V.
+    let g_vc = clean_of("right lateral gust VC").total_n;
+    let g = find("mid", "right lateral gust at the device speed");
+    assert!(
+        close(g.total_n, g_vc * 0.75 * vmid / vc, 1e-6 * g_vc),
+        "{} {g_vc}",
+        g.total_n
+    );
+    let s = find("slow", "right lateral gust at the device speed");
+    assert!(close(s.total_n, g_vc * low / vc, 1e-6 * g_vc));
+    // The device's own static sideslip per deflection enters the neutral-rudder case.
+    let d = |n: &str| find(n, "yaw VA (d) rudder returned to neutral, right").total_n;
+    let k = c.rudder.as_ref().unwrap().sideslip_per_deflection;
+    assert!(close(
+        d("damped"),
+        d("mid") * 0.2 / k,
+        1e-6 * d("mid").abs()
+    ));
+}
+
+#[test]
+fn sidewash_factor_reduces_the_sideslip_load_of_the_fin() {
+    let c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let mut s = c.clone();
+    s.directional = Some(alder_core::contract::Directional {
+        fin_sidewash_factor: Some(0.8),
+        ..Default::default()
+    });
+    let fin = |c: &Contract, what: &str| {
+        let vn = alder_core::vn::compute(c).unwrap();
+        let w = alder_core::wing::compute(c, &vn).unwrap();
+        alder_core::tail::compute(c, &vn, &w)
+            .unwrap()
+            .cases
+            .iter()
+            .find(|k| k.label.ends_with(what))
+            .unwrap()
+            .total_n
+    };
+    // 23.331(c): only the sideslip part of the load takes the factor.
+    let d = "yaw VA (d) rudder returned to neutral, right";
+    let a = "yaw VA (a) rudder displaced, right";
+    assert!(close(fin(&s, d), 0.8 * fin(&c, d), 1e-6));
+    assert!(close(fin(&s, a), fin(&c, a), 1e-9));
 }

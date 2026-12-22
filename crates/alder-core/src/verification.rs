@@ -245,6 +245,7 @@ pub fn lookup(clause: &str) -> Option<Verification> {
     }
     let pitch_pages = match section {
         "23.423" => Some((CFR23, "PDF p. 50 (printed 226)")),
+        "25.255" => Some((CFR25, "PDF p. 38 (printed 421)")),
         "25.331" => Some((CFR25, "PDF pp. 40-42 (printed 423-425)")),
         "23.441" => Some((CFR23, "PDF pp. 51-53 (printed 227-229)")),
         "23.443" | "23.445" => Some((CFR23, "PDF p. 53 (printed 229)")),

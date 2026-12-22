@@ -450,8 +450,46 @@ fn rudder_reversal_is_in_the_report_as_ultimate_loads() {
     check(&md, title, "yaw", &["CS 25.353(a)", "ULTIMATE"]);
     // Asked for where it does not apply: not computed, under the civil title.
     let md = report(&dir, &example("light_twin_far23.toml"), &[&["yaw"]]);
-    let s = subsection(&md, title, "yaw");
+    let s = subsection(
+        &md,
+        "Yaw: rudder control reversal, fuselage side force and engine failure",
+        "yaw",
+    );
     assert!(s.contains("Not computed.") && s.contains("25.353 applies"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn engine_failure_and_body_side_force_are_in_the_report() {
+    let dir = scratch("failure");
+    let data =
+        "thrust_n = 60000.0\nengine_failure = { thrust_decay_s = 1.0, windmill_drag_n = 8000.0 }";
+    let left = format!("name = \"engine left\"\n{data}");
+    let right = format!("name = \"engine right\"\n{data}");
+    let left = ("name = \"engine left\"", left.as_str());
+    let right = ("name = \"engine right\"", right.as_str());
+    let body = (
+        "yaw_damping_ratio = 0.1",
+        "yaw_damping_ratio = 0.1\nfuselage_cy_beta_per_rad = 0.3",
+    );
+    let contract = edited(&dir, "transport_far25.toml", &[left, right, body], "");
+    let md = report(&dir, &contract, &[]);
+    covered(&md, "yaw");
+    check(
+        &md,
+        "Unsymmetrical loads from engine failure",
+        "yaw",
+        &["25.367(a)(1)", "Fin force N"],
+    );
+    check(
+        &md,
+        "Fuselage side force in yawing manoeuvres",
+        "yaw",
+        &["Side force N"],
+    );
+    // 25.353 is not decided by this contract: said under its own title.
+    let s = subsection(&md, "Rudder control reversal (ULTIMATE loads)", "yaw");
+    assert!(s.contains("Not computed.") && s.contains("rudder.powered"));
     std::fs::remove_dir_all(&dir).ok();
 }
 

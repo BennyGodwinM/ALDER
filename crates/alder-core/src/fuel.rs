@@ -15,11 +15,17 @@
 //! discrete gust of `alder gust` and the continuous turbulence of `alder turbulence` run for the
 //! zero-wing-fuel airplane, with every increment scaled by 0.85 (both are linear in the gust speed).
 //!
+//! The horizontal and vertical tail loads (with the same factors on the manoeuvre load factor of the pitch
+//! manoeuvres and on the gust velocities) and the fuselage flight load cases are computed for the same
+//! zero-wing-fuel airplane.
+//!
 //! Not computed, because they are not load calculations: the fatigue evaluation and the flutter,
 //! deformation and vibration requirements of 23.343(c)(2)-(3) and 25.343(b)(2)-(3).
 
 use crate::atmosphere::RHO0;
 use crate::contract::{Category, CertBasis, Contract, Issue, MassGroup, SurfaceKind};
+use crate::fuselage::FuselageCase;
+use crate::tail::TailLoads;
 use crate::units::G0;
 use crate::vn::{err, warn, PointKind, VnResult};
 use crate::wing::WingLoads;
@@ -59,8 +65,10 @@ pub struct ReserveResult {
     pub wing: WingLoads,
     /// Part 25: the 25.341 gust and turbulence increments at 85 %.
     pub increments: Vec<ReserveIncrement>,
-    /// Largest fuselage shear (N) and bending moment (N m) of the zero-wing-fuel flight cases.
-    pub fuselage_max: Option<(f64, f64)>,
+    /// Tail loads of the zero-wing-fuel airplane; `None` when they cannot be computed (see `not_computed`).
+    pub tail: Option<TailLoads>,
+    /// Fuselage flight cases of the same airplane; empty without `[fuselage]`.
+    pub fuselage: Vec<FuselageCase>,
     pub not_computed: Vec<String>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
@@ -122,6 +130,13 @@ fn reduce(vn: &mut VnResult, part25: bool) {
             d.points.push(p);
         }
     }
+}
+
+fn why(e: &[Issue]) -> String {
+    e.iter()
+        .map(|i| format!("{}: {}", i.path, i.message))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// Compute the zero-wing-fuel conditions.
@@ -198,24 +213,65 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
     } else {
         Vec::new()
     };
-    let fuselage_max = match &dry.fuselage {
-        Some(_) => match crate::fuselage::compute(&dry, &wing, None) {
-            Ok(f) => Some(f.cases.iter().fold((0.0_f64, 0.0_f64), |(v, m), k| {
-                (v.max(k.max_shear_n.abs()), m.max(k.max_bending_nm.abs()))
-            })),
-            Err(e) => {
-                not_computed.push(format!(
-                    "fuselage loads of the zero-wing-fuel cases: {}",
-                    e.first().map_or("", |i| i.message.as_str())
-                ));
-                None
+    // The pitch manoeuvres aim at, and 23.423(b) uses, the reduced positive manoeuvring load factor.
+    let mut vn_tail = vn.clone();
+    if part25 {
+        vn_tail.n_pos = PART25_MANEUVER_N;
+    } else {
+        vn_tail.n_pos *= PART23_MANEUVER_FRACTION;
+        vn_tail.n_neg *= PART23_MANEUVER_FRACTION;
+    }
+    let add = |issues: &mut Vec<Issue>, more: &[Issue]| {
+        for i in more {
+            if !issues.contains(i) {
+                issues.push(i.clone());
             }
-        },
-        None => None,
+        }
     };
-    not_computed.push(
-        "tail manoeuvre and gust loads of the zero-wing-fuel airplane (the balancing tail loads are with the cases)".to_string(),
-    );
+    let part = if part25 {
+        "25.343(b)(1)"
+    } else {
+        "23.343(c)(1)"
+    };
+    let tail = match crate::tail::compute_reduced(&dry, &vn_tail, &wing, GUST_FRACTION) {
+        Ok(mut t) => {
+            add(&mut issues, &t.issues);
+            for k in &mut t.cases {
+                k.clause = format!("{part}, {}", k.clause);
+            }
+            for k in &mut t.empennage {
+                k.clause = format!("{part}, {}", k.clause);
+            }
+            Some(t)
+        }
+        Err(e) => {
+            not_computed.push(format!(
+                "tail loads of the zero-wing-fuel cases: {}",
+                why(&e)
+            ));
+            None
+        }
+    };
+    let mut fuselage = Vec::new();
+    if c.fuselage.is_some() {
+        match crate::fuselage::compute(&dry, &wing, tail.as_ref()) {
+            Ok(f) => {
+                add(&mut issues, &f.issues);
+                fuselage = f.cases;
+                for k in &mut fuselage {
+                    if !k.clause.starts_with(part) {
+                        k.clause = format!("{part}, {}", k.clause);
+                    }
+                }
+            }
+            Err(e) => not_computed.push(format!(
+                "fuselage loads of the zero-wing-fuel cases: {}",
+                why(&e)
+            )),
+        }
+    } else {
+        not_computed.push("fuselage loads of the zero-wing-fuel cases: no [fuselage]".to_string());
+    }
     let q_note = format!(
         "Stall-line points use sea-level density {RHO0} kg/m3 and CL max clean; g = {G0} m/s2."
     );
@@ -225,6 +281,7 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
         } else {
             format!("Zero wing fuel: manoeuvre load factors at {PART23_MANEUVER_FRACTION} and gust increments at {GUST_FRACTION} of the values of 23.337 and 23.333(c).")
         },
+        format!("Tail and fuselage: the same zero-wing-fuel airplane; balancing tail loads at the reduced V-n points, the pitch manoeuvres to n = {:.2}, tail gusts at {GUST_FRACTION} of their velocities, rudder and yaw manoeuvres in full (they have no load factor). The emergency-landing, pressurisation and ground cases are not flight load conditions of this clause and are not repeated; a given longitudinal.iyy_kgm2 or directional.izz_kgm2 is used as it is (give none to have the inertia follow the removed fuel).", vn_tail.n_pos),
         "The reserve fuel items are fixed, so the flight loads of the other commands never go below the reserve; if the reserve itself is in the wing it is removed here too.".to_string(),
         q_note,
     ];
@@ -237,7 +294,8 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
         vn,
         wing,
         increments,
-        fuselage_max,
+        tail,
+        fuselage,
         not_computed,
         assumptions,
         issues,
@@ -336,8 +394,14 @@ pub fn to_json(r: &ReserveResult) -> String {
         "increments_25_341_at_85_percent": r.increments.iter().map(|k| json!({"method": k.method,
             "condition": k.condition, "point": k.point, "v_eas_ms": k.v_eas_ms,
             "quantity": k.quantity, "unit": k.unit, "increment": k.increment})).collect::<Vec<_>>(),
-        "fuselage_max_shear_n": r.fuselage_max.map(|f| f.0),
-        "fuselage_max_bending_nm": r.fuselage_max.map(|f| f.1),
+        "tail_cases": r.tail.iter().flat_map(|t| &t.cases).map(|k| json!({"label": k.label,
+            "surface": k.surface, "condition": k.condition, "clause": k.clause, "v_eas_ms": k.v_eas_ms,
+            "n": k.n, "total_n": k.total_n})).collect::<Vec<_>>(),
+        "empennage": r.tail.as_ref().map(|t| crate::empennage::to_json(&t.empennage)),
+        "fuselage_cases": r.fuselage.iter().map(|k| json!({"label": k.label, "condition": k.condition,
+            "clause": k.clause, "plane": k.plane, "n": k.n, "max_shear_n": k.max_shear_n,
+            "max_shear_x_m": k.max_shear_x_m, "max_bending_nm": k.max_bending_nm,
+            "max_bending_x_m": k.max_bending_x_m, "max_torsion_nm": k.max_torsion_nm})).collect::<Vec<_>>(),
         "not_computed": r.not_computed, "assumptions": r.assumptions,
         "issues": r.issues.iter().map(|i| json!({
             "severity": if i.severity == crate::contract::Severity::Error {"error"} else {"warning"},

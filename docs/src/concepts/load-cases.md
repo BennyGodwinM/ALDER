@@ -435,6 +435,7 @@ items and flagged. The `--json` file holds each history every 0.02 s.
 | 25.331(c)(1) | at VA, moved suddenly to the nose-up limit and held | when n first exceeds the positive limit load factor, or 10 s |
 | 25.331(c)(2)(i), (ii) | `d1 sin(w t)` to `3 pi/(2 w)` at VA, VC, VD, nose-up and nose-down, scaled down so that n stops at the limit load factor (nose-up) or 0 g (nose-down) | the input duration; (v): cut at 0 g (nose-up) or above the positive limit (nose-down) |
 | 25.331(c)(2)(iii) | when the sine does not reach the limit load factor: the peak is held for the least time that does, at most 5 s | as above |
+| 25.331(c)(2)(iv) | (i) to (iii) solved again with your `[pitch_control.system_input]` added | as above |
 
 `w` is the undamped short-period frequency of the model, but not less than `pi V / (2 VA)`. The deflection limit is the
 stop (`max_deflection_deg`, and `max_deflection_nose_down_deg` if it differs) or your pilot-effort value
@@ -444,8 +445,37 @@ the largest up and down tail load of each clause and loading condition, so 23.42
 
 The result is only as good as the derivatives: the same values are used for every loading condition, the model has no
 Mach, thrust, flexibility or nonlinear effects, and the surface deflection is taken proportional to the flight deck
-control. Not computed: stick pushers and other system inputs (25.331(c)(2)(iv)), the out-of-trim conditions of
-25.255 (25.331(a)(2)), canard airplanes. Sources: printed Part 23 p. 226 and Part 25 pp. 423-425.
+control. Not computed: canard airplanes. Sources: printed Part 23 p. 226 and Part 25 pp. 421 and 423-425.
+
+**System inputs (25.331(c)(2)(iv), Part 25).** A stick pusher or similar is your data; neither the rule nor ALDER
+defines one:
+
+    [pitch_control.system_input]
+    name = "stick pusher"
+    activation_cl = 1.4     # or activation_n; a load factor of 1 or less means it acts at 1 g
+    deflection_deg = 8.0    # nose-down control deflection it adds
+    rate_deg_s = 30.0       # optional, else instantaneous
+    duration_s = 1.0        # optional, else held
+
+It acts from the first instant the load factor reaches the activation value (once; no re-activation) and the sum of
+pilot and system stays within the surface stops. The scaling and hold of (ii) and (iii) are solved with the system in
+the response, so the pilot may need more input to reach the limit load factor. The manoeuvres without it are kept, so
+the governing loads are the envelope of both. It is applied to (c)(2) only.
+
+**Out of trim (25.331(a)(2), 25.255(a), Part 25).** With `[pitch_control.mistrim]` every manoeuvre of (c) is also
+started out of trim in both directions:
+
+    [pitch_control.mistrim]
+    trim_rate_deg_s = 0.3          # 3 s of movement; or equivalent_trim_deg for manual trim
+    autopilot_mistrim_deg = 0.5    # optional; the greater of the two is used
+    travel_nose_up_deg = 4.0       # optional trim stops, limit the 3 s movement; also _nose_down_deg
+    control_per_trim_deg = 2.5     # control degrees with the pitching moment of 1 degree of trim
+
+The airplane is in 1 g flight with the control holding the mistrim, so the travel left to the stops and to the pilot
+limit is larger in one direction and smaller in the other by `mistrim x control_per_trim_deg`; control deflections
+are from that initial position (`trim_offset_deg` gives it). `alder tail` also lists the elevator angles of the
+balanced manoeuvres out of trim. The same mistrim is used at every speed. Not computed: the chordwise load
+distribution of the tail, which needs its pressure data.
 
 **Pitching velocities (25.337(a), 25.331(a)(2)).** `alder tail` lists, at the manoeuvre points A, D, E, F and G of each
 loading condition (sea level), the pitch rate of the pull-up `q = g (n - 1) / V` and of the level steady turn
@@ -634,18 +664,37 @@ the centre of pressure and hinge position, actuator force from its arm, the two 
 force at the spanwise centroid of the flap. Flap weight and chordwise forces are not included.
 
 Loads of slots, slats and spoilers themselves (23.459, 25.459) are test data: `[[special_devices]]`, reported by
-`alder controls`. Not computed: yawing manoeuvres and lateral gusts with a device extended, turbulence with flaps or
-devices, and automatic schedules other than the positions and speeds you list.
+`alder controls`. Not computed: turbulence with flaps or devices, the dynamic lateral gust of 25.341 with a device
+extended (ALDER's 25.341 model has no device aerodynamics), and automatic schedules other than the positions and speeds
+you list.
+
+**Fin loads with a device extended (23.373(a), 25.373(a)).** With a vertical tail, each speed device also gets the
+yawing manoeuvres (23.441, or 25.351 with `[rudder]`) and the lateral gusts, at speeds up to its design speed (at most
+VD). The gust is the rigid formula of 23.443(c), for Part 25 with the Uref of 25.341(a)(5); above VC its velocity is
+interpolated between the VC and VD values. Commuters also get the 23.443(b) gust at VB when VB is within the range.
+Give what the device changes, or it is taken to change nothing at the fin:
+
+    [[high_lift.speed_devices]]
+    # ...
+    directional = { sideslip_per_deflection = 0.35, yaw_damping_ratio = 0.08 }
+    # also rudder_cl_delta_per_rad, fin_cl_alpha_per_rad
+
+The rudder deflection below VA grows with `(VA/V)^2` up to the stop, and between VA and VC the VA value is kept
+(conservative).
 
 ## Zero fuel in the wing with a reserve fuel (14 CFR 23.343(c), 25.343(b)(1))
 
 `alder fuel <contract>` needs `[structural_reserve_fuel]` (the reserve fuel items, fixed, and the minutes, at most 45).
 The fixed reserve makes it the minimum fuel of every other flight load command. The command then removes all wing fuel
 and computes the wing root loads at 90 % of the 23.337 load factors and 85 % of the gust velocities (commuter), or at
-n = +2.25 and 85 % of the preliminary gust (Part 25). For Part 25 it also lists 85 % of the `alder gust` and
-`alder turbulence` increments of the airplane with no wing fuel (25.343(b)(1)(ii)) and the largest fuselage shear and
-bending of the cases. Fatigue (25.343(b)(2)) and flutter and vibration (25.343(b)(3)) evaluations of this airplane are
-record only: they are not load calculations, so run them with your own fatigue and flutter analyses. Without a reserve fuel, the flight loads run down to zero fuel at full load factors.
+n = +2.25 and 85 % of the preliminary gust (Part 25). The same airplane gets its tail loads (balancing at those
+points, pitch manoeuvres to the reduced load factor, tail gusts at 85 % of the velocities, rudder and yaw manoeuvres in
+full, since they have no load factor) and, with `[fuselage]`, its fuselage flight cases. Emergency-landing,
+pressurisation and ground cases are not flight load conditions of these paragraphs. For Part 25 it also lists 85 % of
+the `alder gust` and `alder turbulence` increments of the airplane with no wing fuel (25.343(b)(1)(ii)). Fatigue
+(25.343(b)(2)) and flutter and vibration (25.343(b)(3)) evaluations of this airplane are record only: they are not load
+calculations, so run them with your own fatigue and flutter analyses. Without a reserve fuel, the flight loads run down
+to zero fuel at full load factors.
 
 ## Control surface and system loads (14 CFR 23.391-23.415, 25.391-25.415)
 
@@ -887,6 +936,24 @@ given), VA, VC and VD; (a)(2) compressor disconnection or blade loss, ultimate, 
 
 Estimate: no roll, no flight-path response; large sideslips at low speed are beyond the linear model (warned). Without
 the data the clause is reported as not computed. Sources: printed Part 23 pp. 222-223, Part 25 p. 434.
+`alder report` and the Analyses screen list these results, the 25.351 fuselage side force and the 25.353 reversals
+under `alder yaw`.
+
+## Mutual influence of the surfaces (23.331(c))
+
+The rule asks for it without giving a method. Where ALDER takes it into account:
+
+| Influence | Where | Data |
+| --- | --- | --- |
+| Wing and body on the balancing tail load | the tail load is the moment balance about the CG with the airplane's pitching moment | `[aero]` |
+| Wing downwash on the horizontal tail | tail gusts, combined empennage gust | `[longitudinal] downwash_gradient`, else an estimate |
+| Downwash and Cm in the pitch manoeuvres | your airplane derivatives | `[pitch_control]` |
+| Sidewash on the fin | the sideslip part of the fin load in 23.441, 25.351, 25.353 and engine failure, and the lateral gust of 25.341 | `[directional] fin_sidewash_factor` (1 without it) |
+| Horizontal tail and outboard or supporting fins | induced loads and combined gust (23.445, 25.427(c)) | `fin_interference`, dihedral |
+| Canard or tandem wing | interference factors of `alder special` | `[forward_surface]` |
+| Slipstream, interference and buffet on the empennage | added to the symmetric tail loads | `[[empennage_loads]]` |
+
+Not computed: sideslip-induced loads on the horizontal tail, and wing downwash lag in the rigid manoeuvre histories.
 
 ## Part 25 ground loads
 

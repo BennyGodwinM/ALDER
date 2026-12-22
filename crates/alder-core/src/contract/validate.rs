@@ -516,6 +516,27 @@ fn validate_high_lift(c: &Contract, v: &mut V) {
             }
             finite(v, format!("{p}.delta_cl"), d.delta_cl);
             finite(v, format!("{p}.cm_ac"), d.cm_ac);
+            if let Some(dir) = d.directional {
+                for (name, x) in [
+                    ("rudder_cl_delta_per_rad", dir.rudder_cl_delta_per_rad),
+                    ("fin_cl_alpha_per_rad", dir.fin_cl_alpha_per_rad),
+                    ("sideslip_per_deflection", dir.sideslip_per_deflection),
+                ] {
+                    if let Some(x) = x {
+                        v.pos(&format!("{p}.directional.{name}"), x, "(positive)");
+                    }
+                }
+                if dir
+                    .yaw_damping_ratio
+                    .is_some_and(|z| !(0.0..1.0).contains(&z))
+                {
+                    v.err(
+                        format!("{p}.directional.yaw_damping_ratio"),
+                        "must be from 0 to less than 1",
+                        "Give the Dutch-roll damping ratio with the device extended.",
+                    );
+                }
+            }
             span(v, p, d.eta_start, d.eta_end);
         }
     }
@@ -1461,6 +1482,84 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                         "Give the pilot-effort-limited deflection in degrees, not above pitch_control.max_deflection_deg.",
                     );
                 }
+            }
+        }
+    }
+    if let Some(m) = c.pitch_control.as_ref().and_then(|p| p.mistrim) {
+        v.pos(
+            "pitch_control.mistrim.control_per_trim_deg",
+            m.control_per_trim_deg,
+            "degrees per degree",
+        );
+        if m.trim_rate_deg_s.is_none()
+            && m.equivalent_trim_deg.is_none()
+            && m.autopilot_mistrim_deg.is_none()
+        {
+            v.err(
+                "pitch_control.mistrim",
+                "no degree of out-of-trim",
+                "Give trim_rate_deg_s (or equivalent_trim_deg), autopilot_mistrim_deg, or both (25.255(a)).",
+            );
+        }
+        for (name, x) in [
+            ("trim_rate_deg_s", m.trim_rate_deg_s),
+            ("equivalent_trim_deg", m.equivalent_trim_deg),
+            ("autopilot_mistrim_deg", m.autopilot_mistrim_deg),
+        ] {
+            if let Some(x) = x {
+                v.pos(
+                    &format!("pitch_control.mistrim.{name}"),
+                    x,
+                    "degrees, or degrees per second",
+                );
+            }
+        }
+        for (name, x) in [
+            ("travel_nose_up_deg", m.travel_nose_up_deg),
+            ("travel_nose_down_deg", m.travel_nose_down_deg),
+        ] {
+            if x.is_some_and(|x| !(x.is_finite() && x >= 0.0)) {
+                v.err(
+                    format!("pitch_control.mistrim.{name}"),
+                    "must be zero or positive",
+                    "Give the trim travel left to the stop in degrees.",
+                );
+            }
+        }
+    }
+    if let Some(s) = c
+        .pitch_control
+        .as_ref()
+        .and_then(|p| p.system_input.as_ref())
+    {
+        if s.activation_n.is_some() == s.activation_cl.is_some() {
+            v.err(
+                "pitch_control.system_input",
+                "give exactly one of activation_n and activation_cl",
+                "State when the system acts, as a load factor or as a lift coefficient.",
+            );
+        }
+        if let Some(x) = s.activation_n {
+            if !x.is_finite() {
+                v.err(
+                    "pitch_control.system_input.activation_n",
+                    "must be a number",
+                    "Give the load factor at which the system acts.",
+                );
+            }
+        }
+        for (name, x) in [
+            ("activation_cl", s.activation_cl),
+            ("deflection_deg", Some(s.deflection_deg)),
+            ("rate_deg_s", s.rate_deg_s),
+            ("duration_s", s.duration_s),
+        ] {
+            if let Some(x) = x {
+                v.pos(
+                    &format!("pitch_control.system_input.{name}"),
+                    x,
+                    "(positive)",
+                );
             }
         }
     }
