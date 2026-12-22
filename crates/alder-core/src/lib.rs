@@ -31,6 +31,7 @@ pub mod milspec_oei;
 pub mod milspec_pitch;
 pub mod milspec_spin;
 pub mod milspec_supp;
+pub mod milspec_translate;
 pub mod plot;
 pub mod rolling;
 pub mod tail;

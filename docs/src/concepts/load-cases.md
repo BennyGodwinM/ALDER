@@ -881,7 +881,7 @@ negative limit, for every loading condition (clause 3.2.2c names the maximum-aft
 the hold time, the load factor reached, the peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia
 part; add the balancing load). "NO (stops)" means the stops cannot reach the load factor in the model (for shape (c) the
 load factor at the end moment, which can be below the peak shown). The deflection is the surface deflection: pilot force and the control
-system are not modelled, nor 3.2.2.2 (DLC and thrust vectoring: apply your own control-system loads) and 3.2.2e augmented controls.
+system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust vectoring) is `alder mil-translate`, below.
 
 Two more tables follow. **3.2.2d recovery**: from the moment of the largest load factor of each 3.2.2a case the opposite stop is
 applied in 0.2 s (the clause says abrupt and gives no time); the table gives the load factor at the far end (capped at
@@ -889,6 +889,31 @@ applied in 0.2 s (the clause says abrupt and gives no time); the table gives the
 of point A** (needs `[aero]`): `V_e` by (a) `sqrt(2 n W / (rho0 S K CN_max))` with K = 1.25 (M below 0.6) and CN_max taken as
 `cl_max_clean`, and by (b) the least speed at which the stop applied in 0.5 s reaches the limit load factor in the model, with the same
 stall cap. The clause says V_e is either speed; the table puts both next to your `va_eas_ms`.
+
+### MIL-A-8861B(AS) vertical translation (3.2.2.2): `alder mil-translate`
+
+    alder mil-translate aircraft.toml --mil-class VF --dlc-dcl 0.3 --dlc-dcl-down -0.2 --dlc-x-m 6.0 \
+        --tvc-n 20000 --tvc-x-m 9.0
+
+The clause (printed p. 14) asks for strength under an abrupt application of direct lift control (DLC) or vertical thrust
+vectoring (TVC) "at load factor up to design, within 0.5 seconds at all speeds up to VH". It gives no method, so this is an
+**estimate**. You give the DLC lift coefficient increment (`--dlc-dcl`, `--dlc-dcl-down` negative) and station
+(`--dlc-x-m`), and/or the TVC vertical thrust (`--tvc-n`, `--tvc-down-n` negative) and station (`--tvc-x-m`), x aft in the
+contract axes; `--ramp-s` is the application time (default and largest 0.5 s). It needs a horizontal tail and uses the class
+limit factors (and `--mil-basic-kg`) as `alder pitch` does.
+
+For VS1, VA and VH (the contract VC) and every loading condition ALDER gives: the control force (`qbar S dCL`, or your
+thrust); the pitching moment about the CG; the incremental tail load `F (x_cg - x_c) / (x_t - x_cg)` that holds the pitch
+attitude (add it to the 1 g balancing load); the incremental load factor instantaneously (`(F + F_tail) / W`, an upper
+bound) and at the end of the ramp with the airplane free to heave (`dn tau/t_r (1 - exp(-t_r/tau))`,
+`tau = m V / (qbar S CL_alpha)`; `CL_alpha` from `[pitch_control]` or the Helmbold estimate); and `n = 1 + dn` capped at the
+design limit factor. Forces are **not** reduced when `n` is capped. A case whose lift lies beyond `K CN_max` (with `[aero]`)
+is flagged.
+
+Assumptions: the manoeuvre starts from 1 g level flight; "at load factor up to design" is read as a limit on the load
+factor reached (not as a set of starting load factors); the tail holds the attitude instantly. Not modelled: pitch response,
+the pitch moment of the heave-induced lift, thrust vectoring axial force, control system dynamics, flexibility, and the
+wing and fuselage distribution of these loads.
 
 ### MIL-A-8861B(AS) engine-out cases (3.3.3.5, 3.3.3.6)
 
