@@ -29,6 +29,7 @@
 - [Validation against published data](validation/index.md)
   - [Vertical gust and turbulence](validation/gust.md)
   - [Downwash lag](validation/downwash.md)
+  - [Lateral and antisymmetric gust](validation/lateral.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)

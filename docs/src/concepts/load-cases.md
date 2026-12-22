@@ -175,7 +175,10 @@ strips over its height; a strip at distance `l` ahead of the CG and height `z` a
 flow `U - y' - l psi' + V psi - z phi'`, so the yaw motion gives the weathercock stiffness and the damping of the tail
 and the roll motion its coupling. The wing (40 strips, right wing with the antisymmetric pairing of the left) sees a
 vertical flow of `-Gamma` times the lateral flow (the dihedral effect, `Gamma` the effective dihedral) plus
-the flow of its roll and elastic motion, which gives the roll moment of the gust and the roll damping. The lift of
+the flow of its roll and elastic motion, which gives the roll moment of the gust and the roll damping; because
+that loading is antisymmetric, the wing lift-curve slope is reduced by `(A + 2 cos L) / (A + 4 cos L)`
+(aspect ratio `A`, quarter-chord sweep `L`; NACA TN 1581). Comparisons with published data, and what they
+do not cover, are in [Validation: lateral gust](../validation/lateral.md). The lift of
 the fin and the wing lags behind as the Wagner and Kuessner indicial functions of AC 25.341-1 para 7.4.2 (`--quasi-steady`
 turns the lag and the delay off), and the gust reaches each surface later than the most forward one by the time to fly the
 distance between them (AC 25.341-1 para 7.4.3). Per loading condition and at VB, VC and VD, ALDER reports at the
@@ -261,7 +264,8 @@ the contract has them) and gives the limit increment `U_sigma A_bar` of the late
 roll acceleration, the fin shear, bending and torque and the wing root shear and bending. The rule gives
 one spectrum and no separate transverse form, so the same one is used; the run does not compute the
 discrete lateral rows. Check: the fin shear `A_bar` is a fraction of, and below, the steady gain of the
-fin lift to a side gust. Not independently verified; the limits of the lateral gust model apply.
+fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 3741
+([Validation: lateral gust](../validation/lateral.md)). The limits of the lateral gust model apply.
 
 ### What is not covered yet
 

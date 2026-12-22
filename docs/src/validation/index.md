@@ -9,3 +9,4 @@ one airplane or one chart says nothing about an airplane outside it.
 
 - [Vertical gust and turbulence](gust.md)
 - [Downwash lag](downwash.md)
+- [Lateral and antisymmetric gust](lateral.md)
