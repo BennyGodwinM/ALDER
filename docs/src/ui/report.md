@@ -12,6 +12,8 @@ The **Report & FEA** tab writes the technical report and the finite-element load
 
 The screen lists each file written with its size and SHA-256 and links to it. The run manifest (`alder_report_manifest.json`) is written with the report so every number stays traceable. If some inputs are estimated or digitised, the screen says so and the report labels every result that depends on them.
 
+The report includes every load analysis the contract supports, as `alder report` does. Runs you added on the [Analyses screen](analyses.md) are listed on this screen and written too.
+
 ## FEA export
 
 1. Choose one or more targets: Nastran BDF, Abaqus INP, ANSYS APDL, OptiStruct FEM, CalculiX INP, CSV table.
