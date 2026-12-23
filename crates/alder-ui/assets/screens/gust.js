@@ -164,7 +164,34 @@ function latTurb(d) {
   cards.push(...deviceCards(d.speed_devices_turbulence));
   return {cards, kpis};
 }
-const BUILD = {gust: {vertical: vertGust, lateral: latGust}, turbulence: {vertical: turb, lateral: latTurb}};
+// Nacelle loads (25.341(c), 25.371): one table per loading condition and engine station; the governing value is bold.
+const NAC = [["vertical_gust", "Vertical (a)", "vertical gust 25.341(a)"], ["lateral_gust", "Lateral (a)", "lateral gust 25.341(a)"], ["round_clock", "Any angle (c)(1)", "round-the-clock 25.341(c)(1)"],
+  ["gust_pair", "Pair (c)(2)", "gust pair 25.341(c)(2)"], ["vertical_turbulence", "Vert. turb. (b)", "vertical turbulence 25.341(b)"], ["lateral_turbulence", "Lat. turb. (b)", "lateral turbulence 25.341(b)"]];
+function nacelle(d) {
+  const rows = d.nacelle || [], cards = [];
+  const stations = new Set(rows.map(r => r.engines));
+  const kpis = [[String(stations.size), stations.size === 1 ? "engine station" : "engine stations"]];
+  const fz = maxBy(rows.filter(r => r.quantity === "Fz"), r => r.limit_increment);
+  if (fz) kpis.push([num(fz.limit_increment, "N"), `largest vertical increment (${fz.governing})`]);
+  const groups = [];
+  for (const r of rows) {
+    const title = `${r.condition} · ${r.engines}`;
+    let g = groups.find(x => x.title === title);
+    if (!g) groups.push(g = {title, mass: r.mass_kg, items: []});
+    g.items.push(r);
+  }
+  for (const g of groups) cards.push(el("section", {class: "card gu-card", "aria-label": `Nacelle loads: ${g.title}`},
+    el("div", {class: "gu-cond"}, `${g.title} · ${Math.round(g.mass).toLocaleString("en")} kg`),
+    table(["Load", "1 g", ...NAC.map(c => c[1]), "Limit min", "Limit max", "Governs"], g.items.map(r => el("tr", {},
+      el("td", {}, `${r.quantity} (${r.unit})`), el("td", {class: "mono gu-r"}, num(r.one_g)),
+      ...(r.computed
+        ? [...NAC.map(([k, , name]) => el("td", {class: "mono gu-r"}, r.governing === name ? el("b", {}, num(r[k] && r[k].limit_increment)) : num(r[k] && r[k].limit_increment))),
+          el("td", {class: "mono gu-r"}, num(r.limit_min)), el("td", {class: "mono gu-r"}, num(r.limit_max)), el("td", {class: "gu-r"}, r.limit_increment ? r.governing.replace(/ 25\.341.*/, "") : "-")]
+        : [el("td", {colspan: "9"}, "Not computed: give inertia_kgm2 for this engine on the Project screen.")]))), 1),
+    el("p", {class: "gu-note"}, "Nacelle centre of gravity, x aft, y right, z up. Columns are increments; limit = 1 g ± the bold value. Thrust, torque and nacelle air loads are not included.")));
+  return {cards, kpis};
+}
+const BUILD = {gust: {vertical: vertGust, lateral: latGust}, turbulence: {vertical: turb, lateral: latTurb}, nacelle: {vertical: nacelle, lateral: nacelle}};
 
 function results(d, secs, web) {
   const {cards, kpis} = BUILD[d.kind][d.axis](d);
@@ -193,13 +220,13 @@ ALDER.register("gust", {
       const cb = (key, label, on) => el("label", {class: on ? "" : "off"}, el("input", {type: "checkbox", checked: !!o[key] && on, disabled: !on, onchange: e => { o[key] = e.target.checked; sessionStorage.setItem("alder-gust-opts", JSON.stringify(o)); }}), label);
       const run = el("button", {class: "primary", type: "button", id: "gu-run", onclick: go}, "Run analysis");
       ctl.replaceChildren(el("div", {class: "gu-ctl"},
-        el("fieldset", {class: "gu-grp"}, el("legend", {}, "Method"), seg("kind", [["gust", "Discrete gust 25.341(a)"], ["turbulence", "Continuous turbulence 25.341(b)"]])),
-        el("fieldset", {class: "gu-grp"}, el("legend", {}, "Axis"), seg("axis", [["vertical", "Vertical"], ["lateral", "Lateral"]])),
+        el("fieldset", {class: "gu-grp"}, el("legend", {}, "Method"), seg("kind", [["gust", "Discrete gust 25.341(a)"], ["turbulence", "Continuous turbulence 25.341(b)"], ["nacelle", "Nacelle loads 25.341(c)"]])),
+        o.kind === "nacelle" ? null : el("fieldset", {class: "gu-grp"}, el("legend", {}, "Axis"), seg("axis", [["vertical", "Vertical"], ["lateral", "Lateral"]])),
         el("fieldset", {class: "gu-grp"}, el("legend", {}, "Options"), el("div", {class: "gu-opts"},
-          cb("unsteady", "Unsteady lift", true), cb("correlated", "Correlated loads", v), cb("discrete", "Compare with discrete gust", !g && v),
+          cb("unsteady", "Unsteady lift", true), o.kind === "nacelle" ? null : cb("correlated", "Correlated loads", v), o.kind === "nacelle" ? null : cb("discrete", "Compare with discrete gust", !g && v),
           g && !v ? el("label", {for: "gu-lm"}, "Case ", lm) : null)),
         el("div", {class: "gu-run"}, run)),
-        el("p", {class: "gu-note"}, "Heavy runs take about 10 to 30 seconds. Nothing leaves this device."));
+        el("p", {class: "gu-note"}, o.kind === "nacelle" ? "Nacelle loads run both gust directions and turbulence, about two minutes on the example project. Nothing leaves this device." : "Heavy runs take about 10 to 30 seconds. Nothing leaves this device."));
       out.replaceChildren(el("div", {class: "gu-state", role: "status"}, ctrl ? "" : "Choose a method and press Run analysis. Nothing is computed until you do."));
     }
     async function go() {

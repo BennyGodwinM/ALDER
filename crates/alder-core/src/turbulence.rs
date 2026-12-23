@@ -18,8 +18,8 @@
 //! `[[flexible]]`) at `omega = Omega V` with `V` the true airspeed, and is integrated by the
 //! trapezoid rule on a logarithmic grid refined around each elastic frequency. The model is that of
 //! `alder gust` (indicial or quasi-steady strip lift; pitch and tail only with `[longitudinal]`), so this is
-//! not a 25.341(b) means of compliance (two-dimensional lift functions, no lateral turbulence here (see
-//! [`crate::gustlat::compute_turbulence`]), no system non-linearities (b)(4)/(5)).
+//! not a 25.341(b) means of compliance (two-dimensional lift functions, no system non-linearities
+//! (b)(4)/(5); lateral turbulence is [`crate::gustlat::compute_turbulence`]).
 //! The correlated (equiprobable) load set of AC 25.341-1 (12/12/14) para 6.3.2.3 is also given:
 //! `rho_ij = integral Phi Re[h_i h_j*] dOmega / (A_i A_j)` and `P_Lj = P_1g +/- U_sigma rho_ij A_j`.
 //! The speeds are VB, VC, VD and the point halfway between VC and VD (`CD`), where
@@ -206,7 +206,7 @@ fn compute_rules(
     };
     issues.push(warn(
         "turbulence",
-        format!("{model_note} with two-dimensional indicial (or, with --quasi-steady, quasi-steady) lift: three-dimensional unsteady aerodynamics, fuselage flexibility, lateral turbulence and system non-linearities (25.341(b)(4), (5)) are not modelled, so this is not a 25.341(b) means of compliance"),
+        format!("{model_note} with two-dimensional indicial (or, with --quasi-steady, quasi-steady) lift: three-dimensional unsteady aerodynamics, fuselage flexibility and system non-linearities (25.341(b)(4), (5)) are not modelled (lateral turbulence is `alder turbulence --lateral`), so this is not a 25.341(b) means of compliance"),
         "Run the continuous turbulence analysis of 25.341(b) with the full aeroelastic model before certification; use these values to size and to check that model.",
     ));
     let discrete = if with_discrete {
