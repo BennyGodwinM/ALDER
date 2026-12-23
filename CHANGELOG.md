@@ -16,6 +16,7 @@ under **Unreleased**.
 
 ### Added
 - `alder import modes` takes the generalised mass of an OP2 from its eigenvalue table (`LAMA`) when it has one, and has the `--fmin` option the guide described.
+- The CalculiX check of the CalculiX and Abaqus decks now compares the root moments as well as the shear. The FEA guide records that CalculiX 2.21 applies a couple on an inclined beam node with a spurious cross component.
 - `scripts/verify_pynastran.py` (optional `FEA solvers` workflow): pyNastran, an independent reader of MSC and NX Nastran files, reads the Nastran and OptiStruct decks and sums their loads, and its reading of solver output is compared with the mode import.
 
 ## [0.2.0] - 2026-12-22
