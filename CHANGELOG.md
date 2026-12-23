@@ -7,6 +7,14 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- `alder ui` and the browser version, projects with `cert_basis = "none"`: the Load cases screen asks where the limit load factors come from, your own values or MIL-A-8861B(AS) Table I (airplane class and optional basic mass), with the numbers of `alder loads --mil-class`. The V-n, Spanwise, Margins and Report screens use the same choice and say which limits they used.
+- `alder report` and `alder fea` take the limit flags of `alder vn` for `cert_basis = "none"` contracts (`--n-pos`, `--n-neg`, ... or `--mil-class`, `--mil-basic-kg`), so the report and the FEA decks can carry the V-n envelope and loads; the report states the limits used. The app's Report screen, which could not export anything for such a project, now does both.
+
+### Fixed
+- Load cases screen: submitting the limit load factors form of a `cert_basis = "none"` project did not compute anything.
+- Projects with `cert_basis = "none"`: the manoeuvre case at VC (`C-man`) cited 23.333(a)-(b); it now cites the source of the limit load factors (user-defined or MIL-A-8861B(AS)). MIL envelope points are no longer described as "user" limits.
+
 ## [0.2.0] - 2026-12-22
 
 ### Highlights

@@ -2,9 +2,9 @@
 //! clause each comes from and the root quantities each case governs. Computed with alder-core
 //! (the same code as `alder loads`); nothing is mocked.
 
+use crate::api::limits;
 use crate::service::Ctx;
 use alder_core::contract::{CertBasis, Contract, Severity};
-use alder_core::vn_user::UserLimits;
 use serde_json::{json, Value};
 
 #[path = "maneuvers.rs"]
@@ -46,63 +46,6 @@ fn staged(basis: CertBasis) -> Vec<Value> {
         .collect()
 }
 
-/// User limits from the query string (`n_pos`, `n_neg`, `n_vd_neg`, `ude_vc`, `ude_vd`).
-/// `Ok(None)`: none given. `Err`: a map of field name to the problem and the fix.
-fn parse_limits(query: &str) -> Result<Option<UserLimits>, Value> {
-    let mut m = std::collections::BTreeMap::new();
-    for kv in query.split('&').filter(|x| !x.is_empty()) {
-        if let Some((k, v)) = kv.split_once('=') {
-            m.insert(k.to_string(), v.to_string());
-        }
-    }
-    if !m.contains_key("n_pos") && !m.contains_key("n_neg") {
-        return Ok(None);
-    }
-    let mut errs = serde_json::Map::new();
-    let mut num = |k: &str, required: bool| -> Option<f64> {
-        match m.get(k).map(|v| v.trim()).filter(|v| !v.is_empty()) {
-            None if required => {
-                errs.insert(k.into(), json!("Enter a number."));
-                None
-            }
-            None => None,
-            Some(v) => match v.parse::<f64>() {
-                Ok(x) if x.is_finite() => Some(x),
-                _ => {
-                    errs.insert(k.into(), json!("Enter a number, for example 3.8."));
-                    None
-                }
-            },
-        }
-    };
-    let n_pos = num("n_pos", true);
-    let n_neg = num("n_neg", true);
-    let n_vd_neg = num("n_vd_neg", false);
-    let ude_vc = num("ude_vc", false);
-    let ude_vd = num("ude_vd", false);
-    if let Some(p) = n_pos {
-        if p <= 1.0 {
-            errs.insert("n_pos".into(), json!("Must exceed 1, for example 3.8."));
-        }
-    }
-    if let Some(n) = n_neg {
-        if n >= 0.0 {
-            errs.insert("n_neg".into(), json!("Must be negative, for example -1.5."));
-        }
-    }
-    if !errs.is_empty() {
-        return Err(Value::Object(errs));
-    }
-    Ok(Some(UserLimits {
-        n_pos: n_pos.unwrap_or(0.0),
-        n_neg: n_neg.unwrap_or(0.0),
-        n_vd_neg: n_vd_neg.unwrap_or(0.0),
-        ude_vc_fps: ude_vc,
-        ude_vd_fps: ude_vd,
-        ude_vg_fps: None,
-    }))
-}
-
 /// `Ok` carries the JSON for the screen. `Err` is a message that names the fix.
 pub fn cases(ctx: &Ctx, query: &str) -> Result<Value, String> {
     let Some(path) = &ctx.contract else {
@@ -132,10 +75,14 @@ pub fn cases(ctx: &Ctx, query: &str) -> Result<Value, String> {
     }
     let mut issues = alder_plugin::runtime::apply_factors(&mut c, path);
     let basis = c.aircraft.cert_basis;
+    let mut chosen = None;
     let vn = match basis {
         CertBasis::Plugin => alder_plugin::runtime::compute_vn(&c, path),
-        CertBasis::None => match parse_limits(query) {
-            Ok(Some(l)) => alder_core::vn_user::compute(&c, &l),
+        CertBasis::None => match limits::parse(query) {
+            Ok(Some(l)) => {
+                chosen = Some(l);
+                l.vn(&c)
+            }
             Ok(None) => return Ok(json!({"state": "needs_limits"})),
             Err(fields) => return Ok(json!({"state": "needs_limits", "field_errors": fields})),
         },
@@ -156,6 +103,7 @@ pub fn cases(ctx: &Ctx, query: &str) -> Result<Value, String> {
         v["category"] = json!(format!("{:?}", vn.category));
         v["cert_basis"] = json!(format!("{basis:?}"));
         v["scope"] = json!(scope);
+        add_limits(&mut v, &c, chosen);
         return Ok(v);
     }
     let rows: Vec<Value> = w
@@ -182,14 +130,24 @@ pub fn cases(ctx: &Ctx, query: &str) -> Result<Value, String> {
         .iter()
         .map(|e| json!({"quantity": e.quantity, "value": e.value, "case": e.case}))
         .collect();
-    Ok(json!({
+    let mut v = json!({
         "state": if rows.is_empty() { "empty" } else { "ok" },
         "category": format!("{:?}", vn.category), "clause_set": vn.clause_set,
         "cert_basis": format!("{basis:?}"), "part": vn.part,
         "surface": w.surface, "ultimate_factor": w.ultimate_factor,
         "cases": rows, "critical": critical, "staged": staged(basis),
         "assumptions": w.assumptions, "issues": issues_json(&issues),
-    }))
+    });
+    add_limits(&mut v, &c, chosen);
+    Ok(v)
+}
+
+/// Say which limits a `cert_basis = "none"` answer was computed with.
+fn add_limits(v: &mut Value, c: &Contract, chosen: Option<limits::Choice>) {
+    if let Some(l) = chosen {
+        v["limits"] = json!(l.used(c).statement);
+        v["limits_source"] = json!(l.source());
+    }
 }
 
 fn query_get(query: &str, key: &str) -> Option<String> {

@@ -402,10 +402,11 @@ fn vc_maneuver_point(
         kind: crate::vn::PointKind::Maneuver,
         v_eas_ms: vc,
         n,
-        clause: if vn.part == "25" {
-            "25.321(c), 25.333(b)".into()
-        } else {
-            "23.333(a)-(b)".into()
+        clause: match vn.part {
+            "25" => "25.321(c), 25.333(b)".into(),
+            // no regulation here: the point has the source of the manoeuvre limit (point A)
+            "user" => d.points.iter().find(|p| p.label == "A")?.clause.clone(),
+            _ => "23.333(a)-(b)".into(),
         },
         description: "Limit manoeuvring load factor at VC".into(),
         governs: false,
@@ -426,7 +427,7 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             Severity::Error,
             "aircraft.cert_basis",
             "wing loads need V-n cases: far23, far25 or user-defined limits",
-            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\", or give --n-pos and --n-neg with cert_basis = \"none\".",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\", or give --n-pos and --n-neg or --mil-class with cert_basis = \"none\".",
         )]);
     }
     let wing = c

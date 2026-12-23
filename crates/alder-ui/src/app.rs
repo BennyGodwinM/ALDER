@@ -269,7 +269,8 @@ impl App {
             return json_reply(200, serde_json::to_value(s).unwrap_or(Value::Null));
         }
         if get && url.starts_with("/api/report/") {
-            return api::report::get(&self.ctx(), url);
+            // the status needs the query: it carries the limits chosen on Load cases
+            return api::report::get(&self.ctx(), req.url);
         }
         if get && url == "/api/project" {
             return result_reply(project_api::get(&self.ctx()), 400);

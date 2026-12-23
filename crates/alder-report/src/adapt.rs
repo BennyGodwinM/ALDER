@@ -1,10 +1,61 @@
 //! Adapters from ALDER load engines to the report's result records.
 
 use crate::results::*;
+use alder_core::contract::Contract;
 use alder_core::manifest::ResultRecord;
+use alder_core::milspec::{self, MilClass};
 use alder_core::vn::{PointKind, VnResult};
+use alder_core::vn_user::UserLimits;
 use alder_core::wing::WingLoads;
 use alder_core::wingbox::BoxResult;
+
+/// State the limit load factors of a `cert_basis = "none"` run. `mil` is the class and the basic
+/// flight design gross weight when MIL-A-8861B(AS) Table I was chosen; otherwise `lim` holds the
+/// user's own values.
+pub fn limits_used(
+    c: &Contract,
+    lim: &UserLimits,
+    mil: Option<(MilClass, Option<f64>)>,
+) -> LimitsUsed {
+    if let Some((class, basic_kg)) = mil {
+        let t = class.table_i();
+        let basic = match basic_kg {
+            Some(w) => format!("{w} kg"),
+            None => format!("{:.0} kg (taken as MTOW)", c.aircraft.mtow_kg),
+        };
+        let vg = if c.speeds.vg_eas_ms.is_some() {
+            "66 ft/s at VG, "
+        } else {
+            ""
+        };
+        return LimitsUsed {
+            label: format!("{} Table I limits, class {}", milspec::SOURCE, class.name()),
+            statement: format!(
+                "Limit load factors are from {} 3.1.1 Table I for airplane class {}: n+ = {:.1}, n- = {:.1} up to VH (taken as VC) and {:.1} at VL (taken as VD), at or below the basic flight design gross weight of {basic}. Above that weight the constant n.W rule applies. Gust velocities (3.5.1): {vg}50 ft/s at VH and 25 ft/s at VL.",
+                milspec::SOURCE,
+                class.name(),
+                t.n_max_basic,
+                t.n_min_vh_basic,
+                t.n_min_vl,
+            ),
+        };
+    }
+    let gust = match (lim.ude_vc_fps, lim.ude_vd_fps) {
+        (Some(c), Some(d)) => {
+            format!("Derived gust velocities: {c} ft/s at VC and {d} ft/s at VD.")
+        }
+        (Some(c), None) => format!("Derived gust velocity: {c} ft/s at VC; none at VD."),
+        (None, Some(d)) => format!("Derived gust velocity: {d} ft/s at VD; none at VC."),
+        (None, None) => "No gust velocities were given, so there are no gust lines.".into(),
+    };
+    LimitsUsed {
+        label: "user-defined limits".into(),
+        statement: format!(
+            "Limit load factors were entered by the user and are not taken from a regulation: n+ = {}, n- = {}, n at VD on the negative side = {}. {gust}",
+            lim.n_pos, lim.n_neg, lim.n_vd_neg
+        ),
+    }
+}
 
 const VN_FORMULA_NOTE: &str =
     "as implemented in alder-core::vn; the page check against the printed regulation is recorded in that module's documentation, not repeated by the report";
@@ -25,9 +76,17 @@ pub fn from_vn(r: &VnResult) -> LoadsResults {
                 s
             }
         };
+        // A user, MIL or plugin envelope is no 14 CFR part: cite what it follows.
+        let source = |what: &str| {
+            if part == "user" {
+                r.clause_set.clone()
+            } else {
+                cite(format!("14 CFR Part {part}, {what}"))
+            }
+        };
         let mut curves = vec![VnCurve {
             name: "combined envelope".into(),
-            clause: cite(format!("14 CFR Part {part}, V-n envelope")),
+            clause: source("V-n envelope"),
             points: d.envelope.clone(),
         }];
         for (name, pts, what) in [
@@ -39,7 +98,7 @@ pub fn from_vn(r: &VnResult) -> LoadsResults {
             if !pts.is_empty() {
                 curves.push(VnCurve {
                     name: name.into(),
-                    clause: cite(format!("14 CFR Part {part}, {what}")),
+                    clause: source(what),
                     points: pts.clone(),
                 });
             }
@@ -83,6 +142,13 @@ pub fn from_vn(r: &VnResult) -> LoadsResults {
             "Limits and speeds follow {}, as declared by its author. ALDER applies them in the user-defined envelope shape and has not verified them against the source document.",
             r.clause_set
         )
+    } else if r.clause_set.starts_with("MIL-") {
+        format!(
+            "Limits follow {}. No civil certification basis is applied; confirm the airplane specification and the means of compliance.",
+            r.clause_set
+        )
+    } else if r.part == "user" {
+        "The limit load factors and gust velocities are the user's own; no regulation is applied or cited.".to_string()
     } else {
         format!(
             "Formulas follow {}. Later amendments may reference consensus standards instead; confirm the means of compliance.",
@@ -95,7 +161,11 @@ pub fn from_vn(r: &VnResult) -> LoadsResults {
     out.methods.push(Method {
         id: "vn".into(),
         name: "V-n manoeuvre and gust envelope (alder vn)".into(),
-        equations: vn_equations(r.part, r.clause_set.starts_with("CS")),
+        equations: if r.part == "user" && !r.clause_set.starts_with("plugin ") {
+            user_vn_equations(r.clause_set.starts_with("MIL-"))
+        } else {
+            vn_equations(r.part, r.clause_set.starts_with("CS"))
+        },
         assumptions: r.assumptions.clone(),
         limitations,
     });
@@ -251,6 +321,71 @@ fn with_page_checks(eqs: Vec<Equation>) -> Vec<Equation> {
             e
         })
         .collect()
+}
+
+/// The equations of the envelope drawn from chosen limits (`alder_core::vn_user`), with the
+/// MIL-A-8861B(AS) additions of `alder_core::milspec`. None is recorded as page-checked.
+fn user_vn_equations(mil: bool) -> Vec<Equation> {
+    let sym = |a: &str, b: &str| (a.to_string(), b.to_string());
+    let note = "as implemented in alder-core; no page check is recorded";
+    let k = if mil {
+        "buffet factor of MIL-A-8861B(AS) Figure 2, positive side only"
+    } else {
+        "1 (no buffet factor)"
+    };
+    let mut v = vec![
+        Equation {
+            id: "E-VN1".into(),
+            name: "Stall lines and limit load factors".into(),
+            expression: "n = min(K rho0 V^2 CNmax / (2 W/S), n+); lower side n = max(-rho0 V^2 CNmin / (2 W/S), nL), nL = n- up to VC, then linear to n at VD".into(),
+            symbols: vec![
+                sym("V", "equivalent airspeed (m/s)"),
+                sym("W/S", "wing loading (Pa)"),
+                sym("K", k),
+                sym("CNmax, CNmin", "maximum positive and negative (magnitude) normal force coefficient, taken as CL max"),
+            ],
+            source: format!("Stall-line statics, {note}"),
+            verified_against: None,
+        },
+        Equation {
+            id: "E-VN2".into(),
+            name: "Rigid quasi-static gust load factor".into(),
+            expression: "n = 1 +/- Kg Ude V a / (498 W/S); Kg = 0.88 mu / (5.3 + mu); mu = 2 (W/S) / (rho c a g)".into(),
+            symbols: vec![
+                sym("W/S", "wing loading (lbf/ft2)"),
+                sym("V", "equivalent airspeed (kt)"),
+                sym("Ude", "derived gust velocity (ft/s)"),
+                sym("a", "lift-curve slope (per rad)"),
+                sym("rho", "sea-level air density (slug/ft3)"),
+                sym("c", "mean geometric chord (ft)"),
+            ],
+            source: format!(
+                "{}, {note}",
+                if mil {
+                    "MIL-A-8861B(AS) 3.5.1 gust velocities with the subsonic alleviation factor of Figure 4"
+                } else {
+                    "Gust formula with the alleviation factor, no regulation applied"
+                }
+            ),
+            verified_against: None,
+        },
+    ];
+    if mil {
+        v.push(Equation {
+            id: "E-VN3".into(),
+            name: "Constant n.W above the basic flight design gross weight".into(),
+            expression: "n+ = max(n+b Wb / W, n+m); n- = min(n-b Wb / W, n-m)".into(),
+            symbols: vec![
+                sym("Wb", "basic flight design gross weight"),
+                sym("W", "gross weight of the loading condition, above Wb"),
+                sym("n+b, n-b", "Table I factors at the basic weight"),
+                sym("n+m, n-m", "Table I factors at maximum design gross weight"),
+            ],
+            source: format!("MIL-A-8861B(AS) 3.1.1 Table I, {note}"),
+            verified_against: None,
+        });
+    }
+    v
 }
 
 fn vn_equations(part: &str, cs: bool) -> Vec<Equation> {

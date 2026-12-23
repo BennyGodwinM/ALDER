@@ -114,9 +114,12 @@ const USAGE: &str = "Usage:
              --cert-amendment <text>
   alder fea <contract.toml|.json> --out <dir> [--format nastran,optistruct,calculix,abaqus,ansys,csv|all] [--level limit|ultimate]
             [--part wing|fuselage|htail] [--segments <n>] [--first-node-id <id>] [--first-set-id <id>] [--check-model]
+            (cert_basis none: the limit flags of alder report)
   alder report <contract.toml|.json> --out <dir> [--results <results.json>] [--analyses <analyses.toml>] [--format md,html,pdf,xlsx,csv,json,tex|all]
                [--author <text>] [--date <text>] [--title <text>]
                [--fea nastran,optistruct,calculix,abaqus,ansys,csv|all] [--fea-level limit|ultimate]
+               cert_basis none: --n-pos <n> --n-neg <n> [--n-vd-neg <n>] [--ude-vc <fps>] [--ude-vd <fps>]
+               or --mil-class <VF|VT|VO|VU|VS|VP> [--mil-basic-kg <kg>]   (without either, V-n and loads are left out)
                (--analyses lists MIL, JSSG and other load commands with their flags to add to the report)";
 
 /// Set once a contract on a CS basis is loaded, so that fixed text printed here cites CS
@@ -1828,6 +1831,35 @@ fn extract_limits_mil(
     }
 }
 
+/// The limit flags of the commands that write files (`report`, `fea`). Those files state which
+/// limits were used, so an incomplete or contradictory set of flags is an error here.
+#[allow(clippy::type_complexity)]
+fn output_limits(
+    args: &[String],
+) -> (
+    Vec<String>,
+    Option<alder_core::vn_user::UserLimits>,
+    Option<(alder_core::milspec::MilClass, Option<f64>)>,
+) {
+    let given = |f: &str| args.iter().any(|a| a == f);
+    let own = ["--n-pos", "--n-neg", "--n-vd-neg", "--ude-vc", "--ude-vd"]
+        .into_iter()
+        .any(given);
+    if own && (given("--mil-class") || given("--mil-basic-kg")) {
+        usage_error("give either --mil-class or your own limits (--n-pos, --n-neg, ...), not both")
+    }
+    if own && !(given("--n-pos") && given("--n-neg")) {
+        usage_error("your own limits need both --n-pos and --n-neg")
+    }
+    if given("--mil-basic-kg") && !given("--mil-class") {
+        usage_error("--mil-basic-kg applies with --mil-class only")
+    }
+    reset_mil_class();
+    let (rest, limits, class) = extract_limits_mil(args);
+    let mil = class.map(|c| (c, MIL_BASIC_KG.get()));
+    (rest, limits, mil)
+}
+
 /// V-n for a contract: Part 23 or 25 by `cert_basis`, the user-defined limits for `none`, or the
 /// pinned plugin's envelope for `plugin` (plugins are searched relative to `contract_path`).
 fn compute_vn(
@@ -1850,7 +1882,7 @@ fn compute_vn(
             severity: alder_core::contract::Severity::Error,
             path: "aircraft.cert_basis".into(),
             message: "cert_basis \"none\" needs user-defined limits".into(),
-            action: "Pass --n-pos and --n-neg (and optionally --n-vd-neg, --ude-vc, --ude-vd)."
+            action: "Pass --n-pos and --n-neg (and optionally --n-vd-neg, --ude-vc, --ude-vd), or --mil-class."
                 .into(),
         }]),
         _ => alder_core::vn::compute(c),
@@ -2092,6 +2124,8 @@ fn print_issues_to_stderr(issues: &[alder_core::contract::Issue]) {
 }
 
 fn report_cmd(args: &[String]) -> i32 {
+    let (args, user_limits, mil) = output_limits(args);
+    let args = &args[..];
     let Some(path) = args.first() else {
         usage_error("report needs a contract file")
     };
@@ -2189,6 +2223,14 @@ fn report_cmd(args: &[String]) -> i32 {
         std::path::Path::new(path),
     ));
     let mut loads = loads.unwrap_or_default();
+    let none = contract.aircraft.cert_basis == alder_core::contract::CertBasis::None;
+    if user_limits.is_some() && !none {
+        eprintln!("Note: the limit flags apply to cert_basis = \"none\" only; they are not used.");
+    } else if user_limits.is_some() && !(loads.vn.is_empty() && loads.cases.is_empty()) {
+        eprintln!(
+            "Note: the results file already holds V-n results; the limit flags are not used."
+        );
+    }
     // Without V-n results of its own, the report computes the V-n envelope (alder vn).
     if loads.vn.is_empty() && loads.cases.is_empty() {
         let vn = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Plugin {
@@ -2199,10 +2241,20 @@ fn report_cmd(args: &[String]) -> i32 {
                 },
             )
         } else {
-            alder_core::vn::compute(&contract)
+            compute_vn(&contract, &user_limits, path)
         };
         match vn {
             Ok(r) => {
+                if let (true, Some(l)) = (none, &user_limits) {
+                    let used = alder_report::limits_used(&contract, l, mil);
+                    manifest
+                        .extra_inputs
+                        .push(alder_core::manifest::ExtraInput {
+                            name: "limit load factors (not in the contract)".into(),
+                            sha256: alder_core::manifest::sha256_hex(used.statement.as_bytes()),
+                        });
+                    loads.limits = Some(used);
+                }
                 let est = contract.provenance.iter().any(|p| {
                     matches!(
                         p.basis,
@@ -2305,6 +2357,11 @@ fn report_cmd(args: &[String]) -> i32 {
                         print_issues_to_stderr(&issues);
                     }
                 }
+            }
+            // limits that were asked for and cannot be used are not quietly left out
+            Err(issues) if none && user_limits.is_some() => {
+                print_issues_to_stderr(&issues);
+                return 1;
             }
             Err(issues) => {
                 eprintln!("Note: V-n not included in the report:");
@@ -6343,6 +6400,8 @@ fn plugin_cmd(args: &[String]) -> i32 {
 
 /// `alder fea`: nodal loads for finite-element solvers, one load set per critical case.
 fn fea_cmd(args: &[String]) -> i32 {
+    let (args, user_limits, _) = output_limits(args);
+    let args = &args[..];
     let Some(path) = args.first() else {
         usage_error("fea needs a contract file")
     };
@@ -6418,7 +6477,7 @@ fn fea_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    let vn = match alder_core::vn::compute(&contract) {
+    let vn = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);

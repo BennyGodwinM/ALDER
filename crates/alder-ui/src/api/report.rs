@@ -4,10 +4,11 @@
 //! listed as unavailable with the reason.
 
 use crate::analyses::{build, Engine, EngineInput, Scratch};
+use crate::api::limits;
 use crate::service::Ctx;
 use crate::state;
-use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
-use alder_core::manifest::RunManifest;
+use alder_core::contract::{validate, CertBasis, Contract, Severity, SCHEMA_VERSION};
+use alder_core::manifest::{ExtraInput, RunManifest};
 use alder_core::{fuselage, tail, vn, wing};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -47,7 +48,11 @@ struct Run {
     tail: Option<tail::TailLoads>,
     fuselage: Option<fuselage::FuselageLoads>,
     notes: Vec<String>,
+    /// The limits of a `cert_basis = "none"` run, when chosen.
+    chosen: Option<limits::Choice>,
 }
+
+const NO_LIMITS: &str = "No limit load factors are chosen, so the V-n envelope and the component loads are not computed. Choose them on the Load cases screen.";
 
 fn issues_text(issues: &[alder_core::contract::Issue]) -> String {
     issues
@@ -78,7 +83,8 @@ fn load(ctx: &Ctx) -> Result<(Contract, Vec<u8>, PathBuf), String> {
     Ok((c, bytes, path))
 }
 
-fn run(ctx: &Ctx) -> Result<Run, String> {
+/// `query` carries the limits chosen on the Load cases screen, for `cert_basis = "none"`.
+fn run(ctx: &Ctx, query: &str) -> Result<Run, String> {
     let (mut contract, bytes, path) = load(ctx)?;
     let mut notes = Vec::new();
     notes.extend(
@@ -95,7 +101,36 @@ fn run(ctx: &Ctx) -> Result<Run, String> {
     }
     let mut manifest = RunManifest::new(&bytes, SCHEMA_VERSION);
     let mut loads = alder_report::LoadsResults::default();
-    let vn_r = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Plugin {
+    let none = contract.aircraft.cert_basis == CertBasis::None;
+    let chosen = if none {
+        limits::parse_or_message(query)?
+    } else {
+        None
+    };
+    if none && chosen.is_none() {
+        // Nothing is assumed: the report says what is missing, as `alder report` does.
+        notes.push(NO_LIMITS.to_string());
+        return Ok(Run {
+            contract,
+            path,
+            manifest,
+            loads,
+            wing: None,
+            tail: None,
+            fuselage: None,
+            notes,
+            chosen,
+        });
+    }
+    let vn_r = if let Some(l) = &chosen {
+        let used = l.used(&contract);
+        manifest.extra_inputs.push(ExtraInput {
+            name: "limit load factors (not in the contract)".into(),
+            sha256: alder_core::manifest::sha256_hex(used.statement.as_bytes()),
+        });
+        loads.limits = Some(used);
+        l.vn(&contract)
+    } else if contract.aircraft.cert_basis == CertBasis::Plugin {
         alder_plugin::runtime::compute_vn_with_use(&contract, &path).map(|(r, used)| {
             manifest.plugins.push(used.record());
             r
@@ -198,6 +233,7 @@ fn run(ctx: &Ctx) -> Result<Run, String> {
         tail: tail_o,
         fuselage: fus_o,
         notes,
+        chosen,
     })
 }
 
@@ -226,13 +262,13 @@ const FEA_TARGETS: [(&str, &str); 6] = [
     ("csv", "CSV table"),
 ];
 
-fn status(ctx: &Ctx) -> Value {
+fn status(ctx: &Ctx, query: &str) -> Value {
     let base = json!({
         "report_formats": REPORT_FORMATS.iter().map(|(i, l)| json!({"id": i, "label": l})).collect::<Vec<_>>(),
         "default_out": default_out(ctx),
     });
     let mut v = base;
-    match run(ctx) {
+    match run(ctx, query) {
         Err(e) => {
             v["state"] = json!(if ctx.contract.is_none() {
                 "empty"
@@ -263,18 +299,42 @@ fn status(ctx: &Ctx) -> Value {
                 .and_then(|w| alder_fea::from_wing(w, &Default::default()).ok())
                 .map(|m| m.sets.len())
                 .unwrap_or(0);
+            let none = r.contract.aircraft.cert_basis == CertBasis::None;
+            let wing_why = if none && r.chosen.is_none() {
+                NO_LIMITS
+            } else {
+                "Wing loads could not be computed; see the notes."
+            };
+            let tail_why = if none {
+                "Tail loads need cert_basis far23, far25, cs23 or cs25; limits chosen on Load cases do not give them."
+            } else {
+                "The horizontal tail loads need a [longitudinal] horizontal tail in the contract."
+            };
+            if none {
+                v["limits"] = match &r.chosen {
+                    Some(l) => {
+                        json!({"source": l.source(), "statement": l.used(&r.contract).statement})
+                    }
+                    None => json!({"source": "", "statement": NO_LIMITS}),
+                };
+            }
             let parts = json!([
                 {"id": "wing", "label": "Wing root, elastic axis", "available": r.wing.is_some(),
-                 "sets": wing_sets, "why": "Wing loads could not be computed; see the notes."},
+                 "sets": wing_sets, "why": wing_why},
                 {"id": "htail", "label": "Horizontal tail", "available": r.tail.is_some() && r.wing.is_some(),
-                 "why": "The horizontal tail loads need a [longitudinal] horizontal tail in the contract."},
+                 "why": tail_why},
                 {"id": "fuselage", "label": "Fuselage", "available": r.fuselage.is_some(),
                  "why": "The fuselage loads need a [fuselage] table in the contract."},
             ]);
             v["state"] = json!("ready");
             v["contract"] = json!(r.path.file_name().map(|n| n.to_string_lossy().into_owned()));
             v["uses_estimated_inputs"] = json!(est);
-            v["notes"] = json!(r.notes);
+            // the missing-limits note has its own line on the report card
+            v["notes"] = json!(r
+                .notes
+                .iter()
+                .filter(|n| *n != NO_LIMITS)
+                .collect::<Vec<_>>());
             v["sections"] = json!(sections);
             v["report_title"] = json!(report.cover.title);
             v["parts"] = parts;
@@ -419,6 +479,11 @@ fn add_analyses(engine: Engine, r: &mut Run, v: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The limits the page sends with a request.
+fn request_limits(v: &Value) -> &str {
+    v.get("limits").and_then(|x| x.as_str()).unwrap_or_default()
+}
+
 fn generate(ctx: &Ctx, engine: Option<Engine>, v: &Value) -> Result<Value, String> {
     let fmt_id = v.get("format").and_then(|x| x.as_str()).unwrap_or("pdf");
     if !REPORT_FORMATS.iter().any(|(i, _)| *i == fmt_id) {
@@ -428,7 +493,7 @@ fn generate(ctx: &Ctx, engine: Option<Engine>, v: &Value) -> Result<Value, Strin
     }
     let fmt = alder_report::Format::parse(fmt_id).ok_or("Unknown report format.")?;
     let dir = out_dir(v, ctx)?;
-    let mut r = run(ctx)?;
+    let mut r = run(ctx, request_limits(v))?;
     if let Some(engine) = engine {
         add_analyses(engine, &mut r, v)?;
     }
@@ -472,7 +537,10 @@ fn fea(ctx: &Ctx, v: &Value) -> Result<Value, String> {
         .and_then(|x| x.as_bool())
         .unwrap_or(false);
     let dir = out_dir(v, ctx)?;
-    let r = run(ctx)?;
+    let r = run(ctx, request_limits(v))?;
+    if r.contract.aircraft.cert_basis == CertBasis::None && r.chosen.is_none() {
+        return Err(NO_LIMITS.into());
+    }
     let opts = alder_fea::Options {
         level,
         ..Default::default()
@@ -519,8 +587,9 @@ fn fea(ctx: &Ctx, v: &Value) -> Result<Value, String> {
 }
 
 pub fn get(ctx: &Ctx, url: &str) -> Reply {
+    let (url, query) = url.split_once('?').unwrap_or((url, ""));
     if url == "/api/report/status" {
-        return json_reply(200, status(ctx));
+        return json_reply(200, status(ctx, query));
     }
     if let Some(name) = url.strip_prefix("/api/report/file/") {
         let last = last_files();

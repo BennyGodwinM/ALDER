@@ -88,7 +88,7 @@ ALDER.register("spanwise", {
     }
     if (d.state === "needs_limits") {
       body.className = ""; body.removeAttribute("role");
-      body.replaceChildren(el("div", {class: "card", role: "status"}, el("b", {}, "No certification basis."), el("p", {class: "sub", style: "margin:6px 0 10px"}, d.message), el("a", {href: "#/cases"}, "Enter limits on Load cases")));
+      body.replaceChildren(el("div", {class: "card", role: "status"}, el("b", {}, "No certification basis."), el("p", {class: "sub", style: "margin:6px 0 10px"}, d.message), el("a", {href: "#/cases"}, "Choose limits on Load cases")));
       return;
     }
     if (!d.cases.length) {

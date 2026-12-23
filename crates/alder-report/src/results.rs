@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct LoadsResults {
+    /// Where the limit load factors came from, when the contract names no certification basis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<LimitsUsed>,
     #[serde(default)]
     pub cases: Vec<LoadCase>,
     /// One V-n diagram per loading condition.
@@ -43,6 +46,17 @@ pub struct LoadsResults {
     /// limitations. The report states only what is listed here, never more.
     #[serde(default)]
     pub methods: Vec<Method>,
+}
+
+/// The limit load factors of a `cert_basis = "none"` run. They are not in the contract, so the
+/// report has to state them.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LimitsUsed {
+    /// Short name, e.g. "user-defined limits".
+    pub label: String,
+    /// The source and the values, as full sentences.
+    pub statement: String,
 }
 
 /// One governing equation. `verified_against` names the source page it was checked against

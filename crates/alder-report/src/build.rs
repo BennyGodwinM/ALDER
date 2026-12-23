@@ -464,6 +464,14 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         )
     };
 
+    // What the design loads are "under": the certification basis, or the limits that replace it.
+    let chosen = res.limits.as_ref();
+    let under = match chosen {
+        Some(l) => l.label.clone(),
+        None => format!("{basis} {amend}").trim().to_string(),
+    };
+    let no_limits = c.aircraft.cert_basis == CertBasis::None && chosen.is_none() && !have;
+
     let title = o.title.clone().unwrap_or_else(|| {
         format!(
             "Structural Loads Analysis of the {}",
@@ -471,21 +479,23 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         )
     });
     let subtitle = format!(
-        "{} {} | {} category | MTOW {} kg",
-        basis,
-        amend,
+        "{} | {} category | MTOW {} kg",
+        match chosen {
+            Some(_) => cap(&under),
+            None => format!("{basis} {amend}"),
+        },
         tag(&c.aircraft.category),
         num(c.aircraft.mtow_kg, 0)
     );
     let abstract_text = if have {
         format!(
-            "This report presents the design loads for the {} under {} {}: the V-n envelope and the shear, bending moment and torque along each primary-structure component for each load case, with the critical cases tabulated. It states the governing equations, the assumptions and the limitations of the methods used. Every result cites its regulation paragraph or formula source. {}.",
-            c.aircraft.name, basis, amend, cap(&prov_summary)
+            "This report presents the design loads for the {} under {}: the V-n envelope and the shear, bending moment and torque along each primary-structure component for each load case, with the critical cases tabulated. It states the governing equations, the assumptions and the limitations of the methods used. Every result cites its regulation paragraph or formula source. {}.",
+            c.aircraft.name, under, cap(&prov_summary)
         )
     } else {
         format!(
-            "This report documents the inputs, certification basis, governing equations, assumptions and limitations for the {} ({} {}). Load results have not been computed in this run, so the load sections state that and contain no numbers. {}.",
-            c.aircraft.name, basis, amend, cap(&prov_summary)
+            "This report documents the inputs, certification basis, governing equations, assumptions and limitations for the {} ({}). Load results have not been computed in this run, so the load sections state that and contain no numbers. {}.",
+            c.aircraft.name, under, cap(&prov_summary)
         )
     };
     let cover = Cover {
@@ -688,7 +698,12 @@ pub fn build(inp: &Input, o: &Options) -> Report {
     b.bullets(l_items);
     b.h3("Applicability to this aircraft");
     let mut ap = Vec::new();
-    if basis == "none" {
+    if let Some(l) = chosen {
+        ap.push(format!(
+            "No civil certification basis is selected. {} Civil paragraphs named in method assumptions say which rule a method follows; they are not a certification basis.",
+            l.statement
+        ));
+    } else if basis == "none" {
         ap.push("No certification basis is selected, so the cited sources are formula sources, not regulation paragraphs.".to_string());
     } else {
         ap.push(format!(
@@ -939,6 +954,9 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         amend,
         tag(&a.category)
     ));
+    if let Some(l) = chosen {
+        b.p(l.statement.clone());
+    }
     let sp = &c.speeds;
     let mut srows = vec![vec![s("VS1"), num(sp.vs1_eas_ms, 1), s("input")]];
     for (n_, v) in [
@@ -998,7 +1016,10 @@ pub fn build(inp: &Input, o: &Options) -> Report {
 
     // ---------------------------------------------------------------- 6 Load cases
     b.h2(S_CASES, "Load cases and clause citations");
-    if res.cases.is_empty() {
+    let why_none = "Not computed. cert_basis is \"none\", so no regulation supplies the limit load factors, and none were chosen. Give --n-pos and --n-neg, or --mil-class, to `alder report` (in the app, choose them on the Load cases screen).";
+    if res.cases.is_empty() && no_limits {
+        b.pending(why_none);
+    } else if res.cases.is_empty() {
         b.pending("Not computed. No load cases are in the results of this run. This section lists each case with its regulation paragraph once the load engine has produced them.");
     } else {
         b.table(
@@ -1032,7 +1053,9 @@ pub fn build(inp: &Input, o: &Options) -> Report {
 
     // ---------------------------------------------------------------- 7 V-n
     b.h2(S_VN, "V-n diagram");
-    if res.vn.is_empty() {
+    if res.vn.is_empty() && no_limits {
+        b.pending(why_none);
+    } else if res.vn.is_empty() {
         b.pending("Not computed. The V-n envelope is not in the results of this run.");
     }
     for (k, vn) in res.vn.iter().enumerate() {

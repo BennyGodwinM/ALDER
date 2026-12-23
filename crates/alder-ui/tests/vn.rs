@@ -147,3 +147,21 @@ fn screen_is_the_real_one_not_the_placeholder() {
     assert!(js.contains("/api/vn") && js.contains("ALDER.chart"));
     assert!(!js.contains("Not built yet"));
 }
+
+#[test]
+fn mil_table_i_choice_draws_the_mil_envelope() {
+    let text = std::fs::read_to_string(root().join("examples/light_twin_far23.toml"))
+        .unwrap()
+        .replace("cert_basis = \"far23\"", "cert_basis = \"none\"");
+    let d = std::env::temp_dir().join(format!("alder-ui-vn-mil-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let p = d.join("none.toml");
+    std::fs::write(&p, &text).unwrap();
+    let (_, v) = get(Ctx::from_env(Some(p)), "/api/vn?mil_class=VF");
+    assert_eq!(v["state"], "ok", "{v}");
+    assert!(v["clause_set"]
+        .as_str()
+        .unwrap()
+        .starts_with("MIL-A-8861B(AS)"));
+    assert!((v["n_pos"].as_f64().unwrap() - 7.5).abs() < 1e-12);
+}

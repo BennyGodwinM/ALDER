@@ -11,6 +11,6 @@ With more than one box, choose it above the figures; each button shows the lowes
 - The four figures at the top are the lowest margin of the chosen box, the number of negative margins, the number of sections and the load case behind the lowest margin.
 - Choose a section with the **η** (or **x**) buttons. The screen opens on the section with the lowest margin.
 - Each row is one check of one element: the method, the governing load case, the applied and allowable stress and the margin. The rows are sorted with the lowest margin first; **Show all** lists the rest. Margins under 0.15 are marked orange and negative margins red.
-- A project with `cert_basis = "none"` uses the limit load factors you entered on the [Load cases screen](cases.md).
+- A project with `cert_basis = "none"` uses the limits you chose on the [Load cases screen](cases.md#projects-without-a-certification-basis) (your own or MIL-A-8861B(AS) Table I) and states them under the heading. Tail boxes need a civil certification basis.
 
 This is preliminary sizing with idealised boxes and textbook methods, not a stress substantiation. The assumptions are listed under the table.
