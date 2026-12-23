@@ -932,6 +932,9 @@ the 23.349(b) torsion increment (`dCm = -0.01 delta`, delta the down deflection 
 at points A and C+, and again with the load factor at two thirds of the positive manoeuvring factor (the least the
 clause names); the deflection is an input because 23.455 gives it by speed and control layout.
 
+With `[compressibility]` or a thrust balance, the unsymmetrical cases and the 23.349(b) aileron torsion take every altitude
+and thrust variant of these points. The steady-roll manoeuvres of 25.349(a) start from the sea-level, zero-thrust point A.
+
 **Roll inertia (23.347(a), 25.349).** The unbalanced rolling moment of each unsymmetrical case is reacted by the
 principal masses: `alder roll` gives the roll acceleration `moment / Ixx` and the root shear and Mx of both wings with
 the inertia of the wing-carried masses. Ixx is `[directional] ixx_kgm2`, else the mass items (`spanwise` items spread

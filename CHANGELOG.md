@@ -31,6 +31,7 @@ under **Unreleased**.
 - Commuter category: the horizontal tail now gets the 66 ft/s rough-air gust at VB (23.425(a)(1) with 23.333(c)(1)(iii)). Only VC and VD were computed, so the largest gust tail loads could be **higher** than reported.
 - `alder gust --lateral --multi-axis` and `--round-clock` no longer list a `nacelle_force` row: it combined the vertical force with the side force as if they were one load, which 25.341(c) does not do. Use `--nacelle`.
 - `nacelle_force_y` (lateral gust and turbulence) now includes the roll lever arm, so its value changes.
+- With `[compressibility]` or a thrust balance, `alder roll` took only the sea-level, zero-thrust wing cases for the 23.349(a) / 25.349(b) unsymmetrical loads and the 23.349(b) aileron torsion. The altitude and thrust cases are now included, so root loads (torsion in particular) can be **higher** than reported, and more cases are listed.
 - Engines named in `emergency_landing.fuselage_engines`, and APUs, are no longer taken as wing-mounted in the gust nacelle outputs.
 - `alder gust --lateral` and `alder turbulence` no longer say that the round-the-clock gust and lateral turbulence are not modelled.
 - Windows: updating from 0.1.0 no longer leaves the page on "Loading…". 0.1.0 handed its open connections to the new version, where nobody answered them; the new version now starts a clean copy of itself first. This takes effect from the next release; updating to 0.2.0 still needs ALDER closed and started again.
