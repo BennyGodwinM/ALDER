@@ -131,6 +131,7 @@ fn apu_gets_the_25_361_b_cases() {
     c.propulsion.push(Propulsor {
         engine_failure: None,
         name: "APU".into(),
+        inertia_kgm2: None,
         kind: PropulsorKind::Apu,
         position_m: [20.0, 0.0, 0.5],
         mass_kg: 150.0,
