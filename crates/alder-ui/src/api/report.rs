@@ -75,11 +75,12 @@ fn load(ctx: &Ctx) -> Result<(Contract, Vec<u8>, PathBuf), String> {
             path.display()
         )
     })?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = alder_core::input::text(&bytes)
+        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
     let c = if path.extension().is_some_and(|e| e == "json") {
-        Contract::from_json_str(&text)
+        Contract::from_json_str(text)
     } else {
-        Contract::from_toml_str(&text)
+        Contract::from_toml_str(text)
     }
     .map_err(|e| format!("{e}. Fix the contract file and reload this page."))?;
     Ok((c, bytes, path))

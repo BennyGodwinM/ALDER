@@ -62,6 +62,7 @@ pub struct DivergenceResult {
 }
 
 pub fn parse(text: &str) -> Result<WingInput, String> {
+    crate::input::check_toml(text)?;
     toml::from_str(text).map_err(|e| format!("the wing file is not valid: {e}"))
 }
 

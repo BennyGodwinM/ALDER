@@ -374,6 +374,19 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                 ks,
                 cs: cs_given.unwrap_or(0.0),
             };
+            // A stiffness or mass with the wrong unit gives a time step the simulation cannot run.
+            if !(qc.ms > 0.0 && qc.mu > 0.0 && qc.f_max() <= 1000.0) {
+                return Err(vec![Issue {
+                    severity: Severity::Error,
+                    path: format!("gear.legs.{}", s.leg.name),
+                    message: format!(
+                        "tire and strut stiffness over the unsprung mass {:.3} kg give no usable wheel frequency (limit 1000 Hz)",
+                        qc.mu
+                    ),
+                    action: "Give --tire-k-npm and --strut-k-npm in N/m and unsprung_mass_kg in kg."
+                        .into(),
+                }]);
+            }
             let stroke = s.leg.stroke_m;
             let (xi_off, y) = (s.leg.position_m[0] - cgx, s.leg.position_m[1]);
             let mut worst: std::collections::BTreeMap<(String, i64), Response> = Default::default();

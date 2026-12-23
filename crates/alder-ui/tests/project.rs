@@ -193,3 +193,22 @@ fn undo_never_writes_one_projects_text_into_another() {
     assert!(body.contains("Nothing to undo"), "{body}");
     assert_eq!(std::fs::read_to_string(&b).unwrap(), before);
 }
+
+#[test]
+fn a_row_index_past_any_list_is_an_error_not_a_crash() {
+    let path = project("huge-index");
+    let before = std::fs::read_to_string(&path).unwrap();
+    let (app, server) = App::bind(Ctx::from_env(Some(path.clone())), 0).unwrap();
+    let (port, tok) = (app.port, app.token.clone());
+    std::thread::spawn(move || app.serve(server));
+    let (code, body) = call(
+        port,
+        "POST",
+        "/api/project/set",
+        Some(&tok),
+        r#"{"path":["surfaces",18446744073709551615],"value":1}"#,
+    );
+    assert_eq!(code, 400, "{body}");
+    assert!(body.contains("does not exist"), "{body}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+}

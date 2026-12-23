@@ -567,6 +567,7 @@ impl Report {
 }
 
 pub fn parse(text: &str) -> Result<Input, String> {
+    crate::input::check_toml(text)?;
     toml::from_str(text).map_err(|e| format!("the test programme file is not valid: {e}"))
 }
 

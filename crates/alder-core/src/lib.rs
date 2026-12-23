@@ -32,6 +32,7 @@ pub mod gustnacelle;
 pub mod highlift;
 pub mod hinge;
 pub mod import;
+pub mod input;
 pub mod jssg;
 pub mod loading;
 pub mod manifest;

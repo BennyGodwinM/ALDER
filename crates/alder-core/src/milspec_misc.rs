@@ -335,6 +335,7 @@ impl Output {
 
 /// Parse the TOML input.
 pub fn parse(text: &str) -> Result<Input, String> {
+    crate::input::check_toml(text)?;
     toml::from_str(text).map_err(|e| format!("could not read the MIL-A-8865B input file: {e}"))
 }
 

@@ -132,6 +132,7 @@ impl Export {
             .map_err(|e| ImportError::Read(format!("not a valid ORION export: {e}")))
     }
     pub fn from_toml_str(s: &str) -> Result<Export, ImportError> {
+        crate::input::check_toml(s).map_err(ImportError::Read)?;
         toml::from_str(s).map_err(|e| ImportError::Read(format!("not a valid ORION export: {e}")))
     }
 }
