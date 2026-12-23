@@ -17,6 +17,9 @@ inputs, the tool versions and the regulation clause behind it, so a number can a
 > **Status: v0.2.0 (released 22 Dec 2026)** is the latest release. Several 0.1.0 results were wrong
 > and are fixed, so rerun earlier projects (see the CHANGELOG). Each page of this guide marks what
 > is implemented and what is planned. See the [roadmap](roadmap.md).
+>
+> This guide follows `main`, which has corrections and features that are **not yet released**. Several
+> change results, some upwards: see **Unreleased** in the [changelog](changelog.md).
 
 ## What ships and what is planned
 
