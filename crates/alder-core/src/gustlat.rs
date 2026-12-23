@@ -624,8 +624,20 @@ fn with_device(ap: &LatAirplane, d: &crate::contract::SpeedDevice, fin_factor: f
     ap
 }
 
+/// The lateral airplane with the wing and fin lift-curve slopes at the Mach number of `v_eas_ms` and
+/// altitude `h_m` (unchanged without `[compressibility]`). The body side force is the designer's.
+pub(crate) fn at_mach(c: &Contract, ap: &LatAirplane, v_eas_ms: f64, h_m: f64) -> LatAirplane {
+    let mut ap = ap.clone();
+    ap.fin.a_per_rad *= crate::flight_effects::tail_ratio_at(c, v_eas_ms, h_m);
+    if let Some(w) = ap.wing.as_mut() {
+        w.a_per_rad *= crate::flight_effects::wing_slope_ratio(c, v_eas_ms, h_m);
+    }
+    ap
+}
+
 /// The altitudes and the alleviation data shared by every evaluation.
 struct Profile<'a> {
+    c: &'a Contract,
     alts: &'a [f64],
     fg0: f64,
     zmo_ft: f64,
@@ -642,8 +654,9 @@ fn discrete_channels(ap: &LatAirplane, p: &Profile, v_eas: f64, factor: f64) -> 
         let uref = uref_fps(m_to_ft(h)) * factor;
         let fg = fg_at(p.fg0, m_to_ft(h), p.zmo_ft);
         let tune = |m: &Model| gustdyn::tune(m, v_tas, uref, fg, sigma, uds_fps);
-        let main = tune(&build_model(ap, iso.density_kgm3, v_tas, p.unsteady));
-        let simple = tune(&build_model(ap, iso.density_kgm3, v_tas, false));
+        let ap = at_mach(p.c, ap, v_eas, h);
+        let main = tune(&build_model(&ap, iso.density_kgm3, v_tas, p.unsteady));
+        let simple = tune(&build_model(&ap, iso.density_kgm3, v_tas, false));
         if best.is_empty() {
             best = vec![None; main.len()];
         }
@@ -676,7 +689,8 @@ fn turbulence_channels(
         let v_tas = v_eas / sigma.sqrt();
         let fg = fg_at(p.fg0, m_to_ft(h), p.zmo_ft);
         let u_sigma = crate::turbulence::u_sigma_ref_fps(m_to_ft(h)) * fg * factor;
-        let model = build_model(ap, iso.density_kgm3, v_tas, p.unsteady);
+        let ap = at_mach(p.c, ap, v_eas, h);
+        let model = build_model(&ap, iso.density_kgm3, v_tas, p.unsteady);
         let ab = crate::turbulence::a_bar(&model, v_tas);
         if best.is_empty() {
             best = vec![None; ab.len()];
@@ -943,6 +957,7 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
         .max(1e-9);
     let mut alts = vec![0.0, c.speeds.design_altitude_m, zmo_m];
     alts.dedup_by(|x, y| (*x - *y).abs() < 1.0);
+    let alts = crate::flight_effects::load_altitudes_m(c, alts);
     let conds = conditions(c);
     let mut rows = Vec::new();
     let mut turb_rows: Vec<LatTurbRow> = Vec::new();
@@ -1124,7 +1139,12 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                         continue;
                     };
                     let mut vmodel = gustdyn::build(&valt.inputs);
-                    let mut lmodel = build_model(&ap, iso.density_kgm3, v_tas, unsteady);
+                    let mut lmodel = build_model(
+                        &at_mach(c, &ap, p.v_eas_ms, h),
+                        iso.density_kgm3,
+                        v_tas,
+                        unsteady,
+                    );
                     if unsteady {
                         align_gust_clocks(&ap, v_tas, &mut vmodel, &mut lmodel);
                     }
@@ -1225,6 +1245,7 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                 .filter(|k| k.condition == cond.name)
                 .collect();
             nacelle_rows.extend(crate::gustnacelle::condition_rows(
+                c,
                 &stations,
                 &ap,
                 &cases,
@@ -1234,6 +1255,7 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
             continue;
         }
         let profile = Profile {
+            c,
             alts: &alts,
             fg0,
             zmo_ft,
@@ -1337,6 +1359,10 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
         assumptions.extend(crate::gustnacelle::notes(c.longitudinal.is_some()));
         crate::gust25::dynamic_notes(c, unsteady, &mut assumptions);
     }
+    assumptions.push(crate::flight_effects::slope_note(
+        c,
+        "the lateral gust response",
+    ));
     assumptions.push("Gradient distance scanned from 30 to 350 ft for each load quantity (5 ft steps, then 1 ft around the maximum); evaluated at sea level, the design altitude and Zmo. The gust is lateral, the response is the increment over level flight (no steady lateral load); the opposite gust gives the mirror image.".into());
     assumptions.push(format!(
         "Model: sway, yaw and roll of the airplane (Ixz neglected) with the antisymmetric wing and fin modes of `[[flexible]]` (`symmetry = \"antisymmetric\"`) when given, the vertical tail in {FIN_STRIPS} strips over its height and the wing in 40 strips with the dihedral effect (a lateral relative flow gives the wing a vertical one of the effective dihedral times it), each surface's lift-curve slope spread in proportion to chord (the wing's reduced by (A + 2 cos L)/(A + 4 cos L) for its antisymmetric loading, lifting-line theory of NACA TN 1581), constant speed. Unsteady lift (default) is the indicial Wagner and Kuessner lag of AC 25.341-1 para 7.4.2 as Jones' approximations ({:.3}/{:.4} and {:.3}/{:.4}, {:.2}/{:.2} and {:.2}/{:.2}) with the lag rates at the fin semi mean aerodynamic chord and the apparent mass, and the gust arrives at the fin, measured between the leading edges of the mean chords, after it passes the most forward lifting surface (AC 25.341-1 para 7.4.3).",

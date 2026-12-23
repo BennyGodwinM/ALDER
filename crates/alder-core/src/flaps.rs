@@ -213,7 +213,7 @@ fn compute_rules(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
             ws_psf,
             rho,
             m_to_ft(cbar),
-            aero.cl_alpha_per_rad,
+            aero.cl_alpha_per_rad * crate::flight_effects::wing_slope_ratio(c, vf, 0.0),
             ms_to_kt(vf),
             25.0,
         );

@@ -194,7 +194,7 @@ pub fn compute(
         let x_t = ht.map(|h| h.root_le_m[0] + 0.25 * (h.area_m2 / h.span_m));
         for &(speed, v) in &speeds {
             let qs = 0.5 * crate::atmosphere::RHO0 * v * v * wing.area_m2;
-            let tau = mass_kg / (qs * cla / v);
+            let tau = mass_kg / (qs * cla * crate::flight_effects::wing_slope_ratio(c, v, 0.0) / v);
             let relief = tau / ctl.ramp_s * (1.0 - (-ctl.ramp_s / tau).exp());
             for (dir, dcl, thrust, n_design) in [
                 ("up", ctl.dlc_dcl_up, ctl.tvc_up_n, n_pos),

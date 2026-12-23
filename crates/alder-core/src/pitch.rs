@@ -28,12 +28,13 @@
 //!   the mistrim at `-/+ eps k`, so the travel left to the stops and to the pilot limit moves by the same
 //!   amount (`k` = control degrees per degree of trim).
 //!
-//! Not modelled: control-system dynamics, the chordwise load distribution of the tail (25.331(a)(2)), Mach,
+//! Not modelled: control-system dynamics, the chordwise load distribution of the tail (25.331(a)(2)),
 //! thrust and flexibility effects, nonlinear lift.
 
 use crate::contract::{
     CertBasis, Contract, Issue, Mistrim, PitchControl, PitchSystemInput, Severity, SurfaceKind,
 };
+use crate::flight_effects::{load_altitudes_m, section_at, tail_ratio_at, wing_slope_ratio};
 use crate::milspec_pitch::{Airframe, Sample, ShortPeriod, STEP_S};
 use crate::vn::VnResult;
 use crate::wing::{balancing_tail_load, WingLoads};
@@ -216,7 +217,10 @@ struct Case<'a> {
     cg_x: f64,
     iyy: f64,
     cm_ac: f64,
+    /// Tail arm from the wing aerodynamic centre at the Mach number of the case, m.
     arm: f64,
+    /// Aft movement of the wing aerodynamic centre with Mach number, m.
+    ac_shift_m: f64,
     v: f64,
     trim_offset_deg: f64,
 }
@@ -224,8 +228,18 @@ struct Case<'a> {
 impl Case<'_> {
     fn sample(&self, c: &Contract, k: usize, r: &Sample, d_rad: f64) -> PitchSample {
         let n = 1.0 + r.dn;
-        let bal = balancing_tail_load(c, self.cm_ac, self.cg_x, self.mass_kg, n, self.v)
-            .expect("wing and tail checked");
+        // An aft-moved aerodynamic centre is a further forward CG and a shorter tail arm.
+        let bal = balancing_tail_load(
+            c,
+            self.cm_ac,
+            self.cg_x - self.ac_shift_m,
+            self.mass_kg,
+            n,
+            self.v,
+        )
+        .expect("wing and tail checked")
+            * (self.arm + self.ac_shift_m)
+            / self.arm;
         let inertial = -self.iyy * r.qdot_rad_s2 / self.arm;
         PitchSample {
             t_s: k as f64 * STEP_S,
@@ -377,6 +391,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
     };
     let s = wing_s.area_m2;
     let cbar = s / wing_s.span_m;
+    let mac = crate::tail::x_ac_horizontal(wing_s).1;
     let cla = pc.cl_alpha_per_rad.unwrap_or_else(|| {
         issues.push(issue(
             Severity::Warning,
@@ -421,6 +436,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
     if c.speeds.design_altitude_m > 0.0 {
         alts.push(c.speeds.design_altitude_m);
     }
+    let alts = load_altitudes_m(c, alts);
     let speeds: Vec<(&'static str, f64, Option<f64>)> = if far25 {
         vec![
             ("VA", va, pc.deflection_va_deg),
@@ -455,6 +471,12 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
             for &alt in &alts {
                 let qbar = 0.5 * rho0 * v * v;
                 let v_tas = v * (rho0 / crate::atmosphere::isa(alt).density_kgm3).sqrt();
+                // [pitch_control] holds low-speed derivatives: the wing-borne ones follow the whole-airplane
+                // slope with Mach number, the tail and elevator ones the tail slope.
+                let (rw, rt) = (wing_slope_ratio(c, v, alt), tail_ratio_at(c, v, alt));
+                let sec = section_at(c, v, alt, wing.cm_ac);
+                let ac_shift_m = sec.ac_shift * mac;
+                let cm_alpha = rw * (pc.cm_alpha_per_rad - cla * ac_shift_m / cbar);
                 for &offset in &trims {
                     let case = Case {
                         model: ShortPeriod::new(
@@ -463,12 +485,12 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
                                 chord_m: cbar,
                                 mass_kg: cond.mass_kg,
                                 iyy_kgm2: iyy,
-                                cl_alpha: cla,
-                                cl_delta: cld,
-                                cm_alpha: pc.cm_alpha_per_rad,
-                                cm_q: pc.cm_q_per_rad,
+                                cl_alpha: rw * cla,
+                                cl_delta: rt * cld,
+                                cm_alpha,
+                                cm_q: rt * pc.cm_q_per_rad,
                                 cm_alpha_dot: 0.0,
-                                cm_delta: pc.cm_delta_per_rad,
+                                cm_delta: rt * pc.cm_delta_per_rad,
                             },
                             qbar,
                             v_tas,
@@ -477,8 +499,9 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
                         mass_kg: cond.mass_kg,
                         cg_x: cond.cg_m[0],
                         iyy,
-                        cm_ac: wing.cm_ac,
-                        arm,
+                        cm_ac: sec.cm_ac,
+                        arm: arm - ac_shift_m,
+                        ac_shift_m,
                         v,
                         trim_offset_deg: offset,
                     };
@@ -512,9 +535,9 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
                         // factor passes the stall value of [aero].
                         let w = cond.mass_kg * G;
                         let cap = |cl: f64| qbar * s * cl / w;
-                        let (n_hi, n_lo) = c.aero.as_ref().map_or((n_pos, vn.n_neg), |a| {
-                            let neg = a.cl_max_neg.map(f64::abs).unwrap_or(a.cl_max_clean);
-                            (cap(a.cl_max_clean), -cap(neg))
+                        let (n_hi, n_lo) = sec.cl_max.map_or((n_pos, vn.n_neg), |max| {
+                            let neg = sec.cl_max_neg.map(f64::abs).unwrap_or(max);
+                            (cap(max), -cap(neg))
                         });
                         for (nose_up, d1) in [(true, lim_up), (false, -lim_dn)] {
                             let (m, _) = case.reduce(
@@ -645,12 +668,17 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
         }
     }
     let mut assumptions = vec![format!(
-        "{what}: linear two-degree-of-freedom short-period model at constant speed from 1 g trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}), used unchanged for every loading condition; surface deflection proportional to the flight deck control; Cm_alphadot is taken as zero (less pitch damping than the airplane has). Tail load = balancing load at the instantaneous n and entry speed minus Iyy q' over the {arm:.2} m between the wing and tail aerodynamic centres (wing pitching moment only, no fuselage moment). Sea level and {:.0} m; no Mach, thrust or flexibility effects.",
+        "{what}: linear two-degree-of-freedom short-period model at constant speed from 1 g trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}), used for every loading condition; surface deflection proportional to the flight deck control; Cm_alphadot is taken as zero (less pitch damping than the airplane has). Tail load = balancing load at the instantaneous n and entry speed minus Iyy q' over the {arm:.2} m between the wing and tail aerodynamic centres (wing pitching moment only, no fuselage moment). Sea level and {:.0} m; no thrust or flexibility effects.",
         pc.cm_alpha_per_rad,
         pc.cm_q_per_rad,
         pc.cm_delta_per_rad,
         c.speeds.design_altitude_m
     )];
+    assumptions.push(if c.compressibility.is_some() {
+        "Mach correction: the derivatives above are taken as low-speed values. At the Mach number of each speed and altitude (no higher than MC, MD above VC) CL_alpha and Cm_alpha are multiplied by cl_alpha_per_rad(M) / aero.cl_alpha_per_rad, CL_delta, Cm_delta and Cm_q by tail_cl_alpha_ratio (1 when not given), and compressibility.cm_ac, ac_frac (which also moves Cm_alpha) and CL max are used in the balancing load and stall value. This scaling is ALDER's, not a method of the regulation. The altitudes include the design and highest altitudes and those where VC reaches MC and VD reaches MD.".to_string()
+    } else {
+        "No Mach correction: give [compressibility] if the airplane flies fast enough for it to matter.".to_string()
+    });
     assumptions.push(if far25 {
         format!("25.331(c)(1): control moved {} to the stop or pilot limit and held; loads are kept until n first exceeds {n_pos:.2} (or {T_HELD:.0} s). 25.331(c)(2): the history runs to the end of the prescribed input, cut at 0 g (nose-up) or n {n_pos:.2} (nose-down); the reverse deflection is truncated at its own stop or pilot limit.",
             if rate.is_some() { "at max_rate_deg_s" } else { "instantaneously (conservative)" })
@@ -820,12 +848,17 @@ pub fn rates(c: &Contract, vn: &VnResult) -> Vec<PitchRate> {
                     // dCL = CLa da + CLd dd, 0 = Cma da + Cmd dd + Cmq q c / 2V.
                     let dcl = (n - 1.0) * cond.mass_kg * G
                         / (0.5 * crate::atmosphere::RHO0 * v * v * wing.area_m2);
-                    let cl_a = pc.cl_alpha_per_rad.unwrap_or(cl_a_est);
-                    let cl_d = pc.cl_delta_per_rad.unwrap_or(0.0);
-                    let m_q = pc.cm_q_per_rad * q * cbar / (2.0 * v);
-                    let det = cl_a * pc.cm_delta_per_rad - cl_d * pc.cm_alpha_per_rad;
-                    (det.abs() > 1e-12)
-                        .then(|| ((-cl_a * m_q - pc.cm_alpha_per_rad * dcl) / det).to_degrees())
+                    // Low-speed derivatives, at the Mach number of the sea-level point.
+                    let (rw, rt) = (wing_slope_ratio(c, v, 0.0), tail_ratio_at(c, v, 0.0));
+                    let shift = section_at(c, v, 0.0, 0.0).ac_shift;
+                    let cl_a0 = pc.cl_alpha_per_rad.unwrap_or(cl_a_est);
+                    let cl_a = rw * cl_a0;
+                    let cm_a = rw * (pc.cm_alpha_per_rad - cl_a0 * shift);
+                    let cl_d = rt * pc.cl_delta_per_rad.unwrap_or(0.0);
+                    let cm_d = rt * pc.cm_delta_per_rad;
+                    let m_q = rt * pc.cm_q_per_rad * q * cbar / (2.0 * v);
+                    let det = cl_a * cm_d - cl_d * cm_a;
+                    (det.abs() > 1e-12).then(|| ((-cl_a * m_q - cm_a * dcl) / det).to_degrees())
                 });
                 let elevator_mistrim_deg = c
                     .pitch_control

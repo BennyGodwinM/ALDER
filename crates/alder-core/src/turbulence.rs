@@ -242,6 +242,10 @@ fn compute_rules(
         "Turbulence intensity (b)(3): U_sigma_ref 90 ft/s TAS at sea level to 79 ft/s at 24,000 ft, constant above; U_sigma = U_sigma_ref Fg from VB to VC, half at VD, linear between VC and VD (0.75 at the point CD). Fg as for the discrete gust. Evaluated at sea level, the design altitude and Zmo; the largest limit increment governs. Positive and negative loads are equal (linear model).".to_string(),
     ];
     crate::gust25::dynamic_notes(c, unsteady, &mut assumptions);
+    assumptions.push(crate::flight_effects::slope_note(
+        c,
+        "the turbulence response",
+    ));
     if !devices.is_empty() {
         crate::gust25::device_notes(c, &mut assumptions);
     }
