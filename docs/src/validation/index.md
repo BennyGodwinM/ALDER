@@ -12,3 +12,4 @@ one airplane or one chart says nothing about an airplane outside it.
 - [Lateral and antisymmetric gust](lateral.md)
 - [Pitch manoeuvre](pitch.md)
 - [Engine-failure fin loads](engine-out.md)
+- [Landing gear and water loads](ground_water.md)

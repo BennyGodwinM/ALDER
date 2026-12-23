@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- Validation page [landing gear and water loads](docs/src/validation/ground_water.md): the dynamic landing model against NACA Report 1154 drop tests (peak ground reaction within +7 % and −12 % of the measured readings), the spin-up friction constant against NACA Report 1248, and the water step landing load factor against 32 flight-test landings of NACA TN 1781. No result changes.
+
 ## [0.2.0] - 2026-12-22
 
 ### Highlights
