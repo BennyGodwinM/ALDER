@@ -40,6 +40,7 @@
   - [Lateral and antisymmetric gust](validation/lateral.md)
   - [Pitch manoeuvre](validation/pitch.md)
   - [Engine-failure fin loads](validation/engine-out.md)
+  - [Vertical tail in rudder kicks](validation/flight_loads.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)

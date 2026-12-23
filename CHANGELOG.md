@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- Validation of the yawing manoeuvre fin loads against flight measurements (NACA Report 885 rudder kicks), with the limits found: no propeller slipstream on the fin, 25.351 does not cover a rudder returned at the overswing sideslip, and the estimated fin slope was 34 % high for that fin. Loads are unchanged.
+
 ## [0.2.0] - 2026-12-22
 
 ### Highlights
