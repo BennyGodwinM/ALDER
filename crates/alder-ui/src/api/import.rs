@@ -751,8 +751,7 @@ fn run_modes(ctx: &Ctx, req: &Request) -> Result<Preview, Fail> {
         "generalised_mass",
         "a mass in kg above 0",
         positive,
-    )?
-    .unwrap_or(1.0);
+    )?;
     if let Some(x) = number(&req.mass_scale, "mass_scale", "a factor above 0", positive)? {
         o.mass_scale = x;
     }

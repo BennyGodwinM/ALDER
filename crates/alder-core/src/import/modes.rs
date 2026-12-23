@@ -14,6 +14,7 @@
 //! F06 tables.
 
 use super::ImportError;
+use std::collections::{BTreeMap, HashSet};
 use std::f64::consts::PI;
 use toml::{Table, Value};
 
@@ -53,33 +54,52 @@ fn num(s: &str) -> Option<f64> {
     s.parse::<f64>().ok()
 }
 
+/// What a line of an F06 eigenvector table holds: the point id and, for a grid point, its six components.
+/// Nastran prints `id G v1..v6`, MYSTRAN `id coord-system v1..v6`; scalar and extra points carry
+/// their values in the same table and are skipped. `None` when the line is not a data line.
+fn f06_row(line: &str) -> Option<Option<(i64, [f64; 6])>> {
+    let t: Vec<&str> = line.split_whitespace().collect();
+    if !(3..=8).contains(&t.len()) {
+        return None;
+    }
+    let id = t[0].parse::<i64>().ok()?;
+    let grid = t[1] == "G" || t[1].parse::<i64>().is_ok();
+    if !grid && !["S", "E", "H", "L", "M", "R"].contains(&t[1]) {
+        return None;
+    }
+    let v = t[2..]
+        .iter()
+        .map(|x| num(x))
+        .collect::<Option<Vec<f64>>>()?;
+    Some(match <[f64; 6]>::try_from(v) {
+        Ok(v) if grid => Some((id, v)),
+        _ => None,
+    })
+}
+
 /// Parse the real eigenvalue table and the real eigenvector tables of an F06.
+///
+/// A table that runs over several pages repeats its title, so the pages of a mode are joined. The same grid
+/// twice in one mode means the file holds more than one subcase, which is refused.
 pub fn parse_f06(text: &str) -> Result<Vec<F06Mode>, ImportError> {
     let mut modes: Vec<F06Mode> = Vec::new();
-    let mut lines = text.lines().peekable();
-    // (mode, cycles, generalised mass) rows of the eigenvalue table
-    let mut table: Vec<(usize, f64, f64)> = Vec::new();
-    let mut current: Option<usize> = None;
-    while let Some(l) = lines.next() {
+    let mut seen: HashSet<(usize, i64)> = HashSet::new();
+    // mode -> (cycles, generalised mass); the last table wins (MSC prints one before and one after
+    // the residual vectors are added)
+    let mut table: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
+    // inside the eigenvalue table, and whether a row of it has been read
+    let mut in_table: Option<bool> = None;
+    // the mode of the eigenvector table being read, and whether a row of it has been read
+    let mut current: Option<(usize, bool)> = None;
+    for l in text.lines() {
         let squeezed: String = l.split_whitespace().collect::<Vec<_>>().join("");
         if squeezed.contains("REALEIGENVALUES") {
-            // Rows follow the two header lines: mode, order, eigenvalue, radians, cycles, gen. mass, gen. stiffness.
-            for r in lines.by_ref() {
-                let t: Vec<&str> = r.split_whitespace().collect();
-                if t.len() == 7 && t[0].parse::<usize>().is_ok() && t[1].parse::<usize>().is_ok() {
-                    let nums: Option<Vec<f64>> = t[2..].iter().map(|x| num(x)).collect();
-                    if let Some(n) = nums {
-                        table.push((t[0].parse().unwrap(), n[2], n[3]));
-                        continue;
-                    }
-                }
-                if !table.is_empty() && r.trim().is_empty() {
-                    break;
-                }
-            }
-        } else if squeezed.contains("REALEIGENVECTORNO.")
-            || squeezed.contains("OUTPUTFOREIGENVECTOR")
-        {
+            in_table = Some(false);
+            current = None;
+            continue;
+        }
+        if squeezed.contains("REALEIGENVECTORNO.") || squeezed.contains("OUTPUTFOREIGENVECTOR") {
+            in_table = None;
             let n: Option<usize> = l.split_whitespace().last().and_then(|x| x.parse().ok());
             let n = n.ok_or_else(|| {
                 ImportError::Invalid(format!(
@@ -87,34 +107,62 @@ pub fn parse_f06(text: &str) -> Result<Vec<F06Mode>, ImportError> {
                     l.trim()
                 ))
             })?;
-            let (freq, gm) = table
-                .iter()
-                .find(|t| t.0 == n)
-                .map(|t| (t.1, t.2))
-                .ok_or_else(|| {
-                    ImportError::Invalid(format!(
-                        "mode {n} has an eigenvector table but no row in the real eigenvalue table. Check that the F06 contains both."
-                    ))
-                })?;
-            modes.push(F06Mode {
-                number: n,
-                frequency_hz: freq,
-                generalised_mass: gm,
-                vectors: Vec::new(),
-            });
-            current = Some(modes.len() - 1);
-        } else if let Some(ix) = current {
-            let t: Vec<&str> = l.split_whitespace().collect();
-            // Nastran: `id G v1..v6`; MYSTRAN: `id coord-system v1..v6`
-            if t.len() == 8 && (t[1] == "G" || t[1].parse::<i64>().is_ok()) {
-                if let (Ok(id), Some(v)) = (
-                    t[0].parse::<i64>(),
-                    t[2..].iter().map(|x| num(x)).collect::<Option<Vec<f64>>>(),
-                ) {
-                    modes[ix]
-                        .vectors
-                        .push((id, [v[0], v[1], v[2], v[3], v[4], v[5]]));
+            let &(freq, gm) = table.get(&n).ok_or_else(|| {
+                ImportError::Invalid(format!(
+                    "mode {n} has an eigenvector table but no row in the real eigenvalue table. Check that the F06 contains both."
+                ))
+            })?;
+            let ix = match modes.iter().position(|m| m.number == n) {
+                Some(ix) => ix,
+                None => {
+                    modes.push(F06Mode {
+                        number: n,
+                        frequency_hz: freq,
+                        generalised_mass: gm,
+                        vectors: Vec::new(),
+                    });
+                    modes.len() - 1
                 }
+            };
+            current = Some((ix, false));
+            continue;
+        }
+        if let Some(started) = in_table {
+            let t: Vec<&str> = l.split_whitespace().collect();
+            let row = (t.len() == 7 && t[1].parse::<usize>().is_ok())
+                .then(|| {
+                    let nums = t[2..]
+                        .iter()
+                        .map(|x| num(x))
+                        .collect::<Option<Vec<f64>>>()?;
+                    Some((t[0].parse::<usize>().ok()?, nums[2], nums[3]))
+                })
+                .flatten();
+            match row {
+                Some((n, cycles, mass)) => {
+                    table.insert(n, (cycles, mass));
+                    in_table = Some(true);
+                }
+                None if started => in_table = None,
+                None => {}
+            }
+        } else if let Some((ix, started)) = current {
+            match f06_row(l) {
+                Some(row) => {
+                    current = Some((ix, true));
+                    if let Some((id, v)) = row {
+                        if !seen.insert((ix, id)) {
+                            return Err(ImportError::Invalid(format!(
+                                "mode {} lists grid {id} a second time. The F06 holds more than one subcase; give a run with one.",
+                                modes[ix].number
+                            )));
+                        }
+                        modes[ix].vectors.push((id, v));
+                    }
+                }
+                // the table ends at the first other line, or at a page break before its first row
+                None if started || (l.starts_with('1') && l.contains("PAGE")) => current = None,
+                None => {}
             }
         }
     }
@@ -236,14 +284,46 @@ pub fn parse_punch(text: &str, generalised_mass: f64) -> Result<Vec<F06Mode>, Im
     Ok(modes)
 }
 
-/// Parse the eigenvector tables (`OUGV1`) of a binary Nastran-format `.op2` file (32-bit little-endian,
-/// single precision, as written by MYSTRAN 18.0 with `DISP(PLOT)` and `PARAM,POST,-1`).
+/// The data of the OP2 table block whose identification record is `recs[id]`. After it come the marker -4,
+/// two words, and then pairs of (length in words, data); a long table is split over several of them.
+fn op2_data(recs: &[&[u8]], id: usize) -> Option<Vec<u8>> {
+    let word = |k: usize| -> Option<i32> {
+        let r: [u8; 4] = (*recs.get(k)?).try_into().ok()?;
+        Some(i32::from_le_bytes(r))
+    };
+    if word(id + 1)? >= 0 {
+        return None;
+    }
+    let mut k = id + 4;
+    let mut data = Vec::new();
+    while let Some(n) = word(k).filter(|n| *n > 0) {
+        let r = recs.get(k + 1)?;
+        if r.len() != 4 * n as usize {
+            return None;
+        }
+        data.extend_from_slice(r);
+        k += 2;
+    }
+    Some(data)
+}
+
+/// Modes read from an OP2, and whether their generalised mass came from the file.
+#[derive(Debug)]
+pub struct Op2Modes {
+    pub modes: Vec<F06Mode>,
+    /// True when every mode took its generalised mass from the eigenvalue table (`LAMA`) of the file.
+    pub mass_from_file: bool,
+}
+
+/// Parse the eigenvector tables (`OUGV1`, or `BOUGV1` when there is no `OUGV1`) of a binary Nastran-format
+/// `.op2` file (32-bit little-endian, single precision, `PARAM,POST,-1`), as written by MSC Nastran, NX
+/// Nastran and MYSTRAN 18.0.
 ///
-/// An OP2 of this kind carries no generalised mass, so the caller gives it (`generalised_mass`, 1.0 when the
-/// shapes are mass-normalised as MYSTRAN prints them). The frequency is the radian frequency in the
-/// table header divided by 2 pi. Other layouts (double precision, big-endian, 64-bit, other tables) are
-/// rejected with an error rather than guessed.
-pub fn parse_op2(bytes: &[u8], generalised_mass: f64) -> Result<Vec<F06Mode>, ImportError> {
+/// The frequency is the square root of the eigenvalue of the table header divided by 2 pi. The generalised
+/// mass is `generalised_mass` when the caller gives it, else the value of the file's eigenvalue table (`LAMA`,
+/// which MSC and NX Nastran write and MYSTRAN does not), else 1 (mass-normalised shapes). Other layouts
+/// (double precision, big-endian, 64-bit, complex) are rejected with an error rather than guessed.
+pub fn parse_op2(bytes: &[u8], generalised_mass: Option<f64>) -> Result<Op2Modes, ImportError> {
     let bad = |m: &str| ImportError::Invalid(format!("OP2 file: {m}"));
     // Fortran records: [len][data][len]
     let mut recs: Vec<&[u8]> = Vec::new();
@@ -263,45 +343,108 @@ pub fn parse_op2(bytes: &[u8], generalised_mass: f64) -> Result<Vec<F06Mode>, Im
     }
     let w = |r: &[u8], k: usize| i32::from_le_bytes(r[4 * k..4 * k + 4].try_into().unwrap());
     let f = |r: &[u8], k: usize| f32::from_le_bytes(r[4 * k..4 * k + 4].try_into().unwrap()) as f64;
-    let mut modes = Vec::new();
-    let mut in_ougv = false;
-    let mut k = 0;
-    while k < recs.len() {
-        let r = recs[k];
-        if r.len() == 8 {
-            in_ougv = r.starts_with(b"OUGV1");
-        } else if in_ougv && r.len() == 146 * 4 && w(r, 1) == 7 {
-            // identification record of an eigenvector table; the data record is the next multiple of 8 words
-            let number = w(r, 4);
-            let rad = f(r, 6);
-            let data = recs[k + 1..]
-                .iter()
-                .find(|d| d.len() >= 32 && d.len() % 32 == 0)
-                .ok_or_else(|| bad("an eigenvector table has no data record."))?;
-            let mut vectors = Vec::new();
-            for r8 in 0..data.len() / 32 {
-                let row = &data[32 * r8..32 * r8 + 32];
-                let ekey = w(row, 0);
-                let id = (ekey / 10) as i64;
-                let mut v = [0.0; 6];
-                for (j, x) in v.iter_mut().enumerate() {
-                    *x = f(row, 2 + j);
-                }
-                vectors.push((id, v));
-            }
-            modes.push(F06Mode {
-                number: number.max(0) as usize,
-                frequency_hz: rad / (2.0 * PI),
-                generalised_mass,
-                vectors,
-            });
+    // mode -> (eigenvalue, generalised mass) from LAMA
+    let mut lama: BTreeMap<i32, (f64, f64)> = BTreeMap::new();
+    // (subcase, mode) tables of OUGV1 and of BOUGV1
+    let mut tables: [Vec<(i32, F06Mode, f64)>; 2] = [Vec::new(), Vec::new()];
+    let mut name: &[u8] = b"";
+    for (k, r) in recs.iter().enumerate() {
+        if r.len() == 8
+            && r.iter()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b' ')
+        {
+            name = r;
+            continue;
         }
-        k += 1;
+        if r.len() != 146 * 4 {
+            continue;
+        }
+        let table_code = w(r, 1) % 1000;
+        if (name.starts_with(b"LAMA") || name.starts_with(b"BLAMA")) && table_code == 6 {
+            let data =
+                op2_data(&recs, k).ok_or_else(|| bad("the eigenvalue table is cut short."))?;
+            // mode, order, eigenvalue, radians, cycles, generalised mass, generalised stiffness
+            for row in data.as_chunks::<28>().0 {
+                lama.insert(w(row, 0), (f(row, 2), f(row, 5)));
+            }
+            continue;
+        }
+        let set = if name.starts_with(b"OUG") {
+            0
+        } else if name.starts_with(b"BOUG") {
+            1
+        } else {
+            continue;
+        };
+        // eigenvector (7) of a normal-modes run (approach code 2)
+        if table_code != 7 || w(r, 0) / 10 != 2 {
+            continue;
+        }
+        if w(r, 1) != 7 || w(r, 8) != 1 || w(r, 9) != 8 {
+            return Err(bad("the eigenvectors are complex or in SORT2 order. Give a real normal-modes run (SOL 103) with SORT1 output."));
+        }
+        let data = op2_data(&recs, k)
+            .ok_or_else(|| bad("an eigenvector table has no data or is cut short."))?;
+        if data.is_empty() || data.len() % 32 != 0 {
+            return Err(bad("an eigenvector table is not made of 8-word grid rows."));
+        }
+        let (subcase, number, eigenvalue) = (w(r, 3), w(r, 4), f(r, 5));
+        let mut vectors = Vec::new();
+        for row in data.as_chunks::<32>().0 {
+            // grid id * 10 + device code, point type (1 = grid), T1 T2 T3 R1 R2 R3
+            if w(row, 1) != 1 {
+                continue;
+            }
+            let mut v = [0.0; 6];
+            for (j, x) in v.iter_mut().enumerate() {
+                *x = f(row, 2 + j);
+            }
+            vectors.push(((w(row, 0) / 10) as i64, v));
+        }
+        tables[set].push((
+            subcase,
+            F06Mode {
+                number: number.max(0) as usize,
+                // rigid-body eigenvalues can be a small negative number
+                frequency_hz: eigenvalue.max(0.0).sqrt() / (2.0 * PI),
+                generalised_mass: generalised_mass.unwrap_or(1.0),
+                vectors,
+            },
+            eigenvalue,
+        ));
     }
-    if modes.is_empty() {
+    let [global, basic] = tables;
+    let chosen = if global.is_empty() { basic } else { global };
+    if chosen.is_empty() {
         return Err(bad("no eigenvector (OUGV1) tables found. Request DISP(PLOT) = ALL in the case control of a normal-modes run, with PARAM,POST,-1, or give the F06 instead."));
     }
-    Ok(modes)
+    if chosen.iter().any(|t| t.0 != chosen[0].0) {
+        return Err(bad(
+            "there are eigenvectors of more than one subcase. Give a run with one.",
+        ));
+    }
+    let mut mass_from_file = generalised_mass.is_none();
+    let mut modes = Vec::new();
+    for (_, mut mode, eigenvalue) in chosen {
+        if generalised_mass.is_none() {
+            // the row must be the same mode: mode number and eigenvalue
+            let row = lama
+                .get(&(mode.number as i32))
+                .filter(|(e, _)| (e - eigenvalue).abs() <= 1e-4 * eigenvalue.abs().max(1.0));
+            match row {
+                Some(&(_, m)) => mode.generalised_mass = m,
+                None => mass_from_file = false,
+            }
+        }
+        modes.push(mode);
+    }
+    if !mass_from_file && generalised_mass.is_none() && !lama.is_empty() {
+        return Err(bad("the eigenvalue table (LAMA) does not match the eigenvectors. Give the generalised mass yourself, or use the F06."));
+    }
+    Ok(Op2Modes {
+        modes,
+        mass_from_file,
+    })
 }
 
 /// The modes of a result file, with what to record as their source.
@@ -313,15 +456,17 @@ pub struct ModeFile {
 }
 
 /// Read a result file in the format its name says: `.op2`, `.pch` or `.punch`, otherwise F06.
-/// `generalised_mass` is used only for OP2 and punch files.
+/// `generalised_mass` is used only for OP2 and punch files. Without it an OP2 takes the value of its
+/// eigenvalue table when it has one (see [`parse_op2`]), and otherwise 1.
 pub fn parse_file(
     name: &str,
     bytes: &[u8],
-    generalised_mass: f64,
+    generalised_mass: Option<f64>,
 ) -> Result<ModeFile, ImportError> {
     let lower = name.to_ascii_lowercase();
+    let used = generalised_mass.unwrap_or(1.0);
     let no_mass = |kind: &str| {
-        Some(format!("{kind} holds no generalised mass; using {generalised_mass} kg (--generalised-mass), correct only for mass-normalised shapes."))
+        format!("{kind} holds no generalised mass; using {used} kg (--generalised-mass), correct only for mass-normalised shapes.")
     };
     let text = || {
         std::str::from_utf8(bytes).map_err(|_| {
@@ -331,16 +476,20 @@ pub fn parse_file(
         })
     };
     let (modes, format, note) = if lower.ends_with(".op2") {
-        (
-            parse_op2(bytes, generalised_mass)?,
-            "OP2",
-            no_mass("an OP2"),
-        )
+        let op2 = parse_op2(bytes, generalised_mass)?;
+        let note = if op2.mass_from_file {
+            "generalised mass read from the eigenvalue table (LAMA) of the OP2.".to_string()
+        } else if generalised_mass.is_some() {
+            format!("every mode of the OP2 gets the given generalised mass; using {used} kg (--generalised-mass).")
+        } else {
+            no_mass("this OP2")
+        };
+        (op2.modes, "OP2", Some(note))
     } else if lower.ends_with(".pch") || lower.ends_with(".punch") {
         (
-            parse_punch(text()?, generalised_mass)?,
+            parse_punch(text()?, used)?,
             "punch",
-            no_mass("a punch file"),
+            Some(no_mass("a punch file")),
         )
     } else {
         (parse_f06(text()?)?, "F06", None)

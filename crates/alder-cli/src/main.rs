@@ -104,7 +104,7 @@ const USAGE: &str = "Usage:
   alder water <contract.toml|.json> [--json <out.json>]   (seaplane and amphibian water loads, 23.521-23.537 / 25.521-25.537, needs [water])
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
   alder import avides <export.toml|.json> -o <contract.toml> [options]
-  alder import modes <run.f06|.pch|.op2> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--mass-scale F] [--generalised-mass M (OP2, punch)] [--max-modes N] [--fmax HZ] [--damping Z]
+  alder import modes <run.f06|.pch|.op2> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--mass-scale F] [--generalised-mass M (punch; OP2 without LAMA)] [--max-modes N] [--fmin HZ] [--fmax HZ] [--damping Z]
                  (Nastran normal modes -> [[flexible]] for alder gust/turbulence)
   alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
                  (alder import stokesfoam is a deprecated alias: ORION was called StokesFOAM)
@@ -2477,7 +2477,7 @@ fn report_cmd(args: &[String]) -> i32 {
 fn import_modes(args: &[String]) -> i32 {
     use alder_core::import::modes;
     let (mut file, mut nodes, mut into, mut out) = (None, None, None, None);
-    let mut gen_mass = 1.0f64;
+    let mut gen_mass: Option<f64> = None;
     let mut o = modes::Options::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -2501,9 +2501,12 @@ fn import_modes(args: &[String]) -> i32 {
                 o.component = modes::Component::parse(&val("--component"))
                     .unwrap_or_else(|| usage_error("--component is T1, T2 or T3"))
             }
-            "--generalised-mass" => gen_mass = num("--generalised-mass", val("--generalised-mass")),
+            "--generalised-mass" => {
+                gen_mass = Some(num("--generalised-mass", val("--generalised-mass")))
+            }
             "--mass-scale" => o.mass_scale = num("--mass-scale", val("--mass-scale")),
             "--max-modes" => o.max_modes = num("--max-modes", val("--max-modes")) as usize,
+            "--fmin" => o.fmin_hz = num("--fmin", val("--fmin")),
             "--fmax" => o.fmax_hz = Some(num("--fmax", val("--fmax"))),
             "--damping" => o.damping = Some(num("--damping", val("--damping"))),
             x if x.starts_with('-') => usage_error(&format!("unknown argument '{x}'")),

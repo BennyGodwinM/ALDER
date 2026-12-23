@@ -1,10 +1,11 @@
 name: FEA solvers
-# Runs the exported decks in open-source solvers (MYSTRAN, CalculiX) and reads the ANSYS deck with Ansys's own
-# PyMAPDL library (no ANSYS licence). Optional: not a required check.
+# Runs the exported decks in open-source solvers (MYSTRAN, CalculiX), reads the ANSYS deck with Ansys's own
+# PyMAPDL library (no ANSYS licence), and checks the Nastran and OptiStruct decks and the mode import against
+# pyNastran, an independent reader of MSC/NX Nastran files. Optional: not a required check.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ["crates/alder-fea/**", "scripts/verify_*.py", "scripts/check_reactions.py", ".github/workflows/fea-solvers.yml"]
+    paths: ["crates/alder-fea/**", "crates/alder-core/src/import/modes.rs", "scripts/verify_*.py", "scripts/check_reactions.py", ".github/workflows/fea-solvers.yml"]
   workflow_dispatch:
 jobs:
   solvers:
@@ -26,6 +27,15 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/pyansys"
           "$RUNNER_TEMP/pyansys/bin/pip" install -q ansys-mapdl-core==0.74.1
           echo "PYANSYS=$RUNNER_TEMP/pyansys/bin/python" >> "$GITHUB_ENV"
+      - name: Install pyNastran and fetch its sample solver outputs (BSD)
+        run: |
+          set -e
+          python3 -m venv "$RUNNER_TEMP/pynastran"
+          "$RUNNER_TEMP/pynastran/bin/pip" install -q pyNastran==1.4.1
+          echo "PYNASTRAN=$RUNNER_TEMP/pynastran/bin/python" >> "$GITHUB_ENV"
+          git init -q "$RUNNER_TEMP/pynastran-src" && cd "$RUNNER_TEMP/pynastran-src"
+          git fetch -q --depth 1 https://github.com/SteveDoyle2/pyNastran d184509975fd04cfd68e934128d25b9daa1fe413
+          git checkout -q FETCH_HEAD
       - run: cargo build --locked -p alder-cli
       - name: Generate decks and solve
         run: |
@@ -33,7 +43,7 @@ jobs:
           A=target/debug/alder
           X=examples/light_twin_far23.toml
           $A loads $X --json "$RUNNER_TEMP/loads.json" > /dev/null
-          F=nastran,calculix,abaqus,ansys,csv
+          F=nastran,optistruct,calculix,abaqus,ansys,csv
           for part in wing htail; do
             $A fea $X --out "$RUNNER_TEMP/$part" --part $part --format $F --check-model > /dev/null
             $A fea $X --out "$RUNNER_TEMP/$part-include" --part $part --format ansys,csv > /dev/null
@@ -56,6 +66,12 @@ jobs:
           for d in htail htail-include fus; do
             "$PYANSYS" -I scripts/verify_ansys.py "$T/$d/alder_fea_ansys.mac" "$T/$d/alder_fea_loads.csv"
           done
+      - name: Read the Nastran and OptiStruct decks, and import real solver output, with pyNastran as reference
+        run: |
+          set -e
+          T="$RUNNER_TEMP"
+          "$PYNASTRAN" -I scripts/verify_pynastran.py decks "$T"/{wing,htail,fus}/alder_fea_{nastran.bdf,optistruct.fem}
+          "$PYNASTRAN" -I scripts/verify_pynastran.py modes "$T/pynastran-src/models" --alder target/debug/alder --contract examples/light_twin_far23.toml
       - name: Self-test the reaction checker for licensed users (synthetic results)
         run: |
           set -e

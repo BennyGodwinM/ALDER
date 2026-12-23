@@ -70,16 +70,18 @@ next to the report and lists them, with SHA-256, in section 12. Each file is a r
 
 | Solver | Deck | What was run and compared | Result |
 | --- | --- | --- | --- |
-| **MYSTRAN 18.0.0** (Nastran-compatible) | Nastran `--check-model`, wing, htail, fuselage, light twin (23) and transport (25) | `scripts/verify_mystran.py`: SOL 101 solves every load set; the SPC reaction at the root (shear, Mx, My) is compared with `alder loads --json` (wing, independent) or with the resultant stated in the deck (htail, fuselage) | 25 wing cases, 65 htail cases and 25 fuselage cases agree to within 0.001 % |
-| **CalculiX 2.21** | CalculiX `--check-model`, wing | `scripts/verify_calculix.py`: root Fz reaction and tip deflection of every case against the deck and the closed-form cantilever | reaction within 0.1 %, deflection within 1 % |
-| **CalculiX 2.21, nonlinear** | same, with `*STEP, NLGEOM` | `scripts/verify_calculix.py --nlgeom` | converges for all 25 cases; tip deflection is 0.05 % to 2.8 % lower than linear (geometric stiffening), as expected for tip deflections of 10 to 15 % of the span |
-| **CalculiX 2.21** | Abaqus `--check-model`, wing, htail, fuselage | `scripts/verify_calculix.py` on the Abaqus file (keywords upper-cased, step names dropped, the Abaqus output requests swapped for CalculiX prints): root Fz reaction of every step, plus tip deflection for the wing. It fails if CalculiX reports a card it did not understand | 25 wing, 65 htail and 25 fuselage steps pass. This checks that a second solver reads the Abaqus keywords; it does not show that Abaqus accepts them |
+| **MYSTRAN 18.0.0** (Nastran-compatible) | Nastran `--check-model`, wing, htail, fuselage, light twin (23) and transport (25) | `scripts/verify_mystran.py`: SOL 101 solves every load set; the SPC reaction at the root (shear, Mx, My) is compared with `alder loads --json` (wing, independent) or with the resultant stated in the deck (htail, fuselage) | 43 wing cases, 79 htail cases and 44 fuselage cases agree to within 0.001 % |
+| **CalculiX 2.21** | CalculiX `--check-model`, wing | `scripts/verify_calculix.py`: root FZ, MX and MY of every case against the deck (see below), tip deflection against the closed-form cantilever | reactions within 0.001 %, deflection within 1 % except the torsion-dominated E cases, 4.1 % (see below) |
+| **CalculiX 2.21, nonlinear** | same, with `*STEP, NLGEOM` | `scripts/verify_calculix.py --nlgeom` | converges for every case |
+| **CalculiX 2.21** | Abaqus `--check-model`, wing, htail, fuselage | `scripts/verify_calculix.py` on the Abaqus file (keywords upper-cased, step names dropped, the Abaqus output requests swapped for CalculiX prints): root FZ, MX and MY of every step, plus tip deflection for the wing. It fails if CalculiX reports a card it did not understand | every step passes: FZ, MX and MY within 0.001 % for wing and htail and 0.02 % for the fuselage. This checks that a second solver reads the Abaqus keywords and loads; it does not show that Abaqus accepts them |
 | **Code_Aster 18.1.8** (conda-forge) | CalculiX `--check-model` (nodes and loads re-read into an Aster beam model) | `scripts/verify_aster.py`: linear `POU_D_T` beam, tip deflection against the closed form | within 1 % of the closed form and equal to CalculiX to 4 digits |
 
 The MYSTRAN run found one defect, now fixed: the horizontal-tail model dropped the share of the semi-span load that fell
 on the fixed root node, so the reaction was 6 % below the stated load. The root node now carries its share.
 
-CalculiX leaves a load applied on the restrained node out of its reaction (the htail and fuselage check decks have one), and prints no moment reactions for beams.
+CalculiX prints no moment reactions for beams and leaves a load on a restrained node out of its reaction, so the script replaces the fixed root by three short arms with pinned ends and takes FZ, MX and MY from the forces there.
+
+**CalculiX and couples on an inclined beam.** CalculiX 2.21 applies a moment (`*CLOAD` dof 4 or 5) on a node of a beam that is inclined to the global axes with a spurious cross component of about the tangent of the inclination: on a test beam at 0.028 rad, 1000 N m about x also gives 28 N m about y. The wing decks have couples and a swept stick, so their reactions are solved with the stick straightened (every x set to the root's) and MY is compared with the value for that geometry, worked out from the deck's loads. The same effect shows in the deflection of the E cases, where torsion is about twice the bending. MYSTRAN solves the same loads on the swept stick exactly. If you apply ALDER's couples to beam nodes of your own swept model in CalculiX, check the root moments.
 
 ### 2. The ANSYS deck read by Ansys's own library
 
@@ -107,11 +109,17 @@ node coordinates (Nastran always, `--check-model` for the others) the resultant 
 and compared with the model's. The existing tests also check that the model re-sums to the root and station resultants of `alder loads`.
 Two hand-worked tests (a two-node model with Fz = 1000 N and Mx = -500 N m) fix the exact column positions and number text.
 
-### 4. What none of this shows
+### 4. The Nastran and OptiStruct decks read by pyNastran
 
-The checks above are ALDER's, CalculiX's and PyMAPDL's reading of the cards and keywords, not the input readers of Abaqus, ANSYS, MSC or NX Nastran or OptiStruct. A file that passes can still be refused (a version-specific rule, an element or option default, a name restriction), and none of it checks that the loads map onto your model. For Abaqus, two pages of the vendor documentation were also compared with the deck ([input syntax rules](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-inputsyntax.htm), [nodal output variables](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEOUTRefMap/simaout-c-std-nodalvariables.htm)), not every keyword page. Moment reactions (Mx, My) from the Abaqus file have not been computed by any solver.
+`scripts/verify_pynastran.py decks` reads each deck with [pyNastran](https://github.com/SteveDoyle2/pyNastran) 1.4.1 (BSD), a widely used reader of MSC and NX Nastran files, once with its MSC rules and once with its NX rules. Every id is cross-referenced (grids, `CBAR`, `PBAR`, `MAT1`, `SPC`, load sets and the subcases that select them), and pyNastran itself sums the forces and moments of each load set about the root: they equal the resultant stated in the deck for the wing, horizontal-tail and fuselage decks, with and without `--check-model`. The OptiStruct deck is read the same way, as Nastran bulk data.
 
-**Not verified:** Abaqus and ANSYS have not run these files. Nastran has been run in MYSTRAN, not in MSC or NX. OptiStruct has not been run: its file shares every card with the Nastran file that MYSTRAN solved, and differs only in the comment header and the `SPCFORCES` request. Code_Aster geometric nonlinearity (`POU_D_T_GD`) did not run: the tangent matrix was singular on this model, cause not found. All runs use a stick of arbitrary properties, not a structural model of your aircraft.
+pyNastran is not MSC, NX or OptiStruct. It shows that an independent reading of the card layout gives ALDER's loads, not that those solvers accept the file.
+
+### 5. What none of this shows
+
+The checks above are ALDER's, CalculiX's, PyMAPDL's and pyNastran's reading of the cards and keywords, not the input readers of Abaqus, ANSYS, MSC or NX Nastran or OptiStruct. A file that passes can still be refused (a version-specific rule, an element or option default, a name restriction), and none of it checks that the loads map onto your model. For Abaqus, two pages of the vendor documentation were also compared with the deck ([input syntax rules](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-inputsyntax.htm), [nodal output variables](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEOUTRefMap/simaout-c-std-nodalvariables.htm)), not every keyword page. Root moments of the Abaqus wing deck have been computed (in CalculiX) only with the stick straightened.
+
+**Not verified:** Abaqus and ANSYS have not run these files. Nastran has been run in MYSTRAN, not in MSC or NX. OptiStruct has not been run: its file shares every card with the Nastran file that MYSTRAN solved and pyNastran read, and differs only in the comment header and the `SPCFORCES` request. Code_Aster geometric nonlinearity (`POU_D_T_GD`) did not run: the tangent matrix was singular on this model, cause not found. All runs use a stick of arbitrary properties, not a structural model of your aircraft.
 
 ## Checking the files in Abaqus or ANSYS
 

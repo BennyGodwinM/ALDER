@@ -182,7 +182,7 @@ function modesCard() {
     el("label", {class: "imp-check", for: "imp-m-antisymmetric"}, anti, "Antisymmetric modes (lateral gust)"),
     selectField("imp-m-component", "Mode shape component", [["T3", "T3 (vertical)"], ["T2", "T2 (lateral, for a fin)"], ["T1", "T1"]], () => st.opts.component, v => { st.opts.component = v; }),
     optionField("mass_scale", "Mass scale (generalised mass factor)", "1; use 2 for a half model"),
-    optionField("generalised_mass", "Generalised mass, kg (OP2 and punch)", "1 (mass-normalised shapes)"),
+    optionField("generalised_mass", "Generalised mass, kg (OP2 and punch)", "from the OP2, else 1 (mass-normalised shapes)"),
     optionField("max_modes", "Most modes to keep", "8"));
   return el("div", {class: "card"},
     el("div", {class: "imp-head"}, el("h2", {}, "Nastran normal modes"), el("span", {class: "imp-tag"}, "flexible modes")),

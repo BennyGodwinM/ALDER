@@ -71,7 +71,8 @@ for what the run must print and how symmetric and antisymmetric modes are told a
 | Most modes to keep | `--max-modes` |
 
 The last five are under **More options**. An entry with the same condition, surface and symmetry is
-replaced. A problem with a file or a value is shown under its field.
+replaced. A problem with a file or a value is shown under its field. With no generalised mass given, an OP2 takes
+the one in its eigenvalue table when it has one; the preview says which value was used.
 
 A file chosen with **Browse…** can be up to 20 MB, as can a file given by path. Use the command
 line for a larger OP2. In the [browser version](../web.md) choose the files with **Browse…**.
