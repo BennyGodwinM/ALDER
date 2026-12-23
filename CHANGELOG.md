@@ -16,6 +16,10 @@ under **Unreleased**.
 - Stringer crippling with three or more corners used Gerard's coefficient 1.30 for every section. NACA TN 3784 table 15 gives 1.1 for formed and 1.2 for extruded sections, so the allowable was up to 18 % (formed) or 8 % (extruded) high. **Margins go down** for the crippling and column checks of such stringers (wing, tail and fuselage boxes, report); loads are unchanged.
 - With `compressibility.tail_cl_alpha_ratio`, the fin forces of the 25.353 rudder reversal and of the engine-failure cases (23.367, 25.367) in `alder yaw` are now corrected for Mach number. Reversal loads scale with the ratio, so they go **up** when it is above 1; engine-failure loads change with it through the yaw response.
 - The report now records the source-page check of the Schrenk (E-W1) and inertia relief (E-W2) equations.
+- Windows: updating from 0.1.0 no longer leaves the page on "Loading…". 0.1.0 handed its open connections to the new version, where nobody answered them; the new version now starts a clean copy of itself first. This takes effect from the next release; updating to 0.2.0 still needs ALDER closed and started again.
+- Windows: after an in-app update ALDER runs in a console window of its own, so you can see it and close it. Before, it kept running hidden until ended in Task Manager.
+- Browser version: it starts again without a network, as documented. It kept no copy of the engine, so a reload offline failed once the browser had stopped its background worker.
+- A page that is still on "Loading…" after 20 seconds now says what to do.
 
 ## [0.2.0] - 2026-12-22
 
