@@ -10,6 +10,7 @@ under **Unreleased**.
 ### Added
 - `alder ui` and the browser version, projects with `cert_basis = "none"`: the Load cases screen asks where the limit load factors come from, your own values or MIL-A-8861B(AS) Table I (airplane class and optional basic mass), with the numbers of `alder loads --mil-class`. The V-n, Spanwise, Margins and Report screens use the same choice and say which limits they used.
 - `alder report` and `alder fea` take the limit flags of `alder vn` for `cert_basis = "none"` contracts (`--n-pos`, `--n-neg`, ... or `--mil-class`, `--mil-basic-kg`), so the report and the FEA decks can carry the V-n envelope and loads; the report states the limits used. The app's Report screen, which could not export anything for such a project, now does both.
+- The app's Report & FEA screen has the optional flags of `alder report` (`--title`, `--author`, `--date`) and, under **Numbering and mesh**, of `alder fea` (`--segments`, `--first-node-id`, `--first-set-id`). Blank means the command line default.
 
 ### Fixed
 - Load cases screen: submitting the limit load factors form of a `cert_basis = "none"` project did not compute anything.
