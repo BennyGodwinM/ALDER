@@ -40,6 +40,7 @@
   - [Lateral and antisymmetric gust](validation/lateral.md)
   - [Pitch manoeuvre](validation/pitch.md)
   - [Engine-failure fin loads](validation/engine-out.md)
+  - [Wing span loading, airspeeds and compressibility](validation/wing_aero.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)

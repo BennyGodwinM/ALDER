@@ -127,9 +127,6 @@ pub fn merge_missing(base: &mut LoadsResults, auto: LoadsResults) {
     }
 }
 
-const WING_NOTE: &str =
-    "as implemented in alder-core::wing; the report did not check it against the source page";
-
 fn case_id(condition: &str, point: &str) -> String {
     format!("vn.{}.{}", condition.replace(' ', "-"), point)
 }
@@ -199,16 +196,16 @@ pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
                     ("b".into(), "span (m)".into()),
                     ("c(y)".into(), "local chord (m)".into()),
                 ],
-                source: format!("O. Schrenk, NACA TM 948 (1940), {WING_NOTE}"),
-                verified_against: None,
+                source: "O. Schrenk, NACA TM 948 (1940), untwisted wing".into(),
+                verified_against: Some("O. Schrenk, NACA TM 948 (1940), printed pp. 2-3 (PDF pp. 6-7); checked against the rendered printed page on 2026-12-23 by an ALDER development session. It is an approximation: see the validation page on wing loads".into()),
             },
             Equation {
                 id: "E-W2".into(),
                 name: "Inertia relief".into(),
                 expression: "w_i = - n g m_i for each wing-carried mass item".into(),
                 symbols: vec![("n".into(), "load factor".into()), ("m_i".into(), "mass of item i (kg)".into())],
-                source: format!("statics (definition), {WING_NOTE}"),
-                verified_against: None,
+                source: "14 CFR 23.301(b) and 25.301(b): loads in equilibrium with inertia forces, considering each item of mass; statics".into(),
+                verified_against: Some("14 CFR (2017) 23.301(b) printed p. 216 and 25.301(b) printed p. 422 (govinfo PDF); checked against the rendered printed page on 2026-12-23 by an ALDER development session".into()),
             },
             Equation {
                 id: "E-W3".into(),
