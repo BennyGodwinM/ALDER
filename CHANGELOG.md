@@ -34,6 +34,7 @@ under **Unreleased**.
 - With `[compressibility]` or a thrust balance, `alder roll` took only the sea-level, zero-thrust wing cases for the 23.349(a) / 25.349(b) unsymmetrical loads and the 23.349(b) aileron torsion. The altitude and thrust cases are now included, so root loads (torsion in particular) can be **higher** than reported, and more cases are listed.
 - Engines named in `emergency_landing.fuselage_engines`, and APUs, are no longer taken as wing-mounted in the gust nacelle outputs.
 - `alder gust --lateral` and `alder turbulence` no longer say that the round-the-clock gust and lateral turbulence are not modelled.
+- `alder fuel` (zero fuel in the wing): the wing manoeuvre case at VC (`C-man`) was still at the full limit load factor instead of 90 % (23.343(c)(1)(i)) or +2.25 (25.343(b)(1)(i)). Those wing loads go **down**.
 - Windows: updating from 0.1.0 no longer leaves the page on "Loading…". 0.1.0 handed its open connections to the new version, where nobody answered them; the new version now starts a clean copy of itself first. This takes effect from the next release; updating to 0.2.0 still needs ALDER closed and started again.
 - Windows: after an in-app update ALDER runs in a console window of its own, so you can see it and close it. Before, it kept running hidden until ended in Task Manager.
 - Load cases screen: submitting the limit load factors form of a `cert_basis = "none"` project did not compute anything.
