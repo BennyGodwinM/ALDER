@@ -308,7 +308,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
                 .unwrap_or_else(|| "-".into()),
             force(k.tail_total_n.map(|x| x.0)),
             force(k.tail_total_n.map(|x| x.1)),
-            if k.attainable { "yes" } else { "NO (stops)" }
+            k.reached.label()
         );
     }
     if !r.recoveries.is_empty() {

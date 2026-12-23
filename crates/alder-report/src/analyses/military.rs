@@ -217,7 +217,7 @@ pub fn pitch(r: &PitchResult, basic_kg: Option<f64>) -> Analysis {
                     newtons(k.tail_inertia_n),
                     newtons(k.tail_total_n.map(|x| x.0)),
                     newtons(k.tail_total_n.map(|x| x.1)),
-                    if k.attainable { "yes" } else { "NO (stops)" }.into(),
+                    k.reached.label().into(),
                 ]
             })
             .collect(),
