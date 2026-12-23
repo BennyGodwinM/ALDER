@@ -14,3 +14,4 @@ one airplane or one chart says nothing about an airplane outside it.
 - [Engine-failure fin loads](engine-out.md)
 - [Structural margin equations](structures.md)
 - [Wing span loading, atmosphere, airspeeds and compressibility](wing_aero.md)
+- [Landing gear and water loads](ground_water.md)
