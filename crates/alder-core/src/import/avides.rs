@@ -165,6 +165,7 @@ impl Export {
             .map_err(|e| ImportError::Read(format!("not a valid AVIDES export: {e}")))
     }
     pub fn from_toml_str(s: &str) -> Result<Export, ImportError> {
+        crate::input::check_toml(s).map_err(ImportError::Read)?;
         toml::from_str(s).map_err(|e| ImportError::Read(format!("not a valid AVIDES export: {e}")))
     }
 
@@ -485,6 +486,7 @@ pub fn from_native(
     category_override: Option<&str>,
     avides_version: Option<&str>,
 ) -> Result<Export, ImportError> {
+    crate::input::check_toml(project).map_err(ImportError::Read)?;
     let p: Value = toml::from_str(project)
         .map_err(|e| ImportError::Read(format!("AVIDES project file is not valid TOML: {e}")))?;
     let sol: serde_json::Value = serde_json::from_str(solution)

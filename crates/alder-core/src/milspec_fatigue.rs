@@ -472,8 +472,13 @@ pub fn parse_exceedance(text: &str, name: &str) -> Result<Vec<(f64, f64)>, Strin
         let v: Vec<f64> = line
             .split([',', ' ', '\t'])
             .filter(|x| !x.is_empty())
-            .filter_map(|x| x.parse().ok())
-            .collect();
+            .map(|x| {
+                x.parse()
+                    .ok()
+                    .filter(|x| crate::input::unusable(*x).is_none())
+            })
+            .collect::<Option<_>>()
+            .unwrap_or_default();
         if v.len() != 2 {
             return Err(format!("line {} of {name} needs two numbers: load factor and exceedances per 1000 flight hours.", i + 1));
         }

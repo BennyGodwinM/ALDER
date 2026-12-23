@@ -176,6 +176,8 @@ impl Form {
     fn num(&self, k: &str) -> Result<Option<f64>, Stop> {
         self.text(k)
             .map(|s| {
+                // the same ranges as the command line
+                alder_core::input::flag(&format!("--{k}"), &s).map_err(|e| bad(k, e))?;
                 s.parse::<f64>()
                     .ok()
                     .filter(|v| v.is_finite())

@@ -292,6 +292,7 @@ pub fn damage(cycles: f64, rms: f64, sn: &SnCurve) -> f64 {
 }
 
 pub fn parse_sonic(text: &str) -> Result<SonicInput, String> {
+    crate::input::check_toml(text)?;
     toml::from_str(text).map_err(|e| format!("the panel file is not valid: {e}"))
 }
 

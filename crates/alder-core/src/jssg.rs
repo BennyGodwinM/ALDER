@@ -141,7 +141,36 @@ fn issue(sev: Severity, path: &str, msg: String, act: &str) -> Issue {
 
 /// Parse a program specification file (TOML).
 pub fn parse(text: &str) -> Result<Spec, String> {
-    toml::from_str(text).map_err(|e| format!("could not read the JSSG-2006 program file: {e}"))
+    crate::input::check_toml(text)?;
+    let spec: Spec = toml::from_str(text)
+        .map_err(|e| format!("could not read the JSSG-2006 program file: {e}"))?;
+    let w = &spec.weights;
+    for (name, x) in [
+        ("operating_kg", w.operating_kg),
+        ("basic_flight_kg", w.basic_flight_kg),
+        ("max_flight_kg", w.max_flight_kg),
+    ] {
+        if x.is_some_and(|x| x <= 0.0) {
+            return Err(format!(
+                "weights.{name} must be above 0 kg. Give the weight, or leave it out."
+            ));
+        }
+    }
+    for (name, x) in [
+        ("gear_jacking_increment_kg", w.gear_jacking_increment_kg),
+        (
+            "airframe_jacking_increment_kg",
+            w.airframe_jacking_increment_kg,
+        ),
+        ("hoisting_increment_kg", w.hoisting_increment_kg),
+    ] {
+        if x.is_some_and(|x| x < 0.0) {
+            return Err(format!(
+                "weights.{name} cannot be negative. Give the increment over the operating weight in kg."
+            ));
+        }
+    }
+    Ok(spec)
 }
 
 struct Rec {

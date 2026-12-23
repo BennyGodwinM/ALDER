@@ -44,8 +44,9 @@ pub fn strap_loads(i: &Input) -> Result<StrapLoads, String> {
     if !(i.sweep_le_deg.is_finite() && i.sweep_le_deg.abs() < 80.0) {
         return Err("the leading-edge sweep must be between -80 and 80 degrees".into());
     }
-    if !(i.span_m.is_finite() && i.span_m > 0.0) {
-        return Err("the span must be positive".into());
+    // the strap list grows with the span, so a span in mm must not be accepted
+    if !(i.span_m > 0.0 && i.span_m <= 200.0) {
+        return Err("the span must be above 0 and at most 200 m".into());
     }
     if !(i.inboard_m.is_finite() && i.inboard_m >= 0.0 && i.inboard_m < 0.5 * i.span_m) {
         return Err("the first strap station must be between 0 and the semi-span".into());

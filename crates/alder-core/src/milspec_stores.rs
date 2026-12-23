@@ -122,6 +122,7 @@ pub struct Enumeration {
 }
 
 pub fn parse(text: &str) -> Result<StoresInput, String> {
+    crate::input::check_toml(text)?;
     toml::from_str(text).map_err(|e| format!("the stores file is not valid: {e}"))
 }
 

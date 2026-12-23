@@ -284,6 +284,7 @@ fn positive(name: &str, x: f64) -> Result<f64, String> {
 
 /// Parse and check the case file (TOML with `[material]` and `[crack]`).
 pub fn parse_case(text: &str) -> Result<Case, String> {
+    crate::input::check_toml(text)?;
     let raw: RawCase =
         toml::from_str(text).map_err(|e| format!("cannot read the case file: {e}"))?;
     let (m, k) = (raw.material, raw.crack);
@@ -302,6 +303,12 @@ pub fn parse_case(text: &str) -> Result<Case, String> {
     }
     positive("material.c", m.c)?;
     positive("material.m", m.m)?;
+    if m.m > 20.0 {
+        return Err(format!(
+            "material.m = {} is not a plausible Paris exponent (metals are about 2 to 10). Check the value.",
+            m.m
+        ));
+    }
     let gamma = match (m.law, m.gamma) {
         (Law::Walker, Some(g)) if (0.0..=1.0).contains(&g) => g,
         (Law::Walker, _) => return Err("the Walker law needs material.gamma from 0 to 1.".into()),

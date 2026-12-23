@@ -14,6 +14,7 @@ macro_rules! error_line {
 }
 
 mod collect;
+mod flags;
 pub use collect::{command_names, engine, set_bail};
 
 /// The usage text, for the test that holds the interface forms to it.
@@ -1627,18 +1628,24 @@ fn validate_cmd(args: &[String]) -> i32 {
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
         None => None,
     };
-    let bytes = match std::fs::read(path) {
+    let bytes = match alder_core::input::read(path) {
         Ok(b) => b,
         Err(e) => {
             error_line!("Error: cannot read '{path}': {e}. Check the path and permissions.");
             return 1;
         }
     };
-    let text = String::from_utf8_lossy(&bytes);
+    let text = match alder_core::input::text(&bytes) {
+        Ok(t) => t,
+        Err(e) => {
+            error_line!("Error: cannot read '{path}': {e}");
+            return 1;
+        }
+    };
     let parsed = if path.ends_with(".json") {
-        Contract::from_json_str(&text)
+        Contract::from_json_str(text)
     } else {
-        Contract::from_toml_str(&text)
+        Contract::from_toml_str(text)
     };
     let contract = match parsed {
         Ok(c) => c,
@@ -1676,13 +1683,13 @@ fn validate_cmd(args: &[String]) -> i32 {
 }
 
 fn load_contract(path: &str) -> Result<Contract, String> {
-    let bytes = std::fs::read(path)
+    let bytes = alder_core::input::read(path)
         .map_err(|e| format!("cannot read '{path}': {e}. Check the path and permissions."))?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = alder_core::input::text(&bytes).map_err(|e| format!("cannot read '{path}': {e}"))?;
     let parsed = if path.ends_with(".json") {
-        Contract::from_json_str(&text)
+        Contract::from_json_str(text)
     } else {
-        Contract::from_toml_str(&text)
+        Contract::from_toml_str(text)
     };
     let c = parsed.map_err(|e| format!("{e}. Fix the file and run 'alder validate' again."))?;
     CS_BASIS.store(
@@ -2038,9 +2045,11 @@ fn import_cmd(args: &[String]) -> i32 {
         usage_error("import needs -o <contract.toml>")
     };
     let read = |p: &str| -> Result<(Vec<u8>, String), String> {
-        let b = std::fs::read(p)
+        let b = alder_core::input::read(p)
             .map_err(|e| format!("cannot read '{p}': {e}. Check the path and permissions."))?;
-        let t = String::from_utf8_lossy(&b).into_owned();
+        let t = alder_core::input::text(&b)
+            .map_err(|e| format!("cannot read '{p}': {e}"))?
+            .to_string();
         Ok((b, t))
     };
     let run = || -> Result<(), String> {
@@ -2171,18 +2180,24 @@ fn report_cmd(args: &[String]) -> i32 {
             })
             .collect()
     };
-    let bytes = match std::fs::read(path) {
+    let bytes = match alder_core::input::read(path) {
         Ok(b) => b,
         Err(e) => {
             error_line!("Error: cannot read '{path}': {e}. Check the path and permissions.");
             return 1;
         }
     };
-    let text = String::from_utf8_lossy(&bytes);
+    let text = match alder_core::input::text(&bytes) {
+        Ok(t) => t,
+        Err(e) => {
+            error_line!("Error: cannot read '{path}': {e}");
+            return 1;
+        }
+    };
     let parsed = if path.ends_with(".json") {
-        Contract::from_json_str(&text)
+        Contract::from_json_str(text)
     } else {
-        Contract::from_toml_str(&text)
+        Contract::from_toml_str(text)
     };
     let contract = match parsed {
         Ok(c) => c,
@@ -5571,7 +5586,8 @@ fn limit_load_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
     use alder_core::contract::CertBasis;
     let civil = args
         .first()
-        .filter(|_| MIL_CLASS.get().is_none())
+        // the MIL commands of `pitch`, `roll` and `yaw` take no `--json` and no civil factor
+        .filter(|_| MIL_CLASS.get().is_none() && !args.iter().any(|a| a == "--mil-class"))
         .and_then(|p| load_contract(p).ok())
         .and_then(|c| match c.aircraft.cert_basis {
             CertBasis::Far23 | CertBasis::Cs23 => Some((c, "Part 23", "23.303")),
@@ -6040,6 +6056,9 @@ fn loads_cmd(args: &[String]) -> i32 {
 /// The `alder` program: dispatch on the process arguments.
 pub fn run_cli() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(e) = flags::check(&args) {
+        usage_error(&e)
+    }
     match args.first().map(String::as_str) {
         Some("--version") | Some("-V") => println!("alder v{}", alder_core::VERSION),
         Some("--check-update") => {

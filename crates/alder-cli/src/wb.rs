@@ -158,9 +158,10 @@ pub fn import_mass(args: &[String]) -> i32 {
         usage_error("import mass needs <items.csv> --into <contract.toml> -o <out.toml>")
     };
     let run = || -> Result<(), String> {
-        let text = std::fs::read_to_string(&file)
+        let bytes = alder_core::input::read(&file)
             .map_err(|e| format!("cannot read '{file}': {e}. Check the path and permissions."))?;
-        let items = alder_core::import::mass::parse(&text).map_err(|e| format!("'{file}': {e}"))?;
+        let text = alder_core::input::text(&bytes).map_err(|e| format!("'{file}': {e}"))?;
+        let items = alder_core::import::mass::parse(text).map_err(|e| format!("'{file}': {e}"))?;
         let mut c = load_contract(&into)?;
         let summary = alder_core::import::mass::apply(&mut c, items, append);
         std::fs::write(&out, c.to_toml_string())
