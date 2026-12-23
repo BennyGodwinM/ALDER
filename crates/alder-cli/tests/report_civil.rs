@@ -207,6 +207,13 @@ fn lateral_gust_and_turbulence_are_in_the_report() {
         "turbulence --lateral",
         &["25.341(b)"],
     );
+    // the example engines have no inertia data, so the nacelle moments are pending
+    check(
+        &md,
+        "Gust loads at wing engines (nacelle)",
+        "gust --nacelle",
+        &["25.341(c)", "25.371", "Pending. Not computed"],
+    );
     std::fs::remove_dir_all(&dir).ok();
 }
 

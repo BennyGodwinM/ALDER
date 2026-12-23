@@ -1601,6 +1601,11 @@ pub struct Propulsor {
     pub kind: PropulsorKind,
     pub position_m: [f64; 3],
     pub mass_kg: f64,
+    /// Moments of inertia `[Ixx, Iyy, Izz]` (kg m2) of the engine, propeller and nacelle (`mass_kg`)
+    /// about their own centre of gravity (`position_m`), body axes; the moments of the 25.341(c)
+    /// nacelle loads need them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inertia_kgm2: Option<[f64; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power_w: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

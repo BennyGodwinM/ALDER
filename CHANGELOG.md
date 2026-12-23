@@ -8,11 +8,16 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Nacelle loads of wing-mounted engines in all six degrees of freedom (contract 0.42, additive: `propulsion[].inertia_kgm2`): `alder gust --nacelle` gives Fx, Fy, Fz, Mx, My and Mz at each engine for the 25.341(a) gusts, the round-the-clock and paired gusts of 25.341(c) and the 25.341(b) turbulence, with the 25.371 gyroscopic moments from the gust response, and names the governing case. Also on the Gust tab (**Nacelle loads**) and in the technical report. New example `examples/transport_far25_nacelle.toml`. Preliminary, not a means of compliance.
 - `alder ui` and the browser version, projects with `cert_basis = "none"`: the Load cases screen asks where the limit load factors come from, your own values or MIL-A-8861B(AS) Table I (airplane class and optional basic mass), with the numbers of `alder loads --mil-class`. The V-n, Spanwise, Margins and Report screens use the same choice and say which limits they used.
 - `alder report` and `alder fea` take the limit flags of `alder vn` for `cert_basis = "none"` contracts (`--n-pos`, `--n-neg`, ... or `--mil-class`, `--mil-basic-kg`), so the report and the FEA decks can carry the V-n envelope and loads; the report states the limits used. The app's Report screen, which could not export anything for such a project, now does both.
 - The app's Report & FEA screen has the optional flags of `alder report` (`--title`, `--author`, `--date`) and, under **Numbering and mesh**, of `alder fea` (`--segments`, `--first-node-id`, `--first-set-id`). Blank means the command line default.
 
 ### Fixed
+- `alder gust --lateral --multi-axis` and `--round-clock` no longer list a `nacelle_force` row: it combined the vertical force with the side force as if they were one load, which 25.341(c) does not do. Use `--nacelle`.
+- `nacelle_force_y` (lateral gust and turbulence) now includes the roll lever arm, so its value changes.
+- Engines named in `emergency_landing.fuselage_engines`, and APUs, are no longer taken as wing-mounted in the gust nacelle outputs.
+- `alder gust --lateral` and `alder turbulence` no longer say that the round-the-clock gust and lateral turbulence are not modelled.
 - Windows: updating from 0.1.0 no longer leaves the page on "Loading…". 0.1.0 handed its open connections to the new version, where nobody answered them; the new version now starts a clean copy of itself first. This takes effect from the next release; updating to 0.2.0 still needs ALDER closed and started again.
 - Windows: after an in-app update ALDER runs in a console window of its own, so you can see it and close it. Before, it kept running hidden until ended in Task Manager.
 - Load cases screen: submitting the limit load factors form of a `cert_basis = "none"` project did not compute anything.

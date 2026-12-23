@@ -1,7 +1,8 @@
 //! `GET /api/gust`: the Part 25 dynamic gust and continuous turbulence analyses of the open project
 //! (25.341), the same numbers as `alder gust` and `alder turbulence`. The analyses are slow (about
 //! 10 to 25 s for the flexible example), so the screen asks for them on demand with the options it
-//! shows. Query: `kind=gust|turbulence`, `axis=vertical|lateral`, `quasi_steady`, `correlated`,
+//! shows. Query: `kind=gust|turbulence|nacelle` (nacelle: the 25.341(c) and 25.371 loads of the wing
+//! engines, which use both axes), `axis=vertical|lateral`, `quasi_steady`, `correlated`,
 //! `discrete` (turbulence, vertical: also the discrete gust, to name the governing one),
 //! `multi_axis` and `round_clock` (lateral gust).
 
@@ -34,9 +35,10 @@ pub fn gust(contract_path: Option<&Path>, query: &str) -> Result<Value, String> 
         .collect();
     let kind = q.get("kind").copied().unwrap_or("gust");
     let axis = q.get("axis").copied().unwrap_or("vertical");
-    if !matches!(kind, "gust" | "turbulence") || !matches!(axis, "vertical" | "lateral") {
+    if !matches!(kind, "gust" | "turbulence" | "nacelle") || !matches!(axis, "vertical" | "lateral")
+    {
         return Err(
-            "Unknown analysis. Choose discrete gust or continuous turbulence, vertical or lateral."
+            "Unknown analysis. Choose discrete gust, continuous turbulence (vertical or lateral) or nacelle loads."
                 .into(),
         );
     }
@@ -54,10 +56,17 @@ pub fn gust(contract_path: Option<&Path>, query: &str) -> Result<Value, String> 
     if !c.aircraft.cert_basis.is_part25() {
         return Err(format!(
             "25.341 applies to cert_basis = \"far25\" or \"cs25\" and this project is not. Set it on the Project screen{}.",
-            if kind == "gust" { " (discrete gust)" } else { " (continuous turbulence)" }
+            match kind {
+                "gust" => " (discrete gust)",
+                "turbulence" => " (continuous turbulence)",
+                _ => " (nacelle loads)",
+            }
         ));
     }
-    let json_text = if axis == "lateral" {
+    let json_text = if kind == "nacelle" {
+        let r = alder_core::gustlat::compute_nacelle(&c, !quasi).map_err(|i| first_error(&i))?;
+        alder_core::gustlat::to_json(&r)
+    } else if axis == "lateral" {
         let r = if kind == "turbulence" {
             alder_core::gustlat::compute_turbulence(&c, !quasi)
         } else if flag(&q, "round_clock") {

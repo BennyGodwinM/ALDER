@@ -235,6 +235,10 @@ pub const TOOLS: &[Tool] = &[
             switch("lateral", "Lateral gust"),
             switch("multi-axis", "25.341(c) multi-axis (with lateral)"),
             switch("round-clock", "Round-the-clock (with lateral)"),
+            switch(
+                "nacelle",
+                "25.341(c) nacelle loads, six directions (on its own)"
+            ),
         ]
     ),
     tool!(
