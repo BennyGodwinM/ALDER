@@ -28,6 +28,7 @@ pub mod ground_airframe;
 pub mod gust25;
 pub mod gustdyn;
 pub mod gustlat;
+pub mod gustnacelle;
 pub mod highlift;
 pub mod hinge;
 pub mod import;

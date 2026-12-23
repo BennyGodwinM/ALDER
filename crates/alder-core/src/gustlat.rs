@@ -37,11 +37,15 @@ use crate::gustdyn::{
     self, GenCoord, GenGroup, GenInputs, GenOutKind, GenOutput, GenStrip, ModeData, Model,
     Planform, KUESSNER, WAGNER,
 };
+use crate::gustnacelle::NacelleRow;
 use crate::loading::{conditions, Condition};
 use crate::tail::{helmbold_slope, inertias};
 use crate::units::*;
 use crate::vn::{err, warn, PointKind};
 use crate::vn25::uref_fps;
+
+/// The clauses of the six-component nacelle loads.
+pub const NACELLE_CLAUSE_SET: &str = "14 CFR 25.341(a), (b), (c) and 25.371 (14 CFR edition of 1 Jan 2017), AC 25.341-1: nacelle loads of wing-mounted engines on modal strip models; not a full means of compliance";
 
 pub const CLAUSE_SET: &str = "14 CFR 25.341(a) lateral discrete gust (14 CFR edition of 1 Jan 2017): 1-cosine gust on an airplane in sway, yaw and roll with the vertical tail and wing loaded by indicial unsteady lift; preliminary, not a 25.341 compliance method";
 
@@ -137,8 +141,9 @@ pub struct LatAirplane {
     pub body: Option<(f64, f64, f64)>,
     /// Roll and the antisymmetric wing; `None` leaves the airplane with sway and yaw only.
     pub wing: Option<WingLat>,
-    /// A wing-mounted engine for the nacelle load of 25.341(c): mass (kg) and distance behind the CG (m).
-    pub nacelle: Option<(f64, f64)>,
+    /// A wing-mounted engine for the `nacelle_force_y` output: mass (kg), distance behind the CG and height
+    /// above it (m).
+    pub nacelle: Option<(f64, f64, f64)>,
 }
 
 /// Mean aerodynamic chord of a trapezoidal surface from its root chord and taper ratio.
@@ -172,7 +177,12 @@ fn gust_reference_x(ap: &LatAirplane) -> f64 {
 
 /// The symmetric model counts time from the most forward wing leading edge, the lateral one from
 /// [`gust_reference_x`]. Delay the one whose reference is further forward, so that one gust crosses both.
-fn align_gust_clocks(ap: &LatAirplane, v_tas: f64, vertical: &mut Model, lateral: &mut Model) {
+pub(crate) fn align_gust_clocks(
+    ap: &LatAirplane,
+    v_tas: f64,
+    vertical: &mut Model,
+    lateral: &mut Model,
+) {
     let Some(w) = &ap.wing else { return };
     let tan = w.sweep_le_rad.tan();
     let vertical_x = w
@@ -382,12 +392,16 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
             },
         },
     ];
-    if let Some((m_e, arm)) = ap.nacelle {
-        // lateral acceleration of the nacelle centre of gravity: sway, and the yaw lever arm (the roll arm is left out)
+    if let Some((m_e, arm, up)) = ap.nacelle {
+        // lateral acceleration of the nacelle centre of gravity: sway, and the yaw and roll lever arms
+        let mut terms = vec![(0, m_e), (1, -m_e * arm)];
+        if has_wing {
+            terms.push((i_phi, m_e * up));
+        }
         outputs.push(GenOutput {
             name: "nacelle_force_y",
             unit: "N",
-            kind: GenOutKind::CoordAccSum(vec![(0, m_e), (1, -m_e * arm)]),
+            kind: GenOutKind::CoordAccSum(terms),
         });
     }
     if has_wing {
@@ -500,8 +514,7 @@ pub struct MultiAxisRow {
 
 /// Continuous lateral turbulence of one load quantity at one speed point (25.341(b)): the governing altitude.
 /// Vertical and lateral wing-root outputs combined by [`compute_round_clock`]: (vertical output, lateral output, name, unit).
-const ROUND_QUANTITIES: [(&str, &str, &str, &str); 3] = [
-    ("nacelle_force_z", "nacelle_force_y", "nacelle_force", "N"),
+const ROUND_QUANTITIES: [(&str, &str, &str, &str); 2] = [
     ("root_shear", "wing_root_shear", "wing_root_shear", "N"),
     (
         "root_bending",
@@ -570,6 +583,8 @@ pub struct LatResult {
     /// Lateral continuous turbulence rows, only from [`compute_turbulence`].
     pub turbulence: Vec<LatTurbRow>,
     pub multi_axis: Vec<MultiAxisRow>,
+    /// Six-component nacelle loads of the wing engines, only from [`compute_nacelle`].
+    pub nacelle: Vec<NacelleRow>,
     pub clause_set: String,
     pub fg_sea_level: f64,
     pub zmo_m: f64,
@@ -762,7 +777,7 @@ pub fn compute(c: &Contract) -> Result<LatResult, Vec<Issue>> {
 }
 
 fn compute_rules(c: &Contract) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, true, false, false, false)
+    compute_with(c, true, Run::Gust)
 }
 
 /// As [`compute`] with quasi-steady lift and no gust delay as the primary result.
@@ -771,7 +786,7 @@ pub fn compute_quasi_steady(c: &Contract) -> Result<LatResult, Vec<Issue>> {
 }
 
 fn compute_quasi_steady_rules(c: &Contract) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, false, false, false, false)
+    compute_with(c, false, Run::Gust)
 }
 
 /// As [`compute`] (or the quasi-steady run) and with the multi-axis combination of the wing root loads of
@@ -781,7 +796,7 @@ pub fn compute_multi_axis(c: &Contract, unsteady: bool) -> Result<LatResult, Vec
 }
 
 fn compute_multi_axis_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, unsteady, true, false, false)
+    compute_with(c, unsteady, Run::MultiAxis)
 }
 
 /// Continuous lateral turbulence of 25.341(b): `P = P_1g +/- U_sigma A_bar` on the lateral model, with
@@ -792,7 +807,7 @@ pub fn compute_turbulence(c: &Contract, unsteady: bool) -> Result<LatResult, Vec
 }
 
 fn compute_turbulence_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, unsteady, false, true, false)
+    compute_with(c, unsteady, Run::Turbulence)
 }
 
 /// Round-the-clock gust (25.341(a), AC 25.341-1 para 6.2.3) of the wing root shear and bending moment: the vertical
@@ -804,16 +819,37 @@ pub fn compute_round_clock(c: &Contract, unsteady: bool) -> Result<LatResult, Ve
 }
 
 fn compute_round_clock_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
-    compute_with(c, unsteady, false, false, true)
+    compute_with(c, unsteady, Run::RoundClock)
 }
 
-fn compute_with(
-    c: &Contract,
-    unsteady: bool,
-    multi_axis: bool,
-    turb: bool,
-    round: bool,
-) -> Result<LatResult, Vec<Issue>> {
+/// Loads at the nacelle CG of every wing engine in all six degrees of freedom: the discrete and continuous
+/// gusts of 25.341(a) and (b), the supplementary conditions of 25.341(c) and the 25.371 gyroscopic moments
+/// of those responses. See [`crate::gustnacelle`].
+pub fn compute_nacelle(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    crate::basis::finish(c, compute_nacelle_rules(c, unsteady))
+}
+
+fn compute_nacelle_rules(c: &Contract, unsteady: bool) -> Result<LatResult, Vec<Issue>> {
+    compute_with(c, unsteady, Run::Nacelle)
+}
+
+/// What one run of the lateral analysis computes.
+#[derive(Clone, Copy, PartialEq)]
+enum Run {
+    Gust,
+    MultiAxis,
+    Turbulence,
+    RoundClock,
+    Nacelle,
+}
+
+fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec<Issue>> {
+    let (multi_axis, turb, round) = (
+        run == Run::MultiAxis,
+        run == Run::Turbulence,
+        run == Run::RoundClock,
+    );
+    let nacelle = run == Run::Nacelle;
     let vn = crate::vn25::compute(c)?;
     let Some(fin) = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Vtail) else {
         return Err(vec![err(
@@ -828,9 +864,21 @@ fn compute_with(
         .filter(|s| s.kind == SurfaceKind::Wing)
         .collect();
     let s_ref: f64 = wings.iter().map(|s| s.area_m2).sum();
+    let stations = if nacelle {
+        crate::gustnacelle::stations(c)
+    } else {
+        Vec::new()
+    };
+    if nacelle && stations.is_empty() {
+        return Err(vec![err(
+            "propulsion",
+            "no wing-mounted engine (more than 1 m off the centreline and not in emergency_landing.fuselage_engines): 25.341(c) does not apply",
+            "Add the wing engines to [[propulsion]] with their position and mass, or run the gust analysis without the nacelle loads.",
+        )]);
+    }
     let mut issues = vec![warn(
         "gust",
-        "the lateral gust analysis is a sway, yaw and roll model (with antisymmetric wing and fin modes when the contract has them) loaded by two-dimensional indicial lift; fuselage flexibility, three-dimensional unsteady aerodynamics, the sweep contribution to the dihedral effect and the round-the-clock gust are not modelled, so it is not a 25.341(a) means of compliance",
+        "the lateral gust analysis is a sway, yaw and roll model (with antisymmetric wing and fin modes when the contract has them) loaded by two-dimensional indicial lift; fuselage flexibility, three-dimensional unsteady aerodynamics and the sweep contribution to the dihedral effect are not modelled, so it is not a 25.341(a) means of compliance",
         "Run the full dynamic analysis of 25.341 with the flexible model before certification; use these values to size and to check that model.",
     )];
     let mut assumptions = vec![
@@ -899,9 +947,10 @@ fn compute_with(
     let mut rows = Vec::new();
     let mut turb_rows: Vec<LatTurbRow> = Vec::new();
     let mut round_rows: Vec<RoundClockRow> = Vec::new();
+    let mut nacelle_rows: Vec<NacelleRow> = Vec::new();
     let mut device_rows: Vec<LatDeviceRow> = Vec::new();
     let mut device_turb: Vec<LatTurbDeviceRow> = Vec::new();
-    let vert = if round {
+    let vert = if round || nacelle {
         Some(crate::gust25::compute_with_cases(c, unsteady)?)
     } else {
         None
@@ -1031,7 +1080,13 @@ fn compute_with(
                 mass_per_strip_kg: wing_mass,
                 modes: to_modes(wm, gustdyn::STRIPS),
             }),
-            nacelle: crate::gust25::wing_engine(c).map(|e| (e.mass_kg, e.position_m[0] - x_cg)),
+            nacelle: crate::gust25::wing_engine(c).map(|e| {
+                (
+                    e.mass_kg,
+                    e.position_m[0] - x_cg,
+                    e.position_m[2] - cond.cg_m[2],
+                )
+            }),
         };
         let modes_source = [wm, fm]
             .iter()
@@ -1163,6 +1218,21 @@ fn compute_with(
             }
             continue;
         }
+        if nacelle {
+            let cases: Vec<&crate::gust25::DynCase> = vert
+                .iter()
+                .flat_map(|g| g.cases.iter())
+                .filter(|k| k.condition == cond.name)
+                .collect();
+            nacelle_rows.extend(crate::gustnacelle::condition_rows(
+                &stations,
+                &ap,
+                &cases,
+                cond.cg_m[2],
+                unsteady,
+            ));
+            continue;
+        }
         let profile = Profile {
             alts: &alts,
             fg0,
@@ -1255,10 +1325,18 @@ fn compute_with(
             }
         }
     }
-    if rows.is_empty() && turb_rows.is_empty() && round_rows.is_empty() {
+    if rows.is_empty() && turb_rows.is_empty() && round_rows.is_empty() && nacelle_rows.is_empty() {
         return Err(errors);
     }
     issues.extend(errors);
+    if nacelle {
+        crate::gustnacelle::data_warnings(&stations, &mut issues);
+        if let Some(g) = &vert {
+            issues.extend(g.issues.iter().filter(|i| i.path != "gust").cloned());
+        }
+        assumptions.extend(crate::gustnacelle::notes(c.longitudinal.is_some()));
+        crate::gust25::dynamic_notes(c, unsteady, &mut assumptions);
+    }
     assumptions.push("Gradient distance scanned from 30 to 350 ft for each load quantity (5 ft steps, then 1 ft around the maximum); evaluated at sea level, the design altitude and Zmo. The gust is lateral, the response is the increment over level flight (no steady lateral load); the opposite gust gives the mirror image.".into());
     assumptions.push(format!(
         "Model: sway, yaw and roll of the airplane (Ixz neglected) with the antisymmetric wing and fin modes of `[[flexible]]` (`symmetry = \"antisymmetric\"`) when given, the vertical tail in {FIN_STRIPS} strips over its height and the wing in 40 strips with the dihedral effect (a lateral relative flow gives the wing a vertical one of the effective dihedral times it), each surface's lift-curve slope spread in proportion to chord (the wing's reduced by (A + 2 cos L)/(A + 4 cos L) for its antisymmetric loading, lifting-line theory of NACA TN 1581), constant speed. Unsteady lift (default) is the indicial Wagner and Kuessner lag of AC 25.341-1 para 7.4.2 as Jones' approximations ({:.3}/{:.4} and {:.3}/{:.4}, {:.2}/{:.2} and {:.2}/{:.2}) with the lag rates at the fin semi mean aerodynamic chord and the apparent mass, and the gust arrives at the fin, measured between the leading edges of the mean chords, after it passes the most forward lifting surface (AC 25.341-1 para 7.4.3).",
@@ -1278,7 +1356,6 @@ fn compute_with(
                 continue;
             };
             for (vname, lname, quantity, unit) in [
-                ("nacelle_force_z", "nacelle_force_y", "nacelle_force", "N"),
                 ("root_shear", "wing_root_shear", "wing_root_shear", "N"),
                 (
                     "root_bending",
@@ -1305,7 +1382,7 @@ fn compute_with(
             }
         }
         let wing_engines = c.propulsion.iter().any(|p| p.position_m[1].abs() >= 1.0);
-        assumptions.push(format!("Multi-axis gust, 25.341(c) and AC 25.341-1 para 6.2.4.2: the separately tuned vertical and lateral limit increments of the wing root loads (the vertical one from `alder gust`'s model of the same wing, rigid or with the symmetric modes) are combined as 0.85 sqrt(L_V^2 + L_L^2) and added to the 1 g load. Each is taken at its own governing altitude and gradient, as the AC allows. 25.341(c) applies to the engine mounts, pylons and wing supporting structure of airplanes with wing-mounted engines; {}. The vertical gust of 25.341(a) is analysed separately and may govern, because 0.85 sqrt(L_V^2 + L_L^2) can be smaller than L_V. The round-the-clock gust of para 6.2.3 (a single gust at any angle, with the same gradient and start for both components) is computed by `--round-clock`. Nacelle: the `nacelle_force` row is the engine inertia force at the nacelle centre of gravity (engine mass times the vertical or lateral acceleration there: heave, the symmetric wing modes at its span station and the pitch or yaw lever arm) for the wing-mounted engine farthest from the centreline; 25.341(c) asks for all six degrees of freedom, only these two forces are given here, with a rigid pylon and no engine rotational inertia or roll lever arm.", if wing_engines { "this contract has engines off the centreline" } else { "no engine is more than 1 m off the centreline in this contract, so the combination is shown for information" }));
+        assumptions.push(format!("Multi-axis gust, 25.341(c) and AC 25.341-1 para 6.2.4.2: the separately tuned vertical and lateral limit increments of the wing root loads (the vertical one from `alder gust`'s model of the same wing, rigid or with the symmetric modes) are combined as 0.85 sqrt(L_V^2 + L_L^2) and added to the 1 g load. Each is taken at its own governing altitude and gradient, as the AC allows. 25.341(c) applies to the engine mounts, pylons and wing supporting structure of airplanes with wing-mounted engines; {}. The vertical gust of 25.341(a) is analysed separately and may govern, because 0.85 sqrt(L_V^2 + L_L^2) can be smaller than L_V. The round-the-clock gust of para 6.2.3 (a single gust at any angle, with the same gradient and start for both components) is computed by `--round-clock`. The loads at the nacelles, in all six degrees of freedom, are computed by `--nacelle`.", if wing_engines { "this contract has engines off the centreline" } else { "no engine is more than 1 m off the centreline in this contract, so the combination is shown for information" }));
     }
     if turb {
         assumptions.push("Continuous lateral turbulence, 25.341(b): A_bar = sqrt(integral |H|^2 Phi dOmega) of the lateral model (frozen turbulence, the fin and wing gust inputs delayed as for the discrete gust) with the von Karman spectrum, L = 2500 ft, and U_sigma = U_sigma_ref Fg of 25.341(b)(3) (the same as for vertical turbulence; the spectrum is the von Karman transverse one), half at VD, 0.75 at the point CD halfway between VC and VD. Evaluated at sea level, the design altitude and Zmo; the largest limit increment governs. Positive and negative loads are equal (linear model). The gust rows above (tuned discrete gust) are not part of this mode. Not independently verified; not a means of compliance.".into());
@@ -1322,13 +1399,45 @@ fn compute_with(
         round_clock: round_rows,
         turbulence: turb_rows,
         multi_axis: multi,
-        clause_set: CLAUSE_SET.to_string(),
+        nacelle: nacelle_rows,
+        clause_set: if nacelle {
+            NACELLE_CLAUSE_SET
+        } else {
+            CLAUSE_SET
+        }
+        .to_string(),
         fg_sea_level: fg0,
         zmo_m,
         unsteady,
         rows,
         assumptions,
         issues,
+    })
+}
+
+fn nacelle_json(r: &NacelleRow) -> serde_json::Value {
+    use serde_json::json;
+    let peak = |p: &Option<crate::gustnacelle::Peak>| {
+        p.as_ref().map(|p| {
+            json!({
+                "limit_increment": p.value, "point": p.point, "v_eas_ms": p.v_eas_ms,
+                "altitude_m": p.altitude_m, "critical_h_ft": p.h_ft, "gust_angle_deg": p.angle_deg,
+            })
+        })
+    };
+    let governing = r.governing();
+    let gov = governing.map(|(_, p)| p.value);
+    json!({
+        "condition": r.condition, "mass_kg": r.mass_kg, "engines": r.engines,
+        "quantity": r.quantity, "unit": r.unit, "one_g": r.one_g, "computed": r.computed,
+        "vertical_gust": peak(&r.vertical), "lateral_gust": peak(&r.lateral),
+        "round_clock": peak(&r.round_clock), "gust_pair": peak(&r.pair),
+        "vertical_turbulence": peak(&r.turbulence_vertical),
+        "lateral_turbulence": peak(&r.turbulence_lateral),
+        "governing": governing.map(|g| g.0),
+        "limit_increment": gov,
+        "limit_min": gov.map(|g| r.one_g - g),
+        "limit_max": gov.map(|g| r.one_g + g),
     })
 }
 
@@ -1348,6 +1457,7 @@ pub fn to_json(r: &LatResult) -> String {
             "lateral_limit_increment": m.lateral, "combined_limit_increment": m.combined,
             "clause": "25.341(c), AC 25.341-1 6.2.4.2",
         })).collect::<Vec<_>>(),
+        "nacelle": r.nacelle.iter().map(nacelle_json).collect::<Vec<_>>(),
         "round_clock": r.round_clock.iter().map(|m| json!({
             "condition": m.condition, "point": m.label, "v_eas_ms": m.v_eas_ms,
             "quantity": m.quantity, "unit": m.unit, "altitude_m": m.altitude_m,
@@ -1422,7 +1532,7 @@ crate::cite_fields! {
     RoundClockRow { label }
     LatDeviceRow { row }
     LatTurbDeviceRow { row }
-    LatResult { devices, turbulence_devices, round_clock, turbulence, multi_axis, clause_set, rows, assumptions, issues }
+    LatResult { devices, turbulence_devices, round_clock, turbulence, multi_axis, nacelle, clause_set, rows, assumptions, issues }
 }
 crate::cs_result!(LatResult);
 
@@ -1491,7 +1601,7 @@ mod tests {
     #[test]
     fn nacelle_side_force_is_the_engine_mass_times_the_sway_acceleration_at_the_cg() {
         let mut ap = airplane(6.0, 0.5, 20.0);
-        ap.nacelle = Some((500.0, 0.0));
+        ap.nacelle = Some((500.0, 0.0, 0.0));
         let m = build_model(&ap, 1.0, 120.0, false);
         let (h, u) = (100.0, 8.0);
         let pk = gustdyn::respond(&m, u, 120.0, h);
@@ -1499,7 +1609,7 @@ mod tests {
         let want = 500.0 * 9.80665;
         assert!((pk.max[j] - want * pk.max[i]).abs() <= 1e-9 * pk.max[j].abs());
         // an engine ahead of the CG sees the yaw acceleration too
-        ap.nacelle = Some((500.0, -4.0));
+        ap.nacelle = Some((500.0, -4.0, 0.0));
         let m2 = build_model(&ap, 1.0, 120.0, false);
         let pk2 = gustdyn::respond(&m2, u, 120.0, h);
         assert!((pk2.max[out(&m2, "nacelle_force_y")] - pk.max[j]).abs() > 1e-6 * pk.max[j].abs());

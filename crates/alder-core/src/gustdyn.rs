@@ -213,6 +213,32 @@ impl Model {
             *d += tau;
         }
     }
+    /// An output that is a linear combination of coordinate accelerations (`acc`: coordinate and
+    /// coefficient) and coordinate rates (`rate`).
+    pub(crate) fn motion_output(
+        &self,
+        name: &'static str,
+        unit: &'static str,
+        acc: &[(usize, f64)],
+        rate: &[(usize, f64)],
+    ) -> Output {
+        let (n, nx) = (self.n, self.nx);
+        let mut c = vec![0.0; nx];
+        let mut d = vec![0.0; self.b.len()];
+        // the accelerations are the rows of q' in the state equation
+        for &(i, k) in acc {
+            for (j, x) in c.iter_mut().enumerate() {
+                *x += k * self.a[(n + i) * nx + j];
+            }
+            for (m, x) in d.iter_mut().enumerate() {
+                *x += k * self.b[m][n + i];
+            }
+        }
+        for &(i, k) in rate {
+            c[n + i] += k;
+        }
+        Output { name, unit, c, d }
+    }
     /// Set the delay of gust input `m` (tests only).
     #[cfg(test)]
     pub(crate) fn set_delay_for_test(&mut self, m: usize, tau: f64) {
@@ -1889,6 +1915,30 @@ mod tests {
         let k = STRIPS / 4; // eta 0.2625: 0.0 + (0.1625/0.4) * 2.0
         close(s[k], 0.8125, 1e-12);
         close(s[STRIPS - 1], 2.0, 1e-12);
+    }
+
+    #[test]
+    fn motion_outputs_are_the_coordinate_accelerations_and_rates() {
+        // The pitch acceleration and rate built from the state equations: the rate is the running
+        // integral of the acceleration, and the heave acceleration is the load factor times g.
+        let mut model = build(&pitch_inputs(11.0, true));
+        let n_cg = model.outputs[0].clone();
+        model.outputs = vec![
+            n_cg,
+            model.motion_output("heave", "m/s2", &[(0, 1.0)], &[]),
+            model.motion_output("pitch_acc", "rad/s2", &[(1, 1.0)], &[]),
+            model.motion_output("pitch_rate", "rad/s", &[], &[(1, 1.0)]),
+        ];
+        let (dt, y) = respond_history(&model, 9.0, 150.0, 100.0, (0.001, 3.0));
+        let mut sum = 0.0;
+        let mut top = 0.0_f64;
+        for k in 1..y[0].len() {
+            close(y[1][k], G0 * y[0][k], 1e-9 * G0);
+            sum += 0.5 * (y[2][k] + y[2][k - 1]) * dt;
+            top = top.max(y[3][k].abs());
+            close(y[3][k], sum, 1e-4);
+        }
+        assert!(top > 1e-3, "{top}");
     }
 
     #[test]
