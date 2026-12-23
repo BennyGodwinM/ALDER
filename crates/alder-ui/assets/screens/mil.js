@@ -5,7 +5,8 @@
 (() => {
 const { el } = ALDER;
 const CSS = `
-.mil-side a{display:block;padding:7px 10px;border-radius:6px;color:var(--dim);text-decoration:none}
+.mil-side a i{font-style:normal;color:var(--acc);font-size:11px}
+.mil-side a{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:6px;color:var(--dim);text-decoration:none}
 .mil-side a:hover{background:var(--hover);color:var(--text)}
 .mil-side a[aria-current=page]{background:var(--hover);color:var(--text)}
 .mil-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px 16px;align-items:start}
@@ -17,6 +18,7 @@ const CSS = `
 .mil-f .mil-check{display:flex;gap:8px;align-items:center;color:var(--text);padding:8px 0;margin:0}
 .mil-e{color:var(--bad);font-size:12px;margin-top:3px;white-space:pre-wrap}
 .mil-go{align-self:end}.mil-go button{width:100%;padding:8px 14px}
+.mil-go.mil-two{display:flex;gap:8px}
 .mil-file{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
 .mil-file input{color:var(--dim);font:inherit;max-width:100%}
 .mil-out{display:flex;flex-direction:column;gap:14px}
@@ -33,10 +35,6 @@ const CSS = `
 }
 `;
 
-const GROUPS = [["Loads", ["ground", "gear", "field", "landing", "supplement", "translate"]],
-  ["Fatigue", ["spectrum", "crack"]], ["Flutter & vibration", ["flutter", "balance", "divergence", "stores", "exposure", "sonic"]],
-  ["Records", ["check", "jssg"]]];
-
 const num = (k, label, ph, extra) => Object.assign({k, label, type: "num", ph: ph === undefined ? "optional" : ph}, extra);
 const pick = (k, label, options) => ({k, label, type: "select", options});
 const tick = (k, label) => ({k, label, type: "check"});
@@ -50,12 +48,14 @@ const CSV = ".csv,.txt,text/csv", TOML = ".toml,text/plain";
 const TOOLS = {
   ground: {name: "Ground handling", title: "Ground handling loads", project: true,
     sub: "MIL-A-8863C(AS), Navy version. Braked and reverse rolls, turning, pivoting, taxiing, towing, jacking and hoisting. Limit loads.",
-    fields: [num("landing-kg", "Landing design mass, kg", "from the project")]},
+    fields: [num("landing-kg", "Landing design mass, kg", "from the project"),
+      lines("jack-point", "Other jack points (one per line: name=static load in N)", "tail=4000")]},
   gear: {name: "Gear & carrier", title: "Gear & carrier loads", project: true,
     sub: "MIL-A-8863C(AS), Navy version. Taxi-in, drift landing, arrested runs, catapult holdback, flat tire. Limit loads.",
     fields: [num("n-ground", "Ground load factor n"), num("steering-torque-nm", "Steering torque, N·m"),
       num("hook-n", "Arresting hook force, N"), pick("carrier", "Carrier based", [["", "No"], [true, "Yes"]]),
       num("thrust-n", "Thrust, N"), num("holdback-deg", "Holdback angle, deg"), num("tow-n", "Tow force, N"),
+      num("primary-mission-kg", "Primary mission mass, kg"), num("hook-radius-m", "Hook radius, m"),
       num("thrust-cold-n", "Thrust per engine at −60 F, N"), num("hook-z-m", "Hook height z, m"),
       num("bumper-x-m", "Tail bumper x (aft), m"), num("bumper-z-m", "Tail bumper z (up), m"), pick("bumper-skid", "Tail bumper type", SKID)]},
   field: {name: "Field roughness", title: "Field roughness", project: true,
@@ -259,7 +259,19 @@ function control(ctx, f, values) {
   return {f, node, input, error};
 }
 
-function form(ctx, id, tool, values, out) {
+// What the form holds, as the Analyses screen (and the report) takes it.
+function reportRequest(analysis, values) {
+  const v = {}, files = {};
+  for (const f of analysis.fields) {
+    const x = values[f.key];
+    if (f.type === "file") { if (x && x.trim()) files[f.key] = {name: values[f.key + "-name"] || "", text: x}; }
+    else if (f.type === "switch") { if (x === true || x === "true") v[f.key] = true; }
+    else if (x && String(x).trim()) v[f.key] = f.key === "skew-deg" ? String(x).split(/[,;\s]+/).filter(Boolean).join("\n") : String(x).trim();
+  }
+  return {command: analysis.command, values: v, files};
+}
+
+function form(ctx, id, tool, values, out, analysis, side) {
   const controls = tool.fields.map(f => control(ctx, f, values));
   const names = Object.fromEntries(tool.fields.map(f => [f.k, f.label.split(/,| \(/)[0]]));
   // alder-core messages name command-line flags; show the box labels instead.
@@ -270,6 +282,24 @@ function form(ctx, id, tool, values, out) {
     .replace(/`?alder mil-([a-z]+)`?/g, (m, k) => TOOLS[k] ? "the " + TOOLS[k].name + " tool" : m).replace(/`/g, "");
   const go = el("button", {type: "submit", class: "primary", id: "mil-run"}, "Compute");
   const optional = tool.fields.some(f => f.ph === "optional");
+  const added = el("div", {class: "sub", role: "status", style: "margin-top:8px"});
+  const mark = c => { if (c) { c.input.setAttribute("aria-invalid", "true"); c.input.focus(); } return c; };
+  const add = analysis ? el("button", {type: "button", id: "mil-add", onclick: async () => {
+    for (const c of controls) { c.input.removeAttribute("aria-invalid"); c.error.textContent = ""; }
+    add.disabled = true;
+    added.textContent = "Computing…";
+    try {
+      const {d, added: ok} = await ALDER.analyses.addToReport(ctx, analysis, reportRequest(analysis, values));
+      if (ok) { added.textContent = "Added to the report. Manage the list on the Report & FEA screen."; side(); }
+      else if (d.state === "bad_input") {
+        const c = mark(controls.find(x => x.f.k === d.field));
+        if (c) c.error.textContent = say(d.error);
+        added.textContent = "Not added: " + say(d.error);
+      } else if (d.state === "empty") added.textContent = "Not added: open a project first.";
+      else added.textContent = "Not added: " + say((d.analyses.find(a => a.not_computed) || {}).not_computed || "it did not compute.");
+    } catch (e) { added.textContent = "Not added: " + say(e.message); }
+    add.disabled = false;
+  }}, "Add to report") : null;
   return el("form", {class: "card", novalidate: true, onsubmit: async e => {
     e.preventDefault();
     for (const c of controls) { c.input.removeAttribute("aria-invalid"); c.error.textContent = ""; }
@@ -299,7 +329,7 @@ function form(ctx, id, tool, values, out) {
     if (d.state === "empty") return out.replaceChildren(noProject());
     if (d.state === "invalid") return out.replaceChildren(box("error", "The project cannot be used for this tool.", "Fix these on the Project screen or in the contract file, then compute again."), ...issues(d.issues, say));
     out.replaceChildren(...results(id, d, say));
-  }}, el("div", {class: "mil-form"}, controls.map(c => c.node), el("div", {class: "mil-go"}, go)),
+  }}, el("div", {class: "mil-form"}, controls.map(c => c.node), el("div", {class: "mil-go mil-two"}, go, add)), added,
     optional ? el("div", {class: "sub", style: "margin-top:10px"}, "A blank optional box skips the cases that need it, and the note below says which.") : null);
 }
 
@@ -308,32 +338,71 @@ function noProject() {
     el("a", {href: "#/welcome"}, "Go to Welcome"));
 }
 
+// Every MIL, JSSG and record command of the Analyses list. Its page here is the command without
+// "mil-"; the ones in TOOLS have their own form, the rest use the Analyses form.
+const isMil = t => t.group.startsWith("MIL ") || t.group === "Records";
+const slug = command => command.replace(/^mil-/, "");
+
+function nav(ctx, list, id) {
+  const inReport = new Set(ALDER.reportList.get().map(r => r.command));
+  const groups = [...new Set(list.map(t => t.group))];
+  const top = ctx.side.scrollTop;
+  ctx.side.replaceChildren(el("nav", {class: "mil-side", "aria-label": "MIL tools"}, groups.map(g => {
+    const title = g.replace(/^MIL /, "");
+    return el("div", {class: "mil-g"}, el("div", {class: "sec-t"}, title[0].toUpperCase() + title.slice(1)),
+      list.filter(t => t.group === g).map(t => {
+        const s = slug(t.command);
+        return el("a", {href: "#/mil/" + s, "aria-current": s === id ? "page" : false}, (TOOLS[s] || t).name,
+          inReport.has(t.command) ? el("i", {title: "In the report"}, "report") : null);
+      }));
+  })));
+  ctx.side.scrollTop = top;
+}
+
+function bespoke(ctx, id, analysis, side) {
+  const tool = TOOLS[id], values = saved[id] || (saved[id] = {});
+  document.title = "ALDER · " + tool.title;
+  const out = el("div", {class: "mil-out", "aria-live": "polite"});
+  const body = el("div", {class: "mil-out"});
+  ctx.main.replaceChildren(el("div", {}, el("h1", {tabindex: "-1", id: "h"}, tool.title), el("div", {class: "sub"}, tool.sub)), body, out);
+  const ready = () => {
+    body.replaceChildren(form(ctx, id, tool, values, out, analysis, side));
+    out.replaceChildren(box("empty", "No results yet.", "Fill in the inputs and press Compute."));
+  };
+  if (!tool.project) return ready();
+  body.replaceChildren(box("loading", "Reading the project…", "Checking the contract."));
+  ctx.get("api/mil/project").then(d => {
+    if (!body.isConnected) return;
+    if (d.state === "empty") return body.replaceChildren(noProject());
+    if (d.state === "invalid") return body.replaceChildren(box("error", "The project has errors, so this tool cannot run.", "Fix these on the Project screen or in the contract file."), ...issues(d.issues, s => s));
+    ready();
+  }, e => body.replaceChildren(box("error", "Could not read the project.", e.message)));
+}
+
 ALDER.register("mil", {
   title: "MIL",
-  render(ctx) {
+  async render(ctx) {
     if (!document.getElementById("mil-css")) document.head.append(el("style", {id: "mil-css"}, CSS));
-    const asked = (location.hash.match(/^#\/mil\/([a-z]+)/) || [])[1];
-    const id = Object.hasOwn(TOOLS, asked) ? asked : "ground";
-    const tool = TOOLS[id], values = saved[id] || (saved[id] = {});
-    document.title = "ALDER · " + tool.title;
-    ctx.side.replaceChildren(el("nav", {class: "mil-side", "aria-label": "MIL tools"}, GROUPS.map(([group, ids]) =>
-      el("div", {class: "mil-g"}, el("div", {class: "sec-t"}, group),
-        ids.map(t => el("a", {href: "#/mil/" + t, "aria-current": t === id ? "page" : false}, TOOLS[t].name))))));
-    const out = el("div", {class: "mil-out", "aria-live": "polite"});
-    const body = el("div", {class: "mil-out"});
-    ctx.main.replaceChildren(el("div", {}, el("h1", {tabindex: "-1", id: "h"}, tool.title), el("div", {class: "sub"}, tool.sub)), body, out);
-    const ready = () => {
-      body.replaceChildren(form(ctx, id, tool, values, out));
-      out.replaceChildren(box("empty", "No results yet.", "Fill in the inputs and press Compute."));
-    };
-    if (!tool.project) return ready();
-    body.replaceChildren(box("loading", "Reading the project…", "Checking the contract."));
-    ctx.get("api/mil/project").then(d => {
-      if (!body.isConnected) return;
-      if (d.state === "empty") return body.replaceChildren(noProject());
-      if (d.state === "invalid") return body.replaceChildren(box("error", "The project has errors, so this tool cannot run.", "Fix these on the Project screen or in the contract file."), ...issues(d.issues, s => s));
-      ready();
-    }, e => body.replaceChildren(box("error", "Could not read the project.", e.message)));
+    ALDER.analyses.style();
+    const hash = location.hash;
+    let list;
+    try { list = (await ALDER.analyses.load(ctx)).filter(isMil); }
+    catch (e) { return ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "MIL"), box("error", "Could not load the MIL tools.", e.message)); }
+    // The list takes a moment the first time: a newer page may have been asked for since.
+    if (ALDER.route() !== "mil" || location.hash !== hash) return;
+    const asked = (hash.match(/^#\/mil\/([a-z0-9-]+)/) || [])[1];
+    const found = list.find(t => slug(t.command) === asked) || list.find(t => slug(t.command) === "ground");
+    const id = slug(found.command);
+    const side = () => nav(ctx, list, id);
+    side();
+    const current = ctx.side.querySelector("[aria-current=page]");
+    if (current) current.scrollIntoView({block: "nearest"});
+    if (Object.hasOwn(TOOLS, id)) bespoke(ctx, id, found, side);
+    else {
+      document.title = "ALDER · " + found.name;
+      ALDER.analyses.screen(ctx, found, side);
+    }
+    const h = document.getElementById("h"); if (h) h.focus({preventScroll: true});
   },
 });
 })();
