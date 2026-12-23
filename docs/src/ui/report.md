@@ -8,7 +8,8 @@ The **Report & FEA** tab writes the technical report and the finite-element load
 
 1. Choose a format: PDF, HTML, Markdown or Excel.
 2. Check the section list. It is built from the real report, so a section with no results still appears and says "Pending. Not computed" inside the report.
-3. Choose the output folder (default: `alder_out` next to the contract) and select **Generate report**.
+3. Optionally fill in **Title**, **Author** and **Date** (the `--title`, `--author` and `--date` of `alder report`). Blank means the command line default: a title from the aircraft name, and placeholders for author and date (the report never reads the clock).
+4. Choose the output folder (default: `alder_out` next to the contract) and select **Generate report**.
 
 The screen lists each file written with its size and SHA-256 and links to it. The run manifest (`alder_report_manifest.json`) is written with the report so every number stays traceable. If some inputs are estimated or digitised, the screen says so and the report labels every result that depends on them.
 
@@ -23,7 +24,8 @@ With `cert_basis = "none"` the report and the FEA export use the limits chosen o
 1. Choose one or more targets: Nastran BDF, Abaqus INP, ANSYS APDL, OptiStruct FEM, CalculiX INP, CSV table.
 2. Choose the part (wing root on the elastic axis, horizontal tail, fuselage) and the load level (limit, or ultimate = limit × the ultimate factor). A part the contract cannot support is greyed out and the screen names what is missing.
 3. Optionally add the check model (root fixed) used to verify the decks in a solver.
-4. Select **Export**.
+4. Optionally open **Numbering and mesh**: beam segments (default 10), first node id (1001) and first load set id (1), the `--segments`, `--first-node-id` and `--first-set-id` of `alder fea`.
+5. Select **Export**.
 
 The load set is the critical cases of the part (the count is shown). Targets marked `*` (Abaqus, ANSYS, OptiStruct) are checked for static equivalence to the loads only; they were not run in those solvers.
 The CSV table has one row per node per load case (`alder_fea_loads.csv`) and no solver reads it, so it has no solver caveat.

@@ -263,3 +263,57 @@ fn the_limits_chosen_on_load_cases_reach_the_report_and_the_fea_deck() {
     .unwrap();
     assert!(v["sets"].as_u64().unwrap() > 0);
 }
+
+#[test]
+fn cover_fields_are_the_report_flags_and_blank_means_the_default() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let ctx = ctx_for("light_twin_far23.toml");
+    let dir = tmp("cover");
+    let write = |sub: &str, extra: Value| {
+        let out = dir.join(sub);
+        let mut body = json!({"format": "md", "out": out.to_string_lossy()});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        post(&ctx, "/api/report/generate", body).unwrap();
+        std::fs::read_to_string(out.join("alder_report.md")).unwrap()
+    };
+    let filled = write(
+        "filled",
+        json!({"title": "Wing loads, issue 2", "author": " A. Name ", "date": "2026-12-23"}),
+    );
+    for text in ["Wing loads, issue 2", "A. Name", "2026-12-23"] {
+        assert!(filled.contains(text), "{text} is not on the report");
+    }
+    let blank = write("blank", json!({"title": "", "author": "  "}));
+    assert_eq!(blank, write("absent", json!({})));
+    assert!(blank.contains("[author: to be filled]"));
+}
+
+#[test]
+fn fea_numbering_and_mesh_match_the_library() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let ctx = ctx_for("light_twin_far23.toml");
+    let dir = tmp("mesh");
+    let out = dir.join("out").to_string_lossy().into_owned();
+    let deck = |extra: Value| {
+        let mut body = json!({"targets": ["nastran"], "out": out});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let v = post(&ctx, "/api/report/fea", body)?;
+        let text = std::fs::read_to_string(dir.join("out/alder_fea_nastran.bdf")).unwrap();
+        Ok::<_, String>((v["nodes"].as_u64().unwrap(), text))
+    };
+    let (nodes, text) =
+        deck(json!({"segments": "5", "first_node_id": "70001", "first_set_id": "9"})).unwrap();
+    assert_eq!(nodes, 6);
+    assert!(text.contains("70006") && !text.contains("70007"));
+    let (nodes, default) = deck(json!({"segments": "", "first_node_id": ""})).unwrap();
+    assert_eq!(nodes, 11);
+    assert!(default.contains("1011"));
+    let e = deck(json!({"first_node_id": "a"})).unwrap_err();
+    assert!(e.contains("First node id") && e.contains("1001"), "{e}");
+    let e = deck(json!({"segments": "100000"})).unwrap_err();
+    assert!(e.contains("segments"), "{e}");
+}

@@ -286,7 +286,7 @@ fn status(ctx: &Ctx, query: &str) -> Value {
                     alder_core::contract::Basis::Estimated | alder_core::contract::Basis::Digitised
                 )
             });
-            let report = build_report(&r, None);
+            let report = build_report(&r, None, &Default::default());
             let sections: Vec<String> = report
                 .blocks
                 .iter()
@@ -354,7 +354,34 @@ fn status(ctx: &Ctx, query: &str) -> Value {
     v
 }
 
-fn build_report(r: &Run, fea: Option<Vec<alder_report::FeaExport>>) -> alder_report::Report {
+/// A text field of a request. Blank or absent means the command line default.
+fn text_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key)
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+/// A whole-number field, blank for the default.
+fn number_field<T: std::str::FromStr + std::fmt::Display>(
+    v: &Value,
+    key: &str,
+    label: &str,
+    default: T,
+) -> Result<T, String> {
+    match text_field(v, key) {
+        None => Ok(default),
+        Some(s) => s
+            .parse()
+            .map_err(|_| format!("{label} needs a whole number. Leave it blank to use {default}.")),
+    }
+}
+
+fn build_report(
+    r: &Run,
+    fea: Option<Vec<alder_report::FeaExport>>,
+    options: &alder_report::Options,
+) -> alder_report::Report {
     let mut loads = r.loads.clone();
     if let Some(f) = fea {
         loads.fea_exports.extend(f);
@@ -365,7 +392,7 @@ fn build_report(r: &Run, fea: Option<Vec<alder_report::FeaExport>>) -> alder_rep
             manifest: &r.manifest,
             results: Some(&loads),
         },
-        &alder_report::Options::default(),
+        options,
     )
 }
 
@@ -499,7 +526,14 @@ fn generate(ctx: &Ctx, engine: Option<Engine>, v: &Value) -> Result<Value, Strin
     if let Some(engine) = engine {
         add_analyses(engine, &mut r, v)?;
     }
-    let report = build_report(&r, None);
+    // `--author`, `--date` and `--title` of `alder report`.
+    let options = alder_report::Options {
+        author: text_field(v, "author").map(String::from),
+        date: text_field(v, "date").map(String::from),
+        title: text_field(v, "title").map(String::from),
+        ..Default::default()
+    };
+    let report = build_report(&r, None, &options);
     let mut files = alder_report::write_all(&report, &dir, &[fmt])
         .map_err(|e| format!("{e}. Choose a writable output folder."))?;
     let mpath = dir.join("alder_report_manifest.json");
@@ -538,15 +572,24 @@ fn fea(ctx: &Ctx, v: &Value) -> Result<Value, String> {
         .get("check_model")
         .and_then(|x| x.as_bool())
         .unwrap_or(false);
+    // `--segments`, `--first-node-id` and `--first-set-id` of `alder fea`.
+    let defaults = alder_fea::Options::default();
+    let opts = alder_fea::Options {
+        level,
+        segments: number_field(v, "segments", "Beam segments", defaults.segments)?,
+        first_node_id: number_field(v, "first_node_id", "First node id", defaults.first_node_id)?,
+        first_set_id: number_field(
+            v,
+            "first_set_id",
+            "First load set id",
+            defaults.first_set_id,
+        )?,
+    };
     let dir = out_dir(v, ctx)?;
     let r = run(ctx, request_limits(v))?;
     if r.contract.aircraft.cert_basis == CertBasis::None && r.chosen.is_none() {
         return Err(NO_LIMITS.into());
     }
-    let opts = alder_fea::Options {
-        level,
-        ..Default::default()
-    };
     let w = r
         .wing
         .as_ref()
