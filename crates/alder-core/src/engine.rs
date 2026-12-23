@@ -535,7 +535,7 @@ fn gyro_applies25(e: &Propulsor) -> bool {
 /// Angular momentum `H` (kg m2/s) of the rotating parts of one engine at maximum rotating speed, with
 /// the names of the contract fields that are missing. Part 23: propeller only. Part 25: propeller (if
 /// both fields are given) plus engine rotor (if both are given), assumed to turn the same way.
-fn angular_momentum(e: &Propulsor, part25: bool) -> (Option<f64>, Vec<&'static str>) {
+pub(crate) fn angular_momentum(e: &Propulsor, part25: bool) -> (Option<f64>, Vec<&'static str>) {
     let mut missing = Vec::new();
     let mut h = None;
     let mut add = |x: f64| h = Some(h.unwrap_or(0.0) + x);

@@ -14,7 +14,7 @@ pub use types::*;
 pub use validate::{factor_of_safety, validate, Issue, Severity};
 
 /// Current schema version. Increment the minor for additive changes, the major for breaking ones.
-pub const SCHEMA_VERSION: &str = "0.41";
+pub const SCHEMA_VERSION: &str = "0.42";
 
 /// Errors reading a contract file.
 #[derive(Debug)]
