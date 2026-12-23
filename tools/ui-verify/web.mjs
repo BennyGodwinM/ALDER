@@ -14,7 +14,10 @@ const failures = [];
 const fail = (m) => { console.error("FAIL: " + m); failures.push(m); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".svg": "image/svg+xml" };
+// Set to drop every connection, as with no network.
+let offline = false;
 const srv = createServer((q, r) => {
+  if (offline) return q.socket.destroy();
   let p = new URL(q.url, "http://x").pathname;
   if (p.endsWith("/")) p += "index.html";
   const f = path.join(siteDir, p);
@@ -223,8 +226,23 @@ for (const [name, type, opts, ipad] of matrix) {
       const ap = await page.evaluate(async (t) => { const x = await fetch("api/import/apply", { method: "POST", headers: { "X-Alder-Token": "web", "Content-Type": "application/json" }, body: JSON.stringify({ token: t }) }); return [x.status, JSON.stringify(await x.json()).slice(0, 200)]; }, prev[1].token);
       if (ap[0] !== 200) fail(`${name}: AVIDES apply answered ${ap[0]} ${ap[1]}`);
     }
+    // No network: the browser stops an idle worker, and ALDER must still start from its stored copy.
+    // (Only Chromium lets a test stop the worker.)
+    if (type === chromium) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("ServiceWorker.enable");
+      await cdp.send("ServiceWorker.stopAllWorkers");
+      offline = true;
+      await page.goto(base + "#/overview");
+      await page.reload();
+      await page.waitForFunction(() => document.getElementById("st-ver")?.textContent.includes("(web)"), null, { timeout: 60000 })
+        .catch(() => fail(`${name}: ALDER did not start again without a network`));
+      await shot("offline");
+      offline = false;
+    }
   } catch (e) {
     fail(`${name}: ${e.message.split("\n")[0]}`);
+    offline = false;
     await shot("FAILED").catch(() => {});
   }
   // First visits, several times over: the start page hands over to the service worker while requests

@@ -15,6 +15,10 @@ under **Unreleased**.
 - `nacelle_force_y` (lateral gust and turbulence) now includes the roll lever arm, so its value changes.
 - Engines named in `emergency_landing.fuselage_engines`, and APUs, are no longer taken as wing-mounted in the gust nacelle outputs.
 - `alder gust --lateral` and `alder turbulence` no longer say that the round-the-clock gust and lateral turbulence are not modelled.
+- Windows: updating from 0.1.0 no longer leaves the page on "Loading…". 0.1.0 handed its open connections to the new version, where nobody answered them; the new version now starts a clean copy of itself first. This takes effect from the next release; updating to 0.2.0 still needs ALDER closed and started again.
+- Windows: after an in-app update ALDER runs in a console window of its own, so you can see it and close it. Before, it kept running hidden until ended in Task Manager.
+- Browser version: it starts again without a network, as documented. It kept no copy of the engine, so a reload offline failed once the browser had stopped its background worker.
+- A page that is still on "Loading…" after 20 seconds now says what to do.
 
 ## [0.2.0] - 2026-12-22
 
