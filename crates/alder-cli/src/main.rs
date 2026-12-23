@@ -5999,6 +5999,10 @@ fn ui_cmd(args: &[String]) -> i32 {
             return 1;
         }
     }
+    // After an update from 0.1.0 on Windows a clean copy has to take over (see `hand_over`).
+    if alder_ui::server::hand_over(contract.as_deref(), port) {
+        return 0;
+    }
     let (mut app, server) =
         match alder_ui::server::App::bind(alder_ui::service::Ctx::from_env(contract), port) {
             Ok(x) => x,

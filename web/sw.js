@@ -3,17 +3,47 @@
 import { Runtime } from "./runtime.js";
 
 const base = new URL("./", self.location).pathname;
-const PASS = new Set(["sw.js", "runtime.js", "alder-web.wasm", "boot.html", "boot.js", "gust-worker.js", "files.js", "nosw.html", "nosw.js"]);
-let runtime = null;
-async function rt() {
-  if (!runtime) {
-    const module = await WebAssembly.compileStreaming(fetch(new URL("alder-web.wasm", self.location), { cache: "no-cache" }));
-    runtime = new Runtime(module);
+// Files served as they are, not by the engine (see also KEEP).
+const PASS = new Set(["sw.js", "boot.html", "boot.js", "nosw.html", "nosw.js"]);
+// The browser keeps a copy of the engine and its files, so ALDER also starts without a network.
+const CACHE = "alder-app";
+const SHIM = ["index", "wasi", "wasi_defs", "fd", "fs_mem", "fs_opfs", "strace", "debug"].map((n) => "vendor/browser_wasi_shim/" + n + ".js");
+const KEEP = ["alder-web.wasm", "runtime.js", "files.js", "gust-worker.js", ...SHIM];
+// How long to wait for the server to answer before using the stored copy.
+const SLOW_MS = 8000;
+
+// Network first, so a new release is picked up at once; the stored copy is for a missing, failing
+// or silent network.
+async function fresh(path) {
+  const url = new URL(path, self.location).href;
+  const cache = await caches.open(CACHE).catch(() => null);
+  const hit = cache && (await cache.match(url));
+  const ctl = new AbortController();
+  const timer = hit && setTimeout(() => ctl.abort(), SLOW_MS);
+  try {
+    const r = await fetch(url, { cache: "no-cache", signal: ctl.signal });
+    if (!r.ok) return hit || r;
+    // A full or refused store only costs offline use.
+    if (cache) await cache.put(url, r.clone()).catch(() => {});
+    return r;
+  } catch (e) {
+    if (hit) return hit;
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+let runtime = null;
+function rt() {
+  // One engine for all requests: the first page load asks for several files at once.
+  runtime ||= WebAssembly.compileStreaming(fresh("alder-web.wasm"))
+    .then((module) => new Runtime(module))
+    .catch((e) => { runtime = null; throw e; });
   return runtime;
 }
 
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", (e) => e.waitUntil(Promise.allSettled(KEEP.map(fresh)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 const INLINE = /^(text\/html|application\/pdf|image\/)/;
@@ -23,7 +53,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(base)) return;
   const rel = url.pathname.slice(base.length);
-  if (PASS.has(rel) || rel.startsWith("vendor/")) return;
+  if (KEEP.includes(rel)) {
+    if (req.method === "GET") event.respondWith(fresh(rel));
+    return;
+  }
+  if (PASS.has(rel)) return;
   event.respondWith((async () => {
     const site = req.headers.get("Sec-Fetch-Site");
     if (req.method !== "GET" && site && site !== "same-origin" && site !== "none") {

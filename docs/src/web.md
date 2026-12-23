@@ -7,7 +7,7 @@ Open it at **<https://bennygodwinm.github.io/ALDER/app/>**.
 ## What stays where
 
 - **Nothing is uploaded.** Contract files, plugins, results and reports live in your browser's storage (IndexedDB). The site only serves the program files.
-- **It works offline** after the first visit (the browser keeps the program).
+- **It works offline** after the first visit: the browser keeps a copy of the program. With a connection you always get the version the site serves; without one, or if the site does not answer within 8 seconds, the kept copy starts.
 - Storage belongs to this browser profile and this address. Download your contract file and reports to keep a copy; clearing site data in the browser deletes your projects. The welcome screen has a **Clear everything stored here** button.
 
 ## Opening a project
@@ -29,4 +29,4 @@ Needs a current Chrome, Edge, Firefox or Safari. Where service workers are missi
 
 ## How it is built and checked
 
-`scripts/build-web.sh` builds the `alder-web` crate for `wasm32-wasip1` and copies it with `web/sw.js`, the page for browsers without service workers (`web/nosw.js`) and a vendored WASI shim into `site/app/`. With `WASM_OPT` set (CI installs binaryen) the engine is also run through `wasm-opt`, about 10 % smaller before compression. The Pages workflow publishes it with the guide. The `UI verify` workflow loads the built site in Chromium and WebKit (desktop and iPad Pro size), opens an example, visits every screen, uploads a contract, exports a report and reloads to check the project is kept.
+`scripts/build-web.sh` builds the `alder-web` crate for `wasm32-wasip1` and copies it with `web/sw.js`, the page for browsers without service workers (`web/nosw.js`) and a vendored WASI shim into `site/app/`. With `WASM_OPT` set (CI installs binaryen) the engine is also run through `wasm-opt`, about 10 % smaller before compression. The Pages workflow publishes it with the guide. The `UI verify` workflow loads the built site in Chromium and WebKit (desktop and iPad Pro size), opens an example, visits every screen, uploads a contract, exports a report and reloads to check the project is kept. In Chromium it also stops the service worker, cuts the network and checks that ALDER starts again.
