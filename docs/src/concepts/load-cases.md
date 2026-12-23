@@ -709,11 +709,11 @@ slipstream velocity and dynamic pressure per propeller from actuator-disc moment
 
 With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed pages 430-431): n = 2.0 points, the 25 ft/s gust
 points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),
-and the 1.5 g case at maximum take-off weight. The
+and the 1.5 g case at maximum take-off weight (the heaviest loading condition, wherever it is listed). The
 slipstream and en route conditions of 25.345(b) and (c) are in `alder highlift`, below.
 For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
 - (i) 1.6 VS1 with take-off flaps at maximum take-off weight (needs `aero.cl_max_takeoff`; heaviest condition): an error.
-- (iii) 1.8 VS0 with landing flaps at **maximum landing weight**. The contract has no landing-weight field, so ALDER takes the heaviest `mass.conditions` entry whose name contains "landing" (any case) as the maximum landing weight; a shortfall is then an error. Without such an entry the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that tells you to add the landing condition. Declare it in `mass.conditions` (a declared condition that matches none of the conditions built from `mass.items` also draws the usual cross-check warning).
+- (iii) 1.8 VS0 with landing flaps at **maximum landing weight**: `aircraft.max_landing_mass_kg`, else the heaviest `mass.conditions` entry whose name contains "landing" (any case); a shortfall is then an error. Without either the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that asks for the landing weight.
 - `alder flaps` does not check (e)(1), (e)(2) or (e)(3)(ii); `alder highlift` does, per flap position.
 
 ## High-lift and speed-control devices (14 CFR 23.345, 23.373, 25.335(e)-(f), 25.345, 25.373, 25.457)
@@ -1864,15 +1864,28 @@ symmetric part is the wing's point A case scaled linearly, as for 25.349(a).
     alder yaw aircraft.toml --mil-class VF
 
 Vertical-tail side force from the same rudder model as 25.351 (needs `[rudder]` and `speeds.va_eas_ms`), with n = 1 and
-no bank. Cases: steady sideslip with a 300 lb pedal force (3.3.3.1) and the low-speed rudder kick (3.3.3.2) at VA, the
-high-speed rudder kick with 180 lb (3.3.3.3) and, for classes VF, VA and VT, the reversed rudder (3.3.3.4) at VC. The
-300 lb deflection is `deflection_va_deg`; the 180 lb deflection is `deflection_vc_deg` (a 200 lb value, so slightly
-high). The 0.2 s control application is treated as sudden, which is conservative. The result is an estimate. Take-off
-and landing speeds, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.
+no bank. The clause's VH is your VC and its limit speed VL is your VD. Cases:
+
+| Clause | Pedal force | Speed |
+| --- | --- | --- |
+| 3.3.3.1 steady sideslip | 300 lb | VA and VD |
+| 3.3.3.2 low-speed rudder kick | 300 lb | the largest of VA, 0.6 VC and VF (`vf_eas_ms`) |
+| 3.3.3.3 high-speed rudder kick | 180 lb | VC; also VD for classes VF, VA and VT |
+| 3.3.3.4 reversed rudder (VF, VA, VT) | 180 lb | VC |
+
+The 300 lb deflection is `deflection_va_deg`; in the steady sideslip at VD it is no more than 1.5 times
+`deflection_vc_deg` (hinge moment taken as proportional to deflection). The 180 lb deflection is `deflection_vc_deg` (a
+200 lb value, so slightly high). Without `deflection_vc_deg` the faster cases take the deflection of the slower speed or
+the stop, which is an upper bound and can be much larger than the pedal force allows. The 0.2 s control application is
+treated as sudden, which is conservative. The result is an estimate. Flap effects on the fin in the take-off and landing
+configurations, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.
 
 ### MIL-A-8861B(AS) accelerated pitch manoeuvre (3.2.2)
 
     alder pitch aircraft.toml --mil-class VT
+
+`pitch --mil-class` and `yaw --mil-class` also work on a contract with a Part 23 or 25 basis. They then print the
+military cases only, without the civil ultimate values.
 
 ALDER has no flight-dynamics model, so this is an **estimate** from the linear short-period model (angle of attack and
 pitch rate at constant speed, started from trim). It needs `[pitch_control]`, which you fill from your stability and
@@ -1892,8 +1905,10 @@ clause asks for a deflection and a hold "just sufficient" (3.2.2b and c).
   `t4` and deflection satisfy the clause without passing the target on the way. ALDER then uses the deflection that
   reaches the target, with the least `t4`, and prints **yes, before -d/2**.
 
-The corners are VA and VC at the positive limit and VC at the negative limit, for every loading condition (clause
-3.2.2c names the maximum-aft CG only). The table gives the deflection, the hold time, the load factor reached, the
+The cases follow Figure 2 (3.2.2, printed p. 11): VA at the positive limit (point A), VD (the limit speed VL) at the
+positive limit (B) and at the Table I column 4 factor (C), VC (VH) at the negative limit (D) and at the positive limit
+(on line AB), for every loading condition (clause 3.2.2c names the maximum-aft CG only). The negative stall corner
+(point E) is not flown. The table gives the deflection, the hold time, the load factor reached, the
 peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia part; add the balancing load).
 "NO (stops)" means the stops cannot reach the load factor in the model. The deflection is the surface deflection:
 pilot force and the control system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust
