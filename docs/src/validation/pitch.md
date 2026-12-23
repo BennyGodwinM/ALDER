@@ -100,6 +100,10 @@ split into tail lift and camber.
 
 ## Errors found and fixed
 
+- **3.2.2b and c used the stop deflection**, although the clause asks for a deflection "just sufficient". With
+  large control power the load factor went far past the target: on a test transport, 7.1 for a target of 3.5 in (b),
+  marked "yes". Shape (c) could show a peak above the target marked "NO (stops)", with an arbitrary 2 s hold.
+  Those loads are now smaller; see [load cases](../concepts/load-cases.md) for what each shape does.
 - **`Cm_alphadot` was missing.** Without it the 25 % case overshoots to 9.54 g instead of 8.88 g, and the
   747 damping is 8 % low. Give it with `alder pitch --cm-alpha-dot` (per radian of `alpha' c / 2V`, negative
   for an aft tail). Adding it to `cm_q_per_rad` instead is not equivalent: it makes the airplane too stiff.

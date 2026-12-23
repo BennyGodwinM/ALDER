@@ -24,13 +24,17 @@
 //! Start: steady flight, trimmed (all deviations zero). `qbar` is from the equivalent airspeed at sea-level density;
 //! `c` is the wing area over span (a mean-chord estimate); `Iyy` from `[longitudinal]` or summed from the mass items.
 //!
-//! Control shapes (Figure 3, `t1` from Table I column 8):
+//! Control shapes (Figure 3, `t1` from Table I column 8). In every shape the load factor is reached and not passed:
+//! the clause asks for a deflection and a hold time "just sufficient" (3.2.2b and c).
 //! * (a) triangle, up over `t1`, down over `t1`, with the deflection that just reaches the load factor; when that exceeds the
 //!   stops, the ramp style of the dashed line: stop deflection, held for the least time `t2` that reaches it.
-//! * (b) up over `t1`, held `t3`, down over `t1`; the stop deflection and the least `t3` that reaches the load factor
-//!   within `2 t1 + t3` (3.2.2b leaves the deflection open; ALDER uses the stop).
+//! * (b) up over `t1`, held `t3`, down over `t1`; the least `t3` for which a deflection within the stops reaches the
+//!   load factor within `2 t1 + t3` (the least `t3` is the largest deflection, the fastest movement).
 //! * (c) up over `t1`, held `t4`, down at the same rate through zero to minus half the peak, reaching the load
-//!   factor at that moment (maximum-aft CG only in the clause; ALDER runs every loading condition and says so).
+//!   factor at that moment (maximum-aft CG only in the clause; ALDER runs every loading condition and says so). When
+//!   the airplane follows the control so fast that the load factor has fallen again by then, no `t4` and deflection
+//!   do that without passing the load factor first: the case is then run with the deflection that reaches the load
+//!   factor, the least `t4`, and marked [`Reached::PeakBeforeEnd`].
 //!
 //! Pilot force limits and the control system are not modelled: the deflection is the surface deflection.
 //! 3.2.2.2 vertical translation is in `milspec_translate`. Not modelled: 3.2.2e augmented systems.
@@ -41,6 +45,10 @@ use crate::flight_effects::{section_at, tail_ratio_at, wing_slope_ratio};
 const G: f64 = 9.80665;
 /// Time to apply the opposite control in 3.2.2d ("abrupt"; the clause gives no time, ALDER uses 0.2 s as 3.3.3).
 const T_ABRUPT: f64 = 0.2;
+/// Longest hold searched in shapes (a) to (c), s.
+const HOLD_MAX: f64 = 20.0;
+/// Fraction by which a load-factor increment may differ and still count as the same.
+const SAME: f64 = 1e-3;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PitchCase {
@@ -53,7 +61,7 @@ pub struct PitchCase {
     pub delta_deg: f64,
     /// Hold time (`t2`, `t3` or `t4`), s; zero for the triangle.
     pub hold_s: f64,
-    pub attainable: bool,
+    pub reached: Reached,
     /// Largest load factor reached (n) and largest pitch acceleration magnitude (rad/s2), pitch rate (rad/s).
     pub n_peak: f64,
     pub pitch_accel_rad_s2: f64,
@@ -62,6 +70,27 @@ pub struct PitchCase {
     pub tail_inertia_n: Option<f64>,
     /// Largest and smallest total horizontal tail load over the manoeuvre (N, positive up): balancing plus inertia.
     pub tail_total_n: Option<(f64, f64)>,
+}
+
+/// Whether the airplane flies a control movement as the clause describes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reached {
+    /// The load factor is reached, as the clause asks.
+    Yes,
+    /// Shape (c): the load factor is reached and not passed, but before the control gets to minus half the peak.
+    PeakBeforeEnd,
+    /// Not reached with the control at the stops; the largest load factor is shown.
+    Stops,
+}
+
+impl Reached {
+    pub fn label(self) -> &'static str {
+        match self {
+            Reached::Yes => "yes",
+            Reached::PeakBeforeEnd => "yes, before -d/2",
+            Reached::Stops => "NO (stops)",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -266,6 +295,96 @@ fn issue(path: &str, message: String, action: &str, sev: Severity) -> Issue {
         path: path.into(),
         message,
         action: action.into(),
+    }
+}
+
+/// Least hold in `0..=HOLD_MAX` for which `ok` holds; `ok` goes from false to true once.
+fn least_hold(ok: impl Fn(f64) -> bool) -> Option<f64> {
+    if ok(0.0) {
+        return Some(0.0);
+    }
+    if !ok(HOLD_MAX) {
+        return None;
+    }
+    let (mut lo, mut hi) = (0.0, HOLD_MAX);
+    for _ in 0..30 {
+        let mid = 0.5 * (lo + hi);
+        if ok(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    Some(hi)
+}
+
+/// Hold (s), deflection (rad) and outcome of one control movement.
+#[derive(Clone, Copy, Debug)]
+struct Movement {
+    hold_s: f64,
+    delta_rad: f64,
+    reached: Reached,
+}
+
+/// 3.2.2b: up over `t1`, held `t3`, down over `t1`. The least `t3` for which a deflection within the stop gives the
+/// load-factor increment `target` by the end of the movement and never more.
+fn shape_b(m: &ShortPeriod, t1: f64, target: f64, stop: f64) -> Movement {
+    // largest dn per radian: at any time, and by the end of the movement
+    let unit = |t3: f64| {
+        let te = 2.0 * t1 + t3;
+        let r = m.response(&|t| trapezoid(t, t1, t3, 1.0, 0.0), te + 8.0);
+        (peaks(&r, f64::MAX, 1.0).0, peaks(&r, te, 1.0).0)
+    };
+    let fits = |t3: f64| {
+        let (all, in_time) = unit(t3);
+        all * stop >= target && in_time >= all * (1.0 - SAME)
+    };
+    match least_hold(fits) {
+        Some(t3) => Movement {
+            hold_s: t3,
+            delta_rad: (target / unit(t3).0).min(stop),
+            reached: Reached::Yes,
+        },
+        None => Movement {
+            hold_s: HOLD_MAX,
+            delta_rad: stop,
+            reached: Reached::Stops,
+        },
+    }
+}
+
+/// 3.2.2c: up over `t1`, held `t4`, down at the same rate to minus half the peak, the increment `target` reached at
+/// that last moment. See the module documentation for the airplane that cannot do this.
+fn shape_c(m: &ShortPeriod, t1: f64, target: f64, stop: f64) -> Movement {
+    // largest dn per radian during the movement, and dn at its end
+    let unit = |t4: f64| {
+        let te = 2.5 * t1 + t4;
+        let r = m.response(&|t| trapezoid(t, t1, t4, 1.0, -0.5), te + 0.01);
+        (peaks(&r, te, 1.0).0, r[(te / STEP_S).round() as usize].dn)
+    };
+    let Some(first) = least_hold(|t4| unit(t4).0 * stop >= target) else {
+        return Movement {
+            hold_s: HOLD_MAX,
+            delta_rad: stop,
+            reached: Reached::Stops,
+        };
+    };
+    let mut t4 = first;
+    while t4 <= (first + 8.0).min(HOLD_MAX) {
+        let (peak, end) = unit(t4);
+        if end >= peak * (1.0 - SAME) && end * stop >= target * (1.0 - SAME) {
+            return Movement {
+                hold_s: t4,
+                delta_rad: (target / end).min(stop),
+                reached: Reached::Yes,
+            };
+        }
+        t4 += 0.05;
+    }
+    Movement {
+        hold_s: first,
+        delta_rad: (target / unit(first).0).min(stop),
+        reached: Reached::PeakBeforeEnd,
     }
 }
 
@@ -477,75 +596,66 @@ pub fn compute_with(
             };
             let target = (n_t - 1.0).abs();
             let t_tail = 8.0;
-            let a_shape: Option<(f64, f64)>;
-            let mut push = |shape: &str,
-                            cl: &str,
-                            delta: f64,
-                            hold: f64,
-                            attainable: bool,
-                            r: &[Sample],
-                            upto: f64| {
-                let (n, q, qd) = peaks(r, upto, 1.0);
-                cases.push(PitchCase {
-                    condition: cond.name.clone(),
-                    clause: format!("MIL-A-8861B(AS) {cl}"),
-                    shape: shape.into(),
-                    v_eas_ms: v,
-                    n_target: n_t,
-                    delta_deg: (sign * delta).to_degrees(),
-                    hold_s: hold,
-                    attainable,
-                    n_peak: 1.0 + sign * n,
-                    pitch_accel_rad_s2: qd,
-                    pitch_rate_rad_s: q,
-                    tail_inertia_n: tail_arm.filter(|a| *a > 0.1).map(|a| iyy * qd / a),
-                    tail_total_n: tail_total(r),
-                });
-            };
+            let mut push =
+                |shape: &str, cl: &str, delta: f64, hold: f64, reached: Reached, r: &[Sample]| {
+                    let (n, q, qd) = peaks(r, f64::MAX, 1.0);
+                    cases.push(PitchCase {
+                        condition: cond.name.clone(),
+                        clause: format!("MIL-A-8861B(AS) {cl}"),
+                        shape: shape.into(),
+                        v_eas_ms: v,
+                        n_target: n_t,
+                        delta_deg: (sign * delta).to_degrees(),
+                        hold_s: hold,
+                        reached,
+                        n_peak: 1.0 + sign * n,
+                        pitch_accel_rad_s2: qd,
+                        pitch_rate_rad_s: q,
+                        tail_inertia_n: tail_arm.filter(|a| *a > 0.1).map(|a| iyy * qd / a),
+                        tail_total_n: tail_total(r),
+                    });
+                };
             let _ = clause;
             let _ = vname;
             // (a) triangle with the deflection that just reaches the load factor.
             let unit = m.response(&|t| trapezoid(t, t1_s, 0.0, 1.0, 0.0), 2.0 * t1_s + t_tail);
             let (n_unit, _, _) = peaks(&unit, f64::MAX, 1.0);
             let d_tri = target / n_unit.max(1e-12);
-            if d_tri <= stop {
+            let a_shape = if d_tri <= stop {
                 let r = m.response(
                     &|t| trapezoid(t, t1_s, 0.0, d_tri, 0.0),
                     2.0 * t1_s + t_tail,
                 );
-                push("(a) triangle", "3.2.2a", d_tri, 0.0, true, &r, f64::MAX);
-                a_shape = Some((d_tri, 0.0));
+                push("(a) triangle", "3.2.2a", d_tri, 0.0, Reached::Yes, &r);
+                (d_tri, 0.0)
             } else {
                 // Ramp style: stop deflection held for the least time that reaches the load factor.
-                let mut lo = 0.0;
-                let mut hi = 20.0;
                 let run_hold = |t2: f64| {
                     m.response(
                         &|t| trapezoid(t, t1_s, t2, stop, 0.0),
                         2.0 * t1_s + t2 + t_tail,
                     )
                 };
-                let reach = |t2: f64| peaks(&run_hold(t2), f64::MAX, 1.0).0;
-                if reach(hi) < target {
-                    let r = run_hold(hi);
-                    push("(a) ramp, stops", "3.2.2a", stop, hi, false, &r, f64::MAX);
-                    a_shape = Some((stop, hi));
+                let found = least_hold(|t2| peaks(&run_hold(t2), f64::MAX, 1.0).0 >= target);
+                let t2 = found.unwrap_or(HOLD_MAX);
+                let reached = if found.is_some() {
+                    Reached::Yes
                 } else {
-                    for _ in 0..30 {
-                        let mid = 0.5 * (lo + hi);
-                        if reach(mid) >= target {
-                            hi = mid;
-                        } else {
-                            lo = mid;
-                        }
-                    }
-                    let r = run_hold(hi);
-                    push("(a) ramp, stops", "3.2.2a", stop, hi, true, &r, f64::MAX);
-                    a_shape = Some((stop, hi));
-                }
-            }
+                    Reached::Stops
+                };
+                push(
+                    "(a) ramp, stops",
+                    "3.2.2a",
+                    stop,
+                    t2,
+                    reached,
+                    &run_hold(t2),
+                );
+                (stop, t2)
+            };
             // 3.2.2d: from the largest load factor of the 3.2.2a case, abrupt full opposite deflection.
-            if let Some((pk, hold)) = a_shape {
+            {
+                let (pk, hold) = a_shape;
                 let t_end = 2.0 * t1_s + hold + t_tail;
                 let base = m.response(&|t| trapezoid(t, t1_s, hold, pk, 0.0), t_end);
                 let k_pk = base
@@ -607,83 +717,39 @@ pub fn compute_with(
                     tail_total_n: tail_total(after),
                 });
             }
-            // (b) stop deflection, least hold t3 so that the load factor is reached by the end of 2 t1 + t3.
-            let n_at_end = |t3: f64| {
-                let te = 2.0 * t1_s + t3;
-                let r = m.response(&|t| trapezoid(t, t1_s, t3, stop, 0.0), te + 0.01);
-                (peaks(&r, te, 1.0).0, r)
-            };
-            let (mut lo, mut hi) = (0.0, 20.0);
-            if n_at_end(hi).0 < target {
-                let r = n_at_end(hi).1;
-                push("(b) ramp, hold t3", "3.2.2b", stop, hi, false, &r, f64::MAX);
-            } else {
-                for _ in 0..30 {
-                    let mid = 0.5 * (lo + hi);
-                    if n_at_end(mid).0 >= target {
-                        hi = mid;
-                    } else {
-                        lo = mid;
-                    }
-                }
-                let (_, r) = n_at_end(hi);
-                push("(b) ramp, hold t3", "3.2.2b", stop, hi, true, &r, f64::MAX);
-            }
-            // (c) stop deflection, up t1, hold t4, down through zero to -1/2 peak; load factor reached at that moment.
+            let b = shape_b(&m, t1_s, target, stop);
+            let r = m.response(
+                &|t| trapezoid(t, t1_s, b.hold_s, b.delta_rad, 0.0),
+                2.0 * t1_s + b.hold_s + t_tail,
+            );
+            push(
+                "(b) ramp, hold t3",
+                "3.2.2b",
+                b.delta_rad,
+                b.hold_s,
+                b.reached,
+                &r,
+            );
             if include_c {
-                let n_c = |t4: f64| {
-                    let te = t1_s + t4 + 1.5 * t1_s;
-                    let r = m.response(&|t| trapezoid(t, t1_s, t4, stop, -0.5), te + 0.01);
-                    (r[(te / 0.001) as usize].dn, r)
-                };
-                // The load factor at the end moment rises, peaks and falls with t4: take the first crossing of the target.
-                let mut prev = 0.0;
-                let mut found = None;
-                let mut t4 = 0.0;
-                while t4 <= 8.0 {
-                    if n_c(t4).0 >= target {
-                        found = Some((prev, t4));
-                        break;
-                    }
-                    prev = t4;
-                    t4 += 0.05;
-                }
-                if let Some((mut lo, mut hi)) = found {
-                    for _ in 0..30 {
-                        let mid = 0.5 * (lo + hi);
-                        if n_c(mid).0 >= target {
-                            hi = mid;
-                        } else {
-                            lo = mid;
-                        }
-                    }
-                    let (_, r) = n_c(hi);
-                    push(
-                        "(c) ramp through -d/2",
-                        "3.2.2c",
-                        stop,
-                        hi,
-                        true,
-                        &r,
-                        f64::MAX,
-                    );
-                } else {
-                    let (_, r) = n_c(2.0);
-                    push(
-                        "(c) ramp through -d/2",
-                        "3.2.2c",
-                        stop,
-                        2.0,
-                        false,
-                        &r,
-                        f64::MAX,
-                    );
-                }
+                let c = shape_c(&m, t1_s, target, stop);
+                // the movement ends at minus half the peak
+                let r = m.response(
+                    &|t| trapezoid(t, t1_s, c.hold_s, c.delta_rad, -0.5),
+                    2.5 * t1_s + c.hold_s,
+                );
+                push(
+                    "(c) ramp through -d/2",
+                    "3.2.2c",
+                    c.delta_rad,
+                    c.hold_s,
+                    c.reached,
+                    &r,
+                );
             }
         }
     }
     let mut assumptions = vec![format!(
-        "MIL-A-8861B(AS) 3.2.2 (ESTIMATE): linear two-degree-of-freedom short-period model at constant speed, started from trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_alphadot {cmad:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}); sea-level density with the equivalent speed; mean chord {cbar:.2} m (area over span); control shapes of Figure 3 with t1 = {t1_s} s (Table I); the deflection is the surface deflection (no pilot force or control system); the clause's maximum-aft-CG limit for shape (c) is not applied (every condition is run); positive and negative stops are equal; the limit pull-up and push-over corners are those the preset draws (VA and VC at n+, VC at n-). 'Tail inertia' is Iyy q' over the tail arm from the CG, the inertia part only. 'Tail up/down' are the largest and smallest total horizontal tail load in the manoeuvre (positive up): moment equilibrium about the CG with the wing-body lift at the wing aerodynamic centre and the wing cm_ac {cm_ac:.3}, no fuselage moment, no elevator section moment, no spanwise split. Sea level only: at altitude the same equivalent speed gives less aerodynamic pitch damping. 3.2.2d: the opposite stop is applied in 0.2 s (the clause says abrupt, no time) from the largest load factor of the 3.2.2a case; the far-end load factor (capped at K CN_max when `[aero]` is given, the linear model has no stall) and the peak pitch acceleration are shown. 3.2.2.1: V_e by (a) uses K(M) of Figure 2 (1.25 to M 0.6, sea level) and CN_max = aero.cl_max_clean; by (b) the stop applied in 0.5 s with the same stall cap. 3.2.2.2 (DLC or thrust vectoring) is in `alder mil-translate`, not here. Not modelled: 3.2.2e augmented systems.",
+        "MIL-A-8861B(AS) 3.2.2 (ESTIMATE): linear two-degree-of-freedom short-period model at constant speed, started from trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_alphadot {cmad:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}); sea-level density with the equivalent speed; mean chord {cbar:.2} m (area over span); control shapes of Figure 3 with t1 = {t1_s} s (Table I), each with no more deflection than reaches the load factor (the least hold t2, t3 or t4); 'yes, before -d/2' marks a shape (c) whose load factor peaks before the control reaches -d/2, so the clause's coincidence cannot be met without passing the load factor: it is run with the deflection that reaches it; the deflection is the surface deflection (no pilot force or control system); the clause's maximum-aft-CG limit for shape (c) is not applied (every condition is run); positive and negative stops are equal; the limit pull-up and push-over corners are those the preset draws (VA and VC at n+, VC at n-). 'Tail inertia' is Iyy q' over the tail arm from the CG, the inertia part only. 'Tail up/down' are the largest and smallest total horizontal tail load in the manoeuvre (positive up): moment equilibrium about the CG with the wing-body lift at the wing aerodynamic centre and the wing cm_ac {cm_ac:.3}, no fuselage moment, no elevator section moment, no spanwise split. Sea level only: at altitude the same equivalent speed gives less aerodynamic pitch damping. 3.2.2d: the opposite stop is applied in 0.2 s (the clause says abrupt, no time) from the largest load factor of the 3.2.2a case; the far-end load factor (capped at K CN_max when `[aero]` is given, the linear model has no stall) and the peak pitch acceleration are shown. 3.2.2.1: V_e by (a) uses K(M) of Figure 2 (1.25 to M 0.6, sea level) and CN_max = aero.cl_max_clean; by (b) the stop applied in 0.5 s with the same stall cap. 3.2.2.2 (DLC or thrust vectoring) is in `alder mil-translate`, not here. Not modelled: 3.2.2e augmented systems.",
         pc.cm_alpha_per_rad, pc.cm_q_per_rad, pc.cm_delta_per_rad
     )];
     assumptions.push(if c.compressibility.is_some() {
@@ -742,5 +808,98 @@ mod tests {
         let pa = peaks(&a, f64::MAX, 1.0).0;
         let pb = peaks(&b, f64::MAX, 1.0).0;
         assert!((pb / pa - 3.0).abs() < 1e-9);
+    }
+
+    /// Largest load-factor increment of a movement up to its own end (and after it for shape (b)), and at its end.
+    fn flown(m: &ShortPeriod, t1: f64, mv: Movement, tail_to: f64) -> (f64, f64) {
+        let te = 2.0 * t1 + mv.hold_s - tail_to * t1;
+        let after = if tail_to < 0.0 { 0.0 } else { 8.0 };
+        let r = m.response(
+            &|t| trapezoid(t, t1, mv.hold_s, mv.delta_rad, tail_to),
+            te + after,
+        );
+        (
+            peaks(&r, f64::MAX, 1.0).0,
+            r[(te / STEP_S).round() as usize].dn,
+        )
+    }
+
+    #[test]
+    fn shapes_b_and_c_reach_the_load_factor_and_do_not_pass_it() {
+        // 3.2.2b and c: the deflection is "just sufficient", not the stop. With the stop (30 deg) and no
+        // hold this airplane would reach several times the target.
+        let (m, t1, stop) = (model(), 0.2, 30.0_f64.to_radians());
+        for target in [0.5, 2.0, 4.0] {
+            for (mv, tail_to) in [
+                (shape_b(&m, t1, target, stop), 0.0),
+                (shape_c(&m, t1, target, stop), -0.5),
+            ] {
+                let (peak, _) = flown(&m, t1, mv, tail_to);
+                assert_ne!(mv.reached, Reached::Stops);
+                assert!(mv.delta_rad < stop, "{}", mv.delta_rad);
+                assert!((peak / target - 1.0).abs() < 2e-3, "{peak} vs {target}");
+            }
+        }
+    }
+
+    #[test]
+    fn shape_c_reaches_the_load_factor_at_minus_half_only_on_a_slow_airplane() {
+        let (t1, stop) = (0.2, 30.0_f64.to_radians());
+        // with t1 = 1 s the test airplane has followed the control long before it gets to -d/2
+        assert_eq!(
+            shape_c(&model(), 1.0, 1.0, stop).reached,
+            Reached::PeakBeforeEnd
+        );
+        // the same with 100 times the pitch inertia, slow and heavy: n is still rising at -d/2
+        let a = Airframe {
+            area_m2: 20.0,
+            chord_m: 2.0,
+            mass_kg: 80_000.0,
+            iyy_kgm2: 4_000_000.0,
+            cl_alpha: 5.0,
+            cl_delta: 0.0,
+            cm_alpha: -1.0,
+            cm_q: -8.0,
+            cm_alpha_dot: -3.0,
+            cm_delta: 1.2,
+        };
+        let m = ShortPeriod::new(&a, 0.5 * 1.225 * 100.0 * 100.0, 100.0);
+        let target = 0.02;
+        let mv = shape_c(&m, t1, target, stop);
+        assert_eq!(mv.reached, Reached::Yes);
+        let (peak, end) = flown(&m, t1, mv, -0.5);
+        assert!((end / target - 1.0).abs() < 2e-3, "{end}");
+        assert!((peak / target - 1.0).abs() < 2e-3, "{peak}");
+    }
+
+    #[test]
+    fn a_load_factor_beyond_the_stops_is_marked() {
+        let (m, stop) = (model(), 1.0_f64.to_radians());
+        for mv in [shape_b(&m, 0.2, 5.0, stop), shape_c(&m, 0.2, 5.0, stop)] {
+            assert_eq!(mv.reached, Reached::Stops);
+            assert_eq!((mv.hold_s, mv.delta_rad), (HOLD_MAX, stop));
+        }
+    }
+
+    #[test]
+    fn no_case_of_the_transport_example_passes_its_target() {
+        let mut c = Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml"))
+            .unwrap();
+        c.pitch_control = Some(
+            toml::from_str(
+                "max_deflection_deg = 20.0\ncm_delta_per_rad = 1.3\ncm_alpha_per_rad = -1.2\n\
+                 cm_q_per_rad = -15.0\ncl_alpha_per_rad = 5.2\ncl_delta_per_rad = -0.3\n",
+            )
+            .unwrap(),
+        );
+        let r = compute_with(&c, 0.4, &|_| (3.5, -1.0), true, Some(-5.0)).unwrap();
+        assert!(!r.cases.is_empty());
+        for k in &r.cases {
+            let over = (k.n_peak - 1.0).abs() / (k.n_target - 1.0).abs();
+            assert!(over < 1.0 + 2e-3, "{k:?}");
+            if k.reached != Reached::Stops {
+                assert!(over > 1.0 - 2e-3, "{k:?}");
+            }
+        }
     }
 }
