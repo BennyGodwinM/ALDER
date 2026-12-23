@@ -466,14 +466,8 @@ fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
         ),
     };
     let t = class.table_i();
-    let r = alder_core::milspec_pitch::compute_with(
-        c,
-        t.t1_s,
-        &lim,
-        t.n_min_vl,
-        true,
-        cm_alpha_dot,
-    )?;
+    let r =
+        alder_core::milspec_pitch::compute_with(c, t.t1_s, &lim, t.n_min_vl, true, cm_alpha_dot)?;
     let cases: Vec<Value> = r
         .cases
         .iter()
