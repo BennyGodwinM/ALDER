@@ -5570,6 +5570,16 @@ fn contract_and_json(
     Ok((contract, json_out))
 }
 
+/// `alder pitch` and `alder yaw`: with `--mil-class` they run the MIL-A-8861B(AS) cases only, so there is
+/// no civil result to add ultimate values to. The command reads the flag itself, after this point.
+fn civil_or_mil_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
+    if args.iter().any(|a| a == "--mil-class") {
+        run(args)
+    } else {
+        limit_load_cmd(args, run)
+    }
+}
+
 /// Runs a command that reports limit loads of a civil regulation, states the factor of safety of
 /// x.303 and lists the ultimate values of those loads; `--json` carries both.
 fn limit_load_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
@@ -6089,10 +6099,10 @@ pub fn run_cli() {
         Some("engine") => std::process::exit(limit_load_cmd(&args[1..], engine_cmd)),
         Some("ground") => std::process::exit(limit_load_cmd(&args[1..], ground_cmd)),
         Some("water") => std::process::exit(limit_load_cmd(&args[1..], water_cmd)),
-        Some("pitch") => std::process::exit(limit_load_cmd(&args[1..], pitch_cmd)),
+        Some("pitch") => std::process::exit(civil_or_mil_cmd(&args[1..], pitch_cmd)),
         Some("oei") => std::process::exit(oei_cmd(&args[1..])),
         Some("spin") => std::process::exit(spin_cmd(&args[1..])),
-        Some("yaw") => std::process::exit(limit_load_cmd(&args[1..], yaw_cmd)),
+        Some("yaw") => std::process::exit(civil_or_mil_cmd(&args[1..], yaw_cmd)),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-crack") => std::process::exit(mil_crack::run(&args[1..])),
         Some("mil-translate") => std::process::exit(mil_translate::run(&args[1..])),

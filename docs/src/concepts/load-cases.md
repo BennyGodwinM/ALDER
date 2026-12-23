@@ -1873,6 +1873,9 @@ and landing speeds, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia 
 
     alder pitch aircraft.toml --mil-class VT
 
+`pitch --mil-class` and `yaw --mil-class` also work on a contract with a Part 23 or 25 basis. They then print the
+military cases only, without the civil ultimate values.
+
 ALDER has no flight-dynamics model, so this is an **estimate** from the linear short-period model (angle of attack and
 pitch rate at constant speed, started from trim). It needs `[pitch_control]`, which you fill from your stability and
 control data: `max_deflection_deg` (the stops), `cm_delta_per_rad` (positive for the nose-up command), `cm_alpha_per_rad`
