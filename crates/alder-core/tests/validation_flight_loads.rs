@@ -120,7 +120,7 @@ fn sudden_rudder_load_bounds_the_measured_deflection_load() {
             // The pilot takes time to apply the rudder, so the sudden-deflection load is the upper value.
             assert!(ratio < 1.15, "{v} mph, {d} deg: {ratio:.2}");
         } else if power {
-            // Low speed with power: the slipstream raises the fin load above ALDER's (not modelled).
+            // Low speed with power: the slipstream raises the fin load above ALDER's (no ratio is given here).
             assert!(ratio > 0.95, "{v} mph, {d} deg: {ratio:.2}");
         }
         if v > 250.0 {
@@ -149,6 +149,13 @@ fn dynamic_loads_against_the_yaw_and_reversal_cases() {
         let [ra, rb] = reversal(v, d, Z);
         // Rudder back to neutral at the overswing sideslip: (a) and (b) superposed (not a regulatory case).
         let neutral = ra + rb;
+        // `rudder.return_at_overswing` gives the same load: (b) less the rudder term (a).
+        let a = yaw(v, d, Z)[0];
+        assert!(
+            (neutral / (b - a) - 1.0).abs() < 0.02,
+            "{neutral:.0} against {:.0}",
+            b - a
+        );
         let ratios = [
             measured / b0,
             measured / b,

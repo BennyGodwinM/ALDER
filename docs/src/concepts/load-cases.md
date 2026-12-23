@@ -452,7 +452,7 @@ and carry a warning; they are not a 25.341 result.
 | Flaps fully extended at VF: balancing at n = 1 and 2.0, and gusts of 25 ft/s on the 1 g balancing load, at the critical altitude; needs `vf_eas_ms` and `aero.cm_ac_flaps` | 23.421(b), 23.425(a)(2), (c), 23.345(a) |
 | Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d) |
 | Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
-| Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude | 23.443(a), (c) |
+| Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude; `a_vt` is `rudder.cl_alpha_per_rad` when given, else the Helmbold estimate | 23.443(a), (c) |
 | Commuter: the same formula at VB (66 ft/s) and VF (25 ft/s), at the critical altitude (VB reduced to 38 ft/s at 50,000 ft) | 23.443(b) |
 | Yawing manoeuvres with `[rudder]` (see below) | 23.441 |
 | Outboard fins above and below the horizontal surface: the largest fin loading per unit area, 100 % on one side and 80 % on the other | 23.445(b) |
@@ -478,6 +478,18 @@ The side force is `q S (a_d d - a b)` for rudder deflection `d` and sideslip `b`
 `d` is the stop or your limit-force value: `deflection_va_deg` (200 lb at VA) and `deflection_vc_deg` (133 lb at VC and
 VD). The printed (a)(2) refers its "1.5 times" to the static sideslip angle of (a)(3), so without a damping ratio the
 overswing angle is 22.5 deg. Sources: printed Part 23 pp. 227-229.
+
+**Propeller slipstream on the fin.** `directional.fin_dynamic_pressure_ratio` above 1 multiplies `q` in the yawing
+manoeuvres of 23.441, 25.351 and `yaw_mil`, and in 25.353. A value below 1 does not lower them (it still applies to
+the lateral gust and engine-failure models), and the fin gust formula of 23.443(c) has no such term. ALDER does not
+estimate the ratio: it is your value, and one number stands for every speed.
+
+**Rudder back to neutral at the overswing** (contract 0.43). No rule asks for it: 23.441(a) and 25.351(d) return the
+rudder from the static or a fixed yaw angle. Pilots in the NACA Report 885 flight tests did it, and the loads were
+larger than the 25.351 cases ([validation](../validation/flight_loads.md)). With `rudder.return_at_overswing = true`
+ALDER adds the load `q S a b_os` (sideslip `b_os` of the overswing, rudder neutral), labelled "not required", at VA
+for Part 23 and at each 25.351 speed. For `far25` and `cs25` it also counts in the lateral factor of 25.363(a), which
+errs high.
 
 ## Rudder control reversal: 25.353
 
@@ -1198,7 +1210,8 @@ section (schema 0.3): the stop deflection, optionally the deflection the 300 lb 
 allows, the vertical-tail side-force slope per rudder deflection, the static sideslip per deflection, and optionally the
 dutch-roll damping ratio. It gives the fin load for (a) sudden rudder displacement, (b) overswing sideslip,
 (c) static equilibrium sideslip and (d) rudder returned to neutral, both directions, at VA, VC and VD, and
-`alder fuselage` reacts each with the airplane inertia. These are the designer's rudder and sideslip values, not ALDER's
+`alder fuselage` reacts each with the airplane inertia. Slipstream and the optional rudder return at the overswing are
+as described for [23.441](#yawing-manoeuvres-23441). These are the designer's rudder and sideslip values, not ALDER's
 estimates; without `[rudder]` the report says the manoeuvre was not computed.
 
 With `speeds.vmc_eas_ms` the cases are also given at VMC (the VA deflection scaled by `(VA/VMC)^2` for the same 300 lb,
