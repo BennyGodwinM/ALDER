@@ -19,7 +19,7 @@ On the welcome screen, drop a contract `.toml` file on the box or choose one, or
 | | Desktop (`alder ui`) | Web |
 |---|---|---|
 | Files | Paths on your disk | Stored in the browser; open by upload |
-| AVIDES and ORION import | Reads their output folders or files you choose | Choose the exported files from your computer (open or create a project first, then use the Import screen) |
+| Import (AVIDES, ORION, mass list, normal modes) | Reads files by path or files you choose | Choose the exported files from your computer (open or create a project first, then use the Import screen) |
 | Saving | The contract file is on your disk | **Save contract** in the header writes the contract back to the file you opened (Chrome and Edge; a new project or an example asks where to save). Safari and Firefox download a copy. Each exported report or FEA file has a **Download** button |
 | Memory and file size | Your computer's memory | The browser's limit per tab; the examples peak under 10 MB. A run that does not fit stops with a message. Files over 20 MB are refused |
 | Updates | In-app update dialog | Always the version the page serves; reload to get a new one |

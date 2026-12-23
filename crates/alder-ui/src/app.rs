@@ -300,6 +300,14 @@ impl App {
         } else {
             Some(self.serial.lock().unwrap_or_else(|e| e.into_inner()))
         };
+        // The import errors also name the field of the screen they are about.
+        if url.starts_with("/api/import/") {
+            let name = req.file_name.unwrap_or("import");
+            return match import_api::handle(&self.ctx(), url, req.body, name) {
+                Ok(v) => json_reply(200, v),
+                Err(e) => json_reply(400, json!({"error": e.message, "field": e.field})),
+            };
+        }
         result_reply(
             self.post(url, req.body, req.file_name.unwrap_or("plugin.alderplugin")),
             400,
@@ -334,9 +342,6 @@ impl App {
             "/api/weight/items-csv" => weight_api::import_items(&self.ctx(), body),
             u if u.starts_with("/api/mil/") => {
                 mil_api::post(self.ctx().contract.as_deref(), u, body)
-            }
-            u if u.starts_with("/api/import/") => {
-                import_api::handle(&self.ctx(), u, body, file_name)
             }
             #[cfg(feature = "server")]
             "/api/update/check" => {

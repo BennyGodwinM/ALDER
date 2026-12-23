@@ -223,6 +223,25 @@ for (const [name, type, opts, ipad] of matrix) {
       const ap = await page.evaluate(async (t) => { const x = await fetch("api/import/apply", { method: "POST", headers: { "X-Alder-Token": "web", "Content-Type": "application/json" }, body: JSON.stringify({ token: t }) }); return [x.status, JSON.stringify(await x.json()).slice(0, 200)]; }, prev[1].token);
       if (ap[0] !== 200) fail(`${name}: AVIDES apply answered ${ap[0]} ${ap[1]}`);
     }
+    // Mass list and a binary OP2 through the Import screen's own file pickers, then applied.
+    const core = (f) => new URL("../../crates/alder-core/tests/data/" + f, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+    const applyImport = async (what) => {
+      await page.waitForSelector(".imp-prev, #main .msg.e", { timeout: 60000 });
+      const errors = await page.locator("#main .msg.e").allInnerTexts();
+      if (!(await page.locator(".imp-prev").count())) return fail(`${name}: ${what} preview: ${errors.join(" | ")}`);
+      await page.click(".imp-prev button.primary");
+      await page.waitForSelector("text=Applied the " + what, { timeout: 30000 }).catch(async () => fail(`${name}: ${what} was not applied: ${await page.locator("#main").innerText()}`));
+    };
+    await page.goto(base + "#/import");
+    await page.setInputFiles("#imp-mass ~ input[type=file]", { name: "items.csv", mimeType: "text/csv", buffer: Buffer.from("name,group,mass_kg,x_m,y_m,z_m\nballast,other,5,1,0,0\n") });
+    await page.selectOption("#imp-append", "append");
+    await page.click(".card:has(#imp-mass) >> text=Import");
+    await applyImport("mass item list");
+    await page.setInputFiles("#imp-modes ~ input[type=file]", core("mystran_cantilever.op2"));
+    await page.setInputFiles("#imp-nodes ~ input[type=file]", core("mystran_cantilever_nodes.txt"));
+    await page.click(".card:has(#imp-modes) >> text=Import");
+    await applyImport("normal modes");
+    await shot("import-modes");
   } catch (e) {
     fail(`${name}: ${e.message.split("\n")[0]}`);
     await shot("FAILED").catch(() => {});

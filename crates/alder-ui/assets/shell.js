@@ -112,7 +112,7 @@ const ALDER = (() => {
     if (!raw) h["Content-Type"] = "application/json";
     const r = await fetch(url, {method: "POST", headers: h, body: raw || JSON.stringify(body || {})});
     const j = await r.json().catch(() => ({error: "The server sent an unreadable answer. Reload the page."}));
-    if (!r.ok) throw new Error(j.error || "Request failed.");
+    if (!r.ok) throw Object.assign(new Error(j.error || "Request failed."), {field: j.field});
     return j;
   }
   // Update dialog (screen "update") is opened as a modal from the footer; routes #/update also work.

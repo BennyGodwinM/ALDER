@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- Import screen: two more cards, **Mass item list** (`alder import mass`, replace or append) and **Nastran normal modes** (`alder import modes` with a `.f06`, `.pch` or `.op2` file and all its options), with the same preview before anything is written, in the desktop app and the browser version.
+
 ## [0.2.0] - 2026-12-22
 
 ### Highlights
