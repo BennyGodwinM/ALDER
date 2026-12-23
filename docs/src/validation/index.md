@@ -15,3 +15,4 @@ one airplane or one chart says nothing about an airplane outside it.
 - [Structural margin equations](structures.md)
 - [Wing span loading, atmosphere, airspeeds and compressibility](wing_aero.md)
 - [Landing gear and water loads](ground_water.md)
+- [Vertical tail in rudder kicks](flight_loads.md)

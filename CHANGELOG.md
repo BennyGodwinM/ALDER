@@ -17,6 +17,7 @@ under **Unreleased**.
 - With `compressibility.tail_cl_alpha_ratio`, the fin forces of the 25.353 rudder reversal and of the engine-failure cases (23.367, 25.367) in `alder yaw` are now corrected for Mach number. Reversal loads scale with the ratio, so they go **up** when it is above 1; engine-failure loads change with it through the yaw response.
 - The report now records the source-page check of the Schrenk (E-W1) and inertia relief (E-W2) equations.
 - Validation page [landing gear and water loads](docs/src/validation/ground_water.md): the dynamic landing model against NACA Report 1154 drop tests (peak ground reaction within +7 % and −12 % of the measured readings), the spin-up friction constant against NACA Report 1248, and the water step landing load factor against 32 flight-test landings of NACA TN 1781. No result changes.
+- Validation of the yawing manoeuvre fin loads against flight measurements (NACA Report 885 rudder kicks), with the limits found: no propeller slipstream on the fin, 25.351 does not cover a rudder returned at the overswing sideslip, and the estimated fin slope was 34 % high for that fin. Loads are unchanged.
 
 ## [0.2.0] - 2026-12-22
 
