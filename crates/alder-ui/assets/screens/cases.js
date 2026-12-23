@@ -10,8 +10,11 @@ const CSS = `
 .cases-side a{display:block;padding:7px 10px;border-radius:6px;color:var(--dim);text-decoration:none}
 .cases-side a[aria-current=true]{background:var(--hover);color:var(--text)}
 .cases-side a[aria-disabled=true]{opacity:.55;cursor:not-allowed}
-.cases-f input{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font:inherit}
-.cases-f input[aria-invalid=true]{border-color:var(--bad)}
+.cases-f input[type=text],.cases-f select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font:inherit}
+.cases-f [aria-invalid=true]{border-color:var(--bad)}
+.cases-f fieldset{border:0;padding:0;margin:0 0 12px}.cases-f legend{margin-bottom:4px}
+.cases-f fieldset label{display:flex;gap:7px;align-items:center;padding:2px 0}
+.cases-lim{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}.cases-lim span{flex:1 1 320px}
 .cases-cl{color:var(--dim);font-size:12px}
 .cases-detail{margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
 .cases-detail dt{color:var(--dim)}
@@ -51,31 +54,63 @@ function state(kind, title, text, extra) {
 const FIELDS = [["n_pos", "Positive limit load factor n", "3.8", true], ["n_neg", "Negative limit load factor n", "-1.5", true],
   ["n_vd_neg", "Load factor at VD, negative side (optional, default 0)", "0", false],
   ["ude_vc", "Derived gust velocity at VC, ft/s (optional)", "50", false], ["ude_vd", "Derived gust velocity at VD, ft/s (optional)", "25", false]];
+// The choice sent to the screens that need limits, and the last one made (to refill the form).
+const LIMITS = "alder-cases-limits", LAST = "alder-cases-limits-last";
 function limitsForm(errs, reload) {
-  const saved = new URLSearchParams(sessionStorage.getItem("alder-cases-limits") || "");
+  const saved = new URLSearchParams(sessionStorage.getItem(LIMITS) || sessionStorage.getItem(LAST) || "");
   const inputs = {};
-  const rows = FIELDS.map(([k, label, ph, req]) => {
+  const box = (k, label, node, hint) => {
     const id = "cases-f-" + k, eid = id + "-e";
-    const inp = el("input", {id, type: "text", inputmode: "decimal", placeholder: "e.g. " + ph, value: saved.get(k) || "", required: req,
-      "aria-invalid": errs[k] ? "true" : "false", "aria-describedby": eid});
-    inputs[k] = inp;
-    return el("div", {style: "margin-bottom:10px"}, el("label", {for: id, style: "display:block;margin-bottom:3px"}, label),
-      inp, el("div", {id: eid, class: "cases-fe", style: "color:var(--bad);font-size:12px;min-height:16px"}, errs[k] || ""));
-  });
+    node.id = id;
+    node.setAttribute("aria-invalid", errs[k] ? "true" : "false");
+    node.setAttribute("aria-describedby", hint ? eid + " " + id + "-h" : eid);
+    inputs[k] = node;
+    return el("div", {style: "margin-bottom:10px"}, el("label", {for: id, style: "display:block;margin-bottom:3px"}, label), node,
+      hint ? el("div", {id: id + "-h", class: "sub", style: "font-size:12px;margin-top:6px"}, hint) : null,
+      el("div", {id: eid, class: "cases-fe", style: "color:var(--bad);font-size:12px;min-height:16px"}, errs[k] || ""));
+  };
+  const own = el("div", {}, FIELDS.map(([k, label, ph, req]) =>
+    box(k, label, el("input", {type: "text", inputmode: "decimal", placeholder: "e.g. " + ph, value: saved.get(k) || "", required: req}))));
+  const mil = el("div", {},
+    box("mil_class", "Airplane class", el("select", {required: true}, [["", "Choose a class"], ...CLASSES].map(([v, t]) =>
+      el("option", {value: v, selected: v === (saved.get("mil_class") || "")}, t)))),
+    box("mil_basic_kg", "Basic flight design gross mass, kg (optional)",
+      el("input", {type: "text", inputmode: "decimal", placeholder: "Blank: MTOW", value: saved.get("mil_basic_kg") || ""}),
+      "Above this mass the constant n·W rule applies."),
+    el("div", {class: "sub", style: "margin-bottom:10px"}, "Limit load factors from Table I (clause 3.1.1) and gust velocities from clause 3.5.1 of the Navy (AS) version. Table I speeds VH and VL are taken as VC and VD."));
+  let source = saved.has("mil_class") || errs.mil_class || errs.mil_basic_kg ? "mil" : "own";
+  const show = () => { own.hidden = source !== "own"; mil.hidden = source !== "mil"; };
+  const radio = (v, label) => el("label", {}, el("input", {type: "radio", name: "cases-src", id: "cases-src-" + v, value: v, checked: v === source,
+    onchange: () => { source = v; show(); }}), label);
+  show();
   const form = el("form", {class: "card cases-f", style: "max-width:460px", novalidate: true,
     onsubmit: e => {
       e.preventDefault();
       const q = new URLSearchParams();
-      for (const [k] of FIELDS) if (inputs[k].value.trim()) q.set(k, inputs[k].value.trim());
-      sessionStorage.setItem("alder-cases-limits", "?" + q);
+      if (source === "mil") {
+        q.set("mil_class", inputs.mil_class.value);
+        if (inputs.mil_basic_kg.value.trim()) q.set("mil_basic_kg", inputs.mil_basic_kg.value.trim());
+      } else {
+        // The two required factors are always sent, so a blank one is reported next to its field.
+        for (const [k, , , req] of FIELDS) if (req || inputs[k].value.trim()) q.set(k, inputs[k].value.trim());
+      }
+      sessionStorage.setItem(LIMITS, "?" + q);
+      sessionStorage.setItem(LAST, "?" + q);
       reload();
     }},
     el("h2", {}, "Limit load factors needed"),
-    el("div", {class: "sub", style: "margin-bottom:10px"}, "This project has no certification basis (cert_basis = \"none\"), so no regulation supplies the limits. Enter your own; no clause is applied."),
-    ...rows, el("button", {type: "submit", class: "primary"}, "Compute loads"));
-  const first = FIELDS.find(([k]) => errs[k]);
-  if (first) setTimeout(() => inputs[first[0]].focus(), 0);
+    el("div", {class: "sub", style: "margin-bottom:10px"}, "This project has no certification basis (cert_basis = \"none\"), so no regulation supplies the limits. Say where they come from."),
+    el("fieldset", {}, el("legend", {}, "Where the limits come from"),
+      radio("own", "My own values"), radio("mil", "MIL-A-8861B(AS) Table I")),
+    own, mil, el("button", {type: "submit", class: "primary"}, "Compute loads"));
+  const first = ["mil_class", "mil_basic_kg", ...FIELDS.map(x => x[0])].find(k => errs[k]);
+  if (first) setTimeout(() => inputs[first].focus(), 0);
   return form;
+}
+// Which limits the numbers on the screen were computed with, and the way back to the form.
+function limitsBanner(d, reload) {
+  return d.limits ? el("div", {class: "cases-banner cases-lim"}, el("span", {}, el("b", {}, "Limits: "), d.limits),
+    el("button", {onclick: () => { sessionStorage.removeItem(LIMITS); reload(); }}, "Change limits")) : null;
 }
 ALDER.register("cases", {
   title: "Load cases",
@@ -96,11 +131,14 @@ ALDER.register("cases", {
         : man ? (scope === "oei" ? "Engine-out" : man[1]) + " cases, with the clause each comes from."
         : "Cases for " + SCOPES.find(x => x[0] === scope)[1].toLowerCase() + ", with the clause each comes from."), body);
     if (man) return manoeuvre(ctx, side, body, scope);
-    const lim = sessionStorage.getItem("alder-cases-limits") || "";
-    const query = (lim || "?") + (scope === "wing" ? "" : (lim ? "&" : "") + "scope=" + scope);
-    const load = () => ctx.get("api/cases" + (query === "?" ? "" : query)).then(d => draw(body, side, d, load, scope), e =>
-      body.replaceChildren(state("error", "Could not compute the load cases.", e.message,
-        el("button", {onclick: () => location.reload()}, "Reload"))));
+    const load = () => {
+      // Read again each time: the limits form changes it.
+      const lim = sessionStorage.getItem(LIMITS) || "";
+      const query = (lim || "?") + (scope === "wing" ? "" : (lim ? "&" : "") + "scope=" + scope);
+      return ctx.get("api/cases" + (query === "?" ? "" : query)).then(d => draw(body, side, d, load, scope), e =>
+        body.replaceChildren(state("error", "Could not compute the load cases.", e.message,
+          el("button", {onclick: () => location.reload()}, "Reload"))));
+    };
     load();
   },
 });
@@ -117,7 +155,10 @@ function issueList1(list) {
 }
 
 function categoryPill(side, d) {
-  if (d.category) side.append(el("span", {class: "pill a"}, d.cert_basis === "None" ? "User-defined limits" : CATS[d.category] || d.category));
+  side.querySelector(".pill")?.remove();
+  if (!d.category) return;
+  const none = d.limits_source === "mil" ? "MIL-A-8861B(AS) limits" : d.limits_source === "own" ? "User-defined limits" : "No certification basis";
+  side.append(el("span", {class: "pill a"}, d.cert_basis === "None" ? none : CATS[d.category] || d.category));
 }
 function draw(body, side, d, reload, scope) {
   categoryPill(side, d);
@@ -134,7 +175,7 @@ function draw(body, side, d, reload, scope) {
     return body.replaceChildren(state("error", "The project has errors, so no loads were computed.",
       "Fix these on the Project screen or in the contract file, then reload."), ...issueList(d.issues));
   }
-  if (scope !== "wing") return drawScope(body, d);
+  if (scope !== "wing") return drawScope(body, d, limitsBanner(d, reload));
   let sel = 0, all = false;
   const tbody = el("tbody"), crit = el("tbody"), detail = el("div");
   const governing = new Set(d.critical.map(c => c.case));
@@ -169,8 +210,7 @@ function draw(body, side, d, reload, scope) {
   paint();
   const cases = el("div", {class: "card grow", style: "flex:1 1 420px;overflow-x:auto"}, el("h3", {}, "Cases",
     el("span", {class: "pill"}, `${d.cases.length} computed · ${governing.size} governing · ${d.staged.length} in other commands`)),
-    el("div", {style: "margin-bottom:8px;display:flex;gap:8px"}, toggle,
-      d.cert_basis === "None" ? el("button", {onclick: () => { sessionStorage.removeItem("alder-cases-limits"); reload(); }}, "Change limits") : null),
+    el("div", {style: "margin-bottom:8px;display:flex;gap:8px"}, toggle),
     el("table", {class: "cases-tbl"}, el("caption", {class: "sub", style: "text-align:left;margin-bottom:6px"}, "Wing root limit loads per case. Select a row for details."),
       el("thead", {}, el("tr", {}, el("th", {}, "Case"), el("th", {class: "num"}, "n (g)"), el("th", {class: "num"}, "V (m/s EAS)"),
         el("th", {}, "Mass"), el("th", {}, "Governs"), el("th", {}, "Clause"))), tbody));
@@ -181,7 +221,7 @@ function draw(body, side, d, reload, scope) {
   const staged = el("div", {class: "card cases-staged"}, el("h3", {}, "Other cases"),
     el("div", {class: "sub"}, "Not part of the wing root run. Compute them with these commands:"),
     el("ul", {style: "margin:6px 0 0 18px"}, d.staged.map(s => el("li", {}, s.name + " (" + s.governs + "): ", el("code", {}, s.command + " <contract>")))));
-  body.replaceChildren(...issueList(d.issues), el("div", {class: "row", style: "flex-wrap:wrap"}, cases, right), staged);
+  body.replaceChildren(...[limitsBanner(d, reload), ...issueList(d.issues), el("div", {class: "row", style: "flex-wrap:wrap"}, cases, right), staged].filter(Boolean));
 }
 
 const BASIS = {Far23: "FAR 23", Far25: "FAR 25", Cs23: "CS-23", Cs25: "CS-25"};
@@ -273,11 +313,12 @@ const notModelled = list => list && list.length ? el("div", {class: "card"}, el(
   el("ul", {style: "margin-left:18px"}, list.map(n => el("li", {}, n)))) : null;
 const assumptions = list => list && list.length ? el("details", {class: "card"}, el("summary", {}, `Assumptions (${list.length})`),
   el("ul", {style: "margin:6px 0 0 18px"}, list.map(a => el("li", {}, a)))) : null;
-function drawScope(body, d) {
+function drawScope(body, d, banner) {
   const cards = d.tables.map(t => tableCard(t));
   const notes = notModelled(d.not_modelled), assume = assumptions(d.assumptions);
-  if (d.state === "empty") body.replaceChildren(...issueList(d.issues || []), ...cards, state("empty", "Nothing to show for this scope yet.",
+  const top = [banner, ...issueList(d.issues || []), ...cards].filter(Boolean);
+  if (d.state === "empty") body.replaceChildren(...top, state("empty", "Nothing to show for this scope yet.",
     "The project has no data for it. Add the missing sections to the contract, then reload."));
-  else body.replaceChildren(...issueList(d.issues || []), ...cards, notes, assume);
+  else body.replaceChildren(...[...top, notes, assume].filter(Boolean));
 }
 })();

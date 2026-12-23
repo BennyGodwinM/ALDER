@@ -10,6 +10,8 @@ alder fea contract.toml --out fea/ [--format nastran,optistruct,calculix,abaqus,
 
 stdout prints one tab-separated line per file: format id, path, SHA-256.
 
+A contract with `cert_basis = "none"` also needs the limit load factors: `--n-pos <n> --n-neg <n>` (and optionally `--n-vd-neg`, `--ude-vc`, `--ude-vd`), or `--mil-class <VF|VT|VO|VU|VS|VP>` with an optional `--mil-basic-kg` for MIL-A-8861B(AS) Table I, as for [`alder report`](reports.md#contracts-without-a-certification-basis).
+
 ## Fuselage (`--part fuselage`)
 
 The fuselage free body from `alder fuselage` is already a set of point loads (wing root reaction, tail load,

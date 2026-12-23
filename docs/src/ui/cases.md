@@ -24,7 +24,14 @@ The values are the same numbers `alder loads` prints: the screen calls `alder-co
 
 ## Projects without a certification basis
 
-With `cert_basis = "none"` no regulation supplies the limit load factors, so the screen asks for them: positive and negative n (required), n at VD on the negative side, and the derived gust velocities at VC and VD (optional). A bad entry is explained next to its field and focus moves to the first one. The values are kept for the browser session, **Change limits** reopens the form, and the cases are labelled *user-defined* instead of citing a clause. It is the same computation as `alder loads <contract> --n-pos N --n-neg N`.
+With `cert_basis = "none"` no regulation supplies the limit load factors, so the screen asks **where the limits come from**. Nothing is chosen for you.
+
+| Choice | Inputs | Same as | Cases cite |
+| --- | --- | --- | --- |
+| My own values | positive and negative n (required), n at VD on the negative side, derived gust velocities at VC and VD (optional) | `alder loads <contract> --n-pos N --n-neg N` | *user-defined* |
+| MIL-A-8861B(AS) Table I | airplane class (required), basic flight design gross mass in kg (blank: MTOW) | `alder loads <contract> --mil-class VU --mil-basic-kg KG` | the MIL-A-8861B(AS) clause |
+
+A bad entry is explained next to its field and focus moves to the first one. The limits used are stated above the results, with **Change limits** to reopen the form. The choice is kept for the browser session and is also used by the V-n, Spanwise, Margins and [Report](report.md) screens. Table I is the Navy (AS) version; the assumptions (VH = VC, VL = VD, gust velocities of 3.5.1, the constant n·W rule above the basic mass) are those of [`alder vn --mil-class`](../reports.md#contracts-without-a-certification-basis). Tail, control surface, landing gear and engine mount cases need a civil certification basis; those scopes say so.
 
 ![Limit load factors form](../images/ui-cases-limits.png)
 

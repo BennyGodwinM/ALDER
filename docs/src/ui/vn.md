@@ -17,6 +17,6 @@ The V-n tab draws the flight envelope of the open project: load factor n against
 
 ## States
 
-Loading shows "Loading the V-n diagram…". With no project open the screen says it is empty and points to Import. A project with certification basis `none` has no regulation limits: enter your limit load factors on the Load cases screen and the diagram is drawn from them, with no clause applied (the limits are kept for the browser session). If the project cannot be read, fails validation, or the calculation fails, an error names the problem and the fix.
+Loading shows "Loading the V-n diagram…". With no project open the screen says it is empty and points to Import. A project with certification basis `none` has no regulation limits: choose them on the [Load cases screen](cases.md#projects-without-a-certification-basis), your own values (no clause applied) or MIL-A-8861B(AS) Table I (the MIL clauses are cited), and the diagram is drawn from them. The choice is kept for the browser session. If the project cannot be read, fails validation, or the calculation fails, an error names the problem and the fix.
 
 The data comes from `GET /api/vn` on the local server. Values are not estimated by the screen: it only draws what the core returns.
