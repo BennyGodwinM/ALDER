@@ -29,6 +29,9 @@ use crate::vn::VnResult;
 use std::f64::consts::PI;
 
 const N: usize = 200;
+/// Quarter-chord sweep (degrees) above which the wing loads warn that Schrenk's approximation
+/// under-predicts the root bending moment (see `docs/src/validation/wing_aero.md`).
+const SCHRENK_SWEEP_LIMIT_DEG: f64 = 15.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resultant {
@@ -493,6 +496,24 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             "no horizontal tail or canard; the wing is assumed to carry the whole load and the trim moment is ignored",
             "Add the balancing surface to include the tail load of 23.331(a).",
         ));
+    }
+
+    if user_distribution(c, wing).is_none() {
+        let aspect = wing.span_m * wing.span_m / wing.area_m2;
+        let sweep_qc = (wing.sweep_le_deg.to_radians().tan()
+            - (1.0 - wing.taper) / (aspect * (1.0 + wing.taper)))
+            .atan()
+            .to_degrees();
+        if sweep_qc > SCHRENK_SWEEP_LIMIT_DEG {
+            issues.push(issue(
+                Severity::Warning,
+                "surfaces.wing.sweep_le_deg",
+                format!(
+                    "Schrenk's approximation ignores sweep: at {sweep_qc:.0} degrees quarter-chord sweep lifting-surface theory (NACA Report 921) moves the lift outboard, and the root bending moment from the airload is low by a few percent (about 4 to 5 % at 25 to 35 degrees)"
+                ),
+                "Give aero.sectional from a vortex-lattice or panel method.",
+            ));
+        }
     }
 
     // Nodes: eta = sin(theta) clusters stations near the tip, where the elliptic loading is steep.

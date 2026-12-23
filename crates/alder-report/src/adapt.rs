@@ -197,9 +197,6 @@ pub fn merge_missing(base: &mut LoadsResults, auto: LoadsResults) {
     }
 }
 
-const WING_NOTE: &str =
-    "as implemented in alder-core::wing; the report did not check it against the source page";
-
 fn case_id(condition: &str, point: &str) -> String {
     format!("vn.{}.{}", condition.replace(' ', "-"), point)
 }
@@ -269,16 +266,16 @@ pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
                     ("b".into(), "span (m)".into()),
                     ("c(y)".into(), "local chord (m)".into()),
                 ],
-                source: format!("O. Schrenk, NACA TM 948 (1940), {WING_NOTE}"),
-                verified_against: None,
+                source: "O. Schrenk, NACA TM 948 (1940), untwisted wing".into(),
+                verified_against: Some("O. Schrenk, NACA TM 948 (1940), printed pp. 2-3 (PDF pp. 6-7); checked against the rendered printed page on 2026-12-23 by an ALDER development session. It is an approximation: see the validation page on wing loads".into()),
             },
             Equation {
                 id: "E-W2".into(),
                 name: "Inertia relief".into(),
                 expression: "w_i = - n g m_i for each wing-carried mass item".into(),
                 symbols: vec![("n".into(), "load factor".into()), ("m_i".into(), "mass of item i (kg)".into())],
-                source: format!("statics (definition), {WING_NOTE}"),
-                verified_against: None,
+                source: "14 CFR 23.301(b) and 25.301(b): loads in equilibrium with inertia forces, considering each item of mass; statics".into(),
+                verified_against: Some("14 CFR (2017) 23.301(b) printed p. 216 and 25.301(b) printed p. 422 (govinfo PDF); checked against the rendered printed page on 2026-12-23 by an ALDER development session".into()),
             },
             Equation {
                 id: "E-W3".into(),
@@ -622,10 +619,12 @@ const ASM2: &str = "NASA TM X-73306, Astronautic Structures Manual, volume II";
 const TN3781: &str =
     "NACA TN 3781 (Gerard and Becker, Handbook of Structural Stability Part I, 1957)";
 const TN3784: &str = "NACA TN 3784 (Gerard, Handbook of Structural Stability Part IV, 1957)";
+const TN2661: &str =
+    "NACA TN 2661 (Kuhn, Peterson and Levin, A Summary of Diagonal Tension Part I, 1952)";
 
 /// Equations of the wing box margins with their verification status. An equation is marked verified
-/// only where its printed source page was read and compared; the beam-theory equations come from
-/// textbooks whose pages were not available, so they stay unverified and the report says so.
+/// only where a printed source page was read and compared; what that page does not cover is said in
+/// the same text.
 fn box_equations() -> Vec<Equation> {
     let sym = |a: &str, b: &str| (a.to_string(), b.to_string());
     vec![
@@ -634,24 +633,24 @@ fn box_equations() -> Vec<Equation> {
             name: "Cap stress from bending (two lumped caps)".into(),
             expression: "sigma_u = M / (A_u h); sigma_l = M / (A_l h)".into(),
             symbols: vec![sym("M", "bending moment (N.m)"), sym("A", "cap area (m2)"), sym("h", "distance between cap centroids (m)")],
-            source: format!("thin-walled beam theory: Megson, Aircraft Structures for Engineering Students; Niu, Airframe Stress Analysis and Sizing; {BOX_NOTE}"),
-            verified_against: None,
+            source: format!("{TN2661} equations (1) and (4); Megson, Aircraft Structures for Engineering Students; Niu, Airframe Stress Analysis and Sizing; {BOX_NOTE}"),
+            verified_against: Some(format!("{TN2661}, equations (1) and (4), printed pp. 5 and 6, read from the page images: sigma = M / (h_e A_F) for a beam whose flanges carry the bending (checked by ALDER, 2026-12-23)")),
         },
         Equation {
             id: "E-B2".into(),
             name: "Torsion shear flow of the closed cell (Bredt-Batho)".into(),
             expression: "q = T / (2 b h)".into(),
             symbols: vec![sym("T", "torque (N.m)"), sym("b", "width between webs (m)"), sym("h", "depth (m)")],
-            source: format!("Megson, chapter on torsion of closed sections; {BOX_NOTE}"),
-            verified_against: None,
+            source: format!("{ASM2}, section B8.3.0; Megson, chapter on torsion of closed sections; {BOX_NOTE}"),
+            verified_against: Some(format!("{ASM2}, section B8.3.0, pages 6 and 13 (q = M_t / (2 A)) and Example Problem 1, pages 20 and 21, read from the page images (checked by ALDER, 2026-12-23)")),
         },
         Equation {
             id: "E-B3".into(),
             name: "Web shear stress".into(),
             expression: "tau_i = V_i / (h t_i) + q / t_i, V_i = V t_i / (t_f + t_r)".into(),
             symbols: vec![sym("V", "shear force (N)"), sym("t", "web thickness (m)"), sym("q", "torsion shear flow (N/m)")],
-            source: format!("thin-walled beam theory (Megson; Niu); shear shared by thickness and flows added in magnitude, which is conservative; {BOX_NOTE}"),
-            verified_against: None,
+            source: format!("{TN2661} equation (5) (Megson; Niu); shear shared by thickness and flows added in magnitude, which is conservative; {BOX_NOTE}"),
+            verified_against: Some(format!("{TN2661}, equation (5), printed p. 6, and Example 1, printed p. 57, read from the page images: q = S / h_e and tau = P / (h_e t). Sharing the shear between two webs by thickness and adding the torsion flow in magnitude are ALDER's assumptions, not on those pages (checked by ALDER, 2026-12-23)")),
         },
         Equation {
             id: "E-B4".into(),
@@ -690,11 +689,11 @@ fn box_equations() -> Vec<Equation> {
             name: "Stringer crippling (Gerard)".into(),
             expression: "F_cc / F_cy = beta [ (g t^2 / A) (E / F_cy)^p ]^m, held at 0.75 F_cy".into(),
             symbols: vec![
-                sym("beta, m, p, g", "1 corner: 0.57 (extruded) or 0.59 (formed), 0.85, 1/2, 2; 2 corners: 3.6 or 3.3, 0.75, 1/3, 1; 3 or more: 1.30, 0.85, 1/2, number of corners"),
+                sym("beta, m, p, g", "1 corner: 0.57 (extruded) or 0.59 (formed), 0.85, 1/2, 2; 2 corners: 3.6 or 3.3, 0.75, 1/3, 1; 3 or more: 1.2 or 1.1, 0.85, 1/2, number of corners"),
                 sym("t, A", "stringer thickness (m) and cross-section area (m2)"),
             ],
-            source: format!("{TN3784} equations (61), (75), (A6), tables 13 and 14; Needham 1954 as reported there; {BOX_NOTE}"),
-            verified_against: Some(format!("{TN3784}, printed pp. 41, 42, 45, 46 and 59 (equations (61), (75), (A4) to (A8), tables 13 and 14), read from the page images. The lowest listed beta is used; the 0.75 cap stands in for the buckling-stress branch, which ALDER does not compute. Needham's own paper was not available (checked by ALDER, 2026-12-17)")),
+            source: format!("{TN3784} equations (61), (75), (A6), tables 13 to 15; Needham 1954 as reported there; {BOX_NOTE}"),
+            verified_against: Some(format!("{TN3784}, printed pp. 41, 42, 45 to 47, 59 and 60 (equations (61), (75), (A4) to (A8), tables 13 to 15), read from the page images. The lowest listed beta is used; the 0.75 cap stands in for the buckling-stress branch, which ALDER does not compute. Needham's own paper was not available (checked by ALDER, 2026-12-17; table 15 on 2026-12-23)")),
         },
         Equation {
             id: "E-B9".into(),
@@ -803,7 +802,7 @@ pub fn wing_box_manifest_records(uses_estimated_inputs: bool) -> Vec<ResultRecor
         id: "wing_box.margins".into(),
         source: format!("thin-walled beam and plate theory, Gerard crippling ({TN3784}); {BOX_NOTE}"),
         uses_estimated_inputs,
-        verification: "computed by alder box; hand-calculated in tests; formulas E-B4 to E-B8, E-B10 and E-B11 compared with NACA TN 3781 and 3784 and NASA TM X-73305 and 73306 pages, others (and the joint shear-out form) unverified".into(),
+        verification: "computed by alder box; hand-calculated in tests; formulas E-B1 to E-B8, E-B10 and E-B11 compared with NACA TN 2661, 3781 and 3784 and NASA TM X-73305 and 73306 pages; E-B9 is a definition; the joint shear-out form is unverified".into(),
     }]
 }
 
