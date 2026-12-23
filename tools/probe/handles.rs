@@ -43,13 +43,13 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     match a[0].as_str() {
         "run" => {
-            for first in ["direct", "startb", "startw"] {
-                for second in ["none", "direct", "startb", "startw", "ps"] {
-                    let port_file = std::env::temp_dir().join(format!("probe-{first}-{second}"));
+            for (first, second) in [("direct", "none"), ("direct", "direct"), ("direct", "startb"), ("direct", "startw"), ("direct", "ps"), ("startb", "none"), ("startw", "none")] {
+                for how in ["plain", "clone", "clone-reading"] {
+                    let port_file = std::env::temp_dir().join(format!("probe-{first}-{second}-{how}"));
                     let _ = std::fs::remove_file(&port_file);
                     let exe = std::env::current_exe().unwrap();
                     let mut server = Command::new(&exe)
-                        .args(["server", first, second, port_file.to_str().unwrap()])
+                        .args(["server", first, second, port_file.to_str().unwrap(), how])
                         .spawn()
                         .unwrap();
                     let port: u16 = loop {
@@ -64,7 +64,7 @@ fn main() {
                     c.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
                     let mut b = [0u8; 8];
                     let held = matches!(c.read(&mut b), Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock));
-                    println!("first={first:7} second={second:7} connection {}", if held { "HELD" } else { "closed" });
+                    println!("how={how:14} first={first:7} second={second:7} connection {}", if held { "HELD" } else { "closed" });
                     std::io::stdout().flush().unwrap();
                     std::thread::sleep(Duration::from_secs(14));
                 }
@@ -73,7 +73,15 @@ fn main() {
         "server" => {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
             std::fs::write(&a[3], l.local_addr().unwrap().port().to_string()).unwrap();
-            let (_c, _) = l.accept().unwrap();
+            let how = a[4].clone();
+            let (c, _) = l.accept().unwrap();
+            // As tiny_http does: a second handle on the connection, and a thread waiting on it.
+            let _clone = (how != "plain").then(|| c.try_clone().unwrap());
+            if how == "clone-reading" {
+                let mut r = c.try_clone().unwrap();
+                std::thread::spawn(move || r.read(&mut [0u8; 8]));
+                std::thread::sleep(Duration::from_millis(200));
+            }
             launch(&a[1], &format!("child {}", a[2]));
             std::thread::sleep(Duration::from_millis(400));
             std::process::exit(0);
