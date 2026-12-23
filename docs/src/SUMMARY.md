@@ -40,6 +40,7 @@
   - [Lateral and antisymmetric gust](validation/lateral.md)
   - [Pitch manoeuvre](validation/pitch.md)
   - [Engine-failure fin loads](validation/engine-out.md)
+  - [Structural margin equations](validation/structures.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)

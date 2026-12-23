@@ -33,10 +33,11 @@
 //!   No post-buckling or tension-field strength is credited.
 //! * **Stiffener crippling.** Where a section gives `upper_stiffener` or `lower_stiffener`, the stringer
 //!   is checked against Gerard's generalised crippling formulas (NACA TN 3784, equations (61), (75) and
-//!   (A6), tables 13 and 14, read from the printed pages): `F_cc / F_cy = beta [ (g t^2 / A)
+//!   (A6), tables 13 to 15, read from the printed pages): `F_cc / F_cy = beta [ (g t^2 / A)
 //!   (E / F_cy)^p ]^m` with `p = 1/2`, `m = 0.85`, `g = 2` flanges, `beta = 0.57` (extruded) or `0.59`
 //!   (formed) for a one-corner angle; `p = 1/3`, `m = 0.75`, `g = 1`, `beta = 3.6` (extruded) or `3.3`
-//!   (formed) for two corners; and `p = 1/2`, `m = 0.85`, `g = c` corners, `beta = 1.30` for three or more.
+//!   (formed) for two corners; and `p = 1/2`, `m = 0.85`, `g = c` corners, `beta = 1.2` (extruded) or `1.1`
+//!   (formed) for three or more.
 //!   The result is capped at 0.75 `F_cy` (the printed cutoff beyond which the crippling stress is the
 //!   buckling stress of the section, which ALDER does not compute) and no cladding factor is applied
 //!   (`eta = 1`). Needham's own paper (J. Aeronautical Sciences, 1954) was not available, so his
@@ -46,6 +47,9 @@
 //!   read from the page image), cut off at the lower of the crippling and compressive yield stresses.
 //! * **Joints.** See [`crate::boxjoint`].
 //! * **Margin of safety** `MS = allowable / applied - 1`; negative means the check fails.
+//! * **Printed sources of the beam theory.** `M / (A h)` and `V / h` are equations (4) and (5) of NACA
+//!   TN 2661; `T / (2 A_cell)` is NASA TM X-73306, section B8.3.0 (both read from the page images).
+//!   Comparisons with published examples and tests: `docs/src/validation/structures.md`.
 //!
 //! Not modelled: torsional instability of stringers, shear lag, secondary bending and prying at
 //! joints, fastener tension, cut-outs, fatigue and damage tolerance, thermal and fuel-pressure loads, skin and web
@@ -224,9 +228,10 @@ pub fn crippling_params(st: &crate::contract::Stiffener) -> CripplingParams {
             g: 1.0,
             cutoff: 0.75,
         },
-        // Equation (75): beta = 1.30, m = 0.85, g = number of corners.
+        // Equation (75): m = 0.85, g = number of corners; table 15: beta_c 1.2 extruded, 1.1 formed
+        // (no increase of the corner yield; 1.3 is only for formed corners raised by over 25 %).
         c => CripplingParams {
-            beta: 1.30,
+            beta: if st.form == Extruded { 1.2 } else { 1.1 },
             m: 0.85,
             p: 0.5,
             g: c as f64,
