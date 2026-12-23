@@ -461,3 +461,45 @@ fn cs25_manoeuvre_scopes_cite_cs_paragraphs() {
     assert!(all.contains("CS 25.345"), "{all}");
     assert_eq!(all, alder_core::basis::cs_text(&all), "uncited paragraph");
 }
+
+#[test]
+fn mil_table_i_project_computes_what_core_computes() {
+    let p = none_contract();
+    let d = api_q(Some(p.clone()), "?mil_class=VU&mil_basic_kg=1800");
+    assert_eq!(d["state"], "ok", "{d}");
+    assert_eq!(d["limits_source"], "mil");
+    assert!(d["limits"].as_str().unwrap().contains("Table I"));
+    // The numbers of `alder loads --mil-class VU --mil-basic-kg 1800`.
+    let text = std::fs::read_to_string(&p).unwrap();
+    let c = alder_core::contract::Contract::from_toml_str(&text).unwrap();
+    let class = alder_core::milspec::MilClass::Vu;
+    let lim = alder_core::milspec::limits(class);
+    let vn = alder_core::milspec::vn(&c, class, &lim, Some(1800.0)).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let cases = d["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), w.cases.len());
+    for (got, k) in cases.iter().zip(&w.cases) {
+        assert_eq!(got["label"], k.label.as_str());
+        assert_eq!(got["clause"], k.clause.as_str());
+        assert!(k.clause.starts_with("MIL-A-8861B(AS)"), "{}", k.clause);
+        assert!((got["n"].as_f64().unwrap() - k.n).abs() < 1e-9);
+    }
+    // Other scopes say which limits they used too.
+    let d = api_q(Some(p.clone()), "?mil_class=VU&scope=components");
+    assert_eq!(d["limits_source"], "mil", "{d}");
+}
+
+#[test]
+fn a_missing_or_wrong_choice_is_reported_by_field() {
+    let p = none_contract();
+    for (query, field, needle) in [
+        ("?mil_class=", "mil_class", "Choose"),
+        ("?mil_class=VU&mil_basic_kg=-4", "mil_basic_kg", "positive"),
+        ("?n_pos=&n_neg=", "n_pos", "Enter a number"),
+    ] {
+        let d = api_q(Some(p.clone()), query);
+        assert_eq!(d["state"], "needs_limits", "{query}: {d}");
+        let msg = d["field_errors"][field].as_str().unwrap_or_default();
+        assert!(msg.contains(needle), "{query}: {d}");
+    }
+}

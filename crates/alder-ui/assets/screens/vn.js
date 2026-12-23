@@ -41,7 +41,7 @@ ALDER.register("vn", {
     }
     if (ALDER.route() !== "vn") return;
     if (d.state === "empty") return empty(main, "No project is open.", "Open a project with 'alder ui <contract.toml>', or import one from AVIDES or ORION, and the V-n diagram appears here.");
-    if (d.state === "needs_limits") return empty(main, "No certification basis.", d.message, ["#/cases", "Enter limits on Load cases"]);
+    if (d.state === "needs_limits") return empty(main, "No certification basis.", d.message, ["#/cases", "Choose limits on Load cases"]);
     populated(ctx, d);
   },
 });

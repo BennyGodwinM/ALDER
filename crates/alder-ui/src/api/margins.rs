@@ -31,10 +31,14 @@ pub fn margins(contract_path: Option<&Path>, query: &str) -> Result<Value, Strin
         return Ok(json!({"state": "no_box"}));
     }
     let mut issues = alder_plugin::runtime::apply_factors(&mut c, path);
+    let mut limits = None;
     let vn = match c.aircraft.cert_basis {
         CertBasis::Plugin => alder_plugin::runtime::compute_vn(&c, path),
-        CertBasis::None => match super::spanwise_api::parse_limits(query)? {
-            Some(l) => alder_core::vn_user::compute(&c, &l),
+        CertBasis::None => match crate::api::limits::parse_or_message(query)? {
+            Some(l) => {
+                limits = Some(l.used(&c).statement);
+                l.vn(&c)
+            }
             None => return Ok(json!({"state": "needs_limits"})),
         },
         _ => alder_core::vn::compute(&c),
@@ -95,6 +99,9 @@ pub fn margins(contract_path: Option<&Path>, query: &str) -> Result<Value, Strin
     .map_err(|e| format!("The margins could not be read ({e}). Report this as a bug."))?;
     v["ultimate_factor"] = json!(w.ultimate_factor);
     v["state"] = json!("ok");
+    if let Some(l) = limits {
+        v["limits"] = json!(l);
+    }
     v["cases"] = json!(w.cases.len());
     v["issues"] = json!(issues.iter().map(issue_json).collect::<Vec<_>>());
     Ok(v)
