@@ -7,6 +7,7 @@
 //! `origin` named in `[frame]`. Every number that a tool estimated rather than computed or
 //! measured carries `basis = "estimated"` in the matching `[provenance]` entry.
 
+mod plausibility;
 mod types;
 mod validate;
 

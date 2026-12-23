@@ -42,7 +42,12 @@ pub fn trace(ctx: &crate::service::Ctx) -> Value {
             return json!({"state": "error", "message": format!("Cannot read the project file: {e}. Check that it still exists, then reload.")})
         }
     };
-    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let text = match alder_core::input::text(&bytes) {
+        Ok(t) => t.to_string(),
+        Err(e) => {
+            return json!({"state": "error", "message": format!("Cannot read the project file: {e}")})
+        }
+    };
     let parsed = if path.extension().is_some_and(|e| e == "json") {
         Contract::from_json_str(&text)
     } else {

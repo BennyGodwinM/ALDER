@@ -437,9 +437,11 @@ pub fn run(ctx: &Ctx, source: &str, req: &Request) -> Result<Preview, Fail> {
                     p.display()
                 )
             })?;
-            let t = import::read_table(&String::from_utf8_lossy(&raw), false).map_err(|e| {
-                format!("The open contract is not readable: {e}. Fix it with 'alder validate'.")
-            })?;
+            let t = alder_core::input::text(&raw)
+                .and_then(|t| import::read_table(t, false).map_err(|e| e.to_string()))
+                .map_err(|e| {
+                    format!("The open contract is not readable: {e}. Fix it with 'alder validate'.")
+                })?;
             (t, alder_core::manifest::sha256_hex(&raw))
         }
         None => (Table::new(), String::new()),
@@ -668,7 +670,8 @@ fn open_contract(ctx: &Ctx, what: &str) -> Result<(Contract, Table, Table, Strin
     let bad = |e: &dyn std::fmt::Display| {
         format!("The open contract is not readable: {e}. Fix it with 'alder validate'.")
     };
-    let table = import::read_table(&String::from_utf8_lossy(&raw), false).map_err(|e| bad(&e))?;
+    let text = alder_core::input::text(&raw).map_err(|e| bad(&e))?;
+    let table = import::read_table(text, false).map_err(|e| bad(&e))?;
     let c = import::into_contract(&table).map_err(|e| bad(&e))?;
     let written = written_table(&c)?;
     Ok((c, table, written, alder_core::manifest::sha256_hex(&raw)))

@@ -2645,6 +2645,8 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
     }
 
     let mut out = v.0;
+    let more = super::plausibility::check(c, &out);
+    out.extend(more);
     out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.path.cmp(&b.path)));
     out
 }

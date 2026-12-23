@@ -251,7 +251,7 @@ fn walk<'a>(mut cur: &'a mut Item, segs: &[Seg], create: bool) -> Result<&'a mut
             }
             Seg::Idx(i) => cur
                 .get_mut(*i)
-                .ok_or_else(|| format!("row {} does not exist", i + 1))?,
+                .ok_or_else(|| format!("row {} does not exist", i.saturating_add(1)))?,
         };
     }
     Ok(cur)
@@ -297,7 +297,7 @@ fn set(doc: &mut DocumentMut, segs: &[Seg], v: &Value) -> Result<(), String> {
                     return Ok(());
                 }
             }
-            Err(format!("row {} does not exist", i + 1))
+            Err(format!("row {} does not exist", i.saturating_add(1)))
         }
     }
 }
