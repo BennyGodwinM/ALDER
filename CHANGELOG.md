@@ -35,6 +35,7 @@ under **Unreleased**.
 - Projects with `cert_basis = "none"`: the manoeuvre case at VC (`C-man`) cited 23.333(a)-(b); it now cites the source of the limit load factors (user-defined or MIL-A-8861B(AS)). MIL envelope points are no longer described as "user" limits.
 - Browser version: it starts again without a network, as documented. It kept no copy of the engine, so a reload offline failed once the browser had stopped its background worker.
 - A page that is still on "Loading…" after 20 seconds now says what to do.
+- Contracts and requirements file refreshed for 2026-12-23 (statuses through PR 301, contract 0.42, release 0.2.0).
 
 ## [0.2.0] - 2026-12-22
 
