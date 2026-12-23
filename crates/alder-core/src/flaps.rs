@@ -13,7 +13,7 @@
 
 use crate::atmosphere::{isa, RHO0};
 use crate::contract::{Contract, Issue, Severity, SurfaceKind};
-use crate::loading::conditions;
+use crate::loading::full_load_first;
 use crate::units::*;
 use crate::vn::{gust_divisor, gust_load_factor};
 
@@ -135,14 +135,16 @@ fn compute_rules(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
     let mut issues = Vec::new();
     let mut diagrams = Vec::new();
     let mut vf_min: f64 = 0.0;
-    let landing_mass_kg = c
-        .mass
-        .conditions
-        .iter()
-        .filter(|k| k.name.to_lowercase().contains("landing"))
-        .map(|k| k.mass_kg)
-        .reduce(f64::max);
-    for cond in conditions(c) {
+    let landing_mass_kg = c.aircraft.max_landing_mass_kg.or_else(|| {
+        c.mass
+            .conditions
+            .iter()
+            .filter(|k| k.name.to_lowercase().contains("landing"))
+            .map(|k| k.mass_kg)
+            .reduce(f64::max)
+    });
+    // The heaviest condition first: it stands for the design (maximum take-off) weight below.
+    for cond in full_load_first(c) {
         let ws_pa = cond.mass_kg * G0 / area;
         let vs = (2.0 * ws_pa / (RHO0 * aero.cl_max_clean)).sqrt();
         let vsf = (2.0 * ws_pa / (RHO0 * cl_land)).sqrt();
@@ -165,8 +167,9 @@ fn compute_rules(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
         }
         // 25.335(e)(3) (printed p. 427): VF not less than (i) 1.6 VS1 with take-off flaps at maximum take-off
         // weight, (ii) 1.8 VS1 with approach flaps at maximum landing weight, (iii) 1.8 VS0 with landing
-        // flaps at maximum landing weight. Maximum landing weight is the heaviest declared condition whose
-        // name contains "landing"; without one the heaviest condition bounds it and a shortfall is a warning.
+        // flaps at maximum landing weight. Maximum landing weight is aircraft.max_landing_mass_kg, else the
+        // heaviest declared condition whose name contains "landing"; without either the heaviest condition
+        // bounds it and a shortfall is a warning.
         // (ii) needs an approach-flap CLmax, which the contract has not, and is listed as not checked.
         if part25 && diagrams.is_empty() {
             if let Some(cl_to) = aero.cl_max_takeoff {
@@ -194,14 +197,14 @@ fn compute_rules(c: &Contract) -> Result<FlapResult, Vec<Issue>> {
                     }
                 }
                 None => {
-                    // The contract has no landing weight: the heaviest condition bounds it from above, so a pass
+                    // No landing weight given: the heaviest condition bounds it from above, so a pass
                     // there is a pass at landing weight; only a shortfall needs a warning.
                     if vf + 1e-9 < 1.8 * vsf {
                         issues.push(issue(
                             Severity::Warning,
                             "speeds.vf_eas_ms",
                             format!("VF {:.1} m/s is below 1.8 VS0 = {:.1} m/s (25.335(e)(3)(iii)) evaluated at the heaviest condition; the rule applies at maximum landing weight, which is not in the contract and is lower", vf, 1.8 * vsf),
-                            "Add a mass.conditions entry whose name contains \"landing\" (maximum landing weight), confirm VF against 1.8 VS0 at that weight, or raise VF.",
+                            "Give aircraft.max_landing_mass_kg (maximum landing weight), confirm VF against 1.8 VS0 at that weight, or raise VF.",
                         ));
                     }
                 }

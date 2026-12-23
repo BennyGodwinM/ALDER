@@ -709,11 +709,11 @@ slipstream velocity and dynamic pressure per propeller from actuator-disc moment
 
 With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed pages 430-431): n = 2.0 points, the 25 ft/s gust
 points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),
-and the 1.5 g case at maximum take-off weight. The
+and the 1.5 g case at maximum take-off weight (the heaviest loading condition, wherever it is listed). The
 slipstream and en route conditions of 25.345(b) and (c) are in `alder highlift`, below.
 For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
 - (i) 1.6 VS1 with take-off flaps at maximum take-off weight (needs `aero.cl_max_takeoff`; heaviest condition): an error.
-- (iii) 1.8 VS0 with landing flaps at **maximum landing weight**. The contract has no landing-weight field, so ALDER takes the heaviest `mass.conditions` entry whose name contains "landing" (any case) as the maximum landing weight; a shortfall is then an error. Without such an entry the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that tells you to add the landing condition. Declare it in `mass.conditions` (a declared condition that matches none of the conditions built from `mass.items` also draws the usual cross-check warning).
+- (iii) 1.8 VS0 with landing flaps at **maximum landing weight**: `aircraft.max_landing_mass_kg`, else the heaviest `mass.conditions` entry whose name contains "landing" (any case); a shortfall is then an error. Without either the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that asks for the landing weight.
 - `alder flaps` does not check (e)(1), (e)(2) or (e)(3)(ii); `alder highlift` does, per flap position.
 
 ## High-lift and speed-control devices (14 CFR 23.345, 23.373, 25.335(e)-(f), 25.345, 25.373, 25.457)
