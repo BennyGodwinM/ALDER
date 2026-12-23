@@ -10,6 +10,7 @@
 import { chromium, webkit, devices } from "playwright";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
+import net from "node:net";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -23,6 +24,24 @@ const fail = (m) => { console.error("FAIL: " + m); failures.push(m); };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const sha = (f) => createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 const win = process.platform === "win32";
+
+// A connection to the app that stays open across an update, as a browser's spare or keep-alive
+// connection does. The restart must close it: one left open is never answered, so a page using it
+// stays on "Loading…".
+function hold(url, request) {
+  const port = Number(new URL(url).port);
+  return new Promise((res, rej) => {
+    const h = { closed: false, what: request ? "keep-alive" : "idle" };
+    h.s = net.connect(port, "127.0.0.1", () => {
+      if (request) h.s.write(`GET /api/shell HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
+      res(h);
+    });
+    h.s.on("data", () => {});
+    h.s.on("error", () => {});
+    h.s.on("close", () => { h.closed = true; });
+    setTimeout(() => rej(new Error("could not connect to " + url)), 10000);
+  });
+}
 
 let log = "";
 function start(bin, args, env = {}) {
@@ -151,6 +170,7 @@ if (!real) {
   await page.click("#st-update");
   await page.waitForSelector("text=is available", { timeout: 15000 }).catch(() => fail("update dialog never showed 'available'"));
   await page.screenshot({ path: path.join(out, "update-1-available.png") });
+  const held = [await hold(url, false), await hold(url, false), await hold(url, true)];
   await page.click('dialog button:has-text("Update and restart")');
   await sleep(300);
   await page.screenshot({ path: path.join(out, "update-2-installing.png") }).catch(() => {});
@@ -176,6 +196,11 @@ if (!real) {
     try { console.log(execFileSync(win ? "tasklist" : "ps", win ? [] : ["aux"]).toString().split("\n").filter((l) => /alder/i.test(l)).join("\n")); } catch {}
     try { console.log("/api/shell after update:", await (await fetch(url + "api/shell")).text()); } catch (e) { console.log("port not answering:", String(e)); }
     await page.screenshot({ path: path.join(out, "update-3-FAILED.png") }).catch(() => {});
+  }
+  await sleep(3000);
+  for (const h of held) {
+    if (!h.closed) fail(`a ${h.what} connection opened before the update is still open after the restart`);
+    h.s.destroy();
   }
   if (sha(installed) !== newHash) fail(`installed binary was not replaced (hash ${sha(installed)} is not the new build's)`);
   else console.log("installed binary replaced: old " + oldHash.slice(0, 8) + " -> new " + newHash.slice(0, 8));
