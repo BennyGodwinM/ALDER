@@ -54,13 +54,15 @@ struct Run {
 
 const NO_LIMITS: &str = "No limit load factors are chosen, so the V-n envelope and the component loads are not computed. Choose them on the Load cases screen.";
 
+/// The errors as one clause, without a final full stop: the callers close the sentence.
 fn issues_text(issues: &[alder_core::contract::Issue]) -> String {
-    issues
+    let all = issues
         .iter()
         .filter(|i| i.severity == Severity::Error)
         .map(|i| format!("{}: {} {}", i.path, i.message, i.action))
         .collect::<Vec<_>>()
-        .join("; ")
+        .join("; ");
+    all.trim_end_matches('.').to_string()
 }
 
 fn load(ctx: &Ctx) -> Result<(Contract, Vec<u8>, PathBuf), String> {

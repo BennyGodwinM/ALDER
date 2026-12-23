@@ -61,7 +61,7 @@ function progress(text) { return el("div", {role: "status"}, el("div", {class: "
 const limits = () => sessionStorage.getItem("alder-cases-limits") || "";
 function limitsLine() {
   const l = S.limits;
-  return l ? el("div", {class: l.source ? "sub" : "msg w", id: "rf-limits", style: "margin-bottom:10px"}, el("b", {}, "Limits: "), l.statement, " ",
+  return l ? el("div", {class: l.source ? "sub" : "msg w", id: "rf-limits", style: "margin:10px 0"}, el("b", {}, "Limits: "), l.statement, " ",
     el("a", {href: "#/cases"}, l.source ? "Change on Load cases" : "Open Load cases")) : null;
 }
 // Section 12 holds every analysis the contract supports; these are the ones added on top.
