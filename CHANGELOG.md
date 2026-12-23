@@ -24,6 +24,7 @@ under **Unreleased**.
 - The app's Report & FEA screen has the optional flags of `alder report` (`--title`, `--author`, `--date`) and, under **Numbering and mesh**, of `alder fea` (`--segments`, `--first-node-id`, `--first-set-id`). Blank means the command line default.
 
 ### Fixed
+- `alder report` includes the fuselage box margins (`[fuselage_box]`). Only the report written from the app had them.
 - Stringer crippling with three or more corners used Gerard's coefficient 1.30 for every section. NACA TN 3784 table 15 gives 1.1 for formed and 1.2 for extruded sections, so the allowable was up to 18 % (formed) or 8 % (extruded) high. **Margins go down** for the crippling and column checks of such stringers (wing, tail and fuselage boxes, report); loads are unchanged.
 - With `compressibility.tail_cl_alpha_ratio`, the fin forces of the 25.353 rudder reversal and of the engine-failure cases (23.367, 25.367) in `alder yaw` are now corrected for Mach number. Reversal loads scale with the ratio, so they go **up** when it is above 1; engine-failure loads change with it through the yaw response.
 - The report now records the source-page check of the Schrenk (E-W1) and inertia relief (E-W2) equations.

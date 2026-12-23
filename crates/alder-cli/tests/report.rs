@@ -112,3 +112,28 @@ fn report_includes_fuselage_loads_when_the_contract_has_a_fuselage() {
     assert!(md.contains("Emergency landing inertia loads"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn report_includes_fuselage_margins_when_the_contract_has_a_fuselage_box() {
+    let dir = std::env::temp_dir().join(format!("alder-cli-report-fusbox-{}", std::process::id()));
+    let ex = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
+    let out = alder()
+        .args([
+            "report",
+            &format!("{ex}light_twin_wing_box.toml"),
+            "--format",
+            "md",
+            "--out",
+            dir.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let md = std::fs::read_to_string(dir.join("alder_report.md")).unwrap();
+    assert!(md.contains("PRELIMINARY SIZING of the fuselage stations"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

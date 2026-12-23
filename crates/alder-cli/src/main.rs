@@ -2328,6 +2328,19 @@ fn report_cmd(args: &[String]) -> i32 {
                             let tail = alder_core::tail::compute(&contract, &r, &w).ok();
                             match alder_core::fuselage::compute(&contract, &w, tail.as_ref()) {
                                 Ok(fl) => {
+                                    if let Some(b) = &contract.fuselage_box {
+                                        match alder_core::fusebox::compute(&contract, b, &fl) {
+                                            Ok(bx) => {
+                                                alder_report::add_fuselage_box(&mut loads, &bx)
+                                            }
+                                            Err(issues) => {
+                                                eprintln!(
+                                                    "Note: fuselage margins not included in the report:"
+                                                );
+                                                print_issues_to_stderr(&issues);
+                                            }
+                                        }
+                                    }
                                     manifest
                                         .results
                                         .extend(alder_report::fuselage_manifest_records(&fl, est));
