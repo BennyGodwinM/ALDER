@@ -112,9 +112,9 @@ ALDER.register("margins", {
     if (d.state === "no_box") return out.replaceChildren(box("empty", "This project has no structural box.",
       "Add [wing_box], [[tail_boxes]] or [fuselage_box], with material allowables under [structure]. The example 'light_twin_wing_box.toml' shows the layout; the guide page is 'Wing box margins'."));
     if (d.state === "needs_limits") return out.replaceChildren(box("empty", "Limit load factors needed.",
-      "This project has no certification basis. Enter your limits on the Load cases screen, then come back here.", el("a", {href: "#/cases"}, "Go to Load cases")));
+      "This project has no certification basis. Choose your limits (your own values or MIL-A-8861B(AS) Table I) on the Load cases screen, then come back here.", el("a", {href: "#/cases"}, "Go to Load cases")));
     if (d.state === "invalid") return out.replaceChildren(box("error", "The project has errors, so no margins were computed.", "Fix these on the Project screen or in the contract file."), ...issues(d.issues));
-    sub.textContent = `Section stresses and margins of safety from the critical load cases (${d.cases} wing cases). Ultimate = ${d.ultimate_factor} × limit.`;
+    sub.textContent = `Section stresses and margins of safety from the critical load cases (${d.cases} wing cases). Ultimate = ${d.ultimate_factor} × limit.` + (d.limits ? " " + d.limits : "");
     out.replaceChildren(...screen(d).filter(Boolean));
   },
 });

@@ -2,10 +2,10 @@
 //! plugin) exactly as `alder vn` does. Returns a `state` the screen renders: "empty" (no project),
 //! "needs_limits" (cert basis `none`), or "ok". Failures come back as an error with the reasons.
 
+use crate::api::limits;
 use crate::service::Ctx;
 use alder_core::contract::{CertBasis, Contract, Issue, Severity};
 use alder_core::vn::{PointKind, VnDiagram, VnResult};
-use alder_core::vn_user::UserLimits;
 use serde_json::{json, Value};
 
 fn issues_json(v: &[Issue]) -> Value {
@@ -68,36 +68,6 @@ fn result_json(c: &Contract, r: &VnResult) -> Value {
     })
 }
 
-/// User limits from the query string (`n_pos`, `n_neg`, `n_vd_neg`, `ude_vc`, `ude_vd`), as the
-/// load cases screen stores them. `Ok(None)`: none given. `Err`: the problem and the fix.
-fn parse_limits(query: &str) -> Result<Option<UserLimits>, String> {
-    let m: std::collections::BTreeMap<&str, &str> = query
-        .split('&')
-        .filter_map(|kv| kv.split_once('='))
-        .collect();
-    if !m.contains_key("n_pos") && !m.contains_key("n_neg") {
-        return Ok(None);
-    }
-    let num = |k: &str, required: bool| -> Result<Option<f64>, String> {
-        match m.get(k).map(|v| v.trim()).filter(|v| !v.is_empty()) {
-            None if required => Err(format!("Limit '{k}' is missing. Enter it on the Load cases screen.")),
-            None => Ok(None),
-            Some(v) => match v.parse::<f64>() {
-                Ok(x) if x.is_finite() => Ok(Some(x)),
-                _ => Err(format!("Limit '{k}' is not a number. Enter a number on the Load cases screen, for example 3.8.")),
-            },
-        }
-    };
-    Ok(Some(UserLimits {
-        n_pos: num("n_pos", true)?.unwrap_or(0.0),
-        n_neg: num("n_neg", true)?.unwrap_or(0.0),
-        n_vd_neg: num("n_vd_neg", false)?.unwrap_or(0.0),
-        ude_vc_fps: num("ude_vc", false)?,
-        ude_vd_fps: num("ude_vd", false)?,
-        ude_vg_fps: None,
-    }))
-}
-
 /// The V-n result of the open project. `query` carries the user limits for `cert_basis = none`.
 pub fn vn(ctx: &Ctx, query: &str) -> Result<Value, String> {
     let Some(path) = &ctx.contract else {
@@ -120,13 +90,13 @@ pub fn vn(ctx: &Ctx, query: &str) -> Result<Value, String> {
     }
     let r = match c.aircraft.cert_basis {
         CertBasis::Plugin => alder_plugin::runtime::compute_vn(&c, path),
-        CertBasis::None => match parse_limits(query)? {
-            Some(l) => alder_core::vn_user::compute(&c, &l),
+        CertBasis::None => match limits::parse_or_message(query)? {
+            Some(l) => l.vn(&c),
             None => {
                 return Ok(json!({
                     "state": "needs_limits",
                     "aircraft": {"name": c.aircraft.name},
-                    "message": "This project has no certification basis, so no regulation supplies the limits. Enter your limit load factors on the Load cases screen and the diagram appears here.",
+                    "message": "This project has no certification basis, so no regulation supplies the limits. Choose them on the Load cases screen (your own values or MIL-A-8861B(AS) Table I) and the diagram appears here.",
                 }))
             }
         },

@@ -14,6 +14,10 @@ The screen lists each file written with its size and SHA-256 and links to it. Th
 
 The report includes every load analysis the contract supports, as `alder report` does. Runs you added on the [Analyses screen](analyses.md) are listed on this screen and written too.
 
+## Projects without a certification basis
+
+With `cert_basis = "none"` the report and the FEA export use the limits chosen on the [Load cases screen](cases.md#projects-without-a-certification-basis), and the report card says which: your own values or MIL-A-8861B(AS) Table I. The report states them too, as [`alder report` with the same flags](../reports.md#contracts-without-a-certification-basis) does. With nothing chosen, the report can still be written, its V-n and load sections say "Pending. Not computed", and FEA export is off. Tail loads are computed for civil certification bases only.
+
 ## FEA export
 
 1. Choose one or more targets: Nastran BDF, Abaqus INP, ANSYS APDL, OptiStruct FEM, CalculiX INP, CSV table.

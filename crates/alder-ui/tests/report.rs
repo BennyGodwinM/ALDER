@@ -194,3 +194,72 @@ fn bad_requests_name_the_problem_and_the_fix() {
     assert!(e.contains("fuselage"), "{e}");
     assert!(post(&ctx, "/api/report/nope", json!({})).is_err());
 }
+
+/// The light twin with no certification basis, in its own folder.
+fn none_project(name: &str) -> (Ctx, PathBuf) {
+    let dir = tmp(name);
+    let text = std::fs::read_to_string(root().join("examples/light_twin_far23.toml"))
+        .unwrap()
+        .replace("cert_basis = \"far23\"", "cert_basis = \"none\"");
+    let p = dir.join("none.toml");
+    std::fs::write(&p, text).unwrap();
+    (Ctx::from_env(Some(p)), dir)
+}
+
+#[test]
+fn without_limits_the_report_is_written_without_loads_and_fea_is_refused() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (ctx, dir) = none_project("nolimits");
+    let s = status(&ctx);
+    assert_eq!(s["state"], "ready", "{s}");
+    assert_eq!(s["limits"]["source"], "");
+    assert_eq!(s["parts"][0]["available"], false);
+    assert!(s["parts"][0]["why"]
+        .as_str()
+        .unwrap()
+        .contains("Load cases"));
+    let out = dir.join("out").to_string_lossy().into_owned();
+    let v = post(
+        &ctx,
+        "/api/report/generate",
+        json!({"format": "md", "out": out}),
+    )
+    .unwrap();
+    assert!(v["notes"][0].as_str().unwrap().contains("Load cases"));
+    let md = std::fs::read_to_string(dir.join("out/alder_report.md")).unwrap();
+    assert!(md.contains("none were chosen"));
+    let e = post(
+        &ctx,
+        "/api/report/fea",
+        json!({"targets": ["nastran"], "out": out}),
+    )
+    .unwrap_err();
+    assert!(e.contains("Load cases"), "{e}");
+}
+
+#[test]
+fn the_limits_chosen_on_load_cases_reach_the_report_and_the_fea_deck() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (ctx, dir) = none_project("mil");
+    let r = report::get(&ctx, "/api/report/status?mil_class=VU");
+    let s: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(s["limits"]["source"], "mil", "{s}");
+    assert_eq!(s["parts"][0]["available"], true);
+    let out = dir.join("out").to_string_lossy().into_owned();
+    post(
+        &ctx,
+        "/api/report/generate",
+        json!({"format": "md", "out": out, "limits": "?mil_class=VU"}),
+    )
+    .unwrap();
+    let md = std::fs::read_to_string(dir.join("out/alder_report.md")).unwrap();
+    assert!(md.contains(s["limits"]["statement"].as_str().unwrap()));
+    assert!(md.contains("MIL-A-8861B(AS) (Navy version) 3.1.1 Table I"));
+    let v = post(
+        &ctx,
+        "/api/report/fea",
+        json!({"targets": ["nastran"], "out": out, "limits": "?n_pos=3.8&n_neg=-1.5"}),
+    )
+    .unwrap();
+    assert!(v["sets"].as_u64().unwrap() > 0);
+}

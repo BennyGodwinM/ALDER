@@ -17,6 +17,8 @@ under **Unreleased**.
 - A warning in the wing loads when the quarter-chord sweep is above 15 degrees and no `aero.sectional` is given: Schrenk's approximation ignores sweep, and its root bending moment from the airload is a few percent low. The loads are unchanged.
 - Validation page [landing gear and water loads](docs/src/validation/ground_water.md): the dynamic landing model against NACA Report 1154 drop tests (peak ground reaction within +7 % and −12 % of the measured readings), the spin-up friction constant against NACA Report 1248, and the water step landing load factor against 32 flight-test landings of NACA TN 1781. No result changes.
 - Validation of the yawing manoeuvre fin loads against flight measurements (NACA Report 885 rudder kicks), with the limits found: no propeller slipstream on the fin, 25.351 does not cover a rudder returned at the overswing sideslip, and the estimated fin slope was 34 % high for that fin. Loads are unchanged.
+- `alder ui` and the browser version, projects with `cert_basis = "none"`: the Load cases screen asks where the limit load factors come from, your own values or MIL-A-8861B(AS) Table I (airplane class and optional basic mass), with the numbers of `alder loads --mil-class`. The V-n, Spanwise, Margins and Report screens use the same choice and say which limits they used.
+- `alder report` and `alder fea` take the limit flags of `alder vn` for `cert_basis = "none"` contracts (`--n-pos`, `--n-neg`, ... or `--mil-class`, `--mil-basic-kg`), so the report and the FEA decks can carry the V-n envelope and loads; the report states the limits used. The app's Report screen, which could not export anything for such a project, now does both.
 
 ### Fixed
 - Stringer crippling with three or more corners used Gerard's coefficient 1.30 for every section. NACA TN 3784 table 15 gives 1.1 for formed and 1.2 for extruded sections, so the allowable was up to 18 % (formed) or 8 % (extruded) high. **Margins go down** for the crippling and column checks of such stringers (wing, tail and fuselage boxes, report); loads are unchanged.
@@ -28,6 +30,8 @@ under **Unreleased**.
 - `alder gust --lateral` and `alder turbulence` no longer say that the round-the-clock gust and lateral turbulence are not modelled.
 - Windows: updating from 0.1.0 no longer leaves the page on "Loading…". 0.1.0 handed its open connections to the new version, where nobody answered them; the new version now starts a clean copy of itself first. This takes effect from the next release; updating to 0.2.0 still needs ALDER closed and started again.
 - Windows: after an in-app update ALDER runs in a console window of its own, so you can see it and close it. Before, it kept running hidden until ended in Task Manager.
+- Load cases screen: submitting the limit load factors form of a `cert_basis = "none"` project did not compute anything.
+- Projects with `cert_basis = "none"`: the manoeuvre case at VC (`C-man`) cited 23.333(a)-(b); it now cites the source of the limit load factors (user-defined or MIL-A-8861B(AS)). MIL envelope points are no longer described as "user" limits.
 - Browser version: it starts again without a network, as documented. It kept no copy of the engine, so a reload offline failed once the browser had stopped its background worker.
 - A page that is still on "Loading…" after 20 seconds now says what to do.
 

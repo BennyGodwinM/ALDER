@@ -195,6 +195,13 @@ pub fn label(
     r.clause_set = format!("{CLAUSE_SET}, class {}", class.name());
     for d in &mut r.diagrams {
         for p in &mut d.points {
+            // the envelope builder words its points for limits the user typed
+            p.description = p
+                .description
+                .replace("the user positive", "the positive")
+                .replace("the user negative", "the negative")
+                .replace("User-defined up-gust", "Up-gust")
+                .replace("User-defined down-gust", "Down-gust");
             p.clause = if matches!(p.kind, crate::vn::PointKind::Gust) {
                 format!("{SOURCE} 3.5.1")
             } else {

@@ -36,6 +36,17 @@ and author are blank placeholders unless you pass `--date` and `--author`.
 
 *A V-n page: figure, points and clauses.*
 
+## Contracts without a certification basis
+
+With `cert_basis = "none"` no regulation supplies the limit load factors. Give them with the flags of `alder vn`, either your own or MIL-A-8861B(AS) Table I:
+
+```console
+$ alder report my_aircraft.toml --out report --n-pos 3.8 --n-neg -1.5 --ude-vc 50 --ude-vd 25
+$ alder report my_aircraft.toml --out report --mil-class VU --mil-basic-kg 1800
+```
+
+`--n-pos` and `--n-neg` go together; `--n-vd-neg`, `--ude-vc` and `--ude-vd` are optional. `--mil-basic-kg` is the basic flight design gross weight (default MTOW). The two sets cannot be mixed. The report states the limits and their source on the cover, in Section 3 and in Section 5, records them in the manifest, and cites "user-defined" or the MIL-A-8861B(AS) clause on each case. The MIL choice is the Navy (AS) version, with Table I speeds VH = VC and VL = VD. Without either set, nothing is assumed: the V-n and load sections say "Pending. Not computed". `alder fea` takes the same flags. Component loads that exist for civil bases only (the tail, for one) are left out.
+
 ## Sections
 
 1. **Introduction**: background, purpose, scope, how the report is organised.
