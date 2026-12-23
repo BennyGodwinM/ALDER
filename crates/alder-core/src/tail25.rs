@@ -263,7 +263,7 @@ pub(crate) fn yaw_manoeuvre(
     let speeds = yaw_speeds(c, r, va, &speeds, assumptions);
     for cond in crate::loading::conditions(c) {
         for &(vname, v, d_deg) in &speeds {
-            let q_s = 0.5 * rho0 * v * v * vt.area_m2;
+            let q_s = 0.5 * rho0 * v * v * vt.area_m2 * crate::tail::slipstream(c);
             let d = d_deg.to_radians();
             let b_eq = r.sideslip_per_deflection * d;
             let sub = [
@@ -280,13 +280,22 @@ pub(crate) fn yaw_manoeuvre(
                 ),
                 ("d", "rudder returned to neutral", -q_s * a_fin * b_eq),
             ];
-            for (tag, name, f) in sub {
+            let extra = r.return_at_overswing.then_some((
+                "extra",
+                "rudder neutral at the overswing sideslip (not required by the rule)",
+                -q_s * a_fin * f_os * b_eq,
+            ));
+            for (tag, name, f) in sub.into_iter().chain(extra) {
                 for (sgn, side) in [(1.0, "right"), (-1.0, "left")] {
                     cases.push(TailCase {
                         label: format!("{} / yaw {vname} ({tag}) {name}, {side}", cond.name),
                         surface: vt.name.clone(),
                         condition: cond.name.clone(),
-                        clause: format!("25.351({tag})"),
+                        clause: if tag == "extra" {
+                            "25.351, not required".into()
+                        } else {
+                            format!("25.351({tag})")
+                        },
                         v_eas_ms: v,
                         n: 1.0,
                         balancing_n: 0.0,
@@ -301,6 +310,7 @@ pub(crate) fn yaw_manoeuvre(
     }
     assumptions.push(format!("25.351 yaw: rudder deflection is the stop or the designer's pilot-force-limited value; sideslip at equilibrium is {} rad per rad of rudder (designer's value); overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad ({}); no yaw velocity in the tail loads (as 25.351 allows); the airplane inertia reaction is applied by `alder fuselage`.", r.sideslip_per_deflection, if r.yaw_damping_ratio.is_some() { "from the given damping ratio" } else { "undamped, conservative" }, if r.cl_alpha_per_rad.is_some() { "given" } else { "Helmbold estimate" }));
     assumptions.extend(crate::tail::sidewash_note(c));
+    assumptions.extend(crate::tail::slipstream_note(c));
 }
 
 /// 25.351: speeds from VMC to VD. Adds VMC (300 lb) and, where the control stop limits at VA but the
@@ -517,7 +527,7 @@ pub fn yaw_mil(c: &Contract, reversed: bool) -> Result<YawMil, Vec<Issue>> {
     let mut cases = Vec::new();
     for cond in crate::loading::conditions(c) {
         for (clause, name, v, f_per_qs) in &list {
-            let f = 0.5 * rho0 * v * v * vt.area_m2 * f_per_qs;
+            let f = 0.5 * rho0 * v * v * vt.area_m2 * f_per_qs * crate::tail::slipstream(c);
             for (sgn, side) in [(1.0, "right"), (-1.0, "left")] {
                 cases.push(TailCase {
                     label: format!("{} / {name}, {side}", cond.name),
