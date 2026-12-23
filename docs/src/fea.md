@@ -105,11 +105,17 @@ node coordinates (Nastran always, `--check-model` for the others) the resultant 
 and compared with the model's. The existing tests also check that the model re-sums to the root and station resultants of `alder loads`.
 Two hand-worked tests (a two-node model with Fz = 1000 N and Mx = -500 N m) fix the exact column positions and number text.
 
-### 4. What none of this shows
+### 4. The Nastran and OptiStruct decks read by pyNastran
 
-The checks above are ALDER's, CalculiX's and PyMAPDL's reading of the cards and keywords, not the input readers of Abaqus, ANSYS, MSC or NX Nastran or OptiStruct. A file that passes can still be refused (a version-specific rule, an element or option default, a name restriction), and none of it checks that the loads map onto your model. For Abaqus, two pages of the vendor documentation were also compared with the deck ([input syntax rules](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-inputsyntax.htm), [nodal output variables](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEOUTRefMap/simaout-c-std-nodalvariables.htm)), not every keyword page. Moment reactions (Mx, My) from the Abaqus file have not been computed by any solver.
+`scripts/verify_pynastran.py decks` reads each deck with [pyNastran](https://github.com/SteveDoyle2/pyNastran) 1.4.1 (BSD), a widely used reader of MSC and NX Nastran files, once with its MSC rules and once with its NX rules. Every id is cross-referenced (grids, `CBAR`, `PBAR`, `MAT1`, `SPC`, load sets and the subcases that select them), and pyNastran itself sums the forces and moments of each load set about the root: they equal the resultant stated in the deck for the wing, horizontal-tail and fuselage decks, with and without `--check-model`. The OptiStruct deck is read the same way, as Nastran bulk data.
 
-**Not verified:** Abaqus and ANSYS have not run these files. Nastran has been run in MYSTRAN, not in MSC or NX. OptiStruct has not been run: its file shares every card with the Nastran file that MYSTRAN solved, and differs only in the comment header and the `SPCFORCES` request. Code_Aster geometric nonlinearity (`POU_D_T_GD`) did not run: the tangent matrix was singular on this model, cause not found. All runs use a stick of arbitrary properties, not a structural model of your aircraft.
+pyNastran is not MSC, NX or OptiStruct. It shows that an independent reading of the card layout gives ALDER's loads, not that those solvers accept the file.
+
+### 5. What none of this shows
+
+The checks above are ALDER's, CalculiX's, PyMAPDL's and pyNastran's reading of the cards and keywords, not the input readers of Abaqus, ANSYS, MSC or NX Nastran or OptiStruct. A file that passes can still be refused (a version-specific rule, an element or option default, a name restriction), and none of it checks that the loads map onto your model. For Abaqus, two pages of the vendor documentation were also compared with the deck ([input syntax rules](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-inputsyntax.htm), [nodal output variables](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEOUTRefMap/simaout-c-std-nodalvariables.htm)), not every keyword page. Moment reactions (Mx, My) from the Abaqus file have not been computed by any solver.
+
+**Not verified:** Abaqus and ANSYS have not run these files. Nastran has been run in MYSTRAN, not in MSC or NX. OptiStruct has not been run: its file shares every card with the Nastran file that MYSTRAN solved and pyNastran read, and differs only in the comment header and the `SPCFORCES` request. Code_Aster geometric nonlinearity (`POU_D_T_GD`) did not run: the tangent matrix was singular on this model, cause not found. All runs use a stick of arbitrary properties, not a structural model of your aircraft.
 
 ## Checking the files in Abaqus or ANSYS
 

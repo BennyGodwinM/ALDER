@@ -135,7 +135,7 @@ fn real_mystran_op2_agrees_with_the_f06_of_the_same_run() {
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
-    let op2 = parse_op2(&bytes, 1.0).unwrap();
+    let op2 = parse_op2(&bytes, None).unwrap().modes;
     assert_eq!(op2.len(), f06.len());
     for (a, b) in op2.iter().zip(f06.iter()) {
         assert_eq!(a.number, b.number);
@@ -156,9 +156,9 @@ fn real_mystran_op2_agrees_with_the_f06_of_the_same_run() {
 
 #[test]
 fn op2_errors_name_the_fix() {
-    let e = parse_op2(&[1, 2, 3], 1.0).unwrap_err().to_string();
+    let e = parse_op2(&[1, 2, 3], None).unwrap_err().to_string();
     assert!(e.contains("OP2"), "{e}");
-    assert!(parse_op2(&[], 1.0).is_err());
+    assert!(parse_op2(&[], None).is_err());
 }
 
 #[test]

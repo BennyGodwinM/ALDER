@@ -7,6 +7,13 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Fixed
+- **`alder import modes` on MSC and NX Nastran files gave wrong or missing results; re-import modes read from them.** From an F06 the first mode was silently dropped, tables printed after the last mode (such as constraint forces) were read as its displacements, and a mode running over a page appeared twice. From an OP2 every mode came out at 0 Hz (so all were skipped as rigid body), a large table split over several records was refused, and the file's generalised mass was ignored. MYSTRAN files read as before. Checked against real solver output from pyNastran's test models. Runs with eigenvectors of more than one subcase are now refused.
+
+### Added
+- `alder import modes` takes the generalised mass of an OP2 from its eigenvalue table (`LAMA`) when it has one, and has the `--fmin` option the guide described.
+- `scripts/verify_pynastran.py` (optional `FEA solvers` workflow): pyNastran, an independent reader of MSC and NX Nastran files, reads the Nastran and OptiStruct decks and sums their loads, and its reading of solver output is compared with the mode import.
+
 ## [0.2.0] - 2026-12-22
 
 ### Highlights
