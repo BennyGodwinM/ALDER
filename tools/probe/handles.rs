@@ -66,7 +66,6 @@ fn main() {
                     let held = matches!(c.read(&mut b), Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock));
                     println!("first={first:7} second={second:7} connection {}", if held { "HELD" } else { "closed" });
                     std::io::stdout().flush().unwrap();
-                    let _ = Command::new("taskkill").args(["/F", "/IM", "grand.exe"]).output();
                     std::thread::sleep(Duration::from_secs(14));
                 }
             }

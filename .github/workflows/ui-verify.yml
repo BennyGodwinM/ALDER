@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - shell: bash
-        run: rustc --edition 2021 tools/probe/handles.rs -o "$RUNNER_TEMP/grand.exe" && "$RUNNER_TEMP/grand.exe" run
+        run: rustc --edition 2021 tools/probe/handles.rs -o "$RUNNER_TEMP/probe.exe" && "$RUNNER_TEMP/probe.exe" run
   verify:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: ui (${{ matrix.os }})
