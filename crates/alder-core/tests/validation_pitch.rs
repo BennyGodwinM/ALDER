@@ -517,7 +517,7 @@ fn contract_cases_report_total_tail_load() {
         deflection_vd_deg: None,
         max_rate_deg_s: None,
     });
-    let r = compute_with(&c, 0.3, &|_| (2.5, -1.0), true, Some(-5.0)).unwrap();
+    let r = compute_with(&c, 0.3, &|_| (2.5, -1.0), 0.0, true, Some(-5.0)).unwrap();
     let chord = |k: usize| c.surfaces[k].area_m2 / c.surfaces[k].span_m;
     let ht = c.surfaces.iter().position(|s| s.name == "htail").unwrap();
     let x_w = c.surfaces[0].root_le_m[0] + 0.25 * chord(0);

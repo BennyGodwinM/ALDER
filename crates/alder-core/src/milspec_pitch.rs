@@ -393,17 +393,20 @@ pub fn compute(
     c: &Contract,
     t1_s: f64,
     limits: &dyn Fn(f64) -> (f64, f64),
+    n_vl_neg: f64,
     include_c: bool,
 ) -> Result<PitchResult, Vec<Issue>> {
-    compute_with(c, t1_s, limits, include_c, None)
+    compute_with(c, t1_s, limits, n_vl_neg, include_c, None)
 }
 
-/// Accelerated pitch cases at VA with `n_pos`, at VC with `n_pos` and with `n_neg` (the corners of the Figure 2
-/// envelope that the preset draws), for every loading condition. `limits(mass)` gives `(n_pos, n_neg)` per condition.
+/// Accelerated pitch cases on the Figure 2 envelope, for every loading condition: at VA with `n_pos` (point A), at
+/// VD (the limit speed VL) with `n_pos` (B) and `n_vl_neg` (C, Table I column 4), and at VC (VH) with `n_pos`
+/// (on line AB) and `n_neg` (D). `limits(mass)` gives `(n_pos, n_neg)` per condition.
 pub fn compute_with(
     c: &Contract,
     t1_s: f64,
     limits: &dyn Fn(f64) -> (f64, f64),
+    n_vl_neg: f64,
     include_c: bool,
     cm_alpha_dot: Option<f64>,
 ) -> Result<PitchResult, Vec<Issue>> {
@@ -550,12 +553,15 @@ pub fn compute_with(
             });
         }
         let tail_arm = ht.map(|h| h.root_le_m[0] + 0.25 * (h.area_m2 / h.span_m) - cond.cg_m[0]);
+        // Figure 2: A, B and C at VL (VD), D at VH (VC); VC with n_pos lies on the line A to B.
         let list = [
-            ("VA", va, n_pos, "3.2.2 (Figure 2 point A)"),
-            ("VC", c.speeds.vc_eas_ms, n_pos, "3.2.2 (Figure 2 point B)"),
-            ("VC", c.speeds.vc_eas_ms, n_neg, "3.2.2 (Figure 2 point E)"),
+            (va, n_pos),
+            (c.speeds.vc_eas_ms, n_pos),
+            (c.speeds.vd_eas_ms, n_pos),
+            (c.speeds.vc_eas_ms, n_neg),
+            (c.speeds.vd_eas_ms, n_vl_neg),
         ];
-        for (vname, v, n_t, clause) in list {
+        for (v, n_t) in list {
             let qbar = 0.5 * crate::atmosphere::RHO0 * v * v;
             let m = ShortPeriod::new(&frame(v, cond.mass_kg, iyy), qbar, v);
             let sign = (n_t - 1.0).signum();
@@ -615,8 +621,6 @@ pub fn compute_with(
                         tail_total_n: tail_total(r),
                     });
                 };
-            let _ = clause;
-            let _ = vname;
             // (a) triangle with the deflection that just reaches the load factor.
             let unit = m.response(&|t| trapezoid(t, t1_s, 0.0, 1.0, 0.0), 2.0 * t1_s + t_tail);
             let (n_unit, _, _) = peaks(&unit, f64::MAX, 1.0);
@@ -892,7 +896,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let r = compute_with(&c, 0.4, &|_| (3.5, -1.0), true, Some(-5.0)).unwrap();
+        let r = compute_with(&c, 0.4, &|_| (3.5, -1.0), 0.0, true, Some(-5.0)).unwrap();
         assert!(!r.cases.is_empty());
         for k in &r.cases {
             let over = (k.n_peak - 1.0).abs() / (k.n_target - 1.0).abs();

@@ -1894,8 +1894,10 @@ clause asks for a deflection and a hold "just sufficient" (3.2.2b and c).
   `t4` and deflection satisfy the clause without passing the target on the way. ALDER then uses the deflection that
   reaches the target, with the least `t4`, and prints **yes, before -d/2**.
 
-The corners are VA and VC at the positive limit and VC at the negative limit, for every loading condition (clause
-3.2.2c names the maximum-aft CG only). The table gives the deflection, the hold time, the load factor reached, the
+The cases follow Figure 2 (3.2.2, printed p. 11): VA at the positive limit (point A), VD (the limit speed VL) at the
+positive limit (B) and at the Table I column 4 factor (C), VC (VH) at the negative limit (D) and at the positive limit
+(on line AB), for every loading condition (clause 3.2.2c names the maximum-aft CG only). The negative stall corner
+(point E) is not flown. The table gives the deflection, the hold time, the load factor reached, the
 peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia part; add the balancing load).
 "NO (stops)" means the stops cannot reach the load factor in the model. The deflection is the surface deflection:
 pilot force and the control system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust

@@ -277,7 +277,15 @@ fn pitch_cmd(args: &[String]) -> i32 {
     }
     let t1 = class.table_i().t1_s;
     let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get());
-    let r = match alder_core::milspec_pitch::compute_with(&contract, t1, &lim, true, cm_alpha_dot) {
+    let n_vl = class.table_i().n_min_vl;
+    let r = match alder_core::milspec_pitch::compute_with(
+        &contract,
+        t1,
+        &lim,
+        n_vl,
+        true,
+        cm_alpha_dot,
+    ) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
