@@ -727,6 +727,14 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             ),
         ),
         (
+            "gust",
+            vec!["--nacelle"],
+            need(
+                far25 && directional && !alder_core::gustnacelle::wing_engines(c).is_empty(),
+                "needs [directional], a wing-mounted engine and cert_basis far25 or cs25",
+            ),
+        ),
+        (
             "turbulence",
             vec![],
             need(

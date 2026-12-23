@@ -2316,6 +2316,101 @@ pub fn gust_lateral(r: &LatResult) -> Analysis {
     a
 }
 
+/// `alder gust --nacelle`.
+pub fn gust_nacelle(r: &LatResult) -> Analysis {
+    let mut a = load(
+        "Gust loads at wing engines",
+        "14 CFR 25.341(a), (b), (c) and 25.371, AC 25.341-1",
+    );
+    a.estimated = true;
+    a.verification = "25.341(c) and 25.371 read from printed pages 429, 430 and 434 of the 1 Jan 2017 edition; preliminary dynamic analysis, not independently verified and not a means of compliance".into();
+    a.notes = notes(&r.issues);
+    let not_computed = "Pending. Not computed".to_string();
+    a.table(
+        "governing limit loads at the nacelle CG (x aft, y right, z up)",
+        &[
+            "Condition",
+            "Engines",
+            "Clause",
+            "Quantity",
+            "1 g",
+            "Increment",
+            "Limit min",
+            "Limit max",
+            "Governing",
+            "Point",
+        ],
+        r.nacelle
+            .iter()
+            .map(|n| {
+                let head = vec![
+                    n.condition.clone(),
+                    n.engines.clone(),
+                    "25.341, 25.371".into(),
+                    quantity(n.quantity, n.unit),
+                    sci(n.one_g),
+                ];
+                let rest = match n.governing() {
+                    Some((name, p)) => vec![
+                        sci(p.value),
+                        sci(n.one_g - p.value),
+                        sci(n.one_g + p.value),
+                        name.into(),
+                        p.point.clone(),
+                    ],
+                    None => vec![
+                        not_computed.clone(),
+                        String::new(),
+                        String::new(),
+                        String::new(),
+                        String::new(),
+                    ],
+                };
+                [head, rest].concat()
+            })
+            .collect(),
+    );
+    let value = |p: &Option<alder_core::gustnacelle::Peak>| {
+        p.as_ref()
+            .map_or_else(|| not_computed.clone(), |p| sci(p.value))
+    };
+    a.table(
+        "nacelle load increments by criterion",
+        &[
+            "Condition",
+            "Engines",
+            "Clause",
+            "Quantity",
+            "Vertical 25.341(a)",
+            "Lateral 25.341(a)",
+            "Any angle (c)(1)",
+            "Pair (c)(2)",
+            "Vertical turbulence",
+            "Lateral turbulence",
+        ],
+        r.nacelle
+            .iter()
+            .filter(|n| n.computed)
+            .map(|n| {
+                vec![
+                    n.condition.clone(),
+                    n.engines.clone(),
+                    "25.341, 25.371".into(),
+                    quantity(n.quantity, n.unit),
+                    value(&n.vertical),
+                    value(&n.lateral),
+                    value(&n.round_clock),
+                    value(&n.pair),
+                    value(&n.turbulence_vertical),
+                    value(&n.turbulence_lateral),
+                ]
+            })
+            .collect(),
+    );
+    a.assumptions = r.assumptions.clone();
+    a
+}
+
 fn turbulence_analysis(title: &str, unsteady: bool) -> Analysis {
     let mut a = load(title, "14 CFR 25.341(b)");
     a.estimated = true;
