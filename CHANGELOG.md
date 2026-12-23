@@ -9,6 +9,9 @@ under **Unreleased**.
 
 ### Added
 - Nacelle loads of wing-mounted engines in all six degrees of freedom (contract 0.42, additive: `propulsion[].inertia_kgm2`): `alder gust --nacelle` gives Fx, Fy, Fz, Mx, My and Mz at each engine for the 25.341(a) gusts, the round-the-clock and paired gusts of 25.341(c) and the 25.341(b) turbulence, with the 25.371 gyroscopic moments from the gust response, and names the governing case. Also on the Gust tab (**Nacelle loads**) and in the technical report. New example `examples/transport_far25_nacelle.toml`. Preliminary, not a means of compliance.
+- `alder import modes` takes the generalised mass of an OP2 from its eigenvalue table (`LAMA`) when it has one, and has the `--fmin` option the guide described.
+- The CalculiX check of the CalculiX and Abaqus decks now compares the root moments as well as the shear. The FEA guide records that CalculiX 2.21 applies a couple on an inclined beam node with a spurious cross component.
+- `scripts/verify_pynastran.py` (optional `FEA solvers` workflow): pyNastran, an independent reader of MSC and NX Nastran files, reads the Nastran and OptiStruct decks and sums their loads, and its reading of solver output is compared with the mode import.
 
 ### Fixed
 - `alder gust --lateral --multi-axis` and `--round-clock` no longer list a `nacelle_force` row: it combined the vertical force with the side force as if they were one load, which 25.341(c) does not do. Use `--nacelle`.
@@ -20,11 +23,6 @@ under **Unreleased**.
 - Browser version: it starts again without a network, as documented. It kept no copy of the engine, so a reload offline failed once the browser had stopped its background worker.
 - A page that is still on "Loading…" after 20 seconds now says what to do.
 - **`alder import modes` on MSC and NX Nastran files gave wrong or missing results; re-import modes read from them.** From an F06 the first mode was silently dropped, tables printed after the last mode (such as constraint forces) were read as its displacements, and a mode running over a page appeared twice. From an OP2 every mode came out at 0 Hz (so all were skipped as rigid body), a large table split over several records was refused, and the file's generalised mass was ignored. MYSTRAN files read as before. Checked against real solver output from pyNastran's test models. Runs with eigenvectors of more than one subcase are now refused.
-
-### Added
-- `alder import modes` takes the generalised mass of an OP2 from its eigenvalue table (`LAMA`) when it has one, and has the `--fmin` option the guide described.
-- The CalculiX check of the CalculiX and Abaqus decks now compares the root moments as well as the shear. The FEA guide records that CalculiX 2.21 applies a couple on an inclined beam node with a spurious cross component.
-- `scripts/verify_pynastran.py` (optional `FEA solvers` workflow): pyNastran, an independent reader of MSC and NX Nastran files, reads the Nastran and OptiStruct decks and sums their loads, and its reading of solver output is compared with the mode import.
 
 ## [0.2.0] - 2026-12-22
 
