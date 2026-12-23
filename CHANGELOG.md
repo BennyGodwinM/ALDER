@@ -28,6 +28,7 @@ under **Unreleased**.
 - Stringer crippling with three or more corners used Gerard's coefficient 1.30 for every section. NACA TN 3784 table 15 gives 1.1 for formed and 1.2 for extruded sections, so the allowable was up to 18 % (formed) or 8 % (extruded) high. **Margins go down** for the crippling and column checks of such stringers (wing, tail and fuselage boxes, report); loads are unchanged.
 - With `compressibility.tail_cl_alpha_ratio`, the fin forces of the 25.353 rudder reversal and of the engine-failure cases (23.367, 25.367) in `alder yaw` are now corrected for Mach number. Reversal loads scale with the ratio, so they go **up** when it is above 1; engine-failure loads change with it through the yaw response.
 - The report now records the source-page check of the Schrenk (E-W1) and inertia relief (E-W2) equations.
+- Commuter category: the horizontal tail now gets the 66 ft/s rough-air gust at VB (23.425(a)(1) with 23.333(c)(1)(iii)). Only VC and VD were computed, so the largest gust tail loads could be **higher** than reported.
 - `alder gust --lateral --multi-axis` and `--round-clock` no longer list a `nacelle_force` row: it combined the vertical force with the side force as if they were one load, which 25.341(c) does not do. Use `--nacelle`.
 - `nacelle_force_y` (lateral gust and turbulence) now includes the roll lever arm, so its value changes.
 - Engines named in `emergency_landing.fuselage_engines`, and APUs, are no longer taken as wing-mounted in the gust nacelle outputs.

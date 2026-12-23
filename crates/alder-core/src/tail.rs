@@ -276,7 +276,7 @@ fn compute_rules(
         "Tail lift-curve slopes use the Helmbold formula from the aspect ratio (estimated, 23.425(d) and 23.443(c) 'a').".to_string(),
         "Downwash factor 1 - de/da with de/da = 2 a_wing / (pi AR_wing) (estimated).".to_string(),
         "Pitch and yaw inertia come from the mass items about the CG, point masses unless an item gives its own inertia (an under-estimate otherwise).".to_string(),
-        "Tail gusts use Ude of 23.333(c) (VC 50 ft/s, VD 25 ft/s, reducing above 20,000 ft) at the critical altitude between sea level and the highest contract altitude (the alleviation factor grows with altitude). This includes the 25 ft/s flaps-extended gusts of 23.425(a)(2) (the wing flap envelope of `alder flaps` is at sea level).".to_string(),
+        "Tail gusts use Ude of 23.333(c) (commuter VB 66 ft/s; VC 50 ft/s, VD 25 ft/s, reducing above 20,000 ft) at the critical altitude between sea level and the highest contract altitude (the alleviation factor grows with altitude). This includes the 25 ft/s flaps-extended gusts of 23.425(a)(2) (the wing flap envelope of `alder flaps` is at sea level).".to_string(),
     ];
     let wing_s = c
         .surfaces
@@ -473,10 +473,17 @@ fn compute_rules(
             }
             // 23.425: gust at VC and VD, added to the 1 g balancing load, at the critical altitude.
             let w_psf = cond.mass_kg * G0 / wing_s.area_m2 / PA_PER_PSF;
-            for (vname, v, base, at_50k) in [
+            // 23.425(a)(1) takes the gust velocities of 23.333(c): for commuters also 66 ft/s at VB.
+            let vb = vn
+                .diagrams
+                .iter()
+                .find(|d| d.condition == cond.name)
+                .and_then(|d| d.points.iter().find(|p| p.label == "B+"))
+                .map(|p| ("VB", p.v_eas_ms, 66.0, 38.0));
+            for (vname, v, base, at_50k) in vb.into_iter().chain([
                 ("VC", sp.vc_eas_ms, 50.0, 25.0),
                 ("VD", sp.vd_eas_ms, 25.0, 12.5),
-            ] {
+            ]) {
                 let (h, kg, ude) = critical_gust(
                     &alts,
                     |rho| gust_load_factor_us(w_psf, rho, m_to_ft(cbar_w), a_w, ms_to_kt(v), 1.0).1,
