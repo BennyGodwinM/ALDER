@@ -687,13 +687,14 @@ fn box_equations() -> Vec<Equation> {
         Equation {
             id: "E-B8".into(),
             name: "Stringer crippling (Gerard)".into(),
-            expression: "F_cc / F_cy = beta [ (g t^2 / A) (E / F_cy)^p ]^m, held at 0.75 F_cy".into(),
+            expression: "F_cc / F_cy = beta [ (g t^2 / A) (eta E / F_cy)^p ]^m, held at 0.75 F_cy; eta = (1 + 3 (s_cl / s_cr) f) / (1 + 3 f)".into(),
             symbols: vec![
                 sym("beta, m, p, g", "1 corner: 0.57 (extruded) or 0.59 (formed), 0.85, 1/2, 2; 2 corners: 3.6 or 3.3, 0.75, 1/3, 1; 3 or more: 1.2 or 1.1, 0.85, 1/2, number of corners"),
                 sym("t, A", "stringer thickness (m) and cross-section area (m2)"),
+                sym("eta, f, s_cl/s_cr", "cladding factor of equation (66): cladding_fraction f (0 for bare material, eta = 1) and cladding_stress_ratio (0 unless given)"),
             ],
             source: format!("{TN3784} equations (61), (75), (A6), tables 13 to 15; Needham 1954 as reported there; {BOX_NOTE}"),
-            verified_against: Some(format!("{TN3784}, printed pp. 41, 42, 45 to 47, 59 and 60 (equations (61), (75), (A4) to (A8), tables 13 to 15), read from the page images. The lowest listed beta is used; the 0.75 cap stands in for the buckling-stress branch, which ALDER does not compute. Needham's own paper was not available (checked by ALDER, 2026-12-17; table 15 on 2026-12-23)")),
+            verified_against: Some(format!("{TN3784}, printed pp. 41, 42, 45 to 47, 59 and 60 (equations (61), (75), (A4) to (A8), tables 13 to 15), read from the page images. The lowest listed beta is used; the 0.75 cap stands in for the buckling-stress branch, which ALDER does not compute. Needham's own paper was not available (checked by ALDER, 2026-12-17; table 15 and equation (66), printed p. 35, on 2026-12-23)")),
         },
         Equation {
             id: "E-B9".into(),

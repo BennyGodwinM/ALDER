@@ -205,7 +205,9 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
         let upper = |v: f64| stall_pos(v).min(n1.max(lerp(&up, v)));
         let lower = |v: f64| stall_neg(v).max(lower_flat(v).min(lerp(&dn, v)));
         let mut vs: Vec<f64> = (0..=240).map(|i| sp.vd_eas_ms * i as f64 / 240.0).collect();
-        vs.extend([vs1 * n1.sqrt(), vs_neg, vb, sp.vc_eas_ms]);
+        // The stall-line corner of the negative limit load factor (the n = -1 stall speed unless lowered).
+        let vg = vs_neg * n_neg.abs().sqrt();
+        vs.extend([vs1 * n1.sqrt(), vg, vb, sp.vc_eas_ms]);
         vs.retain(|v| *v <= sp.vd_eas_ms);
         vs.sort_by(|a, b| a.partial_cmp(b).unwrap());
         vs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
@@ -250,10 +252,10 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
         add(
             "G",
             m,
-            vs_neg,
+            vg,
             n_neg,
             "25.333(b), 25.337(b)",
-            "Negative stall line meets load factor -1.0",
+            "Negative stall line meets the negative limit load factor",
             0.0,
         );
         add(

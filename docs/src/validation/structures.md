@@ -34,8 +34,10 @@ and the report correlates them with `beta_c` = 1.3 (all 26 within 8 %). ALDER ha
 yield strength, so it takes the lowest coefficient of the tables. Until 2026-12-23 it used 1.30 for every
 section of three or more corners; table 15 (printed p. 60) gives 1.1 for formed and 1.2 for extruded ones.
 
-**Clad sheet.** ALDER applies no cladding factor (`eta` = 1 in the report's equation (66)). For alclad,
-give the modulus and yield strength with the cladding already allowed for, or the allowable is high.
+**Clad sheet.** For an alclad stringer give `cladding_fraction`: ALDER multiplies `E` by the report's cladding
+factor, equation (66), `(1 + 3 (s_cl/s_cr) f) / (1 + 3 f)`, with `s_cl/s_cr` = 0 (lowest allowable) unless
+you give `cladding_stress_ratio`. Without it the allowable of a clad stringer is high. Plate buckling has no
+cladding factor: give skin and web properties with the cladding allowed for.
 
 The C1.3.2 sample problem's square tube has `Fcc / Fcy` = 0.64 by the manual's element method (C1.3.1).
 Gerard's formula as ALDER applies it gives 0.53, 17 % lower (TN 3784 table 15 would give 0.62 with its
@@ -53,8 +55,8 @@ wings with `GJ` as chord^4 diverge at `q = K1 GJ_r / (m c_r^2 e1 L^2)`.
 | 1.0 | 2.47 | 2.467 | -0.1 % |
 | 1.5 | 2.22 | 2.216 | -0.2 % |
 
-The test gives ALDER 61 stations, because it takes `GJ` as linear between stations; with only root and tip
-a strongly tapered wing comes out too stiff. Swept wings are not compared: ALDER takes no credit for aft
+ALDER takes `GJ^(1/4)` as linear between stations, which is exact for these wings, so root and tip stations
+are enough; a `GJ` that steps or varies otherwise still needs stations where it changes. Swept wings are not compared: ALDER takes no credit for aft
 sweep and refuses forward sweep.
 
 ## Crack growth
@@ -64,10 +66,9 @@ written as `da/dN = 5e-8 dK^2.3` at R = 0.05 and as the Walker equation `4.76e-8
 Walker law with `gamma = 1 - 1/m` gives the first rate within 0.3 %. The handbook's Forman equation (3-9) and
 its truncation of negative-R cycles to R = 0 (p. 3-34) are the forms ALDER uses.
 
-**Threshold.** ALDER compares `dK` with one `threshold_dk` at every R. The handbook's estimate for a
-threshold not measured at other ratios is `(1 - R)` times the R = 0 value (equation (3-10)). If you give the
-R = 0 value and the spectrum has high-R cycles, ALDER skips cycles that estimate would grow: give the value
-for the highest R, or leave the threshold out.
+**Threshold.** The handbook's estimate for a threshold not measured at other ratios is `(1 - R)` times the
+R = 0 value (equation (3-10)). ALDER applies it above the ratio the value was measured at (`threshold_r`,
+default 0) and keeps the given value below it.
 
 ## Not validated
 

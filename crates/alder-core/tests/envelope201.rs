@@ -102,6 +102,20 @@ fn lower_load_factors_need_a_justification() {
     let r = vn::compute(&c).unwrap();
     assert!(n1 > 2.5 && r.n_pos == 2.5 && r.n_neg == -1.0);
     assert!(has(&r.issues, Severity::Warning, "load factor limiter"));
+    // Point G sits on the negative stall line: V = sqrt(2 |n| W / (rho0 S CLmax_neg)).
+    c.lower_load_factors.as_mut().unwrap().n_neg = Some(-0.8);
+    let r = vn::compute(&c).unwrap();
+    for d in &r.diagrams {
+        let g = d.points.iter().find(|p| p.label == "G").unwrap();
+        let cl = c.aero.as_ref().unwrap().cl_max_neg.unwrap();
+        let v = (2.0 * 0.8 * d.wing_loading_pa / (1.225 * cl)).sqrt();
+        assert!(
+            (g.v_eas_ms / v - 1.0).abs() < 1e-4,
+            "{} against {v}",
+            g.v_eas_ms
+        );
+        assert!(g.n == -0.8 && g.governs);
+    }
     c.lower_load_factors.as_mut().unwrap().justification = " ".into();
     assert!(validate(&c)
         .iter()
