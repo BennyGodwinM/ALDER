@@ -422,11 +422,13 @@ pub type YawMil = (Vec<TailCase>, Vec<String>, Vec<Issue>);
 /// MIL-A-8861B(AS) 3.3.3 sideslip and yaw cases on the vertical tail (printed pages 16-17 of the Navy text, read from
 /// the page images). Reuses the 25.351 model of [`yaw_manoeuvre`]: `[rudder]` data, overswing factor from the damping
 /// ratio, zero bank and `n = 1` (3.3.3). ESTIMATE, not a time history: the 0.2 s control application is taken as
-/// sudden (conservative). Cases: 3.3.3.1 steady sideslip (300 lb, VA); 3.3.3.2 low-speed rudder kick (300 lb, VA, stand-in
-/// for the take-off and landing speeds, which the contract does not hold); 3.3.3.3 high-speed rudder kick (180 lb, VC);
-/// 3.3.3.4 reversed rudder (180 lb, VC, only when `reversed` = classes VF, VA, VT). The 180 lb deflection is
-/// `deflection_vc_deg` (a 200 lb value, so slightly high) or the stop. Engine-out (3.3.3.5, 3.3.3.6) is not modelled.
-pub fn yaw_mil(c: &Contract, reversed: bool) -> Result<YawMil, Vec<Issue>> {
+/// sudden (conservative). Speeds (VH = the contract's VC, VL = VD): 3.3.3.1 steady sideslip (300 lb) at VA and at VL;
+/// 3.3.3.2 low-speed rudder kick (300 lb) at the largest of VA, 0.6 VH and VLF (`vf_eas_ms`); 3.3.3.3 high-speed
+/// rudder kick (180 lb) at VH and, for classes VF, VA and VT (`fighter_or_trainer`), at VL; 3.3.3.4 reversed rudder
+/// (180 lb, VH, those classes only). The 180 lb deflection is `deflection_vc_deg` (a 200 lb value, so slightly high)
+/// or the stop. The 300 lb deflection is `deflection_va_deg`; at VL it is no more than 1.5 times `deflection_vc_deg`
+/// (hinge moment taken as proportional to deflection). Engine-out (3.3.3.5, 3.3.3.6) is not modelled.
+pub fn yaw_mil(c: &Contract, fighter_or_trainer: bool) -> Result<YawMil, Vec<Issue>> {
     use crate::tail::helmbold_slope;
     let err = |path: &str, m: &str, a: &str| {
         vec![Issue {
@@ -475,26 +477,33 @@ pub fn yaw_mil(c: &Contract, reversed: bool) -> Result<YawMil, Vec<Issue>> {
     // (clause, name, speed, force per q S) before the sign of the direction.
     type Row<'a> = (&'a str, &'a str, f64, f64);
     let mut list: Vec<Row> = Vec::new();
+    let vc = c.speeds.vc_eas_ms;
+    let vd = c.speeds.vd_eas_ms;
+    // 3.3.3.2: take-off and landing configurations up to VLF, basic configuration up to 0.6 VH.
+    let v_low = va.max(0.6 * vc).max(c.speeds.vf_eas_ms.unwrap_or(0.0));
+    // 300 lb is 1.5 times the 200 lb of `deflection_vc_deg`, which bounds the deflection at VL.
+    let d300_vl = r
+        .deflection_vc_deg
+        .map_or(d300, |d| d300.min(1.5 * d.to_radians()));
+    for (name, v, d) in [
+        ("steady sideslip, 300 lb", va, d300),
+        ("steady sideslip, 300 lb, VL", vd, d300_vl),
+    ] {
+        list.push(("3.3.3.1", name, v, ad * d - a_fin * k * d));
+    }
     let b = k * d300;
-    list.push((
-        "3.3.3.1",
-        "steady sideslip, 300 lb",
-        va,
-        ad * d300 - a_fin * b,
-    ));
     list.push((
         "3.3.3.2",
         "low-speed rudder kick, 300 lb, initial",
-        va,
+        v_low,
         ad * d300,
     ));
     list.push((
         "3.3.3.2",
         "low-speed rudder kick, 300 lb, overswing",
-        va,
+        v_low,
         ad * d300 - a_fin * f_os * b,
     ));
-    let vc = c.speeds.vc_eas_ms;
     let b = k * d180;
     list.push((
         "3.3.3.3",
@@ -508,7 +517,21 @@ pub fn yaw_mil(c: &Contract, reversed: bool) -> Result<YawMil, Vec<Issue>> {
         vc,
         ad * d180 - a_fin * f_os * b,
     ));
-    if reversed {
+    if fighter_or_trainer {
+        list.push((
+            "3.3.3.3",
+            "high-speed rudder kick, 180 lb, VL, initial",
+            vd,
+            ad * d180,
+        ));
+        list.push((
+            "3.3.3.3",
+            "high-speed rudder kick, 180 lb, VL, overswing",
+            vd,
+            ad * d180 - a_fin * f_os * b,
+        ));
+    }
+    if fighter_or_trainer {
         // From steady sideslip b = k d the rudder goes to -d: the force at the instant of reversal, then at the
         // opposite overswing (step of 2 k d in sideslip).
         list.push((
@@ -546,7 +569,7 @@ pub fn yaw_mil(c: &Contract, reversed: bool) -> Result<YawMil, Vec<Issue>> {
         }
     }
     let assumptions = vec![format!(
-        "MIL-A-8861B(AS) 3.3.3 (ESTIMATE): vertical-tail side force from the 25.351 rudder model; n = 1, zero bank; control applied suddenly (spec: 0.2 s); 300 lb deflection `deflection_va_deg` at VA; 180 lb deflection taken as `deflection_vc_deg` (a 200 lb value) at VC; overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad. Take-off and landing speeds, engine failure (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.",
+        "MIL-A-8861B(AS) 3.3.3 (ESTIMATE): vertical-tail side force from the 25.351 rudder model; n = 1, zero bank; control applied suddenly (spec: 0.2 s); VH = VC, VL = VD; 300 lb deflection `deflection_va_deg` (steady sideslip at VL: at most 1.5 x `deflection_vc_deg`); 180 lb deflection taken as `deflection_vc_deg` (a 200 lb value) at VC and VL; low-speed kick at the largest of VA, 0.6 VC and VF, with clean fin and rudder data; overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad. Without `deflection_vc_deg` the faster cases use the deflection of the slower speed or the stop (an upper bound). Engine failure (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.",
         if r.yaw_damping_ratio.is_some() { "from the damping ratio" } else { "undamped, conservative" }
     )];
     Ok((cases, assumptions, Vec::new()))

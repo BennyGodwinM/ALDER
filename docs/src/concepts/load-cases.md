@@ -1863,11 +1863,21 @@ symmetric part is the wing's point A case scaled linearly, as for 25.349(a).
     alder yaw aircraft.toml --mil-class VF
 
 Vertical-tail side force from the same rudder model as 25.351 (needs `[rudder]` and `speeds.va_eas_ms`), with n = 1 and
-no bank. Cases: steady sideslip with a 300 lb pedal force (3.3.3.1) and the low-speed rudder kick (3.3.3.2) at VA, the
-high-speed rudder kick with 180 lb (3.3.3.3) and, for classes VF, VA and VT, the reversed rudder (3.3.3.4) at VC. The
-300 lb deflection is `deflection_va_deg`; the 180 lb deflection is `deflection_vc_deg` (a 200 lb value, so slightly
-high). The 0.2 s control application is treated as sudden, which is conservative. The result is an estimate. Take-off
-and landing speeds, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.
+no bank. The clause's VH is your VC and its limit speed VL is your VD. Cases:
+
+| Clause | Pedal force | Speed |
+| --- | --- | --- |
+| 3.3.3.1 steady sideslip | 300 lb | VA and VD |
+| 3.3.3.2 low-speed rudder kick | 300 lb | the largest of VA, 0.6 VC and VF (`vf_eas_ms`) |
+| 3.3.3.3 high-speed rudder kick | 180 lb | VC; also VD for classes VF, VA and VT |
+| 3.3.3.4 reversed rudder (VF, VA, VT) | 180 lb | VC |
+
+The 300 lb deflection is `deflection_va_deg`; in the steady sideslip at VD it is no more than 1.5 times
+`deflection_vc_deg` (hinge moment taken as proportional to deflection). The 180 lb deflection is `deflection_vc_deg` (a
+200 lb value, so slightly high). Without `deflection_vc_deg` the faster cases take the deflection of the slower speed or
+the stop, which is an upper bound and can be much larger than the pedal force allows. The 0.2 s control application is
+treated as sudden, which is conservative. The result is an estimate. Flap effects on the fin in the take-off and landing
+configurations, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.
 
 ### MIL-A-8861B(AS) accelerated pitch manoeuvre (3.2.2)
 
