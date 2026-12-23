@@ -32,7 +32,8 @@ alder import mass items.csv --into aircraft.toml -o aircraft.toml
 
 The header row names the columns: `name`, `group`, `mass_kg`, `x_m`, `y_m`, `z_m`, and optionally
 `variable`, `ixx`, `iyy`, `izz`, `ixz`, `surface`, `eta_start`, `eta_end`, `x_start_m`, `x_end_m`,
-`burn_order`. Units are SI. `--append` keeps the items already in the contract.
+`burn_order`. Units are SI. `--append` keeps the items already in the contract. The
+[Import screen](ui/import.md) of the app does the same, with a preview.
 
 ## Loadings
 

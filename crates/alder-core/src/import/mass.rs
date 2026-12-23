@@ -5,7 +5,7 @@
 //! `surface`, `eta_start`, `eta_end` (spanwise spread), `x_start_m`, `x_end_m` (lengthwise spread),
 //! `burn_order`. SI units only. Unknown columns are an error so a misspelt one never drops data.
 
-use crate::contract::{Lengthwise, MassGroup, MassItem, Spanwise};
+use crate::contract::{Contract, Lengthwise, MassGroup, MassItem, Spanwise};
 
 const COLUMNS: [&str; 17] = [
     "name",
@@ -166,6 +166,21 @@ pub fn parse(text: &str) -> Result<Vec<MassItem>, String> {
         return Err("no item rows under the header.".into());
     }
     Ok(out)
+}
+
+/// Put the items into the contract: they replace `mass.items`, or are added after them (`append`).
+/// Returns a summary of what the contract now holds.
+pub fn apply(c: &mut Contract, items: Vec<MassItem>, append: bool) -> String {
+    let n = items.len();
+    if !append {
+        c.mass.items.clear();
+    }
+    c.mass.items.extend(items);
+    let total: f64 = c.mass.items.iter().map(|i| i.mass_kg).sum();
+    format!(
+        "{n} items read, {} in the contract, {total:.1} kg",
+        c.mass.items.len()
+    )
 }
 
 #[cfg(test)]
