@@ -12,6 +12,10 @@ under **Unreleased**.
 
 ### Fixed
 - Stringer crippling with three or more corners used Gerard's coefficient 1.30 for every section. NACA TN 3784 table 15 gives 1.1 for formed and 1.2 for extruded sections, so the allowable was up to 18 % (formed) or 8 % (extruded) high. **Margins go down** for the crippling and column checks of such stringers (wing, tail and fuselage boxes, report); loads are unchanged.
+- Validation of the atmosphere, airspeeds, spanwise wing lift and compressibility against published tables, lifting-line and lifting-surface calculations and a flight pressure measurement (`docs/src/validation/wing_aero.md`).
+- A warning in the wing loads when the quarter-chord sweep is above 15 degrees and no `aero.sectional` is given: Schrenk's approximation ignores sweep, and its root bending moment from the airload is a few percent low. The loads are unchanged.
+- With `compressibility.tail_cl_alpha_ratio`, the fin forces of the 25.353 rudder reversal and of the engine-failure cases (23.367, 25.367) in `alder yaw` are now corrected for Mach number. Reversal loads scale with the ratio, so they go **up** when it is above 1; engine-failure loads change with it through the yaw response.
+- The report now records the source-page check of the Schrenk (E-W1) and inertia relief (E-W2) equations.
 
 ## [0.2.0] - 2026-12-22
 

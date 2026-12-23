@@ -41,6 +41,7 @@
   - [Pitch manoeuvre](validation/pitch.md)
   - [Engine-failure fin loads](validation/engine-out.md)
   - [Structural margin equations](validation/structures.md)
+  - [Wing span loading, airspeeds and compressibility](validation/wing_aero.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)
