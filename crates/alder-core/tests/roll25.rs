@@ -132,3 +132,67 @@ fn clause_is_registered_as_page_checked() {
     let v = alder_core::verification::lookup("25.349(a)(2)").unwrap();
     assert!(v.pages.contains("431") && v.document.contains("Part 25"));
 }
+
+#[test]
+fn steady_rolls_start_from_every_thrust_and_altitude_variant_of_point_a() {
+    // 25.321(b) and (d): critical altitudes and thrust from zero to maximum continuous. A thrust line
+    // above the CG raises the wing lift, so the sea-level zero-thrust point A is not the largest.
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    for p in c.propulsion.iter_mut() {
+        p.max_continuous_thrust_n = Some(60_000.0);
+        p.position_m[2] += 2.5;
+    }
+    let a = c.aero.clone().unwrap();
+    c.speeds.max_operating_altitude_m = Some(7000.0);
+    c.compressibility = Some(alder_core::contract::Compressibility {
+        mach: vec![0.0, 0.9],
+        cl_alpha_per_rad: vec![a.cl_alpha_per_rad, 1.4 * a.cl_alpha_per_rad],
+        cl_max_clean: vec![a.cl_max_clean; 2],
+        cl_max_neg: vec![a.cl_max_neg.unwrap(); 2],
+        cm_ac: Vec::new(),
+        ac_frac: Vec::new(),
+        tail_cl_alpha_ratio: Vec::new(),
+    });
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let m = manoeuvres(&c, &w).unwrap();
+    let a_cases: Vec<_> = w
+        .cases
+        .iter()
+        .filter(|k| k.point.starts_with('A'))
+        .collect();
+    assert!(a_cases.iter().any(|k| k.point == "A+thrust"));
+    assert!(a_cases.iter().any(|k| k.point.contains('@')));
+    for k in &a_cases {
+        // At VA the symmetric part is two thirds of this wing case's root Mx.
+        let want: f64 = k
+            .components
+            .iter()
+            .map(|x| {
+                let f = if x.name.starts_with("wing section") {
+                    1.0
+                } else {
+                    2.0 / 3.0
+                };
+                f * x.root.mx_nm
+            })
+            .sum();
+        let start = format!("{} / VA, ", k.condition);
+        assert!(
+            m.iter().any(|x| x.label.starts_with(&start)
+                && x.n != 0.0
+                && (x.sym_mx_nm - want).abs() < 1e-6 * want.abs()),
+            "{} {}",
+            k.condition,
+            k.point
+        );
+    }
+    // Each variant is a case of its own, with a distinct label.
+    let mut labels: Vec<&str> = m.iter().map(|x| x.label.as_str()).collect();
+    labels.sort_unstable();
+    labels.dedup();
+    assert_eq!(labels.len(), m.len());
+    let acc = alder_core::rolling::roll_accelerations(&c, &w).unwrap();
+    assert_eq!(acc.len(), m.len());
+}

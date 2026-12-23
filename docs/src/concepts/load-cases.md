@@ -945,7 +945,8 @@ at points A and C+, and again with the load factor at two thirds of the positive
 clause names); the deflection is an input because 23.455 gives it by speed and control layout.
 
 With `[compressibility]` or a thrust balance, the unsymmetrical cases and the 23.349(b) aileron torsion take every altitude
-and thrust variant of these points. The steady-roll manoeuvres of 25.349(a) start from the sea-level, zero-thrust point A.
+and thrust variant of these points, and so do the steady-roll manoeuvres of 25.349(a) with point A (the case name ends in
+`[A+thrust]`, `[A@20000ft]` and so on).
 
 **Roll inertia (23.347(a), 25.349).** The unbalanced rolling moment of each unsymmetrical case is reacted by the
 principal masses: `alder roll` gives the roll acceleration `moment / Ixx` and the root shear and Mx of both wings with
@@ -971,7 +972,7 @@ The steady roll rate is the moment balance `Cl_delta d + Cl_p (p b / 2V) = 0`. T
 distribution, so ALDER uses strip theory. The aileron lift is proportional to the local chord over the aileron span, scaled to the contract's `cl_delta_per_rad`, and the
 roll-damping lift is proportional to chord times span station, scaled so the two rolling moments cancel. The root bending
 increment is therefore zero and the root shear increment and the bending at the aileron's inboard end are reported; the wing with the down-going
-aileron carries the symmetric part plus the increment and the other wing the symmetric part minus it. The symmetric part is the point A case scaled linearly
+aileron carries the symmetric part plus the increment and the other wing the symmetric part minus it. The symmetric part is the point A case (each altitude and thrust variant) scaled linearly
 (lift and inertia terms with n, the section pitching moment with V squared; the tail balance is not re-solved). The wing's torsional flexibility (25.349(a), 25.301(b)) is in
 the `cl_delta_per_rad` you supply.
 
