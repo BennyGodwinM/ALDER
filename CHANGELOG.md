@@ -12,8 +12,14 @@ under **Unreleased**.
 
 ### Added
 - Nacelle loads of wing-mounted engines in all six degrees of freedom (contract 0.42, additive: `propulsion[].inertia_kgm2`): `alder gust --nacelle` gives Fx, Fy, Fz, Mx, My and Mz at each engine for the 25.341(a) gusts, the round-the-clock and paired gusts of 25.341(c) and the 25.341(b) turbulence, with the 25.371 gyroscopic moments from the gust response, and names the governing case. Also on the Gust tab (**Nacelle loads**) and in the technical report. New example `examples/transport_far25_nacelle.toml`. Preliminary, not a means of compliance.
+- Validation page [Structural margin equations](docs/src/validation/structures.md): torsion, web shear, shear buckling, column, crippling, torsional divergence and crack growth rate compared with NASA, NACA and FAA worked examples and test data. The cap stress, torsion and web shear equations of `alder box` are now marked verified in the report (NACA TN 2661, NASA TM X-73306 B8.3).
+- Validation of the atmosphere, airspeeds, spanwise wing lift and compressibility against published tables, lifting-line and lifting-surface calculations and a flight pressure measurement (`docs/src/validation/wing_aero.md`).
+- A warning in the wing loads when the quarter-chord sweep is above 15 degrees and no `aero.sectional` is given: Schrenk's approximation ignores sweep, and its root bending moment from the airload is a few percent low. The loads are unchanged.
 
 ### Fixed
+- Stringer crippling with three or more corners used Gerard's coefficient 1.30 for every section. NACA TN 3784 table 15 gives 1.1 for formed and 1.2 for extruded sections, so the allowable was up to 18 % (formed) or 8 % (extruded) high. **Margins go down** for the crippling and column checks of such stringers (wing, tail and fuselage boxes, report); loads are unchanged.
+- With `compressibility.tail_cl_alpha_ratio`, the fin forces of the 25.353 rudder reversal and of the engine-failure cases (23.367, 25.367) in `alder yaw` are now corrected for Mach number. Reversal loads scale with the ratio, so they go **up** when it is above 1; engine-failure loads change with it through the yaw response.
+- The report now records the source-page check of the Schrenk (E-W1) and inertia relief (E-W2) equations.
 - `alder gust --lateral --multi-axis` and `--round-clock` no longer list a `nacelle_force` row: it combined the vertical force with the side force as if they were one load, which 25.341(c) does not do. Use `--nacelle`.
 - `nacelle_force_y` (lateral gust and turbulence) now includes the roll lever arm, so its value changes.
 - Engines named in `emergency_landing.fuselage_engines`, and APUs, are no longer taken as wing-mounted in the gust nacelle outputs.

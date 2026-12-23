@@ -265,6 +265,23 @@ pub fn tail_slope_ratio(c: &Contract, v_eas_ms: f64) -> Option<f64> {
         .reduce(f64::max)
 }
 
+/// Report line for the fin forces of `alder yaw` under 23.321(c) / 25.321(b); `None` without
+/// `[compressibility]`.
+pub(crate) fn fin_note(c: &Contract) -> Option<String> {
+    let rule = if c.aircraft.cert_basis.is_part25() {
+        "25.321(b)"
+    } else {
+        "23.321(c)"
+    };
+    c.compressibility.as_ref().map(|k| {
+        if k.tail_cl_alpha_ratio.is_empty() {
+            format!("{rule}: the fin slopes are not Mach-corrected (give compressibility.tail_cl_alpha_ratio).")
+        } else {
+            format!("{rule}: the fin and rudder slopes are multiplied by your tail_cl_alpha_ratio at the Mach number of each speed, the largest over the flight altitudes.")
+        }
+    })
+}
+
 /// The Mach number at which lift-curve slopes are taken for a load computed at `v_eas_ms` and altitude
 /// `h_m`: that of the speed and altitude, but no higher than MC (MD above VC). `None` without
 /// `[compressibility]`. The load itself keeps its speed, so a speed above MC at altitude errs high.
@@ -469,7 +486,7 @@ pub(crate) fn notes(
             assumptions.push(if k.tail_cl_alpha_ratio.is_empty() {
                 format!("{mach_rule}: tail surface slopes are not Mach-corrected (give compressibility.tail_cl_alpha_ratio).")
             } else {
-                format!("{mach_rule}: the tail gust, sideslip and rudder loads of `alder tail` are multiplied by your tail_cl_alpha_ratio at the Mach number of the case speed, the largest over the flight altitudes.")
+                format!("{mach_rule}: the tail gust, sideslip and rudder loads of `alder tail` and the fin forces of the rudder reversal and engine-failure cases of `alder yaw` are multiplied by your tail_cl_alpha_ratio at the Mach number of the case speed, the largest over the flight altitudes.")
             });
             if c.speeds.mc.is_none() || c.speeds.md.is_none() {
                 issues.push(warning(

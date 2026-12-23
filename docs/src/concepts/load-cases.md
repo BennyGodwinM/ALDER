@@ -65,7 +65,8 @@ rigid. The regulations print no method, so these methods are ALDER's.
   load factors (A and G move along the stall line), gust increments follow `a(M)`, and the wing moment and aerodynamic
   centre take the values at M. Cases away from sea level are named `A@20000ft`. With `tail_cl_alpha_ratio`
   (tail slope over its low-speed value) the tail gust, sideslip and rudder loads of `alder tail` are multiplied by it at
-  the case speed, the largest over the altitudes. For Part 23 the tail table adds the balancing tail loads of
+  the case speed, the largest over the altitudes, and so are the fin forces of the rudder reversal and engine-failure
+  cases of `alder yaw`. For Part 23 the tail table adds the balancing tail loads of
   the corrected wing cases.
 * **The gust, turbulence and manoeuvre analyses** use the same data. Each takes the slope at the Mach number of its
   speed and altitude, no higher than MC (MD above VC): the load keeps its speed even where that exceeds MC at altitude,
