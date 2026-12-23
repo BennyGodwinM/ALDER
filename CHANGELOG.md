@@ -20,7 +20,6 @@ under **Unreleased**.
 - Browser version: it starts again without a network, as documented. It kept no copy of the engine, so a reload offline failed once the browser had stopped its background worker.
 - A page that is still on "Loading…" after 20 seconds now says what to do.
 
-
 ## [0.2.0] - 2026-12-22
 
 ### Highlights
