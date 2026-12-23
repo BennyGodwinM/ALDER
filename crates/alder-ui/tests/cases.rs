@@ -368,7 +368,7 @@ fn yaw_pitch_oei_and_spin_match_core() {
     let d = get("?scope=pitch&class=VT&basic_kg=15000");
     let lim = load_factors(MilClass::Vt, Some(15000.0));
     let t1 = MilClass::Vt.table_i().t1_s;
-    let r = alder_core::milspec_pitch::compute(&c, t1, &lim, true).unwrap();
+    let r = alder_core::milspec_pitch::compute(&c, t1, &lim, -1.0, true).unwrap();
     assert_eq!(
         (rows_of(&d, 0), rows_of(&d, 1), rows_of(&d, 2)),
         (r.cases.len(), r.recoveries.len(), r.entry_speeds.len())
@@ -377,7 +377,7 @@ fn yaw_pitch_oei_and_spin_match_core() {
     close(col(&d, 0, 0, "n_target"), r.cases[0].n_target);
 
     let d = get("?scope=pitch&class=VT&basic_kg=15000&cm_alpha_dot=-4");
-    let r = alder_core::milspec_pitch::compute_with(&c, t1, &lim, true, Some(-4.0)).unwrap();
+    let r = alder_core::milspec_pitch::compute_with(&c, t1, &lim, -1.0, true, Some(-4.0)).unwrap();
     close(col(&d, 0, 0, "qdot"), r.cases[0].pitch_accel_rad_s2);
     if let Some((up, _)) = r.cases[0].tail_total_n {
         close(col(&d, 0, 0, "tail_up"), up);

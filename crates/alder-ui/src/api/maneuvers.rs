@@ -465,8 +465,15 @@ fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
                 .ok_or_else(|| field("cm_alpha_dot", "Enter a number, per radian."))?,
         ),
     };
-    let r =
-        alder_core::milspec_pitch::compute_with(c, class.table_i().t1_s, &lim, true, cm_alpha_dot)?;
+    let t = class.table_i();
+    let r = alder_core::milspec_pitch::compute_with(
+        c,
+        t.t1_s,
+        &lim,
+        t.n_min_vl,
+        true,
+        cm_alpha_dot,
+    )?;
     let cases: Vec<Value> = r
         .cases
         .iter()
