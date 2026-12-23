@@ -165,6 +165,25 @@ function request(tool, v) {
 const describe = (tool, r) => tool.name + Object.entries(r.values).map(([k, x]) => x === true ? ` --${k}` : ` --${k} ${String(x).replace(/\n/g, ",")}`).join("")
   + Object.values(r.files).map(x => " " + (x.name || "pasted file")).join("");
 
+// Computes `r` and, if every part of it computed, adds it to the report. Returns the server's
+// answer and whether it was added.
+async function addToReport(ctx, tool, r) {
+  const d = await ctx.post("api/analyses/run", r);
+  const added = d.state !== "empty" && d.state !== "bad_input" && !d.analyses.some(a => a.not_computed);
+  if (added) keep(tool, r);
+  return {d, added};
+}
+function keep(tool, r) {
+  const entry = {...r, label: describe(tool, r)};
+  setReportList([...reportList().filter(x => x.label !== entry.label), entry]);
+}
+
+async function load(ctx) {
+  if (!tools) tools = (await ctx.get("api/analyses")).tools;
+  return tools;
+}
+const style = () => { if (!document.getElementById("an-css")) document.head.append(el("style", {id: "an-css"}, CSS)); };
+
 function screen(ctx, tool, side) {
   const v = saved[tool.command] || (saved[tool.command] = {values: {}, files: {}});
   const controls = tool.fields.map(f => control(ctx, tool, f, v));
@@ -186,8 +205,7 @@ function screen(ctx, tool, side) {
     const d = await compute();
     if (!d) return;
     if (d.analyses.some(a => a.not_computed)) { added.textContent = "Not added: the analysis did not compute."; return; }
-    const entry = {...r, label: describe(tool, r)};
-    setReportList([...reportList().filter(x => x.label !== entry.label), entry]);
+    keep(tool, r);
     paintReport(); side();
   }});
 
@@ -228,15 +246,16 @@ function screen(ctx, tool, side) {
   else out.replaceChildren(box("empty", "No results yet.", "Fill in the inputs (* is required) and press Compute."));
 }
 
+// The MIL screen uses the same list, forms and report list.
+ALDER.analyses = {load, style, screen, addToReport};
+
 ALDER.register("analyses", {
   title: "Analyses",
   async render(ctx) {
-    if (!document.getElementById("an-css")) document.head.append(el("style", {id: "an-css"}, CSS));
+    style();
     ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Analyses"), el("div", {class: "state", role: "status"}, "Loading the list…"));
-    if (!tools) {
-      try { tools = (await ctx.get("api/analyses")).tools; }
-      catch (e) { return ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Analyses"), box("error", "Could not load the analyses.", e.message)); }
-    }
+    try { await load(ctx); }
+    catch (e) { return ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Analyses"), box("error", "Could not load the analyses.", e.message)); }
     if (ALDER.route() !== "analyses") return;
     const asked = (location.hash.match(/^#\/analyses\/([a-z0-9-]+)/) || [])[1];
     const tool = tools.find(t => t.command === asked) || tools[0];
