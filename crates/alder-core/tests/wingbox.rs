@@ -241,6 +241,8 @@ fn stringer(corners: u32, form: StiffenerForm, t: f64, a: f64) -> Stiffener {
         area_m2: a,
         thickness_m: t,
         radius_of_gyration_m: None,
+        cladding_fraction: None,
+        cladding_stress_ratio: None,
     }
 }
 
@@ -525,4 +527,26 @@ fn plugin_special_factors_raise_only_their_checks_and_never_multiply() {
     assert!(r.iter().all(|x| near(x.2, 1.0)));
     let out = run_box(vec![special("fitting", "fittings", 1.38)]);
     assert!(out.assumptions.iter().any(|a| a.contains("fitting 1.38")));
+}
+
+/// NACA TN 3784 equation (66), printed p. 35, by hand: alclad 2024 (f = 0.10) with s_cl / s_cr = 1/2
+/// gives (1 + 0.15) / 1.3 = 0.884615; without the ratio 1 / 1.3. E carries the factor, so a multicorner
+/// allowable scales by eta^(0.5 x 0.85) and a two-corner one by eta^(0.75 / 3).
+#[test]
+fn cladding_lowers_the_crippling_stress_by_equation_66() {
+    use alder_core::wingbox::{cladding_factor, crippling_stress};
+    let (e, fcy) = (72.0e9, 300.0e6);
+    for (corners, power) in [(3, 0.425), (2, 0.25)] {
+        let bare = stringer(corners, StiffenerForm::Formed, 1.0e-3, 1.5e-4);
+        let mut clad = bare.clone();
+        clad.cladding_fraction = Some(0.10);
+        clad.cladding_stress_ratio = Some(0.5);
+        assert!((cladding_factor(&clad) - 1.15 / 1.3).abs() < 1e-12);
+        let (f0, cut0) = crippling_stress(&bare, e, fcy);
+        let (f1, cut1) = crippling_stress(&clad, e, fcy);
+        assert!(!cut0 && !cut1, "{corners}: below the cutoff");
+        assert!((f1 / f0 - (1.15_f64 / 1.3).powf(power)).abs() < 1e-12);
+        clad.cladding_stress_ratio = None;
+        assert!((cladding_factor(&clad) - 1.0 / 1.3).abs() < 1e-12);
+    }
 }

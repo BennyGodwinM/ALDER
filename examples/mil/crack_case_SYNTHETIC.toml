@@ -9,6 +9,7 @@ c = 1.0e-10
 m = 3.0
 gamma = 0.6                  # walker only
 threshold_dk = 2.0           # optional, in k_unit
+# threshold_r = 0.1          # stress ratio it was measured at (default 0); lowered by (1 - R) above it
 toughness_kc = 35.0          # in k_unit
 yield_mpa = 450.0            # or yield_ksi
 

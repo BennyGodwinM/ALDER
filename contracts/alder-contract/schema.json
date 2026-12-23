@@ -4137,6 +4137,22 @@
           "format": "double",
           "type": "number"
         },
+        "cladding_fraction": {
+          "description": "Total cladding thickness over total thickness of a clad (alclad) stringer: 0.10 for alclad\n2024-T3 and 0.08 for alclad 7075-T6 (NACA TN 3784, printed p. 35). Lowers the crippling\nstress by the cladding factor of equation (66). Absent: bare material.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cladding_stress_ratio": {
+          "description": "Cladding stress over the buckling stress of the section, for equation (66). NACA TN 3784\nused 1/2 for alclad 2024-T3 and 1/3 for alclad 7075-T6 test data. Absent: 0, the lowest\n(conservative) crippling stress. Needs `cladding_fraction`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "corners": {
           "description": "Number of corners in the cross-section: 1 = angle or similar, 2 = Z, channel or J,\n3 or more = hat, lipped sections and other multicorner shapes.",
           "format": "uint32",
@@ -5425,5 +5441,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.42"
+  "x-schema-version": "0.43"
 }

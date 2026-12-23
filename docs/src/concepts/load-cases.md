@@ -1724,14 +1724,16 @@ the sequence holds **maneuvers only**: gust, landing and ground loads are not in
 
 **Case file** (TOML). `[material]`: `name`, `source` (required: where the data come from), `k_unit` with `growth_unit`
 (`MPa*sqrt(m)` with `m/cycle` or `mm/cycle`; `ksi*sqrt(in)` with `in/cycle`), `law` (`paris`, `walker`, `forman`), `c`,
-`m`, `gamma` (Walker), `forman_kc` (Forman, default the toughness), `threshold_dk` (optional), `toughness_kc`,
+`m`, `gamma` (Walker), `forman_kc` (Forman, default the toughness), `threshold_dk` (optional) with `threshold_r` (the stress
+ratio it was measured at, default 0), `toughness_kc`,
 `yield_mpa` or `yield_ksi`. `[crack]`: `type` (`surface`, `through` with two tips, `edge` with one), `a_over_c` (surface),
 `initial_flaw_mm` or `_in` (default 0.010 in), `thickness_mm` or `_in` (optional), `residual_stress_mpa` or `_ksi`, and
 `beta` (constant) or `[crack.beta_table]` with `a_mm` or `a_in` and `beta`.
 
 **Model.** `K = beta(a) sigma sqrt(pi a)`. Paris `C dK^m`, Walker `C (dK / (1-R)^(1-gamma))^m`, Forman
-`C dK^m / ((1-R) Kc - dK)`. For `R < 0` only the tensile part counts; no growth at or below the threshold (one value at
-every `R`). Fourth-order Runge-Kutta in cycles with the crack growing at most 0.2 percent per step, checked against the
+`C dK^m / ((1-R) Kc - dK)`. For `R < 0` only the tensile part counts; no growth at or below the threshold. Above
+`threshold_r` the threshold is `threshold_dk (1-R) / (1-threshold_r)`, the estimate of DOT/FAA/CT-93/69 equation (3-10)
+for ratios not measured; at and below it the given value holds. Fourth-order Runge-Kutta in cycles with the crack growing at most 0.2 percent per step, checked against the
 closed-form Paris solution. The critical size is where `K` at the residual strength stress reaches the toughness; a
 spectrum stress that fractures the crack earlier ends the life there.
 

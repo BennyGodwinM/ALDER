@@ -2349,6 +2349,16 @@ pub struct Stiffener {
     /// about its centroidal axis parallel to the skin, m. Switches on the column buckling check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius_of_gyration_m: Option<f64>,
+    /// Total cladding thickness over total thickness of a clad (alclad) stringer: 0.10 for alclad
+    /// 2024-T3 and 0.08 for alclad 7075-T6 (NACA TN 3784, printed p. 35). Lowers the crippling
+    /// stress by the cladding factor of equation (66). Absent: bare material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cladding_fraction: Option<f64>,
+    /// Cladding stress over the buckling stress of the section, for equation (66). NACA TN 3784
+    /// used 1/2 for alclad 2024-T3 and 1/3 for alclad 7075-T6 test data. Absent: 0, the lowest
+    /// (conservative) crippling stress. Needs `cladding_fraction`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cladding_stress_ratio: Option<f64>,
 }
 
 /// How the airplane meets the water. A hull and a single main float are treated alike
