@@ -4,7 +4,7 @@
 //! load factor reached; ALDER has no flight-dynamics model of the airplane, so it uses the linear two-degree-of-freedom
 //! short-period model (angle of attack and pitch rate, constant speed, small angles) driven by the designer's
 //! derivatives (`[pitch_control]`, contract 0.21). The result is only as good as those derivatives and the linear model
-//! (no Mach, thrust, nonlinear lift or flexibility effects).
+//! (no thrust, nonlinear lift or flexibility effects; Mach only through `[compressibility]`).
 //!
 //! ```text
 //! alpha' = q - (qbar S / (m V)) (CLa alpha + CLd d)
@@ -36,6 +36,7 @@
 //! 3.2.2.2 vertical translation is in `milspec_translate`. Not modelled: 3.2.2e augmented systems.
 
 use crate::contract::{Contract, Issue, PitchControl, Severity, SurfaceKind};
+use crate::flight_effects::{section_at, tail_ratio_at, wing_slope_ratio};
 
 const G: f64 = 9.80665;
 /// Time to apply the opposite control in 3.2.2d ("abrupt"; the clause gives no time, ALDER uses 0.2 s as 3.3.3).
@@ -350,17 +351,24 @@ pub fn compute_with(
             Severity::Warning,
         ));
     }
-    let frame = |mass_kg: f64, iyy: f64| Airframe {
-        area_m2: wing.area_m2,
-        chord_m: cbar,
-        mass_kg,
-        iyy_kgm2: iyy,
-        cl_alpha: cla,
-        cl_delta: cld,
-        cm_alpha: pc.cm_alpha_per_rad,
-        cm_q: pc.cm_q_per_rad,
-        cm_alpha_dot: cmad,
-        cm_delta: pc.cm_delta_per_rad,
+    let mac = crate::tail::x_ac_horizontal(wing).1;
+    // [pitch_control] holds low-speed derivatives: the wing-borne ones follow the whole-airplane slope with
+    // Mach number, the tail and elevator ones the tail slope. Sea level, as every case here.
+    let frame = |v: f64, mass_kg: f64, iyy: f64| {
+        let (rw, rt) = (wing_slope_ratio(c, v, 0.0), tail_ratio_at(c, v, 0.0));
+        let shift_m = section_at(c, v, 0.0, cm_ac).ac_shift * mac;
+        Airframe {
+            area_m2: wing.area_m2,
+            chord_m: cbar,
+            mass_kg,
+            iyy_kgm2: iyy,
+            cl_alpha: rw * cla,
+            cl_delta: rt * cld,
+            cm_alpha: rw * (pc.cm_alpha_per_rad - cla * shift_m / cbar),
+            cm_q: rt * pc.cm_q_per_rad,
+            cm_alpha_dot: rt * cmad,
+            cm_delta: rt * pc.cm_delta_per_rad,
+        }
     };
     let mut cases = Vec::new();
     let mut recoveries = Vec::new();
@@ -387,16 +395,18 @@ pub fn compute_with(
             let s = wing.area_m2;
             let w = cond.mass_kg * G;
             let cn = aero.cl_max_clean;
+            // CL max falls with Mach number when [compressibility] gives it.
+            let cn_at = |v: f64| section_at(c, v, 0.0, cm_ac).cl_max.unwrap_or(cn);
             let rho = crate::atmosphere::RHO0;
             let vs1 = (2.0 * w / (rho * s * cn)).sqrt();
             let v_a = crate::milspec::corner_speed(vs1, n_pos, &crate::milspec::figure2_k);
             // (b): least speed at which the stop deflection, applied in 0.5 s and held, reaches n_pos (capped by CN_max).
             let reach = |v: f64| {
                 let qbar = 0.5 * rho * v * v;
-                let mdl = ShortPeriod::new(&frame(cond.mass_kg, iyy), qbar, v);
+                let mdl = ShortPeriod::new(&frame(v, cond.mass_kg, iyy), qbar, v);
                 let r = mdl.response(&|t| (t / 0.5).min(1.0) * stop, 8.0);
                 let lin = 1.0 + peaks(&r, f64::MAX, 1.0).0;
-                lin.min(qbar * s * crate::milspec::figure2_k(v) * cn / w)
+                lin.min(qbar * s * crate::milspec::figure2_k(v) * cn_at(v) / w)
             };
             let (mut lo, mut hi) = (10.0, 2.0 * v_a.max(va));
             let v_b = if reach(hi) < n_pos {
@@ -428,17 +438,27 @@ pub fn compute_with(
         ];
         for (vname, v, n_t, clause) in list {
             let qbar = 0.5 * crate::atmosphere::RHO0 * v * v;
-            let m = ShortPeriod::new(&frame(cond.mass_kg, iyy), qbar, v);
+            let m = ShortPeriod::new(&frame(v, cond.mass_kg, iyy), qbar, v);
             let sign = (n_t - 1.0).signum();
             // Total tail load over the samples: the histories are computed for a nose-up command and mirrored by `sign`.
             let tail_total = |r: &[Sample]| -> Option<(f64, f64)> {
                 let (x_w, x_t) = x_ac?;
+                let sec = section_at(c, v, 0.0, cm_ac);
+                let shift = sec.ac_shift * mac;
+                let (arm0, x_w) = (x_t - x_w, x_w + shift);
                 let arm = x_t - x_w;
                 if arm <= 0.1 {
                     return None;
                 }
-                let trim =
-                    crate::wing::balancing_tail_load(c, cm_ac, cond.cg_m[0], cond.mass_kg, 1.0, v)?;
+                let trim = crate::wing::balancing_tail_load(
+                    c,
+                    sec.cm_ac,
+                    cond.cg_m[0] - shift,
+                    cond.mass_kg,
+                    1.0,
+                    v,
+                )? * arm0
+                    / arm;
                 let (mut up, mut down) = (f64::MIN, f64::MAX);
                 for s in r {
                     let l = trim
@@ -572,9 +592,11 @@ pub fn compute_with(
                                         * cn
                                         / (cond.mass_kg * G)
                                 };
+                                let sec = section_at(c, v, 0.0, cm_ac);
+                                let max = sec.cl_max.unwrap_or(a.cl_max_clean);
                                 n_lin.clamp(
-                                    -cap(a.cl_max_neg.map(f64::abs).unwrap_or(a.cl_max_clean)),
-                                    cap(a.cl_max_clean),
+                                    -cap(sec.cl_max_neg.map(f64::abs).unwrap_or(max)),
+                                    cap(max),
                                 )
                             }
                             None => n_lin,
@@ -660,10 +682,15 @@ pub fn compute_with(
             }
         }
     }
-    let assumptions = vec![format!(
+    let mut assumptions = vec![format!(
         "MIL-A-8861B(AS) 3.2.2 (ESTIMATE): linear two-degree-of-freedom short-period model at constant speed, started from trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_alphadot {cmad:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}); sea-level density with the equivalent speed; mean chord {cbar:.2} m (area over span); control shapes of Figure 3 with t1 = {t1_s} s (Table I); the deflection is the surface deflection (no pilot force or control system); the clause's maximum-aft-CG limit for shape (c) is not applied (every condition is run); positive and negative stops are equal; the limit pull-up and push-over corners are those the preset draws (VA and VC at n+, VC at n-). 'Tail inertia' is Iyy q' over the tail arm from the CG, the inertia part only. 'Tail up/down' are the largest and smallest total horizontal tail load in the manoeuvre (positive up): moment equilibrium about the CG with the wing-body lift at the wing aerodynamic centre and the wing cm_ac {cm_ac:.3}, no fuselage moment, no elevator section moment, no spanwise split. Sea level only: at altitude the same equivalent speed gives less aerodynamic pitch damping. 3.2.2d: the opposite stop is applied in 0.2 s (the clause says abrupt, no time) from the largest load factor of the 3.2.2a case; the far-end load factor (capped at K CN_max when `[aero]` is given, the linear model has no stall) and the peak pitch acceleration are shown. 3.2.2.1: V_e by (a) uses K(M) of Figure 2 (1.25 to M 0.6, sea level) and CN_max = aero.cl_max_clean; by (b) the stop applied in 0.5 s with the same stall cap. 3.2.2.2 (DLC or thrust vectoring) is in `alder mil-translate`, not here. Not modelled: 3.2.2e augmented systems.",
         pc.cm_alpha_per_rad, pc.cm_q_per_rad, pc.cm_delta_per_rad
     )];
+    assumptions.push(if c.compressibility.is_some() {
+        "Mach correction (ALDER's, not in the specification): the derivatives above are taken as low-speed values; at the Mach number of each speed at sea level (no higher than MC, MD above VC) CL_alpha and Cm_alpha are multiplied by cl_alpha_per_rad(M) / aero.cl_alpha_per_rad, CL_delta, Cm_delta, Cm_q and Cm_alphadot by tail_cl_alpha_ratio (1 when not given), and compressibility.cm_ac, ac_frac and CL max are used in the tail load and stall caps.".to_string()
+    } else {
+        "No Mach correction: give [compressibility] if the airplane flies fast enough for it to matter.".to_string()
+    });
     Ok(PitchResult {
         cases,
         recoveries,

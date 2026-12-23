@@ -551,6 +551,7 @@ fn flap_points(cx: &Ctx, f: &FlapSetting, k: usize, heaviest: usize) -> Vec<Poin
     }
     out.push(point("FF", man_clause, vf, n_man.min((vf / vs).powi(2))));
     let ng = if cx.part25 && !en_route {
+        let a = a * crate::flight_effects::wing_slope_ratio(c, vf, 0.0);
         1.0 + flap_gust_increment(cond.mass_kg, cx.area, cx.span, cx.taper, a, vf)
     } else {
         let ws_psf = cond.mass_kg * G0 / cx.area / PA_PER_PSF;
@@ -568,6 +569,7 @@ fn flap_points(cx: &Ctx, f: &FlapSetting, k: usize, heaviest: usize) -> Vec<Poin
                     FLAP_GUST_FPS
                 };
                 let rho = isa(h).density_kgm3 / KGM3_PER_SLUGFT3;
+                let a = a * crate::flight_effects::wing_slope_ratio(c, vf, h);
                 gust_load_factor_us(ws_psf, rho, cbar, a, ms_to_kt(vf), ude).0
             })
             .fold(1.0, f64::max)

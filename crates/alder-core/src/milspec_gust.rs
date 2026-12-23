@@ -12,6 +12,7 @@
 //! * 3.5.1.3: aerial delivery at VAD, 50 ft/s before and after extraction, 25 during.
 
 use crate::contract::{Contract, Issue, Severity, Surface, SurfaceKind};
+use crate::flight_effects::{tail_ratio_at, wing_slope_ratio};
 use crate::loading::conditions;
 use crate::units::G0;
 use crate::wing::{balancing_tail_load, WingLoads};
@@ -158,9 +159,6 @@ pub fn compute(
         .filter(|s| s.kind == SurfaceKind::Vtail)
         .collect();
     let ar_w = wing.span_m * wing.span_m / wing.area_m2;
-    let de = inp
-        .downwash
-        .unwrap_or(2.0 * a_w / (std::f64::consts::PI * ar_w));
     let s_ft2 = wing.area_m2 / (M_PER_FT * M_PER_FT);
     let c_ft = wing.area_m2 / wing.span_m / M_PER_FT;
     let sp = &c.speeds;
@@ -170,6 +168,12 @@ pub fn compute(
         let w_lb = k.mass_kg * G0 / N_PER_LBF;
         // One row: speed v (m/s EAS) and gust ude (ft/s EAS) at altitude h with wing slope a, about n0.
         let mut add = |clause, speed, h: f64, v: f64, ude: f64, a: f64, n0: (f64, f64), tails| {
+            // 23.321(c)-style compressibility: the slopes at the Mach number of this speed and altitude.
+            let a = a * wing_slope_ratio(c, v, h);
+            let rt = tail_ratio_at(c, v, h);
+            let de = inp
+                .downwash
+                .unwrap_or(2.0 * a_w * wing_slope_ratio(c, v, h) / (std::f64::consts::PI * ar_w));
             let atm = crate::atmosphere::isa(h);
             let mu = 2.0 * w_lb / (atm.density_kgm3 / KGM3_PER_SLUGFT3 * 32.2 * c_ft * a * s_ft2);
             let tas = v * (crate::atmosphere::RHO0 / atm.density_kgm3).sqrt();
@@ -181,7 +185,7 @@ pub fn compute(
             let (mut bal, mut ht, mut vt) = (None, None, None);
             if tails {
                 if let Some(t) = htail {
-                    let a_t = inp.htail_slope.unwrap_or_else(|| helmbold(t));
+                    let a_t = rt * inp.htail_slope.unwrap_or_else(|| helmbold(t));
                     let k_t = if supercritical { 1.1 * k_w } else { k_w };
                     let s_t = t.area_m2 / (M_PER_FT * M_PER_FT);
                     ht = Some(k_t * ude * ve_kt * s_t * a_t * (1.0 - de) / 498.0 * N_PER_LBF);
@@ -191,7 +195,7 @@ pub fn compute(
                     vt = Some(
                         fins.iter()
                             .map(|f| {
-                                let a_v = inp.vtail_slope.unwrap_or_else(|| helmbold(f));
+                                let a_v = rt * inp.vtail_slope.unwrap_or_else(|| helmbold(f));
                                 let s_v = f.area_m2 / (M_PER_FT * M_PER_FT);
                                 ude * ve_kt * s_v * a_v / 498.0 * N_PER_LBF
                             })

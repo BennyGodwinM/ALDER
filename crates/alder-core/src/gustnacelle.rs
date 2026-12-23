@@ -366,6 +366,7 @@ fn sweep(
 /// The nacelle rows of one loading condition. `cases` are the vertical dynamic cases of the condition
 /// (points B, C, CD, D), `ap` its lateral airplane.
 pub(crate) fn condition_rows(
+    c: &crate::contract::Contract,
     stations: &[Station],
     ap: &LatAirplane,
     cases: &[&DynCase],
@@ -409,8 +410,9 @@ pub(crate) fn condition_rows(
                 .map(|s| symmetric_terms(s, &alt.inputs, ap.x_cg_m, z_cg))
                 .collect();
             let mut vm = gustdyn::build(&alt.inputs);
+            let ap = crate::gustlat::at_mach(c, ap, case.v_eas_ms, alt.altitude_m);
             let mut lm =
-                crate::gustlat::build_model(ap, alt.inputs.rho_kgm3, alt.v_tas_ms, unsteady);
+                crate::gustlat::build_model(&ap, alt.inputs.rho_kgm3, alt.v_tas_ms, unsteady);
             set_outputs(&mut vm, &sym);
             set_outputs(&mut lm, &lat);
             let peak = |value: f64, h_ft: Option<f64>, angle_deg: Option<f64>| Peak {
@@ -442,7 +444,7 @@ pub(crate) fn condition_rows(
                 continue;
             }
             if unsteady {
-                crate::gustlat::align_gust_clocks(ap, alt.v_tas_ms, &mut vm, &mut lm);
+                crate::gustlat::align_gust_clocks(&ap, alt.v_tas_ms, &mut vm, &mut lm);
             }
             let swept = sweep(&vm, &lm, alt.v_tas_ms, alt.uref_fps, alt.fg, alt.sigma);
             for (o, (row, s)) in rows.iter_mut().zip(swept).enumerate() {

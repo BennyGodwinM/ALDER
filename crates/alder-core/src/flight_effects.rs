@@ -265,6 +265,100 @@ pub fn tail_slope_ratio(c: &Contract, v_eas_ms: f64) -> Option<f64> {
         .reduce(f64::max)
 }
 
+/// The Mach number at which lift-curve slopes are taken for a load computed at `v_eas_ms` and altitude
+/// `h_m`: that of the speed and altitude, but no higher than MC (MD above VC). `None` without
+/// `[compressibility]`. The load itself keeps its speed, so a speed above MC at altitude errs high.
+pub(crate) fn slope_mach(c: &Contract, v_eas_ms: f64, h_m: f64) -> Option<f64> {
+    c.compressibility.as_ref()?;
+    let sp = &c.speeds;
+    let limit = if v_eas_ms > sp.vc_eas_ms + 1e-9 {
+        sp.md
+    } else {
+        sp.mc
+    };
+    let m = mach_of(v_eas_ms, h_m);
+    Some(limit.map_or(m, |l| m.min(l)))
+}
+
+/// Whole-airplane (wing) lift-curve slope at [`slope_mach`] over `aero.cl_alpha_per_rad`; 1 without
+/// `[compressibility]`. Multiply any low-speed wing slope or derivative by it.
+pub(crate) fn wing_slope_ratio(c: &Contract, v_eas_ms: f64, h_m: f64) -> f64 {
+    match (&c.compressibility, &c.aero, slope_mach(c, v_eas_ms, h_m)) {
+        (Some(k), Some(a), Some(m)) => interp(&k.mach, &k.cl_alpha_per_rad, m) / a.cl_alpha_per_rad,
+        _ => 1.0,
+    }
+}
+
+/// Tail and fin lift-curve slope ratio (`compressibility.tail_cl_alpha_ratio`) at [`slope_mach`]; 1
+/// without the data.
+pub(crate) fn tail_ratio_at(c: &Contract, v_eas_ms: f64, h_m: f64) -> f64 {
+    match (&c.compressibility, slope_mach(c, v_eas_ms, h_m)) {
+        (Some(k), Some(m)) if !k.tail_cl_alpha_ratio.is_empty() => {
+            interp(&k.mach, &k.tail_cl_alpha_ratio, m)
+        }
+        _ => 1.0,
+    }
+}
+
+/// Wing section moment, aerodynamic-centre shift (fraction of chord, aft positive, from the quarter
+/// chord), CL max and negative CL max at [`slope_mach`]; the given or `[aero]` values without data.
+pub(crate) struct Section {
+    pub cm_ac: f64,
+    pub ac_shift: f64,
+    pub cl_max: Option<f64>,
+    pub cl_max_neg: Option<f64>,
+}
+
+pub(crate) fn section_at(c: &Contract, v_eas_ms: f64, h_m: f64, cm_ac: f64) -> Section {
+    let mut out = Section {
+        cm_ac,
+        ac_shift: 0.0,
+        cl_max: c.aero.as_ref().map(|a| a.cl_max_clean),
+        cl_max_neg: c.aero.as_ref().and_then(|a| a.cl_max_neg),
+    };
+    let (Some(k), Some(m)) = (&c.compressibility, slope_mach(c, v_eas_ms, h_m)) else {
+        return out;
+    };
+    if !k.cm_ac.is_empty() {
+        out.cm_ac = interp(&k.mach, &k.cm_ac, m);
+    }
+    if !k.ac_frac.is_empty() {
+        out.ac_shift = interp(&k.mach, &k.ac_frac, m) - 0.25;
+    }
+    out.cl_max = Some(interp(&k.mach, &k.cl_max_clean, m));
+    if !k.cl_max_neg.is_empty() {
+        out.cl_max_neg = Some(interp(&k.mach, &k.cl_max_neg, m));
+    }
+    out
+}
+
+/// Altitudes of a gust or manoeuvre analysis: `base`, plus with `[compressibility]` those of
+/// [`altitudes_m`], among them the altitudes where VC reaches MC and VD reaches MD (the largest slope at
+/// each speed).
+pub(crate) fn load_altitudes_m(c: &Contract, mut base: Vec<f64>) -> Vec<f64> {
+    if c.compressibility.is_some() {
+        base.extend(altitudes_m(c));
+        base.sort_by(f64::total_cmp);
+        base.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+    }
+    base
+}
+
+/// The sentence a gust or manoeuvre analysis adds about its Mach correction.
+pub fn slope_note(c: &Contract, what: &str) -> String {
+    match &c.compressibility {
+        Some(k) => format!(
+            "Mach correction of {what}: lift-curve slopes are taken at the Mach number of each speed and altitude, no higher than MC (MD above VC), from your [compressibility] data (wing and whole-airplane slopes times cl_alpha_per_rad(M) / aero.cl_alpha_per_rad; {}). The loads keep their speed even where it exceeds MC at altitude, which errs high. The altitudes include those where VC reaches MC and VD reaches MD. The indicial lift functions are not changed with Mach.",
+            if k.tail_cl_alpha_ratio.is_empty() {
+                "tail and fin slopes are NOT corrected: give compressibility.tail_cl_alpha_ratio"
+            } else {
+                "tail and fin slopes times your tail_cl_alpha_ratio"
+            }
+        ),
+        None => format!("No Mach correction of {what}: give [compressibility] if the airplane flies fast enough for it to matter."),
+    }
+}
+
 /// True when the thrust balance of 25.321(d) is asked for.
 pub fn thrust_balance(c: &Contract) -> bool {
     c.propulsion
@@ -371,7 +465,7 @@ pub(crate) fn notes(
     };
     match &c.compressibility {
         Some(k) => {
-            assumptions.push(format!("{mach_rule}: every V-n point is evaluated at sea level, the design and highest altitudes, the altitudes at which VC reaches MC and VD reaches MD, and its own gust altitude, with your [compressibility] data interpolated at the Mach number (standard atmosphere, M = V_EAS / (a0 sqrt(p/p0))). Speeds are limited by MC (MD for points D and E). Manoeuvre load factors are limited by CL max(M), with points A and G moved along that stall line; gust increments are rescaled by Kg a Ude V of 23.341(c) with a(M) (also for the preliminary Part 25 gust points). The wing section moment and aerodynamic centre take your values at M. Not Mach-corrected: the spanwise lift shape, the dihedral-gust, engine-failure and dynamic-response loads and the other load commands."));
+            assumptions.push(format!("{mach_rule}: every V-n point is evaluated at sea level, the design and highest altitudes, the altitudes at which VC reaches MC and VD reaches MD, and its own gust altitude, with your [compressibility] data interpolated at the Mach number (standard atmosphere, M = V_EAS / (a0 sqrt(p/p0))). Speeds are limited by MC (MD for points D and E). Manoeuvre load factors are limited by CL max(M), with points A and G moved along that stall line; gust increments are rescaled by Kg a Ude V of 23.341(c) with a(M) (also for the preliminary Part 25 gust points). The wing section moment and aerodynamic centre take your values at M. Not Mach-corrected: the spanwise lift shape. Other load commands state their own Mach correction."));
             assumptions.push(if k.tail_cl_alpha_ratio.is_empty() {
                 format!("{mach_rule}: tail surface slopes are not Mach-corrected (give compressibility.tail_cl_alpha_ratio).")
             } else {

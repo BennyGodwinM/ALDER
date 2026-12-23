@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Changed
+- With `[compressibility]`, more loads now take the lift slopes at the Mach number of each speed and altitude (no higher than MC, MD above VC), so **results change** for contracts that give it: `alder gust` and `alder turbulence` (including lateral, round-the-clock and nacelle), the pitch manoeuvres (`[pitch_control]` derivatives are taken as low-speed values), `alder mil-gust`, the 23.427(c)/25.427(c) dihedral gust, the flap gusts and `alder mil-translate`. At high speed these loads could read low before. Contracts without `[compressibility]` are unaffected.
+
 ### Added
 - Nacelle loads of wing-mounted engines in all six degrees of freedom (contract 0.42, additive: `propulsion[].inertia_kgm2`): `alder gust --nacelle` gives Fx, Fy, Fz, Mx, My and Mz at each engine for the 25.341(a) gusts, the round-the-clock and paired gusts of 25.341(c) and the 25.341(b) turbulence, with the 25.371 gyroscopic moments from the gust response, and names the governing case. Also on the Gust tab (**Nacelle loads**) and in the technical report. New example `examples/transport_far25_nacelle.toml`. Preliminary, not a means of compliance.
 
