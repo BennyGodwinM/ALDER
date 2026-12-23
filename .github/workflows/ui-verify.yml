@@ -22,13 +22,6 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
 jobs:
-  probe:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - shell: bash
-        run: rustc --edition 2021 tools/probe/handles.rs -o "$RUNNER_TEMP/probe.exe" && "$RUNNER_TEMP/probe.exe" run
   verify:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: ui (${{ matrix.os }})
@@ -80,12 +73,7 @@ jobs:
   # The update against the published GitHub release: real download, checksum, replace, restart.
   real-update:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    name: update from the GitHub release (windows, from ${{ matrix.from }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # this branch built as 0.0.1, and the published 0.1.0, whose restart code we cannot change
-        from: [this-branch, v0.1.0]
+    name: update from the GitHub release (windows)
     runs-on: windows-latest
     defaults:
       run:
@@ -107,16 +95,8 @@ jobs:
           7z e "$RUNNER_TEMP"/release/*.zip -o"$RUNNER_TEMP/release" -r alder.exe
           git fetch --depth 1 origin tag "$tag"
           git show "$tag:examples/light_twin_far23.toml" > "$RUNNER_TEMP/release/project.toml"
-      - name: Download the older release
-        if: matrix.from != 'this-branch'
-        run: |
-          gh release download "${{ matrix.from }}" --pattern '*x86_64-pc-windows-msvc.zip' --dir "$RUNNER_TEMP/older"
-          7z e "$RUNNER_TEMP"/older/*.zip -o"$RUNNER_TEMP/older" -r alder.exe
-          echo "OLD=$RUNNER_TEMP/older/alder.exe" >> "$GITHUB_ENV"
       - name: Build this branch as version 0.0.1
-        if: matrix.from == 'this-branch'
         run: |
-          echo "OLD=$PWD/target/debug/alder.exe" >> "$GITHUB_ENV"
           sed -i.bak '0,/^version = "[0-9.]*"/s//version = "0.0.1"/' Cargo.toml
           cargo build -p alder-cli
           mv Cargo.toml.bak Cargo.toml
@@ -128,11 +108,56 @@ jobs:
           npx playwright install chromium
       - name: Update from GitHub
         working-directory: tools/ui-verify
-        run: REAL_UPDATE=1 node verify.mjs "$OLD" "$RUNNER_TEMP/release/alder.exe" "$RUNNER_TEMP/shots" "$RUNNER_TEMP/release/project.toml"
+        run: REAL_UPDATE=1 node verify.mjs ../../target/debug/alder.exe "$RUNNER_TEMP/release/alder.exe" "$RUNNER_TEMP/shots" "$RUNNER_TEMP/release/project.toml"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-update-screenshots-${{ matrix.from }}
+          name: real-update-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+  # An update from the first release, whose restart code cannot be changed: its source (built in
+  # debug, so that it fetches from a local server) updating to this branch.
+  from-first-release:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: update from 0.1.0 (windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build this branch as version 9.9.9
+        run: |
+          sed -i.bak '0,/^version = "[0-9.]*"/s//version = "9.9.9"/' Cargo.toml
+          cargo build -p alder-cli
+          mkdir -p "$RUNNER_TEMP/v"
+          cp target/debug/alder.exe "$RUNNER_TEMP/v/new.exe"
+          mv Cargo.toml.bak Cargo.toml
+          git checkout Cargo.lock
+      - name: Build version 0.1.0
+        run: |
+          git fetch --depth 1 origin tag v0.1.0
+          git worktree add "$RUNNER_TEMP/first" v0.1.0
+          cd "$RUNNER_TEMP/first"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target/first" cargo build -p alder-cli
+          cp "$GITHUB_WORKSPACE/target/first/debug/alder.exe" "$RUNNER_TEMP/v/old.exe"
+      - name: Install Playwright and Chromium
+        working-directory: tools/ui-verify
+        run: |
+          npm install
+          npx playwright install chromium
+      - name: Update from 0.1.0
+        working-directory: tools/ui-verify
+        run: ONLY_UPDATE=1 node verify.mjs "$RUNNER_TEMP/v/old.exe" "$RUNNER_TEMP/v/new.exe" "$RUNNER_TEMP/shots" ../../examples/light_twin_far23.toml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: from-first-release-screenshots
           path: ${{ runner.temp }}/shots
           if-no-files-found: warn
   web:

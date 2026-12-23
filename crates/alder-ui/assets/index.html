@@ -13,11 +13,12 @@
 <header class="title"><img src="logo.svg" alt=""><b>ALDER</b><span id="proj"></span><span class="sp"><a href="#/plugins" class="only-s">Plugins</a><button id="theme" type="button" aria-label="Change colour theme">Theme: system</button></span></header>
 <nav class="tabs" id="tabs" aria-label="Primary"></nav>
 <div class="layout">
-<main id="main"><div class="state">Loading…</div></main>
+<main id="main"><div class="state" id="boot" role="status">Loading…</div></main>
 <aside id="side" aria-label="Details"></aside>
 </div>
 <footer><span><span class="dot"></span><span id="st-core" role="status">Core ready</span></span><span id="st-count"></span><span id="st-contract"></span><span style="margin-left:auto"><span id="st-ver"></span> · <button type="button" class="link" id="st-update" style="padding:0 4px;font-size:11.5px">Check for updates</button></span></footer>
 <input type="file" id="file" accept=".alderplugin,application/zip" hidden>
+<script>setTimeout(function(){var b=document.getElementById("boot");if(b&&b.isConnected)b.textContent="ALDER is taking longer than usual to load. Reload this page. If that does not help, close ALDER and start it again."},20000)</script>
 <script src="assets/shell.js"></script>
 <script src="assets/chart.js"></script>
 <script src="assets/screens/welcome.js"></script>

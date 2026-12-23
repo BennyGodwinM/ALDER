@@ -3,6 +3,7 @@
 //   old-binary: a DEBUG build whose version is lower than new-binary's (debug builds accept
 //               ALDER_UPDATE_ALLOW_PREFIX, which lets the update fetch from a local server).
 //   new-binary: the build offered as the update.
+//   ONLY_UPDATE=1: skip the screens and go straight to the update.
 //   REAL_UPDATE=1: only the update, against the published GitHub release: new-binary is then the
 //   program from that release's download, and nothing is served locally.
 // Exit 1 if any screen logs a console/page error, overflows an iPad-size viewport, or the
@@ -57,6 +58,7 @@ function start(bin, args, env = {}) {
 }
 
 const real = process.env.REAL_UPDATE === "1";
+const updateOnly = real || process.env.ONLY_UPDATE === "1";
 
 // ---- Part 1: every screen, in Chromium and WebKit, desktop and iPad size.
 const ROUTES = ["overview", "project", "import", "weight", "vn", "cases", "analyses", "margins", "spanwise", "mil", "report", "trace", "plugins", "update"];
@@ -67,9 +69,9 @@ const matrix = [
   ["chromium-ipad", chromium, { viewport: { width: 834, height: 1194 }, hasTouch: true, isMobile: true }, true],
 ];
 {
-  const server = real ? null : await start(newBin, ["ui", contract, "--port", "0"]);
+  const server = updateOnly ? null : await start(newBin, ["ui", contract, "--port", "0"]);
   const { p, url } = server ?? {};
-  for (const [name, type, ctxOpts, ipad] of real ? [] : matrix) {
+  for (const [name, type, ctxOpts, ipad] of updateOnly ? [] : matrix) {
     if (process.env.SKIP_WEBKIT && type === webkit) continue;
     const browser = await type.launch();
     const ctx = await browser.newContext(ctxOpts);
@@ -96,7 +98,7 @@ const matrix = [
 }
 
 // ---- Stop on the gust screen tells the server to stop computing.
-if (!real) {
+if (!updateOnly) {
   const flexible = path.join(path.dirname(contract), "transport_far25_flexible.toml");
   const { p, url } = await start(newBin, ["ui", flexible, "--port", "0"]);
   const browser = await chromium.launch();
@@ -165,8 +167,11 @@ if (!real) {
     console.log("GitHub answered " + res.status() + " anonymously; using the job token for the release description");
     return r.fulfill({ response: await r.fetch({ headers: { ...r.request().headers(), authorization: "Bearer " + process.env.GH_TOKEN } }) });
   });
-  await page.goto(url + "#/overview");
-  await page.waitForSelector("h1");
+  // 0.1.0's server can leave a request unanswered, so reload until the older copy's page is up.
+  for (let i = 0; i < 4; i++) {
+    await page.goto(url + "#/overview", { timeout: 20000 }).catch(() => {});
+    if (await page.waitForSelector("h1", { timeout: 15000 }).then(() => true, () => false)) break;
+  }
   await page.click("#st-update");
   await page.waitForSelector("text=is available", { timeout: 15000 }).catch(() => fail("update dialog never showed 'available'"));
   await page.screenshot({ path: path.join(out, "update-1-available.png") });
@@ -177,15 +182,7 @@ if (!real) {
   // After the restart the page reloads itself on the new version.
   const onNewVersion = (timeout) => page.waitForFunction((v) => document.getElementById("st-ver")?.textContent.includes(v), ver, { timeout });
   try {
-    // The reloaded page is served by the new program. The published 0.1.0 has a server that can leave a
-    // request unanswered, so for that release only, reload a page that stays on "Loading…".
-    if (real && ver === "0.1.0") {
-      for (let i = 0; i < 3; i++) {
-        if (await onNewVersion(20000).then(() => true, () => false)) break;
-        console.log("the page served by 0.1.0 did not finish loading; reloading");
-        await page.reload({ timeout: 10000 }).catch(() => {});
-      }
-    }
+    // The reloaded page is served by the new program.
     await onNewVersion(60000);
     await page.waitForFunction(() => !document.querySelector("#main .state"), null, { timeout: 15000 }).catch(() => {});
     await sleep(800);
