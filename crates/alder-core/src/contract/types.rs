@@ -207,7 +207,8 @@ pub struct Directional {
     /// `dihedral_deg`, which leaves out the sweep and wing-body effects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wing_effective_dihedral_deg: Option<f64>,
-    /// Dynamic pressure at the vertical tail over the free-stream value. Absent: 1.0.
+    /// Dynamic pressure at the vertical tail over the free-stream value. Absent: 1.0. The lateral gust
+    /// uses it as given; the yaw manoeuvres use it only when above 1 (propeller slipstream).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fin_dynamic_pressure_ratio: Option<f64>,
     /// Sidewash factor `1 - d(sigma)/d(beta)` that reduces the sideslip the vertical tail sees (fuselage and
@@ -789,6 +790,10 @@ pub struct Rudder {
     /// Vertical-tail lift-curve slope per radian; when absent the Helmbold estimate is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cl_alpha_per_rad: Option<f64>,
+    /// Also give the fin load with the rudder returned to neutral at the overswing sideslip (23.441,
+    /// 25.351). No rule asks for it; pilots have done it in flight (NACA Report 885).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub return_at_overswing: bool,
     /// Static equilibrium sideslip angle per unit rudder deflection (rad/rad) with the rudder held,
     /// from the yaw moment balance (from wind-tunnel or CFD data, or the designer's estimate).
     pub sideslip_per_deflection: f64,

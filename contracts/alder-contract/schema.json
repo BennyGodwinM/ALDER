@@ -958,7 +958,7 @@
           ]
         },
         "fin_dynamic_pressure_ratio": {
-          "description": "Dynamic pressure at the vertical tail over the free-stream value. Absent: 1.0.",
+          "description": "Dynamic pressure at the vertical tail over the free-stream value. Absent: 1.0. The lateral gust\nuses it as given; the yaw manoeuvres use it only when above 1 (propeller slipstream).",
           "format": "double",
           "type": [
             "number",
@@ -3706,6 +3706,10 @@
             "boolean",
             "null"
           ]
+        },
+        "return_at_overswing": {
+          "description": "Also give the fin load with the rudder returned to neutral at the overswing sideslip (23.441,\n25.351). No rule asks for it; pilots have done it in flight (NACA Report 885).",
+          "type": "boolean"
         },
         "sideslip_per_deflection": {
           "description": "Static equilibrium sideslip angle per unit rudder deflection (rad/rad) with the rudder held,\nfrom the yaw moment balance (from wind-tunnel or CFD data, or the designer's estimate).",

@@ -117,7 +117,7 @@ pub(crate) fn manoeuvres_23_441(
         ),
     };
     let rho0 = crate::atmosphere::isa(0.0).density_kgm3;
-    let q_s = |v: f64| 0.5 * rho0 * v * v * vt.area_m2;
+    let q_s = |v: f64| 0.5 * rho0 * v * v * vt.area_m2 * crate::tail::slipstream(c);
     for cond in conditions(c) {
         let mut add = |what: &str, clause: &str, v: f64, f: f64| {
             push_both(cases, &vt.name, &cond.name, what, clause, v, f)
@@ -139,6 +139,14 @@ pub(crate) fn manoeuvres_23_441(
             va,
             -q_s(va) * a * psi.to_radians(),
         );
+        if r.return_at_overswing {
+            add(
+                "rudder neutral at the overswing VA (not required by the rule)",
+                "23.441, not required",
+                va,
+                -q_s(va) * a * b_os,
+            );
+        }
         if commuter {
             for (vname, v, d) in [
                 ("VA", va, d_va),
@@ -164,6 +172,7 @@ pub(crate) fn manoeuvres_23_441(
         "23.441: rudder deflection is the stop or your limit-force value (deflection_va_deg: 200 lb at VA; deflection_vc_deg: 133 lb at VC and VD, commuter); {os_basis}; steady sideslip {k} rad per rad of rudder; fin slope {a:.2} per rad; no yawing velocity; pilot strength in (a)(3) does not reduce the yaw angle."
     ));
     assumptions.extend(crate::tail::sidewash_note(c));
+    assumptions.extend(crate::tail::slipstream_note(c));
 }
 
 /// 23.443(b): commuter fin gusts at VB (66 ft/s) and VF (25 ft/s); VC and VD are already in the 23.443(a) cases.
@@ -403,7 +412,7 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
     for cond in conditions(c) {
         for &(speed, v, d_deg) in &speeds {
             let d = d_deg.to_radians();
-            let q_s = 0.5 * rho0 * v * v * vt.area_m2;
+            let q_s = 0.5 * rho0 * v * v * vt.area_m2 * crate::tail::slipstream(c);
             // 25.321(b): the fin and rudder slopes at the Mach number of this speed.
             let mach = crate::flight_effects::tail_slope_ratio(c, v).unwrap_or(1.0);
             // Peak sideslip reached from rest at `from` after the rudder goes to `dir * d`.
@@ -444,6 +453,7 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
     )];
     assumptions.extend(crate::tail::sidewash_note(c));
     assumptions.extend(crate::flight_effects::fin_note(c));
+    assumptions.extend(crate::tail::slipstream_note(c));
     Ok(Reversal {
         cases,
         assumptions,

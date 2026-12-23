@@ -90,6 +90,22 @@ pub(crate) fn sidewash(c: &Contract) -> f64 {
         .unwrap_or(1.0)
 }
 
+/// Factor on the fin loads of the yaw manoeuvres for a slipstream: `directional.fin_dynamic_pressure_ratio`
+/// when above 1, so that a ratio below 1 never lowers them.
+pub(crate) fn slipstream(c: &Contract) -> f64 {
+    c.directional
+        .as_ref()
+        .and_then(|d| d.fin_dynamic_pressure_ratio)
+        .unwrap_or(1.0)
+        .max(1.0)
+}
+
+/// The assumption line for [`slipstream`], when it applies.
+pub(crate) fn slipstream_note(c: &Contract) -> Option<String> {
+    let s = slipstream(c);
+    (s != 1.0).then(|| format!("Slipstream: the fin loads of the yaw manoeuvres are multiplied by directional.fin_dynamic_pressure_ratio {s} (applied at every speed and power setting; a ratio below 1 is not used)."))
+}
+
 /// The assumption line for [`sidewash`], when a factor other than 1 applies.
 pub(crate) fn sidewash_note(c: &Contract) -> Option<String> {
     let s = sidewash(c);
@@ -175,7 +191,12 @@ pub(crate) fn vertical_gust_cases(
     let (x_v, _) = x_ac_vertical(vt);
     let (_, mac_v) = x_ac_vertical(vt);
     let ar_v = vt.span_m * vt.span_m / vt.area_m2;
-    let a_v = helmbold_slope(ar_v);
+    // a_vt of 23.443(c): your fin slope where given.
+    let a_v = c
+        .rudder
+        .as_ref()
+        .and_then(|r| r.cl_alpha_per_rad)
+        .unwrap_or_else(|| helmbold_slope(ar_v));
     let alts = gust_altitudes(&c.speeds);
     for cond in conds {
         let l_vt = x_v - cond.cg_m[0];
