@@ -30,7 +30,12 @@ basis, estimates wing box margins, exports FEA load files (Nastran, OptiStruct, 
 ANSYS, CSV) and writes the technical report. Since 0.1.0 it also runs in the browser, has a gust
 screen, more gust, ground, water and MIL cases and the EASA CS-23 and CS-25 bases. Several 0.1.0
 results were wrong and are fixed in 0.2.0, so rerun earlier projects (see the
-[CHANGELOG](CHANGELOG.md)). Version numbers follow releases, not milestones one for one: some later
+[CHANGELOG](CHANGELOG.md)).
+
+**Not yet released:** `main` has further corrections and features that 0.2.0 does not have. Several of
+them change results, some upwards: Mach-corrected lift slopes, extra wing, tail and MIL pitch and yaw
+cases, flap design weight, and structural margin fixes. Check **Unreleased** in the
+[CHANGELOG](CHANGELOG.md) before relying on 0.2.0 numbers. Version numbers follow releases, not milestones one for one: some later
 milestone work is already in 0.2.0, and the M2 checks of the FEA files in commercial solvers are still
 open. The chart below is built from the GitHub milestones and issues; the table under
 "Features and load cases" says what is implemented, verified or planned.
@@ -66,7 +71,7 @@ loads are reported **per component**, not only as a total.
 
 | Area | State |
 |---|---|
-| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.41) |
+| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.43) |
 | AVIDES and ORION importers | Implemented |
 | V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25, and CS-23 and CS-25 (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (`alder vn`) |
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (`alder loads`) |
