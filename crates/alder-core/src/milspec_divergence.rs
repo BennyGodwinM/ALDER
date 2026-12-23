@@ -5,7 +5,9 @@
 //! with compressibility corrections where applicable) and 6.5.13 (definition). The specification gives no method.
 //!
 //! ALDER's choice: `(GJ θ')' + q c e a θ = 0`, `θ(0) = 0`, `GJ θ'(L) = 0`, with `e` the distance of the aerodynamic centre
-//! AHEAD of the elastic axis. `y`, chord and `e` are measured along and normal to the elastic axis. Linear finite elements
+//! AHEAD of the elastic axis. `y`, chord and `e` are measured along and normal to the elastic axis. Between stations
+//! chord, `e` and `GJ^(1/4)` are linear: exact for a straight taper of similar sections (`GJ` as chord^4), and never
+//! above a straight line in `GJ`, which would overstate the divergence speed between sparse stations. Linear finite elements
 //! (tridiagonal stiffness, lumped aerodynamic moment); the lowest positive dynamic pressure is found by bisection on the number
 //! of negative pivots of `K - q A` (Sturm count). Aft sweep gets no credit: it lowers the dynamic pressure normal to the axis
 //! and adds bending wash-out, both of which raise the divergence speed. Forward sweep is refused.
@@ -136,7 +138,8 @@ fn lowest_q(s: &[Station], a0: f64) -> Option<f64> {
             |t: f64| (p.chord_m + t * (r.chord_m - p.chord_m)) * (p.e_m + t * (r.e_m - p.e_m)) * a0;
         for j in 0..n {
             let t = |i: usize| i as f64 / n as f64;
-            let ke = (p.gj_nm2 + (j as f64 + 0.5) / n as f64 * (r.gj_nm2 - p.gj_nm2)) / h;
+            let (g0, g1) = (p.gj_nm2.sqrt().sqrt(), r.gj_nm2.sqrt().sqrt());
+            let ke = (g0 + (j as f64 + 0.5) / n as f64 * (g1 - g0)).powi(4) / h;
             let last = k.len() - 1;
             k[last] += ke;
             a[last] += 0.5 * h * moment(t(j));

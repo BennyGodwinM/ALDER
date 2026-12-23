@@ -39,8 +39,8 @@
 //!   (formed) for two corners; and `p = 1/2`, `m = 0.85`, `g = c` corners, `beta = 1.2` (extruded) or `1.1`
 //!   (formed) for three or more.
 //!   The result is capped at 0.75 `F_cy` (the printed cutoff beyond which the crippling stress is the
-//!   buckling stress of the section, which ALDER does not compute) and no cladding factor is applied
-//!   (`eta = 1`). Needham's own paper (J. Aeronautical Sciences, 1954) was not available, so his
+//!   buckling stress of the section, which ALDER does not compute). For a clad stringer
+//!   (`cladding_fraction`) `E` is multiplied by the cladding factor of equation (66), printed p. 35. Needham's own paper (J. Aeronautical Sciences, 1954) was not available, so his
 //!   method is used only as it is reported in TN 3784.
 //! * **Column buckling.** Where the stiffener also gives `radius_of_gyration_m`, the stringer between
 //!   ribs is checked as a column (Euler with Johnson's 2.0 parabola, NASA TM X-73306, section C1.3.2,
@@ -240,10 +240,18 @@ pub fn crippling_params(st: &crate::contract::Stiffener) -> CripplingParams {
     }
 }
 
+/// Cladding reduction factor `eta = (1 + 3 (s_cl / s_cr) f) / (1 + 3 f)` of NACA TN 3784 equation
+/// (66), which multiplies `E` in the crippling formulas; 1 without `cladding_fraction`.
+pub fn cladding_factor(st: &crate::contract::Stiffener) -> f64 {
+    let f = st.cladding_fraction.unwrap_or(0.0);
+    (1.0 + 3.0 * st.cladding_stress_ratio.unwrap_or(0.0) * f) / (1.0 + 3.0 * f)
+}
+
 /// Gerard crippling stress `F_cc` of a stringer in the cap material (`E`, `F_cy`), and whether the
 /// printed cutoff limited it.
 pub fn crippling_stress(st: &crate::contract::Stiffener, e: f64, fcy: f64) -> (f64, bool) {
     let q = crippling_params(st);
+    let e = e * cladding_factor(st);
     let x = q.g * st.thickness_m * st.thickness_m / st.area_m2 * (e / fcy).powf(q.p);
     let f = q.beta * x.powf(q.m);
     if f > q.cutoff {
@@ -687,7 +695,7 @@ pub(crate) fn evaluate(
         "Margins use ultimate loads (limit x ultimate factor) for strength and buckling, limit loads for yield; MS = allowable / applied - 1.".to_string(),
         "Compression strength uses the compressive yield strength as a crippling stand-in; plate buckling is simply supported with a Johnson-Euler plasticity cutoff and no post-buckling credit.".to_string(),
         "Loads are quasi-static critical cases; each section is evaluated at its own span station only.".to_string(),
-        "Stringer crippling uses Gerard's empirical formulas (NACA TN 3784) where a stiffener is given, capped at 0.75 Fcy with no cladding factor. A stringer column check is made where a radius of gyration is given, and joint checks where joints are listed. Not modelled: torsional instability of stringers, shear lag, fastener tension, prying and secondary bending at joints, cut-outs, fatigue and damage tolerance, thermal and fuel pressure loads.".to_string(),
+        "Stringer crippling uses Gerard's empirical formulas (NACA TN 3784) where a stiffener is given, capped at 0.75 Fcy, with the cladding factor of its equation (66) only where cladding_fraction is given. A stringer column check is made where a radius of gyration is given, and joint checks where joints are listed. Not modelled: torsional instability of stringers, shear lag, fastener tension, prying and secondary bending at joints, cut-outs, fatigue and damage tolerance, thermal and fuel pressure loads.".to_string(),
     ]);
     assumptions.extend(special_note(c));
     Ok(finish(

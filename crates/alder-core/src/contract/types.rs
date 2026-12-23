@@ -207,7 +207,8 @@ pub struct Directional {
     /// `dihedral_deg`, which leaves out the sweep and wing-body effects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wing_effective_dihedral_deg: Option<f64>,
-    /// Dynamic pressure at the vertical tail over the free-stream value. Absent: 1.0.
+    /// Dynamic pressure at the vertical tail over the free-stream value. Absent: 1.0. The lateral gust
+    /// uses it as given; the yaw manoeuvres use it only when above 1 (propeller slipstream).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fin_dynamic_pressure_ratio: Option<f64>,
     /// Sidewash factor `1 - d(sigma)/d(beta)` that reduces the sideslip the vertical tail sees (fuselage and
@@ -789,6 +790,10 @@ pub struct Rudder {
     /// Vertical-tail lift-curve slope per radian; when absent the Helmbold estimate is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cl_alpha_per_rad: Option<f64>,
+    /// Also give the fin load with the rudder returned to neutral at the overswing sideslip (23.441,
+    /// 25.351). No rule asks for it; pilots have done it in flight (NACA Report 885).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub return_at_overswing: bool,
     /// Static equilibrium sideslip angle per unit rudder deflection (rad/rad) with the rudder held,
     /// from the yaw moment balance (from wind-tunnel or CFD data, or the designer's estimate).
     pub sideslip_per_deflection: f64,
@@ -2349,6 +2354,16 @@ pub struct Stiffener {
     /// about its centroidal axis parallel to the skin, m. Switches on the column buckling check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius_of_gyration_m: Option<f64>,
+    /// Total cladding thickness over total thickness of a clad (alclad) stringer: 0.10 for alclad
+    /// 2024-T3 and 0.08 for alclad 7075-T6 (NACA TN 3784, printed p. 35). Lowers the crippling
+    /// stress by the cladding factor of equation (66). Absent: bare material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cladding_fraction: Option<f64>,
+    /// Cladding stress over the buckling stress of the section, for equation (66). NACA TN 3784
+    /// used 1/2 for alclad 2024-T3 and 1/3 for alclad 7075-T6 test data. Absent: 0, the lowest
+    /// (conservative) crippling stress. Needs `cladding_fraction`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cladding_stress_ratio: Option<f64>,
 }
 
 /// How the airplane meets the water. A hull and a single main float are treated alike

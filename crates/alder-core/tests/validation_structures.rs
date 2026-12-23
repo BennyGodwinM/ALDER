@@ -117,6 +117,8 @@ fn stringer(corners: u32, form: StiffenerForm, t: f64, area: f64) -> Stiffener {
         area_m2: area,
         thickness_m: t,
         radius_of_gyration_m: None,
+        cladding_fraction: None,
+        cladding_stress_ratio: None,
     }
 }
 
@@ -242,10 +244,19 @@ fn multicorner_coefficients_follow_table_15() {
 #[test]
 fn divergence_of_tapered_wings_naca_tn1680() {
     let (span, cr, e1, gj, slope) = (6.0, 1.5, 0.15, 2.0e5, 5.5);
-    for (taper, k1) in [(0.2, 2.81), (0.5, 2.74), (1.0, 2.47), (1.5, 2.22)] {
-        let station = (0..=60)
+    // With only root and tip stations too: GJ^(1/4) is linear between them, as these wings are.
+    for (taper, k1, n) in [
+        (0.2, 2.81, 60),
+        (0.5, 2.74, 60),
+        (1.0, 2.47, 60),
+        (1.5, 2.22, 60),
+        (0.2, 2.81, 1),
+        (0.5, 2.74, 1),
+        (1.5, 2.22, 1),
+    ] {
+        let station = (0..=n)
             .map(|i| {
-                let eta = f64::from(i) / 60.0;
+                let eta = f64::from(i) / f64::from(n);
                 let k = 1.0 - (1.0 - taper) * eta;
                 Station {
                     y_m: eta * span,
@@ -302,4 +313,30 @@ fn walker_rate_faa_handbook() {
     );
     // Printed p. 3-34: cycles with negative R are truncated to R = 0.
     assert_eq!(growth_in(-max, max, n), growth_in(0.0, max, n));
+}
+
+/// DOT/FAA/CT-93/69 equation (3-10): the threshold estimated at stress ratio R is (1 - R) times the value
+/// at R = 0. A block at R = 0.6 with dK of 3.0 ksi sqrt(in) grows the crack although
+/// dK is below the R = 0 threshold of 5, and not when the threshold was measured at that ratio.
+#[test]
+fn crack_threshold_is_lower_at_high_stress_ratio() {
+    let run = |extra: &str, max: f64| {
+        let case = parse_case(&format!(
+            "[material]\nname=\"s\"\nsource=\"t\"\nk_unit=\"ksi*sqrt(in)\"\ngrowth_unit=\"in/cycle\"\nlaw=\"paris\"\nc=1e-8\nm=3.0\nthreshold_dk=5.0\n{extra}toughness_kc=100.0\nyield_ksi=60.0\n[crack]\ntype=\"through\"\ninitial_flaw_in=0.5\nresidual_stress_ksi=10.0\nbeta=1.0\n"
+        ))
+        .unwrap();
+        let ksi = alder_core::milspec_crack::KSI;
+        let block = Block {
+            min_mpa: 0.6 * max * ksi,
+            max_mpa: max * ksi,
+            cycles: 10_000.0,
+        };
+        let out = analyse(&case, &[block], 1).unwrap();
+        out.history.last().unwrap().a_m / IN - 0.5
+    };
+    // dK = 0.4 max sqrt(pi 0.5) = 0.501 max: max 6 ksi gives 3.01, between (1 - 0.6) 5 = 2 and 5.
+    assert!(run("", 6.0) > 1e-4);
+    assert_eq!(run("threshold_r=0.6\n", 6.0), 0.0);
+    // Below the lowered threshold nothing grows: max 3 ksi gives dK = 1.50.
+    assert_eq!(run("", 3.0), 0.0);
 }

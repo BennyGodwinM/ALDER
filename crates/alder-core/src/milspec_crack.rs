@@ -105,6 +105,8 @@ struct RawMaterial {
     gamma: Option<f64>,
     forman_kc: Option<f64>,
     threshold_dk: Option<f64>,
+    /// Stress ratio at which `threshold_dk` was measured; 0 when not given.
+    threshold_r: Option<f64>,
     toughness_kc: f64,
     yield_mpa: Option<f64>,
     yield_ksi: Option<f64>,
@@ -176,6 +178,8 @@ pub struct Case {
     pub yield_mpa: f64,
     pub toughness: f64,
     pub threshold: f64,
+    /// Stress ratio of the measured threshold.
+    pub threshold_r: f64,
     /// The data as given, for the record the clause asks for.
     pub data: Vec<String>,
     c: f64,
@@ -222,7 +226,10 @@ impl Case {
         let kmax = self.k(a, max);
         let r = min / max;
         let dk = kmax * (1.0 - r);
-        if dk <= self.threshold || dk <= 0.0 {
+        // DOT/FAA/CT-93/69 equation (3-10): a threshold not measured at R is estimated as (1 - R) times
+        // the R = 0 value. It only lowers the given value (never raises it below `threshold_r`).
+        let threshold = self.threshold * ((1.0 - r) / (1.0 - self.threshold_r)).min(1.0);
+        if dk <= threshold || dk <= 0.0 {
             return Some(0.0);
         }
         let u = dk / self.k_unit;
@@ -317,6 +324,14 @@ pub fn parse_case(text: &str) -> Result<Case, String> {
     let threshold = match m.threshold_dk {
         Some(x) if x.is_finite() && x >= 0.0 => x * k_unit,
         Some(_) => return Err("material.threshold_dk cannot be negative.".into()),
+        None => 0.0,
+    };
+    let threshold_r = match m.threshold_r {
+        Some(_) if m.threshold_dk.is_none() => {
+            return Err("material.threshold_r needs material.threshold_dk.".into())
+        }
+        Some(x) if (0.0..1.0).contains(&x) => x,
+        Some(_) => return Err("material.threshold_r must be from 0 up to 1.".into()),
         None => 0.0,
     };
     let yield_mpa = one_of("yield", m.yield_mpa, "mpa", m.yield_ksi, "ksi", (1.0, KSI))?
@@ -431,7 +446,10 @@ pub fn parse_case(text: &str) -> Result<Case, String> {
             m.toughness_kc,
             m.k_unit,
             m.threshold_dk
-                .map(|x| format!("dK_th = {x} {} (same value at every R)", m.k_unit))
+                .map(|x| format!(
+                    "dK_th = {x} {} at R = {threshold_r}, times (1 - R)/(1 - {threshold_r}) above it (DOT/FAA/CT-93/69 eq. 3-10)",
+                    m.k_unit
+                ))
                 .unwrap_or_else(|| "not given (every tensile cycle grows the crack)".into()),
             yield_mpa
         ),
@@ -458,6 +476,7 @@ pub fn parse_case(text: &str) -> Result<Case, String> {
         yield_mpa,
         toughness,
         threshold,
+        threshold_r,
         data,
         c: m.c,
         m: m.m,

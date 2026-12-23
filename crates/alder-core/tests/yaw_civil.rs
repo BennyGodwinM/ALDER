@@ -13,6 +13,7 @@ fn rudder() -> Rudder {
         deflection_vc_deg: Some(12.0),
         cl_delta_per_rad: 1.2,
         cl_alpha_per_rad: Some(3.0),
+        return_at_overswing: false,
         sideslip_per_deflection: 0.4,
         yaw_damping_ratio: None,
         powered: None,
