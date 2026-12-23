@@ -1,6 +1,6 @@
 # Validation: gust and turbulence response
 
-These are comparisons of ALDER's vertical gust model with published **calculations** (not flight tests) for a rigid airplane that can only move up and down. They say nothing about flexibility, pitch or the tail. The downwash lag has [its own page](downwash.md). ALDER's results are not a compliance showing.
+These are comparisons of ALDER's vertical gust model with published **calculations** (not flight tests) for an airplane that can only move up and down, rigid or with one wing bending mode. They say nothing about pitch or the tail. The downwash lag has [its own page](downwash.md). ALDER's results are not a compliance showing.
 
 ## Discrete gust: alleviation factor against mass ratio
 
@@ -69,10 +69,47 @@ because of the Jones approximation, which it also uses for discrete gusts. The o
 ALDER. ALDER's calculation is unchanged. Its state-space model agrees with the closed form using the same Jones
 functions within 0.2 %.
 
+## Flexible wing: NACA TN 2763
+
+J. C. Houbolt and E. E. Kordes, *Gust-response analysis of an airplane including wing bending flexibility*, NACA TN 2763, 1952 ([NTRS 19930083540](https://ntrs.nasa.gov/citations/19930083540)): heave and the first symmetrical bending mode, strip theory. Test: `crates/alder-core/tests/validation_flexible_gust.rs` (add `-- --nocapture` to print the tables).
+
+ALDER's `[[flexible]]` model solves the same two equations of motion. Two assumptions differ. ALDER always adds the apparent mass of the air, which the report leaves out. ALDER grows the lift with the two-dimensional Wagner function, on half of each wing's mean chord weighted by chord; the report uses the midspan semichord.
+
+### Dynamic response factor (example airplane B, figure 7)
+
+Here the report uses the two-dimensional lift functions too (the same R. T. Jones approximations as ALDER). `K` is the largest wing bending moment over the quasi-steady one in a **half-sine** gust, `H` chords to the peak. ALDER takes only 1-cosine gusts, so its half-sine response is added up from its own responses to short steps (the model is linear). Figure values are digitised (about +/-0.008).
+
+| H, chords | K rigid: TN 2763 / ALDER | K flexible: TN 2763 / ALDER | Flexible over rigid: TN 2763 / ALDER |
+| --- | --- | --- | --- |
+| 1 | 0.338 / 0.326 | 0.291 / 0.267 | 0.86 / 0.82 |
+| 2 | 0.410 / 0.392 | 0.472 / 0.456 | 1.15 / 1.17 |
+| 3 | 0.430 / 0.417 | 0.529 / 0.530 | 1.23 / 1.27 |
+| 4 | 0.440 / 0.428 | 0.531 / 0.541 | 1.21 / 1.26 |
+| 6 | 0.440 / 0.430 | 0.490 / 0.506 | 1.11 / 1.18 |
+| 8 | 0.431 / 0.421 | 0.455 / 0.459 | 1.06 / 1.09 |
+| 10 | 0.411 / 0.406 | 0.421 / 0.422 | 1.02 / 1.04 |
+
+Solving the report's equations independently in the test gives its figure within 0.012, and the same equations with the apparent mass added give ALDER's numbers within 0.003. The apparent mass is 2 % of the airplane but **19 % of the generalised mass of this bending mode**, which lowers the mode's frequency. That is why ALDER's flexible moment is 8 % lower at `H` = 1 (below the 30 ft, 2.2 chords here, that 25.341 starts at) and 3 % lower at 2, and slightly higher for long gusts.
+
+The wing is not published for this airplane. The test uses a constant-chord wing and a mode shape with the tabulated `r1`, `r2` and `r3`; the equations depend on nothing else.
+
+### Sharp-edged gust (example airplane A, figure 6)
+
+A 10 ft/s sharp-edged gust at 210 mph. The chord (figure 4) and mode shape (figure 5) are digitised; they give the report's `r1` and `r2` within 1 %. The mass distribution is replaced by two point masses with the report's first moments, which is all the bending moment depends on. The report gives no station positions; they follow from its `r3` (0.09 and 0.27 of the semi-span). The curves of figure 6 are digitised (about +/-0.04 in and +/-0.05 ksi); the dashed ones are the report's "more precise" method, which sums loads along the span as ALDER does.
+
+| Peak | Dashed (its reference 1) | Solid (its own method) | ALDER | ALDER against dashed |
+| --- | --- | --- | --- | --- |
+| Wing tip bending deflection, in | 5.51 | 5.74 | 6.38 | +16 % |
+| Fuselage station stress, ksi | 5.70 | 5.59 | 6.20 | +9 % |
+| Engine station stress, ksi | 5.05 | 4.91 | 5.41 | +7 % |
+
+**ALDER is higher.** Here the report uses the lift function of a wing of aspect ratio 6, which grows faster than the two-dimensional one and so damps the wing's motion more. The report's equations, solved in the test, give 5.43 ksi at the fuselage station (3 % under the solid curve). Changing one assumption after another raises that by: apparent mass 0.4 %, two-dimensional Wagner function 8 %, ALDER's shorter semichord 4 %. So on this airplane ALDER's flexible gust loads are on the high side of a finite-aspect-ratio calculation. ALDER's calculation is unchanged.
+
 ## Not validated
 
 - The **von Karman** `A_bar` that `alder turbulence` prints has no published chart here. NASA TR R-199 (Houbolt, Steiner and Pratt, 1964) has such charts, but no public copy was found. The frequency response behind it is the one compared above.
-- **Wing bending modes.** NACA TN 2897 (Kordes and Houbolt, 1953, [NTRS 19930083841](https://ntrs.nasa.gov/citations/19930083841)) and NACA Report 1181 (Houbolt and Kordes, [NTRS 19930092204](https://ntrs.nasa.gov/citations/19930092204)) have calculated and flight results for flexible airplanes. Using them needs the mode shapes and mass distributions rebuilt from their figures and analysis method (TN 2763); this has not been done.
-- **Pitch and the tail** against a whole airplane, flight test data, lateral gusts, gust penetration along a swept wing, root shear and bending loads, finite aspect ratio and Mach number effects.
+- **Flexible airplanes in flight.** NACA TN 2897 (Kordes and Houbolt, 1953, [NTRS 19930083841](https://ntrs.nasa.gov/citations/19930083841)) and NACA Report 1181 (Houbolt and Kordes, [NTRS 19930092204](https://ntrs.nasa.gov/citations/19930092204)) have flight results. Using them needs the mode shapes and mass distributions rebuilt from their figures; this has not been done. More than one bending mode, torsion and engines that are not rigid on the wing are not compared.
+- **The fuselage normal force** of `[longitudinal]`. It is your input (slope and position), flown as one quasi-steady force. A limited search of NTRS found no published gust calculation or measurement that gives these inputs together with a result.
+- **Pitch and the tail** against a whole airplane, flight test data, lateral gusts ([their own page](lateral.md)), gust penetration along a swept wing, root shear, finite aspect ratio (see above) and Mach number effects.
 
 Tests: `crates/alder-core/tests/validation_gust.rs` and `validation_turbulence.rs`.
