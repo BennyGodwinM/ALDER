@@ -1,0 +1,239 @@
+# SYNTHETIC example: nacelle loads of a twin with wing-mounted engines (25.341(c), 25.371):
+# transport_far25_pitch.toml plus the lateral-gust data of transport_far25_lateral.toml and engine
+# inertia and rotor data. Every value is a placeholder.
+# Run: alder gust examples/transport_far25_nacelle.toml --nacelle
+schema_version = "0.1"
+
+[aircraft]
+name = "Example regional transport"
+category = "transport"
+cert_basis = "far25"
+cert_amendment = "Amdt 25-141"
+layout = "conventional"
+mtow_kg = 20000.0
+max_landing_mass_kg = 17000.0
+max_zero_fuel_mass_kg = 15000.0
+
+[frame]
+origin = "wing_root_leading_edge"
+axes = "x_aft_y_right_z_up"
+
+[[surfaces]]
+name = "wing"
+kind = "wing"
+area_m2 = 55.0
+span_m = 26.0
+taper = 0.35
+sweep_le_deg = 20.0
+dihedral_deg = 3.0
+root_le_m = [0.0, 0.0, 0.0]
+elastic_axis_frac = 0.4
+airfoil = "supercritical"
+thickness_ratio = 0.12
+
+[[surfaces]]
+name = "htail"
+kind = "htail"
+area_m2 = 11.0
+span_m = 8.5
+taper = 0.4
+sweep_le_deg = 28.0
+root_le_m = [14.0, 0.0, 1.5]
+
+[[surfaces]]
+name = "vtail"
+kind = "vtail"
+area_m2 = 12.0
+span_m = 4.5
+taper = 0.5
+sweep_le_deg = 35.0
+root_le_m = [13.5, 0.0, 1.0]
+
+[speeds]
+vs1_eas_ms = 56.0
+va_eas_ms = 110.0
+vc_eas_ms = 150.0
+vd_eas_ms = 175.0
+vf_eas_ms = 95.0
+design_altitude_m = 7000.0
+max_operating_altitude_m = 12500.0
+
+# 25.351 yaw manoeuvre: designer's rudder data (SYNTHETIC values)
+[rudder]
+max_deflection_deg = 30.0
+deflection_va_deg = 30.0
+deflection_vc_deg = 12.0
+cl_delta_per_rad = 1.1
+sideslip_per_deflection = 0.25
+yaw_damping_ratio = 0.1
+
+# 25.349(a) rolling manoeuvres: designer's aileron and roll-damping data (SYNTHETIC values, contract 0.8)
+[aileron]
+eta_start = 0.60
+eta_end = 0.95
+max_deflection_deg = 20.0
+max_deflection_va_deg = 15.0
+cl_delta_per_rad = 0.14
+cl_p = -0.45
+
+# Pitch and tail coupling (SYNTHETIC values, contract 0.19)
+[longitudinal]
+iyy_kgm2 = 780000.0
+htail_dynamic_pressure_ratio = 0.95
+downwash_gradient = 0.35
+# Fuselage normal force (SYNTHETIC): destabilising, its centre ahead of the CG.
+fuselage_normal_force_slope_per_rad = 0.8
+fuselage_ac_x_m = 1.0
+
+[directional]
+izz_kgm2 = 520000.0
+ixx_kgm2 = 160000.0
+wing_effective_dihedral_deg = 6.0   # dihedral 3 deg plus an allowance for sweep and wing-body effects (SYNTHETIC)
+fin_dynamic_pressure_ratio = 0.95
+fin_sidewash_factor = 0.85
+body_side_force_per_rad = 0.45
+body_cn_beta_per_rad = 0.05
+
+[aero]
+cl_max_landing = 2.4
+cl_max_clean = 1.4
+cl_max_neg = 0.9
+cl_alpha_per_rad = 5.2
+
+[[mass.items]]
+name = "fuselage and tail structure"
+group = "structure"
+mass_kg = 6600.0
+position_m = [4.0, 0.0, 0.0]
+
+[[mass.items]]
+name = "wing structure"
+group = "structure"
+mass_kg = 2400.0
+position_m = [4.0, 0.0, 0.0]
+spanwise = { surface = "wing", eta_start = 0.0, eta_end = 0.95 }
+
+[[mass.items]]
+name = "engines"
+group = "propulsion"
+mass_kg = 2600.0
+position_m = [-1.0, 0.0, -0.8]
+
+[[mass.items]]
+name = "systems and equipment"
+group = "systems"
+mass_kg = 3200.0
+position_m = [3.0, 0.0, 0.3]
+
+[[mass.items]]
+name = "fuel"
+group = "fuel"
+mass_kg = 3200.0
+position_m = [3.5, 0.0, 0.0]
+variable = true
+
+[[mass.items]]
+name = "payload"
+group = "payload"
+mass_kg = 2000.0
+position_m = [4.0, 0.0, 0.3]
+variable = true
+
+[[provenance]]
+covers = "all"
+tool = "hand-written synthetic example"
+tool_version = "0"
+basis = "estimated"
+
+[fuselage]
+length_m = 20.0
+max_width_m = 2.6
+max_height_m = 2.8
+pressurised = false
+
+[gear]
+kind = "tricycle"
+
+[[gear.legs]]
+name = "nose"
+position_m = [1.0, 0.0, -2.6]
+stroke_m = 0.40
+unsprung_mass_kg = 90.0
+
+[[gear.legs]]
+name = "main left"
+position_m = [8.8, -2.6, -2.6]
+stroke_m = 0.50
+unsprung_mass_kg = 320.0
+
+[[gear.legs]]
+name = "main right"
+position_m = [8.8, 2.6, -2.6]
+stroke_m = 0.50
+unsprung_mass_kg = 320.0
+
+[[propulsion]]
+name = "engine left"
+kind = "turbofan"
+# SYNTHETIC engine and nacelle inertia and rotor data (25.341(c), 25.371)
+inertia_kgm2 = [900.0, 3200.0, 3200.0]
+rotor_polar_inertia_kgm2 = 12.0
+max_rotor_rpm = 5200.0
+position_m = [10.0, -6.0, -1.0]
+mass_kg = 2500.0
+
+[[propulsion]]
+name = "engine right"
+kind = "turbofan"
+# SYNTHETIC engine and nacelle inertia and rotor data (25.341(c), 25.371)
+inertia_kgm2 = [900.0, 3200.0, 3200.0]
+rotor_polar_inertia_kgm2 = 12.0
+max_rotor_rpm = 5200.0
+position_m = [10.0, 6.0, -1.0]
+mass_kg = 2500.0
+
+# Elastic modes (SYNTHETIC: shapes and masses are placeholders, not from a finite element model).
+[[flexible]]
+source = "SYNTHETIC placeholder modes, not from a finite element model"
+
+[[flexible.modes]]
+name = "wing first bending"
+frequency_hz = 2.6
+damping_ratio = 0.02
+generalised_mass_kg = 650.0
+eta = [0.0, 0.25, 0.5, 0.75, 1.0]
+phi = [0.0, 0.06, 0.25, 0.56, 1.0]
+
+[[flexible.modes]]
+name = "wing second bending"
+frequency_hz = 8.4
+damping_ratio = 0.02
+generalised_mass_kg = 420.0
+eta = [0.0, 0.25, 0.5, 0.75, 1.0]
+phi = [0.0, 0.30, 0.20, -0.45, -1.0]
+
+# Antisymmetric wing mode and fin lateral bending mode for the lateral gust (SYNTHETIC placeholders).
+[[flexible]]
+source = "SYNTHETIC placeholder antisymmetric and fin modes, not from a finite element model"
+symmetry = "antisymmetric"
+
+[[flexible.modes]]
+name = "wing antisymmetric first bending"
+frequency_hz = 3.9
+damping_ratio = 0.02
+generalised_mass_kg = 700.0
+eta = [0.0, 0.25, 0.5, 0.75, 1.0]
+phi = [0.0, 0.07, 0.27, 0.58, 1.0]
+
+[[flexible]]
+source = "SYNTHETIC placeholder fin bending mode, not from a finite element model"
+symmetry = "antisymmetric"
+surface = "vtail"
+
+[[flexible.modes]]
+name = "fin first bending"
+frequency_hz = 6.5
+damping_ratio = 0.02
+generalised_mass_kg = 90.0
+eta = [0.0, 0.5, 1.0]
+phi = [0.0, 0.25, 1.0]

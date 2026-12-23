@@ -55,7 +55,7 @@ const USAGE: &str = "Usage:
   alder highlift <contract.toml|.json> [--json <out.json>]   (flap positions and speed-control devices: 23.345, 23.373, 25.335(e)(f), 25.345, 25.373, 25.457; needs [high_lift])
   alder fuel <contract.toml|.json> [--json <out.json>]   (zero fuel in the wing with a structural reserve fuel: 23.343(c), 25.343(b)(1); needs [structural_reserve_fuel])
   alder turbulence <contract.toml|.json> [--discrete] [--correlated] [--lateral] [--quasi-steady] [--json <out.json>]   (Part 25: 25.341(b) continuous turbulence, von Karman, modal strip model)
-  alder gust <contract.toml|.json> [--quasi-steady] [--correlated] [--lateral [--multi-axis | --round-clock]] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle)
+  alder gust <contract.toml|.json> [--quasi-steady] [--correlated] [--lateral [--multi-axis | --round-clock] | --nacelle] [--json <out.json>]   (Part 25: 25.341(a) discrete gust, rigid heave; dynamic modal response with [[flexible]]; --lateral: lateral gust on the vertical tail and wing, --multi-axis: 25.341(c) combination, --round-clock: gust at any angle; --nacelle: 25.341(c) and 25.371 loads of each wing engine in six degrees of freedom)
   alder appendix-a <contract.toml|.json> [--cylinders <n>] [--json <out.json>]   (simplified criteria of Appendix A to Part 23: load factors, speeds, flight conditions, tail loads)
   alder special <contract.toml|.json> [--json <out.json>]   (canard and tandem wing loads and flick manoeuvre: 23.302, 23.341(b), 23.347(b), 23.423)
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
@@ -3215,6 +3215,93 @@ fn gust_lateral_cmd(
     }
 }
 
+fn gust_nacelle_cmd(
+    contract: &alder_core::contract::Contract,
+    quasi_steady: bool,
+    json_out: Option<String>,
+) -> i32 {
+    if !contract.aircraft.cert_basis.is_part25() {
+        error_line!("Error: alder gust --nacelle applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(c)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
+        return 1;
+    }
+    let r = match alder_core::gustlat::compute_nacelle(contract, !quasi_steady) {
+        Ok(r) => r,
+        Err(issues) => {
+            print_issues(&issues);
+            return 1;
+        }
+    };
+    if collect::active() {
+        collect::push(alder_report::analyses::gust_nacelle(&r));
+        return 0;
+    }
+    let errors = print_issues(&r.issues);
+    println!("{}", r.clause_set);
+    println!(
+        "Nacelle loads at the engine CG (x aft, y right, z up), {}; limit load = 1 g +/- increment",
+        if r.unsteady {
+            "indicial unsteady lift, gust delay"
+        } else {
+            "quasi-steady lift, simultaneous gust"
+        }
+    );
+    let value = |p: &Option<alder_core::gustnacelle::Peak>| {
+        p.as_ref()
+            .map_or_else(|| "-".to_string(), |p| format!("{:.4e}", p.value))
+    };
+    let mut last = (String::new(), String::new());
+    for n in &r.nacelle {
+        if (n.condition.as_str(), n.engines.as_str()) != (last.0.as_str(), last.1.as_str()) {
+            println!("\n[{}] {} ({:.0} kg)", n.condition, n.engines, n.mass_kg);
+            println!("  dof  unit  1 g          vertical(a)  lateral(a)   any angle(c1) pair(c2)     turb vert(b) turb lat(b)  governing");
+            last = (n.condition.clone(), n.engines.clone());
+        }
+        if !n.computed {
+            println!(
+                "  {:<4} {:<5} not computed: give propulsion.inertia_kgm2",
+                n.quantity, n.unit
+            );
+            continue;
+        }
+        let governing = n.governing().map_or_else(String::new, |(name, p)| {
+            if p.value > 0.0 {
+                format!("{:.4e} {} at V{}", p.value, name, p.point)
+            } else {
+                "no response in this model".to_string()
+            }
+        });
+        println!(
+            "  {:<4} {:<5} {:>11.4e} {:>12} {:>11} {:>13} {:>12} {:>12} {:>11}  {}",
+            n.quantity,
+            n.unit,
+            n.one_g,
+            value(&n.vertical),
+            value(&n.lateral),
+            value(&n.round_clock),
+            value(&n.pair),
+            value(&n.turbulence_vertical),
+            value(&n.turbulence_lateral),
+            governing
+        );
+    }
+    println!();
+    for a in &r.assumptions {
+        println!("note: {a}");
+    }
+    if let Some(out) = json_out {
+        if let Err(err) = save(&out, alder_core::gustlat::to_json(&r)) {
+            error_line!("Error: cannot write '{out}': {err}. Choose a writable path.");
+            return 1;
+        }
+        wrote(&out);
+    }
+    if errors > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 fn gust_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("gust needs a contract file")
@@ -3225,6 +3312,7 @@ fn gust_cmd(args: &[String]) -> i32 {
     let mut multi_axis = false;
     let mut round_clock = false;
     let mut correlated = false;
+    let mut nacelle = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -3240,6 +3328,7 @@ fn gust_cmd(args: &[String]) -> i32 {
             "--lateral" => lateral = true,
             "--multi-axis" => multi_axis = true,
             "--round-clock" => round_clock = true,
+            "--nacelle" => nacelle = true,
             "--correlated" => correlated = true,
             other => usage_error(&format!("unknown argument '{other}'")),
         }
@@ -3260,6 +3349,12 @@ fn gust_cmd(args: &[String]) -> i32 {
     }
     if round_clock && !lateral {
         usage_error("--round-clock goes with --lateral");
+    }
+    if nacelle {
+        if lateral || correlated {
+            usage_error("--nacelle runs on its own: it computes the vertical and lateral gusts");
+        }
+        return gust_nacelle_cmd(&contract, quasi_steady, json_out);
     }
     if lateral {
         return gust_lateral_cmd(&contract, quasi_steady, multi_axis, round_clock, json_out);

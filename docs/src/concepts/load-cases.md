@@ -183,12 +183,35 @@ over 1 g; the down gust changes every sign), and the JSON carries it as `correla
 para 6.3.2.3). Each set is for the gradient that is critical for the named quantity only; ALDER does not search
 for other gradients that might give a larger combined load.
 
-**Nacelle loads (25.341(c)).** For a contract with a wing-mounted engine (more than 1 m off the centreline) the
-dynamic tables add `nacelle_force_z`: the engine mass times the vertical acceleration at its centre of gravity
-(heave, the wing modes at its span station, and the pitch lever arm with `[longitudinal]`). `alder gust --lateral`
-adds `nacelle_force_y` (sway and the yaw lever arm), and `--multi-axis` and `--round-clock` combine the two as
-the rule describes. Only the engine farthest from the centreline is given, with a rigid pylon, two of the six
-degrees of freedom the rule names (no moments, no engine rotational inertia, no roll lever arm).
+**Nacelle loads (25.341(c), 25.371).** `alder gust <contract> --nacelle` gives, for every wing-mounted engine
+(more than 1 m off the centreline, not an APU and not named in `emergency_landing.fuselage_engines`), the
+loads at the nacelle centre of gravity in all six degrees of freedom: `Fx`, `Fy`, `Fz`, `Mx`, `My`, `Mz`
+(x aft, y right, z up, loads that the nacelle puts into its mount). Engines that mirror each other share one
+table. Each load is taken from the vertical gust model and the lateral gust model:
+
+| Criterion | What is taken |
+|---|---|
+| 25.341(a) | vertical and lateral discrete gust, each tuned over H from 30 to 350 ft |
+| 25.341(c)(1) | one gust at any angle: max over time of sqrt(V² + L²), common H and start, with the angle |
+| 25.341(c)(2) | 0.85 sqrt(L_V² + L_L²) of the separately tuned pair |
+| 25.341(b) | vertical and lateral continuous turbulence |
+
+The governing increment is the largest of these over VB, VC and VD (and halfway from VC to VD for turbulence)
+and over sea level, the design altitude and Zmo; the limit load is the 1 g load (the weight, in `Fz`) plus and
+minus it. The rotor gyroscopic moments of 25.371 (AC 25.341-1 para 7.5) are added to `My` (from the yaw rate
+of the lateral response) and `Mz` (from the pitch rate of the vertical response) when the engine has
+`rotor_polar_inertia_kgm2` and `max_rotor_rpm`, or the propeller equivalents. The moments need
+`propulsion.inertia_kgm2` (`[Ixx, Iyy, Izz]` of engine, propeller and nacelle about their own centre of
+gravity); without it `Mx`, `My` and `Mz` are reported as not computed. `examples/transport_far25_nacelle.toml`
+(SYNTHETIC values) shows all of it.
+
+Limits: rigid nacelle and pylon; the wing modes give bending and its slope but no torsion or in-plane motion;
+the gyroscopic moments do not act back on the airplane; no aerodynamic loads on the nacelle or propeller, no
+thrust or torque (take those from `alder engine`); clean airplane only; without `[longitudinal]` the vertical
+gust has no pitch, so its pitch terms are missing.
+
+The dynamic tables of `alder gust` and `alder gust --lateral` also list `nacelle_force_z` and `nacelle_force_y`
+for the outermost engine alone.
 
 **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
 Mach number effect on the lag; AC 25.341-1 prefers a three-dimensional panel method), the model is
@@ -254,8 +277,8 @@ and altitude both are run on one time grid and the load is `max over t of sqrt(P
 gust angle at each instant. The result lists the gradient distance, the vertical and lateral peaks at it, the
 combined limit increment and the gust angle at the peak (0 deg = vertical). Checks: the combined value is at
 least each component and at most their sum, and each component is at most its separately tuned peak. The two
-models are linear and separate (no coupling between them), the engine mounts and pylons of 25.341(c) are not
-computed, and the result is not independently verified.
+models are linear and separate (no coupling between them), the loads at the engine mounts are `--nacelle`, and
+the result is not independently verified.
 
 The data beyond the planform are in `[directional]` (contract 0.18, all optional): the yaw and roll inertia `izz_kgm2`, `ixx_kgm2`
 (otherwise summed from the mass items, which under-estimates them, with a warning), the effective dihedral `wing_effective_dihedral_deg`
