@@ -188,7 +188,16 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
     }
     let mut vn = crate::vn::compute(&dry)?;
     reduce(&mut vn, part25);
-    let wing = crate::wing::compute(&dry, &vn)?;
+    // The reduced manoeuvring factors: the wing's manoeuvre point at VC, the pitch manoeuvres and
+    // 23.423(b) take them from the limits, not from the points.
+    let mut limits = vn.clone();
+    if part25 {
+        limits.n_pos = PART25_MANEUVER_N;
+    } else {
+        limits.n_pos *= PART23_MANEUVER_FRACTION;
+        limits.n_neg *= PART23_MANEUVER_FRACTION;
+    }
+    let wing = crate::wing::compute(&dry, &limits)?;
     let mut issues: Vec<Issue> = vn
         .issues
         .iter()
@@ -213,14 +222,6 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
     } else {
         Vec::new()
     };
-    // The pitch manoeuvres aim at, and 23.423(b) uses, the reduced positive manoeuvring load factor.
-    let mut vn_tail = vn.clone();
-    if part25 {
-        vn_tail.n_pos = PART25_MANEUVER_N;
-    } else {
-        vn_tail.n_pos *= PART23_MANEUVER_FRACTION;
-        vn_tail.n_neg *= PART23_MANEUVER_FRACTION;
-    }
     let add = |issues: &mut Vec<Issue>, more: &[Issue]| {
         for i in more {
             if !issues.contains(i) {
@@ -233,7 +234,7 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
     } else {
         "23.343(c)(1)"
     };
-    let tail = match crate::tail::compute_reduced(&dry, &vn_tail, &wing, GUST_FRACTION) {
+    let tail = match crate::tail::compute_reduced(&dry, &limits, &wing, GUST_FRACTION) {
         Ok(mut t) => {
             add(&mut issues, &t.issues);
             for k in &mut t.cases {
@@ -281,7 +282,7 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
         } else {
             format!("Zero wing fuel: manoeuvre load factors at {PART23_MANEUVER_FRACTION} and gust increments at {GUST_FRACTION} of the values of 23.337 and 23.333(c).")
         },
-        format!("Tail and fuselage: the same zero-wing-fuel airplane; balancing tail loads at the reduced V-n points, the pitch manoeuvres to n = {:.2}, tail gusts at {GUST_FRACTION} of their velocities, rudder and yaw manoeuvres in full (they have no load factor). The emergency-landing, pressurisation and ground cases are not flight load conditions of this clause and are not repeated; a given longitudinal.iyy_kgm2 or directional.izz_kgm2 is used as it is (give none to have the inertia follow the removed fuel).", vn_tail.n_pos),
+        format!("Tail and fuselage: the same zero-wing-fuel airplane; balancing tail loads at the reduced V-n points, the pitch manoeuvres to n = {:.2}, tail gusts at {GUST_FRACTION} of their velocities, rudder and yaw manoeuvres in full (they have no load factor). The emergency-landing, pressurisation and ground cases are not flight load conditions of this clause and are not repeated; a given longitudinal.iyy_kgm2 or directional.izz_kgm2 is used as it is (give none to have the inertia follow the removed fuel).", limits.n_pos),
         "The reserve fuel items are fixed, so the flight loads of the other commands never go below the reserve; if the reserve itself is in the wing it is removed here too.".to_string(),
         q_note,
     ];

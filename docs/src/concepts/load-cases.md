@@ -450,7 +450,7 @@ and carry a warning; they are not a 25.341 result.
 | Checked manoeuvre at VA, VC, VD: nose-up n = 1.0, angular acceleration `+39 nm/V (nm - 1.5)`; nose-down n = nm, `-39 nm/V (nm - 1.5)` (V in knots); total = balancing load plus `Iyy x acceleration / arm` | 23.423(b) |
 | Sudden pitch control at VA, nose-up and nose-down, as a time history (see below); needs `[pitch_control]` | 23.423(a) |
 | Flaps fully extended at VF: balancing at n = 1 and 2.0, and gusts of 25 ft/s on the 1 g balancing load, at the critical altitude; needs `vf_eas_ms` and `aero.cm_ac_flaps` | 23.421(b), 23.425(a)(2), (c), 23.345(a) |
-| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d) |
+| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s), VD (25 ft/s) and, for commuters, VB (66 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d), 23.333(c)(1) |
 | Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
 | Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude; `a_vt` is `rudder.cl_alpha_per_rad` when given, else the Helmbold estimate | 23.443(a), (c) |
 | Commuter: the same formula at VB (66 ft/s) and VF (25 ft/s), at the critical altitude (VB reduced to 38 ft/s at 50,000 ft) | 23.443(b) |
@@ -943,6 +943,9 @@ moment and shear the fuselage and centre section must react. Inertia relief stay
 the 23.349(b) torsion increment (`dCm = -0.01 delta`, delta the down deflection in degrees, over the aileron span) is added
 at points A and C+, and again with the load factor at two thirds of the positive manoeuvring factor (the least the
 clause names); the deflection is an input because 23.455 gives it by speed and control layout.
+
+With `[compressibility]` or a thrust balance, the unsymmetrical cases and the 23.349(b) aileron torsion take every altitude
+and thrust variant of these points. The steady-roll manoeuvres of 25.349(a) start from the sea-level, zero-thrust point A.
 
 **Roll inertia (23.347(a), 25.349).** The unbalanced rolling moment of each unsymmetrical case is reacted by the
 principal masses: `alder roll` gives the roll acceleration `moment / Ixx` and the root shear and Mx of both wings with
