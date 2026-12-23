@@ -12,8 +12,13 @@ under **Unreleased**.
 - `alder report` and `alder fea` take the limit flags of `alder vn` for `cert_basis = "none"` contracts (`--n-pos`, `--n-neg`, ... or `--mil-class`, `--mil-basic-kg`), so the report and the FEA decks can carry the V-n envelope and loads; the report states the limits used. The app's Report screen, which could not export anything for such a project, now does both.
 
 ### Fixed
+- Windows: updating from 0.1.0 no longer leaves the page on "Loading…". 0.1.0 handed its open connections to the new version, where nobody answered them; the new version now starts a clean copy of itself first. This takes effect from the next release; updating to 0.2.0 still needs ALDER closed and started again.
+- Windows: after an in-app update ALDER runs in a console window of its own, so you can see it and close it. Before, it kept running hidden until ended in Task Manager.
 - Load cases screen: submitting the limit load factors form of a `cert_basis = "none"` project did not compute anything.
 - Projects with `cert_basis = "none"`: the manoeuvre case at VC (`C-man`) cited 23.333(a)-(b); it now cites the source of the limit load factors (user-defined or MIL-A-8861B(AS)). MIL envelope points are no longer described as "user" limits.
+- Browser version: it starts again without a network, as documented. It kept no copy of the engine, so a reload offline failed once the browser had stopped its background worker.
+- A page that is still on "Loading…" after 20 seconds now says what to do.
+
 
 ## [0.2.0] - 2026-12-22
 
