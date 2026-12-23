@@ -7,6 +7,15 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+### Highlights
+- **Results can differ from 0.2.0: rerun earlier projects.** Several loads were wrong or missing cases in 0.2.0. Among them: the commuter horizontal tail missed the rough-air gust at VB, `alder roll` missed some altitude and thrust cases, stringer crippling allowables could be up to 18 % high, `alder flaps` could use a light design weight, and the MIL-A-8861B(AS) pitch and yaw manoeuvres missed speeds or used the wrong deflection. With `[compressibility]`, more loads use the lift slopes at Mach. See **Changed** and **Fixed** below.
+- Bad input is refused with the field named, instead of giving NaN, a crash or a meaningless load.
+- Nacelle loads in all six degrees of freedom, more import and MIL screens in the app, and more comparisons with published test data.
+
+The methods are preliminary and are not a means of compliance. The binaries are not code signed.
+
 ### Changed
 - With `[compressibility]`, more loads now take the lift slopes at the Mach number of each speed and altitude (no higher than MC, MD above VC), so **results change** for contracts that give it: `alder gust` and `alder turbulence` (including lateral, round-the-clock and nacelle), the pitch manoeuvres (`[pitch_control]` derivatives are taken as low-speed values), `alder mil-gust`, the 23.427(c)/25.427(c) dihedral gust, the flap gusts and `alder mil-translate`. At high speed these loads could read low before. Contracts without `[compressibility]` are unaffected.
 - `alder pitch --mil-class` now also flies the accelerated pitch manoeuvre at the limit speed VD: the positive limit factor (Figure 2 point B) and the Table I column 4 factor (point C). MIL-A-8861B(AS) 3.2.2 covers the whole envelope; before, nothing above VC was flown, so **the largest tail loads can go up**.
