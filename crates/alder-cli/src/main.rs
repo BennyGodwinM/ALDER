@@ -14,6 +14,7 @@ macro_rules! error_line {
 }
 
 mod collect;
+mod flags;
 pub use collect::{command_names, engine, set_bail};
 
 /// The usage text, for the test that holds the interface forms to it.
@@ -276,7 +277,15 @@ fn pitch_cmd(args: &[String]) -> i32 {
     }
     let t1 = class.table_i().t1_s;
     let lim = alder_core::milspec::load_factors(class, MIL_BASIC_KG.get());
-    let r = match alder_core::milspec_pitch::compute_with(&contract, t1, &lim, true, cm_alpha_dot) {
+    let n_vl = class.table_i().n_min_vl;
+    let r = match alder_core::milspec_pitch::compute_with(
+        &contract,
+        t1,
+        &lim,
+        n_vl,
+        true,
+        cm_alpha_dot,
+    ) {
         Ok(r) => r,
         Err(issues) => {
             print_issues(&issues);
@@ -308,7 +317,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
                 .unwrap_or_else(|| "-".into()),
             force(k.tail_total_n.map(|x| x.0)),
             force(k.tail_total_n.map(|x| x.1)),
-            if k.attainable { "yes" } else { "NO (stops)" }
+            k.reached.label()
         );
     }
     if !r.recoveries.is_empty() {
@@ -1627,18 +1636,24 @@ fn validate_cmd(args: &[String]) -> i32 {
         Some(other) => usage_error(&format!("unknown argument '{other}'")),
         None => None,
     };
-    let bytes = match std::fs::read(path) {
+    let bytes = match alder_core::input::read(path) {
         Ok(b) => b,
         Err(e) => {
             error_line!("Error: cannot read '{path}': {e}. Check the path and permissions.");
             return 1;
         }
     };
-    let text = String::from_utf8_lossy(&bytes);
+    let text = match alder_core::input::text(&bytes) {
+        Ok(t) => t,
+        Err(e) => {
+            error_line!("Error: cannot read '{path}': {e}");
+            return 1;
+        }
+    };
     let parsed = if path.ends_with(".json") {
-        Contract::from_json_str(&text)
+        Contract::from_json_str(text)
     } else {
-        Contract::from_toml_str(&text)
+        Contract::from_toml_str(text)
     };
     let contract = match parsed {
         Ok(c) => c,
@@ -1676,13 +1691,13 @@ fn validate_cmd(args: &[String]) -> i32 {
 }
 
 fn load_contract(path: &str) -> Result<Contract, String> {
-    let bytes = std::fs::read(path)
+    let bytes = alder_core::input::read(path)
         .map_err(|e| format!("cannot read '{path}': {e}. Check the path and permissions."))?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = alder_core::input::text(&bytes).map_err(|e| format!("cannot read '{path}': {e}"))?;
     let parsed = if path.ends_with(".json") {
-        Contract::from_json_str(&text)
+        Contract::from_json_str(text)
     } else {
-        Contract::from_toml_str(&text)
+        Contract::from_toml_str(text)
     };
     let c = parsed.map_err(|e| format!("{e}. Fix the file and run 'alder validate' again."))?;
     CS_BASIS.store(
@@ -2038,9 +2053,11 @@ fn import_cmd(args: &[String]) -> i32 {
         usage_error("import needs -o <contract.toml>")
     };
     let read = |p: &str| -> Result<(Vec<u8>, String), String> {
-        let b = std::fs::read(p)
+        let b = alder_core::input::read(p)
             .map_err(|e| format!("cannot read '{p}': {e}. Check the path and permissions."))?;
-        let t = String::from_utf8_lossy(&b).into_owned();
+        let t = alder_core::input::text(&b)
+            .map_err(|e| format!("cannot read '{p}': {e}"))?
+            .to_string();
         Ok((b, t))
     };
     let run = || -> Result<(), String> {
@@ -2171,18 +2188,24 @@ fn report_cmd(args: &[String]) -> i32 {
             })
             .collect()
     };
-    let bytes = match std::fs::read(path) {
+    let bytes = match alder_core::input::read(path) {
         Ok(b) => b,
         Err(e) => {
             error_line!("Error: cannot read '{path}': {e}. Check the path and permissions.");
             return 1;
         }
     };
-    let text = String::from_utf8_lossy(&bytes);
+    let text = match alder_core::input::text(&bytes) {
+        Ok(t) => t,
+        Err(e) => {
+            error_line!("Error: cannot read '{path}': {e}");
+            return 1;
+        }
+    };
     let parsed = if path.ends_with(".json") {
-        Contract::from_json_str(&text)
+        Contract::from_json_str(text)
     } else {
-        Contract::from_toml_str(&text)
+        Contract::from_toml_str(text)
     };
     let contract = match parsed {
         Ok(c) => c,
@@ -2328,6 +2351,19 @@ fn report_cmd(args: &[String]) -> i32 {
                             let tail = alder_core::tail::compute(&contract, &r, &w).ok();
                             match alder_core::fuselage::compute(&contract, &w, tail.as_ref()) {
                                 Ok(fl) => {
+                                    if let Some(b) = &contract.fuselage_box {
+                                        match alder_core::fusebox::compute(&contract, b, &fl) {
+                                            Ok(bx) => {
+                                                alder_report::add_fuselage_box(&mut loads, &bx)
+                                            }
+                                            Err(issues) => {
+                                                eprintln!(
+                                                    "Note: fuselage margins not included in the report:"
+                                                );
+                                                print_issues_to_stderr(&issues);
+                                            }
+                                        }
+                                    }
                                     manifest
                                         .results
                                         .extend(alder_report::fuselage_manifest_records(&fl, est));
@@ -2490,36 +2526,14 @@ fn import_modes(args: &[String]) -> i32 {
         let fname = std::path::Path::new(&file)
             .file_name()
             .map_or(file.clone(), |f| f.to_string_lossy().into_owned());
-        let ms = if file.to_ascii_lowercase().ends_with(".op2") {
-            o.source = format!("Nastran OP2 {fname}");
-            let b = std::fs::read(&file).map_err(|e| {
-                format!("cannot read '{file}': {e}. Check the path and permissions.")
-            })?;
-            let op2 = modes::parse_op2(&b, gen_mass).map_err(|e| e.to_string())?;
-            if op2.mass_from_file {
-                println!(
-                    "note: generalised mass read from the eigenvalue table (LAMA) of the OP2."
-                );
-            } else if let Some(m) = gen_mass {
-                println!(
-                    "note: using a generalised mass of {m} kg for every mode (--generalised-mass)."
-                );
-            } else {
-                println!("note: this OP2 holds no generalised mass; using 1 kg, correct only for mass-normalised shapes (--generalised-mass).");
-            }
-            op2.modes
-        } else if [".pch", ".punch"]
-            .iter()
-            .any(|x| file.to_ascii_lowercase().ends_with(x))
-        {
-            o.source = format!("Nastran punch {fname}");
-            let m = gen_mass.unwrap_or(1.0);
-            println!("note: a punch file holds no generalised mass; using {m} kg (--generalised-mass), correct only for mass-normalised shapes.");
-            modes::parse_punch(&rd(&file)?, m).map_err(|e| e.to_string())?
-        } else {
-            o.source = format!("Nastran F06 {fname}");
-            modes::parse_f06(&rd(&file)?).map_err(|e| e.to_string())?
-        };
+        let bytes = std::fs::read(&file)
+            .map_err(|e| format!("cannot read '{file}': {e}. Check the path and permissions."))?;
+        let read = modes::parse_file(&fname, &bytes, gen_mass).map_err(|e| e.to_string())?;
+        if let Some(n) = &read.note {
+            println!("note: {n}");
+        }
+        o.source = read.source;
+        let ms = read.modes;
         let node_text = rd(&nodes)?;
         let map = modes::parse_node_map(&node_text).map_err(|e| e.to_string())?;
         o.mirror = modes::parse_mirror_pairs(&node_text).map_err(|e| e.to_string())?;
@@ -5567,13 +5581,24 @@ fn contract_and_json(
     Ok((contract, json_out))
 }
 
+/// `alder pitch` and `alder yaw`: with `--mil-class` they run the MIL-A-8861B(AS) cases only, so there is
+/// no civil result to add ultimate values to. The command reads the flag itself, after this point.
+fn civil_or_mil_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
+    if args.iter().any(|a| a == "--mil-class") {
+        run(args)
+    } else {
+        limit_load_cmd(args, run)
+    }
+}
+
 /// Runs a command that reports limit loads of a civil regulation, states the factor of safety of
 /// x.303 and lists the ultimate values of those loads; `--json` carries both.
 fn limit_load_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
     use alder_core::contract::CertBasis;
     let civil = args
         .first()
-        .filter(|_| MIL_CLASS.get().is_none())
+        // the MIL commands of `pitch`, `roll` and `yaw` take no `--json` and no civil factor
+        .filter(|_| MIL_CLASS.get().is_none() && !args.iter().any(|a| a == "--mil-class"))
         .and_then(|p| load_contract(p).ok())
         .and_then(|c| match c.aircraft.cert_basis {
             CertBasis::Far23 | CertBasis::Cs23 => Some((c, "Part 23", "23.303")),
@@ -6042,6 +6067,9 @@ fn loads_cmd(args: &[String]) -> i32 {
 /// The `alder` program: dispatch on the process arguments.
 pub fn run_cli() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(e) = flags::check(&args) {
+        usage_error(&e)
+    }
     match args.first().map(String::as_str) {
         Some("--version") | Some("-V") => println!("alder v{}", alder_core::VERSION),
         Some("--check-update") => {
@@ -6082,10 +6110,10 @@ pub fn run_cli() {
         Some("engine") => std::process::exit(limit_load_cmd(&args[1..], engine_cmd)),
         Some("ground") => std::process::exit(limit_load_cmd(&args[1..], ground_cmd)),
         Some("water") => std::process::exit(limit_load_cmd(&args[1..], water_cmd)),
-        Some("pitch") => std::process::exit(limit_load_cmd(&args[1..], pitch_cmd)),
+        Some("pitch") => std::process::exit(civil_or_mil_cmd(&args[1..], pitch_cmd)),
         Some("oei") => std::process::exit(oei_cmd(&args[1..])),
         Some("spin") => std::process::exit(spin_cmd(&args[1..])),
-        Some("yaw") => std::process::exit(limit_load_cmd(&args[1..], yaw_cmd)),
+        Some("yaw") => std::process::exit(civil_or_mil_cmd(&args[1..], yaw_cmd)),
         Some("mil-check") => std::process::exit(mil_check_cmd(&args[1..])),
         Some("mil-crack") => std::process::exit(mil_crack::run(&args[1..])),
         Some("mil-translate") => std::process::exit(mil_translate::run(&args[1..])),

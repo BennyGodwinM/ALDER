@@ -30,7 +30,12 @@ basis, estimates wing box margins, exports FEA load files (Nastran, OptiStruct, 
 ANSYS, CSV) and writes the technical report. Since 0.1.0 it also runs in the browser, has a gust
 screen, more gust, ground, water and MIL cases and the EASA CS-23 and CS-25 bases. Several 0.1.0
 results were wrong and are fixed in 0.2.0, so rerun earlier projects (see the
-[CHANGELOG](CHANGELOG.md)). Version numbers follow releases, not milestones one for one: some later
+[CHANGELOG](CHANGELOG.md)).
+
+**Not yet released:** `main` has further corrections and features that 0.2.0 does not have. Several of
+them change results, some upwards: Mach-corrected lift slopes, extra wing, tail and MIL pitch and yaw
+cases, flap design weight, and structural margin fixes. Check **Unreleased** in the
+[CHANGELOG](CHANGELOG.md) before relying on 0.2.0 numbers. Version numbers follow releases, not milestones one for one: some later
 milestone work is already in 0.2.0, and the M2 checks of the FEA files in commercial solvers are still
 open. The chart below is built from the GitHub milestones and issues; the table under
 "Features and load cases" says what is implemented, verified or planned.
@@ -66,7 +71,7 @@ loads are reported **per component**, not only as a total.
 
 | Area | State |
 |---|---|
-| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.41) |
+| Input contract, validator, JSON/TOML, `alder new`, run manifest | Implemented (contract schema 0.43) |
 | AVIDES and ORION importers | Implemented |
 | V-n envelope (manoeuvre and gust): 14 CFR Part 23 and Part 25, and CS-23 and CS-25 (Part 25 gust is a preliminary rigid estimate, not 25.341), user-defined limits for military and special requirements, with clause citations | Implemented (`alder vn`) |
 | Wing spanwise loads and root shear, bending moment and torque per critical case, including Part 25 cases | Implemented (`alder loads`) |
@@ -79,7 +84,7 @@ loads are reported **per component**, not only as a total.
 | Part 25 dynamic gust: flexible modes, continuous turbulence, lateral, round-the-clock, and mode import from Nastran F06 (`alder import modes`) | Implemented, including gust penetration delay, time-correlated loads, nacelle loads in six degrees of freedom with gyroscopic moments (`alder gust --nacelle`), downwash lag, fuselage pitch moment, and punch and OP2 mode import with a symmetric/antisymmetric split. Preliminary methods, not validated against published cases; MSC/NX Nastran files are unverified |
 | MIL requirements as user-defined, labelled cases: MIL-A-8861B(AS) (`--mil-class`, `pitch`, `mil-translate`, `yaw`, `oei`, `spin`), MIL-A-8863C(AS) (`mil-ground`, `mil-gear`, `mil-landing`), MIL-A-8870C(AS) and MIL-A-8866C(AS) records (`mil-check`) and the MIL-A-8866C fatigue usage spectrum (`mil-spectrum`) and damage tolerance crack growth (`mil-crack`), further clauses (`mil-deck`, `mil-ski`, `mil-barricade`, `mil-drop`, `mil-retract`, `mil-hook`, `mil-bumper`, `mil-exposure`, `mil-sonic`, `mil-divergence`, `mil-stores`), MIL-A-8860B(AS) design weights and strength rules (`mil-general`), MIL-A-8865B(AS) miscellaneous loads (`mil-misc`), JSSG-2006 blanks (`jssg`), MIL-A-8867C(AS) with Amendment 1 ground test programme and result checks (`mil-test`) | Implemented, Navy versions, partly estimates; each command states what it does not model. ASTM F3116/F3114 are not started (program-specific; companies add them as plugins) |
 | Seaplane and amphibian water loads (`alder water`): 23.521-23.537 with Appendix I, 25.521-25.537 with Appendix B, from your hull and float geometry | Implemented |
-| Local app (`alder ui`): project editor, import, V-n, load cases, analyses (every load command), margins, spanwise, gust, report and FEA export, traceability, plugins, in-app update | Implemented |
+| Local app (`alder ui`): project editor, import (AVIDES, ORION, mass item list, Nastran normal modes), V-n, load cases, analyses (every load command), MIL tab (every MIL-A-886x and JSSG command), margins, spanwise, gust, report and FEA export, traceability, plugins, in-app update | Implemented |
 | The same app in the browser (WebAssembly, no server): <https://bennygodwinm.github.io/ALDER/app/> | Implemented. Not verified on real iPad or Safari hardware |
 | Detailed weight and balance (`alder wb`): loadings, weight and CG envelope with limit load cases, inertias, mass distributions | Implemented; it has a Weight screen in the app; lateral CG limits and tank geometry are not covered |
 | Technical report export (`alder report`): PDF, HTML, Markdown, XLSX, CSV, JSON, LaTeX | Implemented |

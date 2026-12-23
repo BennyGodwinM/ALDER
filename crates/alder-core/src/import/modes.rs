@@ -447,6 +447,60 @@ pub fn parse_op2(bytes: &[u8], generalised_mass: Option<f64>) -> Result<Op2Modes
     })
 }
 
+/// The modes of a result file, with what to record as their source.
+pub struct ModeFile {
+    pub modes: Vec<F06Mode>,
+    pub source: String,
+    /// Set for a format without generalised mass: says which value was used.
+    pub note: Option<String>,
+}
+
+/// Read a result file in the format its name says: `.op2`, `.pch` or `.punch`, otherwise F06.
+/// `generalised_mass` is used only for OP2 and punch files. Without it an OP2 takes the value of its
+/// eigenvalue table when it has one (see [`parse_op2`]), and otherwise 1.
+pub fn parse_file(
+    name: &str,
+    bytes: &[u8],
+    generalised_mass: Option<f64>,
+) -> Result<ModeFile, ImportError> {
+    let lower = name.to_ascii_lowercase();
+    let used = generalised_mass.unwrap_or(1.0);
+    let no_mass = |kind: &str| {
+        format!("{kind} holds no generalised mass; using {used} kg (--generalised-mass), correct only for mass-normalised shapes.")
+    };
+    let text = || {
+        std::str::from_utf8(bytes).map_err(|_| {
+            ImportError::Read(format!(
+                "'{name}' is not a text file. Give a .f06, .pch or .op2 file under its own extension."
+            ))
+        })
+    };
+    let (modes, format, note) = if lower.ends_with(".op2") {
+        let op2 = parse_op2(bytes, generalised_mass)?;
+        let note = if op2.mass_from_file {
+            "generalised mass read from the eigenvalue table (LAMA) of the OP2.".to_string()
+        } else if generalised_mass.is_some() {
+            format!("every mode of the OP2 gets the given generalised mass; using {used} kg (--generalised-mass).")
+        } else {
+            no_mass("this OP2")
+        };
+        (op2.modes, "OP2", Some(note))
+    } else if lower.ends_with(".pch") || lower.ends_with(".punch") {
+        (
+            parse_punch(text()?, used)?,
+            "punch",
+            Some(no_mass("a punch file")),
+        )
+    } else {
+        (parse_f06(text()?)?, "F06", None)
+    };
+    Ok(ModeFile {
+        modes,
+        source: format!("Nastran {format} {name}"),
+        note,
+    })
+}
+
 /// One line of a node map.
 struct MapLine {
     grid: i64,

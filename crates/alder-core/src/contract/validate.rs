@@ -2645,6 +2645,8 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
     }
 
     let mut out = v.0;
+    let more = super::plausibility::check(c, &out);
+    out.extend(more);
     out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.path.cmp(&b.path)));
     out
 }
@@ -2890,6 +2892,32 @@ fn check_box_sections(v: &mut V, path: &str, sections: &[WingBoxSection]) {
                 }
                 v.pos(&format!("{q}.area_m2"), st.area_m2, "m2");
                 v.pos(&format!("{q}.thickness_m"), st.thickness_m, "m");
+                if st
+                    .cladding_fraction
+                    .is_some_and(|x| !(0.0..0.5).contains(&x))
+                {
+                    v.err(
+                        format!("{q}.cladding_fraction"),
+                        "must be from 0 up to 0.5",
+                        "Give the total cladding thickness over the total thickness (0.10 for alclad 2024-T3, 0.08 for alclad 7075-T6).",
+                    );
+                }
+                if let Some(x) = st.cladding_stress_ratio {
+                    if !(0.0..=1.0).contains(&x) {
+                        v.err(
+                            format!("{q}.cladding_stress_ratio"),
+                            "must be from 0 to 1",
+                            "Give the cladding stress over the buckling stress of the section, or leave it out.",
+                        );
+                    }
+                    if st.cladding_fraction.is_none() {
+                        v.err(
+                            format!("{q}.cladding_fraction"),
+                            "is needed with cladding_stress_ratio",
+                            "Give the cladding fraction, or remove cladding_stress_ratio.",
+                        );
+                    }
+                }
                 if let Some(r) = st.radius_of_gyration_m {
                     v.pos(&format!("{q}.radius_of_gyration_m"), r, "m");
                     if s.rib_pitch_m.is_none() {

@@ -484,3 +484,46 @@ fn sidewash_factor_reduces_the_sideslip_load_of_the_fin() {
     assert!(close(fin(&s, d), 0.8 * fin(&c, d), 1e-6));
     assert!(close(fin(&s, a), fin(&c, a), 1e-9));
 }
+
+#[test]
+fn zero_wing_fuel_wing_loads_stay_at_the_reduced_manoeuvring_factor() {
+    // 23.343(c)(1)(i): 90 %; 25.343(b)(1)(i): +2.25. Also for the manoeuvre point at VC.
+    let c = commuter_with_reserve();
+    let n_pos = alder_core::vn::compute(&c).unwrap().n_pos;
+    let mut transport =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let fuel = transport
+        .mass
+        .items
+        .iter()
+        .position(|it| it.group == alder_core::contract::MassGroup::Fuel)
+        .unwrap();
+    transport.mass.items[fuel].spanwise = Some(alder_core::contract::Spanwise {
+        surface: transport.surfaces[0].name.clone(),
+        eta_start: 0.1,
+        eta_end: 0.5,
+    });
+    let mut res = transport.mass.items[fuel].clone();
+    res.name = "reserve fuel".into();
+    res.mass_kg = 100.0;
+    res.variable = false;
+    transport.mass.items.push(res);
+    transport.structural_reserve_fuel = Some(ReserveFuel {
+        items: vec!["reserve fuel".into()],
+        minutes: 45.0,
+    });
+    for (c, limit) in [(c, 0.9 * n_pos), (transport, 2.25)] {
+        let r = fuel::compute(&c).unwrap();
+        let top = r
+            .wing
+            .cases
+            .iter()
+            .filter(|k| k.point == "C-man" || k.point == "A" || k.point == "D")
+            .map(|k| k.n)
+            .fold(0.0, f64::max);
+        assert!((top - limit).abs() < 1e-9, "{top} {limit}");
+        for k in r.wing.cases.iter().filter(|k| k.point == "C-man") {
+            assert!(k.n <= limit + 1e-9, "{}: {}", k.label, k.n);
+        }
+    }
+}

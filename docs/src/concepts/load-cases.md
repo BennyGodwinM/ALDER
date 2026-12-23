@@ -450,9 +450,9 @@ and carry a warning; they are not a 25.341 result.
 | Checked manoeuvre at VA, VC, VD: nose-up n = 1.0, angular acceleration `+39 nm/V (nm - 1.5)`; nose-down n = nm, `-39 nm/V (nm - 1.5)` (V in knots); total = balancing load plus `Iyy x acceleration / arm` | 23.423(b) |
 | Sudden pitch control at VA, nose-up and nose-down, as a time history (see below); needs `[pitch_control]` | 23.423(a) |
 | Flaps fully extended at VF: balancing at n = 1 and 2.0, and gusts of 25 ft/s on the 1 g balancing load, at the critical altitude; needs `vf_eas_ms` and `aero.cm_ac_flaps` | 23.421(b), 23.425(a)(2), (c), 23.345(a) |
-| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d) |
+| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s), VD (25 ft/s) and, for commuters, VB (66 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d), 23.333(c)(1) |
 | Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
-| Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude | 23.443(a), (c) |
+| Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude; `a_vt` is `rudder.cl_alpha_per_rad` when given, else the Helmbold estimate | 23.443(a), (c) |
 | Commuter: the same formula at VB (66 ft/s) and VF (25 ft/s), at the critical altitude (VB reduced to 38 ft/s at 50,000 ft) | 23.443(b) |
 | Yawing manoeuvres with `[rudder]` (see below) | 23.441 |
 | Outboard fins above and below the horizontal surface: the largest fin loading per unit area, 100 % on one side and 80 % on the other | 23.445(b) |
@@ -478,6 +478,18 @@ The side force is `q S (a_d d - a b)` for rudder deflection `d` and sideslip `b`
 `d` is the stop or your limit-force value: `deflection_va_deg` (200 lb at VA) and `deflection_vc_deg` (133 lb at VC and
 VD). The printed (a)(2) refers its "1.5 times" to the static sideslip angle of (a)(3), so without a damping ratio the
 overswing angle is 22.5 deg. Sources: printed Part 23 pp. 227-229.
+
+**Propeller slipstream on the fin.** `directional.fin_dynamic_pressure_ratio` above 1 multiplies `q` in the yawing
+manoeuvres of 23.441, 25.351 and `yaw_mil`, and in 25.353. A value below 1 does not lower them (it still applies to
+the lateral gust and engine-failure models), and the fin gust formula of 23.443(c) has no such term. ALDER does not
+estimate the ratio: it is your value, and one number stands for every speed.
+
+**Rudder back to neutral at the overswing** (contract 0.43). No rule asks for it: 23.441(a) and 25.351(d) return the
+rudder from the static or a fixed yaw angle. Pilots in the NACA Report 885 flight tests did it, and the loads were
+larger than the 25.351 cases ([validation](../validation/flight_loads.md)). With `rudder.return_at_overswing = true`
+ALDER adds the load `q S a b_os` (sideslip `b_os` of the overswing, rudder neutral), labelled "not required", at VA
+for Part 23 and at each 25.351 speed. For `far25` and `cs25` it also counts in the lateral factor of 25.363(a), which
+errs high.
 
 ## Rudder control reversal: 25.353
 
@@ -697,11 +709,11 @@ slipstream velocity and dynamic pressure per propeller from actuator-disc moment
 
 With `cert_basis = "far25"` the same command applies 25.345(a) and (d) (printed pages 430-431): n = 2.0 points, the 25 ft/s gust
 points (the clause requires a rational dynamic analysis, so ALDER gives the same preliminary quasi-static estimate and flags it),
-and the 1.5 g case at maximum take-off weight. The
+and the 1.5 g case at maximum take-off weight (the heaviest loading condition, wherever it is listed). The
 slipstream and en route conditions of 25.345(b) and (c) are in `alder highlift`, below.
 For Part 25 the VF minimum of 25.335(e)(3) (printed page 427) is checked too:
 - (i) 1.6 VS1 with take-off flaps at maximum take-off weight (needs `aero.cl_max_takeoff`; heaviest condition): an error.
-- (iii) 1.8 VS0 with landing flaps at **maximum landing weight**. The contract has no landing-weight field, so ALDER takes the heaviest `mass.conditions` entry whose name contains "landing" (any case) as the maximum landing weight; a shortfall is then an error. Without such an entry the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that tells you to add the landing condition. Declare it in `mass.conditions` (a declared condition that matches none of the conditions built from `mass.items` also draws the usual cross-check warning).
+- (iii) 1.8 VS0 with landing flaps at **maximum landing weight**: `aircraft.max_landing_mass_kg`, else the heaviest `mass.conditions` entry whose name contains "landing" (any case); a shortfall is then an error. Without either the check runs at the heaviest condition, which can only over-state the speed: a pass is a pass, and a shortfall is only a warning that asks for the landing weight.
 - `alder flaps` does not check (e)(1), (e)(2) or (e)(3)(ii); `alder highlift` does, per flap position.
 
 ## High-lift and speed-control devices (14 CFR 23.345, 23.373, 25.335(e)-(f), 25.345, 25.373, 25.457)
@@ -932,6 +944,10 @@ the 23.349(b) torsion increment (`dCm = -0.01 delta`, delta the down deflection 
 at points A and C+, and again with the load factor at two thirds of the positive manoeuvring factor (the least the
 clause names); the deflection is an input because 23.455 gives it by speed and control layout.
 
+With `[compressibility]` or a thrust balance, the unsymmetrical cases and the 23.349(b) aileron torsion take every altitude
+and thrust variant of these points, and so do the steady-roll manoeuvres of 25.349(a) with point A (the case name ends in
+`[A+thrust]`, `[A@20000ft]` and so on).
+
 **Roll inertia (23.347(a), 25.349).** The unbalanced rolling moment of each unsymmetrical case is reacted by the
 principal masses: `alder roll` gives the roll acceleration `moment / Ixx` and the root shear and Mx of both wings with
 the inertia of the wing-carried masses. Ixx is `[directional] ixx_kgm2`, else the mass items (`spanwise` items spread
@@ -956,7 +972,7 @@ The steady roll rate is the moment balance `Cl_delta d + Cl_p (p b / 2V) = 0`. T
 distribution, so ALDER uses strip theory. The aileron lift is proportional to the local chord over the aileron span, scaled to the contract's `cl_delta_per_rad`, and the
 roll-damping lift is proportional to chord times span station, scaled so the two rolling moments cancel. The root bending
 increment is therefore zero and the root shear increment and the bending at the aileron's inboard end are reported; the wing with the down-going
-aileron carries the symmetric part plus the increment and the other wing the symmetric part minus it. The symmetric part is the point A case scaled linearly
+aileron carries the symmetric part plus the increment and the other wing the symmetric part minus it. The symmetric part is the point A case (each altitude and thrust variant) scaled linearly
 (lift and inertia terms with n, the section pitching moment with V squared; the tail balance is not re-solved). The wing's torsional flexibility (25.349(a), 25.301(b)) is in
 the `cl_delta_per_rad` you supply.
 
@@ -1198,7 +1214,8 @@ section (schema 0.3): the stop deflection, optionally the deflection the 300 lb 
 allows, the vertical-tail side-force slope per rudder deflection, the static sideslip per deflection, and optionally the
 dutch-roll damping ratio. It gives the fin load for (a) sudden rudder displacement, (b) overswing sideslip,
 (c) static equilibrium sideslip and (d) rudder returned to neutral, both directions, at VA, VC and VD, and
-`alder fuselage` reacts each with the airplane inertia. These are the designer's rudder and sideslip values, not ALDER's
+`alder fuselage` reacts each with the airplane inertia. Slipstream and the optional rudder return at the overswing are
+as described for [23.441](#yawing-manoeuvres-23441). These are the designer's rudder and sideslip values, not ALDER's
 estimates; without `[rudder]` the report says the manoeuvre was not computed.
 
 With `speeds.vmc_eas_ms` the cases are also given at VMC (the VA deflection scaled by `(VA/VMC)^2` for the same 300 lb,
@@ -1724,14 +1741,16 @@ the sequence holds **maneuvers only**: gust, landing and ground loads are not in
 
 **Case file** (TOML). `[material]`: `name`, `source` (required: where the data come from), `k_unit` with `growth_unit`
 (`MPa*sqrt(m)` with `m/cycle` or `mm/cycle`; `ksi*sqrt(in)` with `in/cycle`), `law` (`paris`, `walker`, `forman`), `c`,
-`m`, `gamma` (Walker), `forman_kc` (Forman, default the toughness), `threshold_dk` (optional), `toughness_kc`,
+`m`, `gamma` (Walker), `forman_kc` (Forman, default the toughness), `threshold_dk` (optional) with `threshold_r` (the stress
+ratio it was measured at, default 0), `toughness_kc`,
 `yield_mpa` or `yield_ksi`. `[crack]`: `type` (`surface`, `through` with two tips, `edge` with one), `a_over_c` (surface),
 `initial_flaw_mm` or `_in` (default 0.010 in), `thickness_mm` or `_in` (optional), `residual_stress_mpa` or `_ksi`, and
 `beta` (constant) or `[crack.beta_table]` with `a_mm` or `a_in` and `beta`.
 
 **Model.** `K = beta(a) sigma sqrt(pi a)`. Paris `C dK^m`, Walker `C (dK / (1-R)^(1-gamma))^m`, Forman
-`C dK^m / ((1-R) Kc - dK)`. For `R < 0` only the tensile part counts; no growth at or below the threshold (one value at
-every `R`). Fourth-order Runge-Kutta in cycles with the crack growing at most 0.2 percent per step, checked against the
+`C dK^m / ((1-R) Kc - dK)`. For `R < 0` only the tensile part counts; no growth at or below the threshold. Above
+`threshold_r` the threshold is `threshold_dk (1-R) / (1-threshold_r)`, the estimate of DOT/FAA/CT-93/69 equation (3-10)
+for ratios not measured; at and below it the given value holds. Fourth-order Runge-Kutta in cycles with the crack growing at most 0.2 percent per step, checked against the
 closed-form Paris solution. The critical size is where `K` at the residual strength stress reaches the toughness; a
 spectrum stress that fractures the crack earlier ends the life there.
 
@@ -1845,15 +1864,28 @@ symmetric part is the wing's point A case scaled linearly, as for 25.349(a).
     alder yaw aircraft.toml --mil-class VF
 
 Vertical-tail side force from the same rudder model as 25.351 (needs `[rudder]` and `speeds.va_eas_ms`), with n = 1 and
-no bank. Cases: steady sideslip with a 300 lb pedal force (3.3.3.1) and the low-speed rudder kick (3.3.3.2) at VA, the
-high-speed rudder kick with 180 lb (3.3.3.3) and, for classes VF, VA and VT, the reversed rudder (3.3.3.4) at VC. The
-300 lb deflection is `deflection_va_deg`; the 180 lb deflection is `deflection_vc_deg` (a 200 lb value, so slightly
-high). The 0.2 s control application is treated as sudden, which is conservative. The result is an estimate. Take-off
-and landing speeds, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.
+no bank. The clause's VH is your VC and its limit speed VL is your VD. Cases:
+
+| Clause | Pedal force | Speed |
+| --- | --- | --- |
+| 3.3.3.1 steady sideslip | 300 lb | VA and VD |
+| 3.3.3.2 low-speed rudder kick | 300 lb | the largest of VA, 0.6 VC and VF (`vf_eas_ms`) |
+| 3.3.3.3 high-speed rudder kick | 180 lb | VC; also VD for classes VF, VA and VT |
+| 3.3.3.4 reversed rudder (VF, VA, VT) | 180 lb | VC |
+
+The 300 lb deflection is `deflection_va_deg`; in the steady sideslip at VD it is no more than 1.5 times
+`deflection_vc_deg` (hinge moment taken as proportional to deflection). The 180 lb deflection is `deflection_vc_deg` (a
+200 lb value, so slightly high). Without `deflection_vc_deg` the faster cases take the deflection of the slower speed or
+the stop, which is an upper bound and can be much larger than the pedal force allows. The 0.2 s control application is
+treated as sudden, which is conservative. The result is an estimate. Flap effects on the fin in the take-off and landing
+configurations, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.
 
 ### MIL-A-8861B(AS) accelerated pitch manoeuvre (3.2.2)
 
     alder pitch aircraft.toml --mil-class VT
+
+`pitch --mil-class` and `yaw --mil-class` also work on a contract with a Part 23 or 25 basis. They then print the
+military cases only, without the civil ultimate values.
 
 ALDER has no flight-dynamics model, so this is an **estimate** from the linear short-period model (angle of attack and
 pitch rate at constant speed, started from trim). It needs `[pitch_control]`, which you fill from your stability and
@@ -1861,15 +1893,26 @@ control data: `max_deflection_deg` (the stops), `cm_delta_per_rad` (positive for
 (negative), `cm_q_per_rad` (negative, per `q c / 2V`) and, optionally, `cl_alpha_per_rad` and `cl_delta_per_rad`. The pitch
 inertia is `longitudinal.iyy_kgm2` or summed from the mass items (an under-estimate, with a warning).
 
-The control movements are those of Figure 3 with `t1` from Table I: (a) the triangle with the deflection that just reaches
-the load factor, or, when that exceeds the stops, the ramp with the stop deflection held for the least time `t2`; (b) the
-ramp held for `t3` (ALDER uses the stop deflection, because the clause leaves it open); (c) the ramp that runs through
-minus half the peak and reaches the load factor at that moment. The corners are VA and VC at the positive limit and VC at the
-negative limit, for every loading condition (clause 3.2.2c names the maximum-aft CG only). The table gives the deflection,
-the hold time, the load factor reached, the peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia
-part; add the balancing load). "NO (stops)" means the stops cannot reach the load factor in the model (for shape (c) the
-load factor at the end moment, which can be below the peak shown). The deflection is the surface deflection: pilot force and the control
-system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust vectoring) is `alder mil-translate`, below.
+The control movements are those of Figure 3 with `t1` from Table I. No shape passes the target load factor: the
+clause asks for a deflection and a hold "just sufficient" (3.2.2b and c).
+
+- (a) The triangle with the deflection that just reaches the load factor, or, when that exceeds the stops, the ramp
+  with the stop deflection held for the least time `t2`.
+- (b) The ramp held for `t3`: the least `t3` for which a deflection within the stops reaches the load factor within
+  `2 t1 + t3`. That is the largest such deflection and the fastest movement; often `t3 = 0`, the same as (a).
+- (c) The ramp that runs through minus half the peak and reaches the load factor at that moment. An airplane that
+  follows the control quickly reaches its largest load factor **before** the control gets to minus half, and then no
+  `t4` and deflection satisfy the clause without passing the target on the way. ALDER then uses the deflection that
+  reaches the target, with the least `t4`, and prints **yes, before -d/2**.
+
+The cases follow Figure 2 (3.2.2, printed p. 11): VA at the positive limit (point A), VD (the limit speed VL) at the
+positive limit (B) and at the Table I column 4 factor (C), VC (VH) at the negative limit (D) and at the positive limit
+(on line AB), for every loading condition (clause 3.2.2c names the maximum-aft CG only). The negative stall corner
+(point E) is not flown. The table gives the deflection, the hold time, the load factor reached, the
+peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia part; add the balancing load).
+"NO (stops)" means the stops cannot reach the load factor in the model. The deflection is the surface deflection:
+pilot force and the control system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust
+vectoring) is `alder mil-translate`, below.
 
 Two more tables follow. **3.2.2d recovery**: from the moment of the largest load factor of each 3.2.2a case the opposite stop is
 applied in 0.2 s (the clause says abrupt and gives no time); the table gives the load factor at the far end (capped at

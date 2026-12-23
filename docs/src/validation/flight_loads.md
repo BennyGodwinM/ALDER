@@ -43,8 +43,9 @@ The mean is 0.78. The low values are slow rudder movements, during which the air
 figure 26). At 200 mph the ratios are 0.65 to 1.12. So the sudden value is conservative, or at worst 12 % low.
 
 **Not conservative at low speed with power:** at 100 mph the ratios of the three power-on kicks are 0.99, 1.12 and
-**1.54**; power-off they are 0.64 to 1.09. ALDER puts no propeller slipstream on the fin. That the slipstream is the
-cause is an inference.
+**1.54**; power-off they are 0.64 to 1.09. ALDER puts no propeller slipstream on the fin unless you give
+`directional.fin_dynamic_pressure_ratio` above 1; these comparisons use none. That the slipstream is the cause is an
+inference.
 
 ## 2. Second load peak: overswing and return of the rudder
 
@@ -74,7 +75,8 @@ what the pilot did. For all 18 kicks at 200 and 300 mph:
 - 23.441(a)(3), 15 degrees of yaw with the rudder neutral, covers every 300 mph kick (about 1970 lb against at most
   1539 lb).
 
-If your pilots can return the rudder at the overswing, check that condition yourself where 25.353 does not apply.
+If your pilots can return the rudder at the overswing, set `rudder.return_at_overswing = true` to get the "neutral at
+overswing" load where 25.353 does not apply.
 The same is true of the `yaw_mil` rudder kicks, which have no return to neutral; the MIL-A-8861B(AS) 3.3.3 text was
 not re-read to see whether it asks for one.
 
@@ -88,7 +90,7 @@ the report's single value does not describe them and they are not compared.
 
 ## The fin slope estimate
 
-When `rudder.cl_alpha_per_rad` is not given (and always for the fin gust of 23.443(c)), ALDER uses the Helmbold
+When `rudder.cl_alpha_per_rad` is not given, ALDER uses the Helmbold
 slope from the aspect ratio. For this fin (height above the fuselage 5.67 ft, total area 22.9 ft2, aspect ratio
 1.40) it gives 1.99 per rad against 1.49 in flight: **34 % high**. The estimate raises the gust and returned-rudder
 loads of this fin; where the rudder and sideslip terms oppose each other it can move the total either way. Give the slope

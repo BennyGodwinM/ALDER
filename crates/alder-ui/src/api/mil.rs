@@ -176,6 +176,8 @@ impl Form {
     fn num(&self, k: &str) -> Result<Option<f64>, Stop> {
         self.text(k)
             .map(|s| {
+                // the same ranges as the command line
+                alder_core::input::flag(&format!("--{k}"), &s).map_err(|e| bad(k, e))?;
                 s.parse::<f64>()
                     .ok()
                     .filter(|v| v.is_finite())
@@ -339,7 +341,28 @@ fn handling(list: &[ground::HandlingLoad]) -> Value {
 }
 
 fn run_ground((c, warnings): &Project, f: &Form) -> Result<Value, Stop> {
-    f.only(&["landing-kg"])?;
+    f.only(&["landing-kg", "jack-point"])?;
+    let mut jacks = Vec::new();
+    for line in f.text("jack-point").unwrap_or_default().lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let jack = line.rsplit_once('=').and_then(|(name, load)| {
+            let load = load.trim().parse::<f64>().ok()?;
+            (load.is_finite() && load > 0.0 && !name.trim().is_empty())
+                .then(|| ground::jack_point(name.trim(), load))
+        });
+        jacks.push(jack.ok_or_else(|| {
+            bad(
+                "jack-point",
+                "--jack-point needs <name>=<static vertical reaction in N>",
+            )
+        })?);
+    }
+    // Keep the run time and the table bounded in the browser.
+    if jacks.len() > 20 {
+        return Err(bad("jack-point", "--jack-point: give at most 20 points."));
+    }
     let landing_kg = match f.num("landing-kg")? {
         Some(v) if v <= 0.0 => return Err(bad("landing-kg", "--landing-kg needs a mass in kg")),
         v => v,
@@ -353,8 +376,10 @@ fn run_ground((c, warnings): &Project, f: &Form) -> Result<Value, Stop> {
         "Limit loads. Maximum design weight {:.0} N, landing design weight {:.0} N.",
         r.weight_max_n, r.weight_landing_n
     ));
+    let mut rows = r.handling.clone();
+    rows.extend(jacks);
     out.tables.push(ground_cases(&r.cases));
-    out.tables.push(handling(&r.handling));
+    out.tables.push(handling(&rows));
     out.issues(&r.issues);
     out.assumptions(&r.assumptions);
     out.done()
@@ -370,6 +395,8 @@ fn run_gear((c, warnings): &Project, f: &Form) -> Result<Value, Stop> {
         "holdback-deg",
         "tow-n",
         "thrust-cold-n",
+        "primary-mission-kg",
+        "hook-radius-m",
         "hook-z-m",
         "bumper-x-m",
         "bumper-z-m",
@@ -385,6 +412,8 @@ fn run_gear((c, warnings): &Project, f: &Form) -> Result<Value, Stop> {
         tow_force_n: f.num("tow-n")?,
         thrust_cold_n: f.num("thrust-cold-n")?,
         bumper_skid: f.switch("bumper-skid"),
+        primary_mission_kg: f.num("primary-mission-kg")?,
+        hook_radius_m: f.num("hook-radius-m")?,
         ..gear::GearInput::default()
     };
     inp.set_points(

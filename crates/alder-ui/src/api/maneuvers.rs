@@ -465,8 +465,9 @@ fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
                 .ok_or_else(|| field("cm_alpha_dot", "Enter a number, per radian."))?,
         ),
     };
+    let t = class.table_i();
     let r =
-        alder_core::milspec_pitch::compute_with(c, class.table_i().t1_s, &lim, true, cm_alpha_dot)?;
+        alder_core::milspec_pitch::compute_with(c, t.t1_s, &lim, t.n_min_vl, true, cm_alpha_dot)?;
     let cases: Vec<Value> = r
         .cases
         .iter()
@@ -476,7 +477,7 @@ fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
                 "hold": k.hold_s, "n_peak": k.n_peak, "qdot": k.pitch_accel_rad_s2,
                 "tail": k.tail_inertia_n,
                 "tail_up": k.tail_total_n.map(|x| x.0), "tail_down": k.tail_total_n.map(|x| x.1),
-                "reached": if k.attainable { "yes" } else { "NO (stops)" }})
+                "reached": k.reached.label()})
         })
         .collect();
     let recoveries: Vec<Value> = r

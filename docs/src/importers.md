@@ -94,7 +94,7 @@ with a message that names both accepted ones. Scripts should move to `alder impo
 
 ## Structural modes from a Nastran run
 
-`alder import modes` fills `[[flexible]]` (the modes of `alder gust` and `alder turbulence`) from the print (`.f06`), punch (`.pch`) or OP2 file of a normal-modes run, so you do not type shapes by hand.
+`alder import modes` fills `[[flexible]]` (the modes of `alder gust` and `alder turbulence`) from the print (`.f06`), punch (`.pch`) or OP2 file of a normal-modes run, so you do not type shapes by hand. The [Import screen](ui/import.md) of the app does the same, with a preview.
 
 ```
 alder import modes wing.f06 --nodes wing_nodes.txt --into contract.toml -o contract_modes.toml \

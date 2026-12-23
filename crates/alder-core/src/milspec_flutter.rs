@@ -61,8 +61,8 @@ pub fn envelope(points: &[Point]) -> std::result::Result<Vec<Result>, String> {
     }
     let mut out = vec![];
     for p in points {
-        if p.mach <= 0.0 || p.altitude_m < 0.0 {
-            return Err(format!("point '{}': the Mach number must be above 0 and the altitude 0 or more. Check the envelope file.", p.label));
+        if p.mach <= 0.0 || p.mach > 10.0 || p.altitude_m < 0.0 {
+            return Err(format!("point '{}': the Mach number must be above 0 and at most 10, and the altitude 0 or more. Check the envelope file.", p.label));
         }
         let vl = eas(p.altitude_m, p.mach);
         let mc = p.flutter_eas_const_mach.map(|v| v / vl - 1.0);
@@ -118,10 +118,17 @@ pub fn parse_points(text: &str) -> std::result::Result<Vec<Point>, String> {
                 Some(s) if s.is_empty() || *s == "-" => Ok(None),
                 Some(s) => s
                     .parse::<f64>()
+                    .ok()
+                    .filter(|x| crate::input::unusable(*x).is_none())
                     .map(Some)
-                    .map_err(|_| format!("line {}: '{s}' is not a number.", i + 1)),
+                    .ok_or_else(|| format!("line {}: '{s}' is not a number.", i + 1)),
             }
         };
+        for (k, name) in [(3, "flutter_eas_mps"), (4, "flutter_mach")] {
+            if num(k)?.is_some_and(|x| x <= 0.0) {
+                return Err(format!("line {}: {name} must be above 0.", i + 1));
+            }
+        }
         v.push(Point {
             label: c[0].to_string(),
             altitude_m: num(1)?.ok_or(format!("line {}: altitude_m is missing.", i + 1))?,

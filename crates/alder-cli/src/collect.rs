@@ -548,6 +548,7 @@ static RUNNING: Mutex<()> = Mutex::new(());
 
 /// Run one command in collecting mode. Returns its results, or why there are none.
 fn run(cmd: &Command, args: &[String]) -> Result<Vec<Analysis>, String> {
+    crate::flags::check(args)?;
     let _one = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     crate::reset_mil_class();
     SINK.with(|s| *s.borrow_mut() = Some(Sink::default()));
@@ -755,9 +756,10 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
 
 /// Read an analyses file.
 pub fn read_requests(path: &str) -> Result<(Vec<Request>, ExtraInput), String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read '{path}': {e}"))?;
-    let f: File_ = toml::from_str(&String::from_utf8_lossy(&bytes))
-        .map_err(|e| format!("'{path}' is not a valid analyses file: {e}"))?;
+    let bytes = alder_core::input::read(path).map_err(|e| format!("cannot read '{path}': {e}"))?;
+    let text = alder_core::input::text(&bytes).map_err(|e| format!("cannot read '{path}': {e}"))?;
+    let f: File_ =
+        toml::from_str(text).map_err(|e| format!("'{path}' is not a valid analyses file: {e}"))?;
     let known = commands();
     for r in &f.analysis {
         let Some(cmd) = known.iter().find(|c| c.name == r.command) else {

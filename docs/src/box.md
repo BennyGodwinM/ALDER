@@ -86,10 +86,11 @@ A stiffener entry describes ONE stringer of the cap material: the number of corn
 (1 = angle, 2 = Z, channel or J, 3 or more = hat and lipped shapes), `form` (`extruded` or `formed`), its
 area without effective skin, and its thickness. It switches on the crippling check below. An optional
 `radius_of_gyration_m` (of the stringer alone, or with the effective skin you choose to count, about its
-centroidal axis parallel to the skin) switches on the column check too; `rib_pitch_m` is then required.
+centroidal axis parallel to the skin) switches on the column check too; `rib_pitch_m` is then required. For
+alclad add `cladding_fraction` (see below).
 
 `[wing_box]` is part of contract 0.15 (additive); the optional stiffeners came in 0.16, and `radius_of_gyration_m`,
-`end_fixity` and `joints` in 0.29. The materials block gained three optional strengths in 0.14.
+`end_fixity` and `joints` in 0.29, `cladding_fraction` and `cladding_stress_ratio` in 0.43. The materials block gained three optional strengths in 0.14.
 
 ## Tail boxes
 
@@ -180,7 +181,10 @@ result is on the safe side):
 
 The stress is capped at 0.75 `F_cy`. TN 3784 says that beyond its cutoff the crippling stress equals the
 buckling stress of the section, which ALDER does not compute; the cap is a safe stand-in because the
-buckling stress cannot be lower at the cutoff. No cladding factor is applied (eta = 1). The stringer is
+buckling stress cannot be lower at the cutoff. For a clad stringer give `cladding_fraction` (total cladding
+thickness over total thickness; 0.10 for alclad 2024-T3, 0.08 for alclad 7075-T6): `E` is multiplied by the
+cladding factor `(1 + 3 (s_cl/s_cr) f) / (1 + 3 f)` of TN 3784 equation (66), with `s_cl/s_cr` = 0 (the
+lowest allowable) unless you give `cladding_stress_ratio`. Without `cladding_fraction` no factor is applied. The stringer is
 assumed to carry the same compressive stress as the cap and to be of the cap material.
 
 Plate buckling above half the reference yield is reduced by the Johnson-Euler parabola

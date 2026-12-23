@@ -5,7 +5,7 @@
 //! `surface`, `eta_start`, `eta_end` (spanwise spread), `x_start_m`, `x_end_m` (lengthwise spread),
 //! `burn_order`. SI units only. Unknown columns are an error so a misspelt one never drops data.
 
-use crate::contract::{Lengthwise, MassGroup, MassItem, Spanwise};
+use crate::contract::{Contract, Lengthwise, MassGroup, MassItem, Spanwise};
 
 const COLUMNS: [&str; 17] = [
     "name",
@@ -28,7 +28,7 @@ const COLUMNS: [&str; 17] = [
 ];
 
 /// Split CSV text into rows of cells; quoted cells may hold commas, quotes and newlines.
-fn rows(text: &str) -> Vec<Vec<String>> {
+fn rows(text: &str) -> Result<Vec<Vec<String>>, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut out = Vec::new();
     let mut row = Vec::new();
@@ -59,13 +59,17 @@ fn rows(text: &str) -> Vec<Vec<String>> {
         row.push(cell);
         out.push(row);
     }
+    if quoted {
+        // everything after the quote would be one cell, and those items would be lost
+        return Err("a quoted cell is never closed. Add the missing \" character.".into());
+    }
     out.retain(|r| r.iter().any(|c| !c.trim().is_empty()));
-    out
+    Ok(out)
 }
 
 /// Parse the CSV text. The error names the line and column.
 pub fn parse(text: &str) -> Result<Vec<MassItem>, String> {
-    let rows = rows(text);
+    let rows = rows(text)?;
     let Some((head, body)) = rows.split_first() else {
         return Err("the file is empty. Give a header row and one row per item.".into());
     };
@@ -78,6 +82,14 @@ pub fn parse(text: &str) -> Result<Vec<MassItem>, String> {
             ));
         }
     }
+    if let Some(h) = head
+        .iter()
+        .enumerate()
+        .find(|(i, h)| !h.is_empty() && head[..*i].contains(h))
+        .map(|(_, h)| h)
+    {
+        return Err(format!("column '{h}' is given twice. Keep one of them."));
+    }
     for need in &COLUMNS[..6] {
         if !head.iter().any(|h| h == need) {
             return Err(format!(
@@ -88,6 +100,14 @@ pub fn parse(text: &str) -> Result<Vec<MassItem>, String> {
     let mut out = Vec::new();
     for (n, r) in body.iter().enumerate() {
         let line = n + 2;
+        if r.iter()
+            .enumerate()
+            .any(|(i, c)| !c.trim().is_empty() && head.get(i).is_none_or(String::is_empty))
+        {
+            return Err(format!(
+                "row {line} has a value in a column with no header. Add the column name, or quote a name that holds a comma."
+            ));
+        }
         let get = |k: &str| {
             head.iter()
                 .position(|h| h == k)
@@ -100,7 +120,7 @@ pub fn parse(text: &str) -> Result<Vec<MassItem>, String> {
                 .map(|s| {
                     s.parse::<f64>()
                         .ok()
-                        .filter(|x| x.is_finite())
+                        .filter(|x| crate::input::unusable(*x).is_none())
                         .ok_or_else(|| format!("row {line}, {k}: '{s}' is not a number."))
                 })
                 .transpose()
@@ -146,10 +166,16 @@ pub fn parse(text: &str) -> Result<Vec<MassItem>, String> {
                     .map_err(|_| format!("row {line}, burn_order: '{s}' is not a whole number."))
             })
             .transpose()?;
+        let mass_kg = need("mass_kg")?;
+        if mass_kg < 0.0 {
+            return Err(format!(
+                "row {line}, mass_kg: {mass_kg} is negative. Give the mass in kg, zero or more."
+            ));
+        }
         out.push(MassItem {
             name: name.to_string(),
             group,
-            mass_kg: need("mass_kg")?,
+            mass_kg,
             position_m: [need("x_m")?, need("y_m")?, need("z_m")?],
             inertia_kgm2: together(&["ixx", "iyy", "izz", "ixz"])?
                 .map(|v| [v[0], v[1], v[2], v[3]]),
@@ -166,6 +192,21 @@ pub fn parse(text: &str) -> Result<Vec<MassItem>, String> {
         return Err("no item rows under the header.".into());
     }
     Ok(out)
+}
+
+/// Put the items into the contract: they replace `mass.items`, or are added after them (`append`).
+/// Returns a summary of what the contract now holds.
+pub fn apply(c: &mut Contract, items: Vec<MassItem>, append: bool) -> String {
+    let n = items.len();
+    if !append {
+        c.mass.items.clear();
+    }
+    c.mass.items.extend(items);
+    let total: f64 = c.mass.items.iter().map(|i| i.mass_kg).sum();
+    format!(
+        "{n} items read, {} in the contract, {total:.1} kg",
+        c.mass.items.len()
+    )
 }
 
 #[cfg(test)]

@@ -75,6 +75,12 @@ fn add(a: &Resultant, b: &Resultant, fa: f64, fb: f64) -> Resultant {
     }
 }
 
+/// The V-n point of a wing case, without the altitude and thrust suffixes ("C+@20000ft+thrust").
+fn v_n_point(id: &str) -> &str {
+    let id = id.strip_suffix("+thrust").unwrap_or(id);
+    id.split('@').next().unwrap_or(id)
+}
+
 pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue>> {
     crate::basis::finish(c, compute_rules(c, wing))
 }
@@ -101,10 +107,11 @@ fn compute_rules(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Iss
     let conds = crate::loading::conditions(c);
     for k in &wing.cases {
         // Part 25: the unsymmetrical gust of 25.349(b) acts on the gust points of the V-n diagram.
+        let point = v_n_point(&k.point);
         let wanted = if part25 {
-            ["B+", "B-", "C+", "C-", "D+", "D-"].contains(&k.point.as_str())
+            ["B+", "B-", "C+", "C-", "D+", "D-"].contains(&point)
         } else {
-            k.point == "A" || (aerobatic && k.point == "F")
+            point == "A" || (aerobatic && point == "F")
         };
         if !wanted {
             continue;
@@ -539,7 +546,7 @@ fn aileron_increment_rules(
     let dcm = -0.01 * delta_deg;
     let mut out = Vec::new();
     for k in &wing.cases {
-        if !(k.point == "A" || k.point == "C+") {
+        if !matches!(v_n_point(&k.point), "A" | "C+") {
             continue;
         }
         let q = 0.5 * RHO0 * k.v_eas_ms * k.v_eas_ms;
@@ -558,8 +565,9 @@ fn aileron_increment_rules(
         let Some(n_a) = wing
             .cases
             .iter()
-            .find(|x| x.point == "A" && x.condition == k.condition)
+            .filter(|x| v_n_point(&x.point) == "A" && x.condition == k.condition)
             .map(|x| x.n)
+            .max_by(f64::total_cmp)
         else {
             continue;
         };
@@ -667,6 +675,8 @@ pub fn steady_roll_cases(
 /// semi-span, with `kappa` set so that the two rolling moments cancel (steady roll). The symmetric part at
 /// `n` and `V` is the wing's point A case scaled linearly: lift and inertia terms with `n / n_A`, the
 /// section pitching moment with `(V / V_A)^2` (the tail-load share of the balance is not re-solved).
+/// Every altitude and thrust variant of point A gives its own set of cases, labelled `[A+thrust]`
+/// and so on (25.321(b), (d)).
 pub fn manoeuvres(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
     crate::basis::finish_part(c, manoeuvres_rules(c, wing))
 }
@@ -773,7 +783,20 @@ fn steady_rolls(
         .unwrap_or(a.max_deflection_deg)
         .to_radians();
     let mut out = Vec::new();
-    for k in wing.cases.iter().filter(|k| k.point == "A") {
+    // 25.321(b) and (d): for Part 25 every altitude and thrust variant of point A ("A@20000ft",
+    // "A+thrust"), since the thrust line and Mach number change the balancing wing lift.
+    let is_a = |point: &str| {
+        if mil.is_some() {
+            point == "A"
+        } else {
+            v_n_point(point) == "A"
+        }
+    };
+    for k in wing.cases.iter().filter(|k| is_a(&k.point)) {
+        let variant = match k.point.as_str() {
+            "A" => String::new(),
+            p => format!(" [{p}]"),
+        };
         let va = k.v_eas_ms;
         let n1 = k.n;
         let p_a = 2.0 * va / ws.span_m * a.cl_delta_per_rad * d_stop / a.cl_p.abs();
@@ -871,7 +894,7 @@ fn steady_rolls(
                 let (ss, sm) = sym(nf, v);
                 let dsh = l_a - l_d;
                 out.push(RollManoeuvre {
-                    label: format!("{} / {name}, {nlab}", k.condition),
+                    label: format!("{} / {name}, {nlab}{variant}", k.condition),
                     clause: clause.into(),
                     speed_name: name.into(),
                     v_eas_ms: v,

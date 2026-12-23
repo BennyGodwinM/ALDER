@@ -514,3 +514,72 @@ fn wrong_inputs_of_the_newer_tools_name_the_box_to_fix() {
         assert_eq!(v["field"], field, "{tool} {body}: {v}");
     }
 }
+
+#[test]
+fn ground_and_gear_take_every_flag_of_the_command() {
+    let v = run(
+        "ground",
+        json!({"jack-point": "tail = 4000\n\nnose pad=2500"}),
+    );
+    assert_eq!(v["state"], "ok", "{v}");
+    let cases: Vec<&str> = rows(&v, "handling")
+        .iter()
+        .filter_map(|r| r["case"].as_str())
+        .collect();
+    assert!(cases.contains(&"jacking at tail"), "{cases:?}");
+    assert!(cases.contains(&"jacking at nose pad"), "{cases:?}");
+    for wrong in ["tail", "tail=-1", "=4000", "tail=heavy"] {
+        let v = run("ground", json!({ "jack-point": wrong }));
+        assert_eq!(v["state"], "bad_input", "{wrong}: {v}");
+        assert_eq!(v["field"], "jack-point");
+    }
+    let v = run(
+        "gear",
+        json!({"primary-mission-kg": "1500", "hook-radius-m": "1.5"}),
+    );
+    assert_eq!(v["state"], "ok", "{v}");
+}
+
+/// "Add to report" sends a MIL form as the Analyses request of the same command, so every box
+/// has to be a field there too, or its value would be dropped.
+#[test]
+fn every_box_of_a_mil_form_is_a_field_of_its_command() {
+    let js = include_str!("../assets/screens/mil.js");
+    let start = js.find("const TOOLS = {").unwrap();
+    let end = start + js[start..].find("\n};").unwrap();
+    let mut tools: Vec<(String, Vec<String>)> = Vec::new();
+    for line in js[start..end].lines().skip(1) {
+        if let Some((id, _)) = line
+            .strip_prefix("  ")
+            .filter(|l| !l.starts_with(' '))
+            .and_then(|l| l.split_once(": {name:"))
+        {
+            tools.push((id.to_string(), Vec::new()));
+        }
+        for kind in ["num(\"", "pick(\"", "tick(\"", "file(\"", "lines(\""] {
+            for part in line.split(kind).skip(1) {
+                let key = part.split('"').next().unwrap().to_string();
+                tools.last_mut().unwrap().1.push(key);
+            }
+        }
+    }
+    assert!(tools.len() >= 16, "{tools:?}");
+    for (id, keys) in tools {
+        let command = if id == "jssg" {
+            id.clone()
+        } else {
+            format!("mil-{id}")
+        };
+        let analysis = alder_ui::analyses::tool(&command).unwrap_or_else(|| panic!("{command}"));
+        for key in keys {
+            // writes a file, which the report does not take
+            if key == "sequence-csv" {
+                continue;
+            }
+            assert!(
+                analysis.fields.iter().any(|f| f.key == key),
+                "{command}: {key}"
+            );
+        }
+    }
+}

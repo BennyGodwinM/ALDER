@@ -77,11 +77,12 @@ pub fn vn(ctx: &Ctx, query: &str) -> Result<Value, String> {
     let bytes = std::fs::read(path).map_err(|e| {
         format!("Cannot read '{shown}': {e}. Check the path and permissions, then reload.")
     })?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text =
+        alder_core::input::text(&bytes).map_err(|e| format!("Cannot read '{shown}': {e}"))?;
     let parsed = if path.extension().is_some_and(|e| e == "json") {
-        Contract::from_json_str(&text)
+        Contract::from_json_str(text)
     } else {
-        Contract::from_toml_str(&text)
+        Contract::from_toml_str(text)
     };
     let c = parsed.map_err(|e| format!("{e}. Fix the project file and reload."))?;
     let v = alder_core::contract::validate(&c);
