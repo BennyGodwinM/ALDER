@@ -249,10 +249,10 @@ fn gerard_crippling_matches_hand_values() {
     // E = 72.4 GPa, Fcy = 480 MPa, so sqrt(E/Fcy) = 12.281 and (E/Fcy)^(1/3) = 5.327.
     let (e, f) = (72.4e9, 480e6);
     // Multicorner (eq. 75): c = 4, t = 1 mm, A = 200 mm2: x = 4 x 1e-6 / 2e-4 x 12.281 = 0.24562,
-    // x^0.85 = 0.30320, Fcc = 1.30 x 0.30320 x 480 MPa = 189.2 MPa.
+    // x^0.85 = 0.30320, formed beta_c = 1.1 (table 15), Fcc = 1.1 x 0.30320 x 480 MPa = 160.1 MPa.
     let (c4, capped) = crippling_stress(&stringer(4, StiffenerForm::Formed, 1e-3, 2e-4), e, f);
     assert!(!capped);
-    assert!((c4 - 189.2e6).abs() < 0.3e6, "{c4}");
+    assert!((c4 - 160.1e6).abs() < 0.3e6, "{c4}");
     // Two corners (eq. 61, extruded beta = 3.6): t = 1.5 mm, A = 150 mm2: x = 1.5e-2 x 5.327.
     let x2: f64 = 2.25e-6 / 1.5e-4 * (e / f).powf(1.0 / 3.0);
     let want2 = 3.6 * x2.powf(0.75) * f;
@@ -286,12 +286,12 @@ fn stiffener_crippling_check_appears_under_compression_only() {
         torsion_nm: 0.0,
     };
     let v = check_section(&sec, &cap, &skin, &web, &lim, 1.5);
-    // Upper cap stress 100 MPa limit, 150 MPa ultimate against Fcc = 189.2 MPa.
+    // Upper cap stress 100 MPa limit, 150 MPa ultimate against Fcc = 160.1 MPa.
     let k = find(&v, "upper stiffener", "crippling");
     assert_eq!(k.mode, "compression");
     assert!((k.applied_pa - 150e6).abs() < 1.0);
     assert!((k.margin - (k.allowable_pa / 150e6 - 1.0)).abs() < 1e-9);
-    assert!((k.allowable_pa - 189.2e6).abs() < 0.3e6);
+    assert!((k.allowable_pa - 160.1e6).abs() < 0.3e6);
     assert!(v.iter().all(|c| c.element != "lower stiffener"));
 }
 
