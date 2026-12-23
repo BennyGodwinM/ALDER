@@ -69,6 +69,7 @@ fn part25_vf_minimum_25_335e() {
     let s = include_str!("../../../examples/transport_far25.toml")
         .replace("cl_max_neg = 0.9", "cl_max_neg = 0.9\ncl_max_takeoff = 1.9");
     let mut c = Contract::from_toml_str(&s).unwrap();
+    c.aircraft.max_landing_mass_kg = None;
     c.speeds.vf_eas_ms = Some(40.0);
     let r = compute(&c).unwrap();
     assert!(r.issues.iter().any(|i| i.path == "speeds.vf_eas_ms"
@@ -140,6 +141,8 @@ fn far25_with_landing(mass_kg: f64, vf: f64) -> Contract {
     let mut c =
         Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
     c.speeds.vf_eas_ms = Some(vf);
+    // The weight comes from the condition: aircraft.max_landing_mass_kg would take precedence.
+    c.aircraft.max_landing_mass_kg = None;
     c.mass
         .conditions
         .push(alder_core::contract::LoadingCondition {
@@ -174,7 +177,7 @@ fn part25_vf_uses_the_landing_weight_when_the_contract_has_one() {
         .expect("error");
     assert!(e.message.contains("25.335(e)(3)(iii)") && e.message.contains("16000 kg"));
     assert!(e.message.contains("79.3"), "{}", e.message);
-    // The same 85 m/s without a landing condition is only a warning (heaviest condition, 88.7).
+    // The same 85 m/s without any landing weight is only a warning (heaviest condition, 88.7).
     let mut c = far25_with_landing(16000.0, 85.0);
     c.mass.conditions.pop();
     let r = compute(&c).unwrap();
@@ -194,4 +197,77 @@ fn part25_flaps_list_the_unchecked_parts_of_25_335e() {
     assert!(r.issues.iter().any(|i| i.path == "flaps"
         && i.message.contains("(e)(1)")
         && i.message.contains("(e)(2)")));
+}
+
+/// Replace the derived conditions by two loadings, without and with the variable items, light first.
+fn light_loading_first(c: &mut Contract) {
+    let all = c
+        .mass
+        .items
+        .iter()
+        .filter(|i| i.variable)
+        .map(|i| alder_core::contract::Fill {
+            item: i.name.clone(),
+            fraction: None,
+            mass_kg: None,
+        })
+        .collect::<Vec<_>>();
+    assert!(!all.is_empty());
+    c.mass.derived_conditions = false;
+    c.mass.loadings = vec![
+        alder_core::contract::Loading {
+            name: "light".into(),
+            fill: Vec::new(),
+        },
+        alder_core::contract::Loading {
+            name: "heavy".into(),
+            fill: all,
+        },
+    ];
+}
+
+#[test]
+fn design_weight_checks_use_the_heaviest_loading_whatever_its_place() {
+    // 25.345(d) is at maximum take-off weight, 23.345(b) and 25.335(e)(3) at the design weights,
+    // not at whichever loading happens to be listed first.
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    light_loading_first(&mut c);
+    let r = compute(&c).unwrap();
+    let with_1_5g: Vec<&str> = r
+        .diagrams
+        .iter()
+        .filter(|d| d.points.iter().any(|p| p.label == "F1.5"))
+        .map(|d| d.condition.as_str())
+        .collect();
+    assert_eq!(with_1_5g, ["heavy"]);
+
+    // Part 23: a VF between 1.4 VS / 1.8 VSF of the two weights is an error at the design weight.
+    let mut c = with_flaps();
+    light_loading_first(&mut c);
+    let need = |d: &alder_core::flaps::FlapDiagram| (1.4 * d.vs_eas_ms).max(1.8 * d.vsf_eas_ms);
+    let r = compute(&c).unwrap();
+    let light = r.diagrams.iter().find(|d| d.condition == "light").unwrap();
+    let heavy = r.diagrams.iter().find(|d| d.condition == "heavy").unwrap();
+    c.speeds.vf_eas_ms = Some(0.5 * (need(light) + need(heavy)));
+    let r = compute(&c).unwrap();
+    assert!(r.issues.iter().any(
+        |i| i.path == "speeds.vf_eas_ms" && i.severity == alder_core::contract::Severity::Error
+    ));
+}
+
+#[test]
+fn part_25_landing_flap_speed_is_checked_at_max_landing_mass() {
+    // 25.335(e)(3)(iii): 1.8 VS0 at maximum landing weight, which aircraft.max_landing_mass_kg gives.
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    let area = c.surfaces[0].area_m2;
+    let cl = c.aero.as_ref().unwrap().cl_max_landing.unwrap();
+    let vs0 = |m: f64| (2.0 * m * 9.80665 / area / (1.225 * cl)).sqrt();
+    let mlw = c.aircraft.max_landing_mass_kg.unwrap();
+    c.speeds.vf_eas_ms = Some(1.8 * vs0(mlw) - 1.0);
+    let r = compute(&c).unwrap();
+    assert!(r.issues.iter().any(|i| i.path == "speeds.vf_eas_ms"
+        && i.severity == alder_core::contract::Severity::Error
+        && i.message.contains("25.335(e)(3)(iii)")));
 }
