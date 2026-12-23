@@ -7,6 +7,12 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- Validation page [Structural margin equations](docs/src/validation/structures.md): torsion, web shear, shear buckling, column, crippling, torsional divergence and crack growth rate compared with NASA, NACA and FAA worked examples and test data. The cap stress, torsion and web shear equations of `alder box` are now marked verified in the report (NACA TN 2661, NASA TM X-73306 B8.3).
+
+### Fixed
+- Stringer crippling with three or more corners used Gerard's coefficient 1.30 for every section. NACA TN 3784 table 15 gives 1.1 for formed and 1.2 for extruded sections, so the allowable was up to 18 % (formed) or 8 % (extruded) high. **Margins go down** for the crippling and column checks of such stringers (wing, tail and fuselage boxes, report); loads are unchanged.
+
 ## [0.2.0] - 2026-12-22
 
 ### Highlights
