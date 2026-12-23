@@ -3,21 +3,22 @@
 > **Status: implemented.** Design mockup 02. Needs `alder ui <contract.toml>` (an open project).
 
 ALDER works fully without importers; the contract is filled in directly. This screen adds optional
-adapters that read an export file and merge it into the open contract. It runs the same code as
-`alder import avides` and `alder import orion`.
+adapters that read a file and put its values into the open contract. It runs the same code as
+`alder import avides`, `orion`, `mass` and `modes`.
 
-![The Import screen after an ORION import was previewed](../images/ui-import-preview.png)
+![The Import screen with a dry run of a normal-modes import](../images/ui-import-mass-modes.png)
 
 ## Use
 
-1. Pick the adapter: **AVIDES** (sizing, configuration, mass and CG; an AVIDES exchange file, `.toml` or `.json`) or **ORION**
-   (aero coefficients and sectional loads; an `orion-to-alder` exchange file, `.json` or `.toml`).
+1. Pick the adapter: **AVIDES** (sizing, configuration, mass and CG; an AVIDES exchange file, `.toml` or `.json`), **ORION**
+   (aero coefficients and sectional loads; an `orion-to-alder` exchange file, `.json` or `.toml`),
+   **Mass item list** or **Nastran normal modes** (both below).
    Type the path of the file, or choose **Browse…** to pick it.
 2. **Dry run** shows the preview and writes nothing. **Import** shows the same preview with
    **Apply N changes**.
 3. The preview lists every contract field the import changes: the current value, the incoming
-   value, the unit, and the action (*new*, *replaces current*, *not provided, keep*). Fields that
-   already match are not listed. Importer notes, missing values (gaps) and the contract's
+   value, the unit, and the action (*new*, *replaces current*, *removed*, *not provided, keep*).
+   Fields that already match are not listed. Importer notes, missing values (gaps) and the contract's
    validation messages are shown at the right.
 4. **Apply** writes the merged contract. The previous file is first copied next to it as
    `<name>.before-import-<time>`. Comments in the contract file are not kept in the new file; the
@@ -33,9 +34,47 @@ adapters that read an export file and merge it into the open contract. It runs t
   Apply is disabled or refused and the message names the next step.
 - Your certification basis, amendment and schema version are never overwritten by AVIDES, which
   does not state them.
-- ORION loads are added to an existing contract, so ORION needs an open project. Without one the
-  AVIDES preview still works, but cannot be applied.
+- ORION loads, mass items and normal modes are added to an existing contract, so they need an open
+  project. Without one the AVIDES preview still works, but cannot be applied.
 - A preview is held in memory for the session only; nothing is uploaded anywhere.
+
+## Mass item list
+
+The same as `alder import mass`: a CSV file of mass items (UTF-8, SI units) into `[[mass.items]]`.
+The columns are listed in [Weight and balance](../weight-balance.md).
+
+- **Replace them** (the default) puts the list in place of the items in the contract. The preview
+  marks every value that goes away as *removed*.
+- **Keep them and add the list** is `--append`.
+
+If a loading or another entry names an item that the list no longer has, the preview shows the
+validation error before you apply. The **Import CSV** button of the [Weight screen](weight.md) does
+the same replacement directly, keeps the comments of the contract file, and can be undone.
+
+## Nastran normal modes
+
+The same as `alder import modes`: the modes of a `.f06`, `.pch` or `.op2` file into `[[flexible]]`.
+The file is read by its extension. The **node list** is the node map of the command (`--nodes`): one
+`grid eta` pair per line. See [Structural modes from a Nastran run](../importers.md#structural-modes-from-a-nastran-run)
+for what the run must print and how symmetric and antisymmetric modes are told apart.
+
+| Field | Command line option |
+|---|---|
+| Loading condition | `--condition` |
+| Surface | `--surface` |
+| Highest frequency, Hz | `--fmax` |
+| Damping ratio | `--damping` |
+| Antisymmetric modes | `--antisymmetric` |
+| Mode shape component | `--component` |
+| Mass scale (generalised mass factor) | `--mass-scale` |
+| Generalised mass, kg (OP2 and punch) | `--generalised-mass` |
+| Most modes to keep | `--max-modes` |
+
+The last five are under **More options**. An entry with the same condition, surface and symmetry is
+replaced. A problem with a file or a value is shown under its field.
+
+A file chosen with **Browse…** can be up to 20 MB, as can a file given by path. Use the command
+line for a larger OP2. In the [browser version](../web.md) choose the files with **Browse…**.
 
 ## AVIDES options
 

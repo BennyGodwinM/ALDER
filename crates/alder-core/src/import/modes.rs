@@ -304,6 +304,54 @@ pub fn parse_op2(bytes: &[u8], generalised_mass: f64) -> Result<Vec<F06Mode>, Im
     Ok(modes)
 }
 
+/// The modes of a result file, with what to record as their source.
+pub struct ModeFile {
+    pub modes: Vec<F06Mode>,
+    pub source: String,
+    /// Set for a format without generalised mass: says which value was used.
+    pub note: Option<String>,
+}
+
+/// Read a result file in the format its name says: `.op2`, `.pch` or `.punch`, otherwise F06.
+/// `generalised_mass` is used only for OP2 and punch files.
+pub fn parse_file(
+    name: &str,
+    bytes: &[u8],
+    generalised_mass: f64,
+) -> Result<ModeFile, ImportError> {
+    let lower = name.to_ascii_lowercase();
+    let no_mass = |kind: &str| {
+        Some(format!("{kind} holds no generalised mass; using {generalised_mass} kg (--generalised-mass), correct only for mass-normalised shapes."))
+    };
+    let text = || {
+        std::str::from_utf8(bytes).map_err(|_| {
+            ImportError::Read(format!(
+                "'{name}' is not a text file. Give a .f06, .pch or .op2 file under its own extension."
+            ))
+        })
+    };
+    let (modes, format, note) = if lower.ends_with(".op2") {
+        (
+            parse_op2(bytes, generalised_mass)?,
+            "OP2",
+            no_mass("an OP2"),
+        )
+    } else if lower.ends_with(".pch") || lower.ends_with(".punch") {
+        (
+            parse_punch(text()?, generalised_mass)?,
+            "punch",
+            no_mass("a punch file"),
+        )
+    } else {
+        (parse_f06(text()?)?, "F06", None)
+    };
+    Ok(ModeFile {
+        modes,
+        source: format!("Nastran {format} {name}"),
+        note,
+    })
+}
+
 /// One line of a node map.
 struct MapLine {
     grid: i64,

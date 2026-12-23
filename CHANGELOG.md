@@ -18,6 +18,8 @@ under **Unreleased**.
 - Cladding factor for alclad stringers (contract 0.43, additive: `cladding_fraction` and `cladding_stress_ratio` on a stiffener): `alder box` and the report lower the crippling allowable by NACA TN 3784 equation (66). Give it for clad sheet, or the allowable is high.
 - Nacelle loads of wing-mounted engines in all six degrees of freedom (contract 0.42, additive: `propulsion[].inertia_kgm2`): `alder gust --nacelle` gives Fx, Fy, Fz, Mx, My and Mz at each engine for the 25.341(a) gusts, the round-the-clock and paired gusts of 25.341(c) and the 25.341(b) turbulence, with the 25.371 gyroscopic moments from the gust response, and names the governing case. Also on the Gust tab (**Nacelle loads**) and in the technical report. New example `examples/transport_far25_nacelle.toml`. Preliminary, not a means of compliance.
 - Validation page [Structural margin equations](docs/src/validation/structures.md): torsion, web shear, shear buckling, column, crippling, torsional divergence and crack growth rate compared with NASA, NACA and FAA worked examples and test data. The cap stress, torsion and web shear equations of `alder box` are now marked verified in the report (NACA TN 2661, NASA TM X-73306 B8.3).
+- Import screen: two more cards, **Mass item list** (`alder import mass`, replace or append) and **Nastran normal modes** (`alder import modes` with a `.f06`, `.pch` or `.op2` file and all its options), with the same preview before anything is written, in the desktop app and the browser version.
+- MIL screen of `alder ui` and the browser version: every MIL-A-886x command is listed (design weights, gust formulas, flight conditions, CG limits, engine-out, spin, miscellaneous loads, landing combinations, drop test, deck reactions, ski, barricade, retraction, hook, over-rotation, hoisting and the ground test programme were only on the Analyses screen), each tool has **Add to report**, ground handling takes other jack points, and gear & carrier takes the primary mission mass and hook radius.
 - Validation of the atmosphere, airspeeds, spanwise wing lift and compressibility against published tables, lifting-line and lifting-surface calculations and a flight pressure measurement (`docs/src/validation/wing_aero.md`).
 - A warning in the wing loads when the quarter-chord sweep is above 15 degrees and no `aero.sectional` is given: Schrenk's approximation ignores sweep, and its root bending moment from the airload is a few percent low. The loads are unchanged.
 - Validation page [landing gear and water loads](docs/src/validation/ground_water.md): the dynamic landing model against NACA Report 1154 drop tests (peak ground reaction within +7 % and −12 % of the measured readings), the spin-up friction constant against NACA Report 1248, and the water step landing load factor against 32 flight-test landings of NACA TN 1781. No result changes.
@@ -28,6 +30,7 @@ under **Unreleased**.
 
 ### Fixed
 - With `[lower_load_factors]`, Part 25 V-n point G stayed at the n = -1 stall speed; it is now on the negative stall line at the lowered load factor.
+- `alder report` includes the fuselage box margins (`[fuselage_box]`). Only the report written from the app had them.
 - Stringer crippling with three or more corners used Gerard's coefficient 1.30 for every section. NACA TN 3784 table 15 gives 1.1 for formed and 1.2 for extruded sections, so the allowable was up to 18 % (formed) or 8 % (extruded) high. **Margins go down** for the crippling and column checks of such stringers (wing, tail and fuselage boxes, report); loads are unchanged.
 - With `compressibility.tail_cl_alpha_ratio`, the fin forces of the 25.353 rudder reversal and of the engine-failure cases (23.367, 25.367) in `alder yaw` are now corrected for Mach number. Reversal loads scale with the ratio, so they go **up** when it is above 1; engine-failure loads change with it through the yaw response.
 - The report now records the source-page check of the Schrenk (E-W1) and inertia relief (E-W2) equations.
@@ -41,6 +44,7 @@ under **Unreleased**.
 - Projects with `cert_basis = "none"`: the manoeuvre case at VC (`C-man`) cited 23.333(a)-(b); it now cites the source of the limit load factors (user-defined or MIL-A-8861B(AS)). MIL envelope points are no longer described as "user" limits.
 - Browser version: it starts again without a network, as documented. It kept no copy of the engine, so a reload offline failed once the browser had stopped its background worker.
 - A page that is still on "Loading…" after 20 seconds now says what to do.
+- Contracts and requirements file refreshed for 2026-12-23 (statuses through PR 301, contract 0.42, release 0.2.0).
 
 ## [0.2.0] - 2026-12-22
 

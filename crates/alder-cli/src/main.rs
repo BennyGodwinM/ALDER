@@ -2328,6 +2328,19 @@ fn report_cmd(args: &[String]) -> i32 {
                             let tail = alder_core::tail::compute(&contract, &r, &w).ok();
                             match alder_core::fuselage::compute(&contract, &w, tail.as_ref()) {
                                 Ok(fl) => {
+                                    if let Some(b) = &contract.fuselage_box {
+                                        match alder_core::fusebox::compute(&contract, b, &fl) {
+                                            Ok(bx) => {
+                                                alder_report::add_fuselage_box(&mut loads, &bx)
+                                            }
+                                            Err(issues) => {
+                                                eprintln!(
+                                                    "Note: fuselage margins not included in the report:"
+                                                );
+                                                print_issues_to_stderr(&issues);
+                                            }
+                                        }
+                                    }
                                     manifest
                                         .results
                                         .extend(alder_report::fuselage_manifest_records(&fl, est));
@@ -2487,24 +2500,14 @@ fn import_modes(args: &[String]) -> i32 {
         let fname = std::path::Path::new(&file)
             .file_name()
             .map_or(file.clone(), |f| f.to_string_lossy().into_owned());
-        let ms = if file.to_ascii_lowercase().ends_with(".op2") {
-            o.source = format!("Nastran OP2 {fname}");
-            let b = std::fs::read(&file).map_err(|e| {
-                format!("cannot read '{file}': {e}. Check the path and permissions.")
-            })?;
-            println!("note: an OP2 holds no generalised mass; using {gen_mass} kg (--generalised-mass), correct only for mass-normalised shapes.");
-            modes::parse_op2(&b, gen_mass).map_err(|e| e.to_string())?
-        } else if [".pch", ".punch"]
-            .iter()
-            .any(|x| file.to_ascii_lowercase().ends_with(x))
-        {
-            o.source = format!("Nastran punch {fname}");
-            println!("note: a punch file holds no generalised mass; using {gen_mass} kg (--generalised-mass), correct only for mass-normalised shapes.");
-            modes::parse_punch(&rd(&file)?, gen_mass).map_err(|e| e.to_string())?
-        } else {
-            o.source = format!("Nastran F06 {fname}");
-            modes::parse_f06(&rd(&file)?).map_err(|e| e.to_string())?
-        };
+        let bytes = std::fs::read(&file)
+            .map_err(|e| format!("cannot read '{file}': {e}. Check the path and permissions."))?;
+        let read = modes::parse_file(&fname, &bytes, gen_mass).map_err(|e| e.to_string())?;
+        if let Some(n) = &read.note {
+            println!("note: {n}");
+        }
+        o.source = read.source;
+        let ms = read.modes;
         let node_text = rd(&nodes)?;
         let map = modes::parse_node_map(&node_text).map_err(|e| e.to_string())?;
         o.mirror = modes::parse_mirror_pairs(&node_text).map_err(|e| e.to_string())?;
