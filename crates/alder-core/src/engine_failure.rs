@@ -381,7 +381,9 @@ fn compute_rules(c: &Contract) -> Result<FailureResult, Vec<Issue>> {
                         break;
                     };
                     let n_yaw = (thrust + drag) * e.position_m[1].abs();
-                    let q_sv = 0.5 * rho0 * v * v * vt.area_m2;
+                    // 23.321(c), 25.321(b): the fin and rudder slopes at this speed's Mach number.
+                    let mach = crate::flight_effects::tail_slope_ratio(c, v).unwrap_or(1.0);
+                    let q_sv = 0.5 * rho0 * v * v * vt.area_m2 * mach;
                     let n_beta = q_sv * ad * l / k;
                     let yaw = Yaw {
                         omega: (n_beta / izz).sqrt(),
@@ -433,6 +435,7 @@ fn compute_rules(c: &Contract) -> Result<FailureResult, Vec<Issue>> {
         d_pilot.to_degrees()
     )];
     assumptions.extend(crate::tail::sidewash_note(c));
+    assumptions.extend(crate::flight_effects::fin_note(c));
     Ok(FailureResult {
         cases,
         assumptions,

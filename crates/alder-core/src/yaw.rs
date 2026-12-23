@@ -404,6 +404,8 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
         for &(speed, v, d_deg) in &speeds {
             let d = d_deg.to_radians();
             let q_s = 0.5 * rho0 * v * v * vt.area_m2;
+            // 25.321(b): the fin and rudder slopes at the Mach number of this speed.
+            let mach = crate::flight_effects::tail_slope_ratio(c, v).unwrap_or(1.0);
             // Peak sideslip reached from rest at `from` after the rudder goes to `dir * d`.
             let swing = |from: f64, dir: f64| {
                 let eq = dir * k * d;
@@ -427,7 +429,7 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
                     v_eas_ms: v,
                     rudder_deg: dir * d_deg,
                     sideslip_deg: beta.to_degrees(),
-                    ultimate_n: q_s * (ad * dir * d - a * beta),
+                    ultimate_n: mach * q_s * (ad * dir * d - a * beta),
                 });
             }
         }
@@ -441,6 +443,7 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
         "25.353 ({source}): ULTIMATE loads, do not multiply by 1.5. Rudder deflection at 200 lb is deflection_200lb_va_deg at VMC and VA and deflection_vc_deg at VC (stop when absent); overswing sideslips of a second-order response with damping ratio {z} (overshoot {e:.3}), each reversal starting from the previous peak; steady sideslip {k} rad per rad; fin slope {a:.2} per rad; no yawing velocity; only the first input to the right is listed. Flaps and slats in en-route configurations are not modelled; the airplane inertia reaction to the fin load is yours."
     )];
     assumptions.extend(crate::tail::sidewash_note(c));
+    assumptions.extend(crate::flight_effects::fin_note(c));
     Ok(Reversal {
         cases,
         assumptions,

@@ -148,7 +148,7 @@ pressure alone is also checked at 1.33 or 1.67 times the setting (23.365(d), 25.
 flat plates of one stringer pitch by one frame pitch, so curvature is **not** credited; stringers get the
 compression, crippling and column checks. Not modelled: cut-outs, frames, bulkheads, floors, local loads,
 fatigue. The thin-shell section formulas are textbook beam theory and are not verified against a printed
-page. `--json` adds the result under `fuselage_box`, with `x_m` in place of `eta` and `y_m`.
+page, except: `M c / I` and `V Q / I` are equations (1) and (2) of NACA TN 2661 (printed p. 5) and `T / (2 A)` is NASA TM X-73306, section B8.3.0; the smearing, the hoop and the end stress are not verified. `--json` adds the result under `fuselage_box`, with `x_m` in place of `eta` and `y_m`.
 
 ## What is computed
 
@@ -176,7 +176,7 @@ result is on the safe side):
 |---|---|---|---|---|---|
 | 1 (angle) | 0.57 extruded, 0.59 formed | 0.85 | 1/2 | 2 flanges | eq. (A6), table 13 |
 | 2 (Z, channel, J) | 3.6 extruded, 3.3 formed | 0.75 | 1/3 | 1 | eq. (61), table 14 |
-| 3 or more | 1.30 | 0.85 | 1/2 | number of corners | eq. (75) |
+| 3 or more | 1.2 extruded, 1.1 formed | 0.85 | 1/2 | number of corners | eq. (75), table 15 |
 
 The stress is capped at 0.75 `F_cy`. TN 3784 says that beyond its cutoff the crippling stress equals the
 buckling stress of the section, which ALDER does not compute; the cap is a safe stand-in because the
@@ -221,13 +221,16 @@ because this is a sizing aid.
 | Plate compression buckling, `k` | Timoshenko and Gere; NACA TN 3781 Fig. 14 | Yes: Fig. 14 curve C (all edges simply supported), printed p. 80, read from the page image: `k = 4` for long plates, cusps at `a/b` = 1.41 and 2.45 |
 | Plate shear buckling, `ks` | Timoshenko and Gere; Bruhn; NACA TN 3781 Fig. 23 | Partly: Fig. 23 (printed p. 89) gives `ks` = 5.35 for a long plate (ALDER uses 5.34) and about 1.74 times that at `b/a` = 1 (closed form 1.75); the closed-form expression is not printed there |
 | Compression and shear interaction | Stowell and Schwartz in NACA TN 3781 eq. (55) | Yes: printed p. 38. Stated there for long panels; ALDER applies it to finite panels |
-| Stringer crippling | Gerard, NACA TN 3784 eq. (61), (75), (A6), tables 13 and 14 | Yes: printed pp. 41, 42, 45, 46 and 59. Needham's own 1954 paper was not obtainable |
-| Cap stress, web shear, Bredt-Batho torsion | Megson; Niu; Peery; Bruhn | No: the textbook pages were not available. Hand calculations in the tests check the arithmetic, not the source |
+| Stringer crippling | Gerard, NACA TN 3784 eq. (61), (75), (A6), tables 13 to 15 | Yes: printed pp. 41, 42, 45 to 47, 59 and 60. Needham's own 1954 paper was not obtainable |
+| Cap stress and web shear | NACA TN 2661 eq. (1), (4), (5) | Yes: printed pp. 5, 6 and 57. Sharing the shear between two webs and adding the torsion flow are ALDER's assumptions |
+| Bredt-Batho torsion | NASA TM X-73306, section B8.3.0 | Yes: pages 6, 13, 20 and 21 |
 | Johnson parabola and stringer column | NASA TM X-73306, section C1.3, Fig. C1.3.2-3 | Yes: page image. The figure is for columns; ALDER also uses the parabola for plate buckling |
 | Joint stresses and edge and pitch rules | NASA TM X-73305, section B1.1.1 | Yes: page images |
 | Fitting factor 1.15 | 14 CFR 23.625(a), 25.625(a) | Yes: 2017 edition pp. 245 and 455 |
 | Joint shear-out `P / (2 t (e - d/2))` | textbook form | No |
 
-NASA TM X-73305 and X-73306 (Astronautic Structures Manual, 1975), NACA TN 3781 and TN 3784 are public NASA technical reports (Gerard and Becker, and Gerard, *Handbook of
+Comparisons with published examples and test data are on [Structural margin equations](validation/structures.md).
+
+NASA TM X-73305 and X-73306 (Astronautic Structures Manual, 1975), NACA TN 2661, TN 3781 and TN 3784 are public NASA technical reports (Gerard and Becker, and Gerard, *Handbook of
 Structural Stability*, Parts I and IV, 1957). If you check a formula against your own copy of a textbook,
 say so in your stress report: ALDER prints "NOT verified" until its record changes.
