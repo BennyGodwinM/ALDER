@@ -75,6 +75,12 @@ fn add(a: &Resultant, b: &Resultant, fa: f64, fb: f64) -> Resultant {
     }
 }
 
+/// The V-n point of a wing case, without the altitude and thrust suffixes ("C+@20000ft+thrust").
+fn v_n_point(id: &str) -> &str {
+    let id = id.strip_suffix("+thrust").unwrap_or(id);
+    id.split('@').next().unwrap_or(id)
+}
+
 pub fn compute(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Issue>> {
     crate::basis::finish(c, compute_rules(c, wing))
 }
@@ -101,10 +107,11 @@ fn compute_rules(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Iss
     let conds = crate::loading::conditions(c);
     for k in &wing.cases {
         // Part 25: the unsymmetrical gust of 25.349(b) acts on the gust points of the V-n diagram.
+        let point = v_n_point(&k.point);
         let wanted = if part25 {
-            ["B+", "B-", "C+", "C-", "D+", "D-"].contains(&k.point.as_str())
+            ["B+", "B-", "C+", "C-", "D+", "D-"].contains(&point)
         } else {
-            k.point == "A" || (aerobatic && k.point == "F")
+            point == "A" || (aerobatic && point == "F")
         };
         if !wanted {
             continue;
@@ -539,7 +546,7 @@ fn aileron_increment_rules(
     let dcm = -0.01 * delta_deg;
     let mut out = Vec::new();
     for k in &wing.cases {
-        if !(k.point == "A" || k.point == "C+") {
+        if !matches!(v_n_point(&k.point), "A" | "C+") {
             continue;
         }
         let q = 0.5 * RHO0 * k.v_eas_ms * k.v_eas_ms;
@@ -558,8 +565,9 @@ fn aileron_increment_rules(
         let Some(n_a) = wing
             .cases
             .iter()
-            .find(|x| x.point == "A" && x.condition == k.condition)
+            .filter(|x| v_n_point(&x.point) == "A" && x.condition == k.condition)
             .map(|x| x.n)
+            .max_by(f64::total_cmp)
         else {
             continue;
         };

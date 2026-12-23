@@ -68,3 +68,51 @@ fn part25_unsymmetrical_gust_uses_100_and_80_percent_on_gust_points() {
         assert!((k.net_rolling_moment_nm - 0.2 * aero).abs() < 1e-6);
     }
 }
+
+#[test]
+fn unsymmetrical_cases_cover_every_altitude_and_thrust_wing_case() {
+    // With compressibility data the wing cases are computed at altitudes ("C+@20000ft") and with a
+    // thrust balance twice ("A+thrust"); 23.349(a) and 25.349(b) apply to all of them.
+    let base = |k: &wing::WingCase| {
+        let p = k.point.strip_suffix("+thrust").unwrap_or(&k.point);
+        p.split('@').next().unwrap().to_string()
+    };
+    for (toml, points) in [
+        (
+            include_str!("../../../examples/light_twin_far23.toml"),
+            &["A"][..],
+        ),
+        (
+            include_str!("../../../examples/transport_far25.toml"),
+            &["B+", "B-", "C+", "C-", "D+", "D-"][..],
+        ),
+    ] {
+        let mut c = Contract::from_toml_str(toml).unwrap();
+        let a = c.aero.as_ref().unwrap();
+        c.speeds.max_operating_altitude_m = Some(7000.0);
+        c.compressibility = Some(alder_core::contract::Compressibility {
+            mach: vec![0.0, 0.9],
+            cl_alpha_per_rad: vec![a.cl_alpha_per_rad, 1.4 * a.cl_alpha_per_rad],
+            cl_max_clean: vec![a.cl_max_clean; 2],
+            cl_max_neg: vec![a.cl_max_neg.unwrap(); 2],
+            cm_ac: Vec::new(),
+            ac_frac: Vec::new(),
+            tail_cl_alpha_ratio: Vec::new(),
+        });
+        let v = vn::compute(&c).unwrap();
+        let w = wing::compute(&c, &v).unwrap();
+        let r = rolling::compute(&c, &w).unwrap();
+        let wanted: Vec<_> = w
+            .cases
+            .iter()
+            .filter(|k| points.contains(&base(k).as_str()))
+            .collect();
+        assert!(wanted.iter().any(|k| k.point.contains('@')));
+        for k in &wanted {
+            assert!(r.cases.iter().any(|x| x.label == k.label), "{}", k.label);
+        }
+        assert_eq!(r.cases.len(), wanted.len());
+        let aileron = rolling::aileron_increment(&c, &w, 0.6, 0.95, 15.0).unwrap();
+        assert!(aileron.iter().any(|x| x.label.contains('@')));
+    }
+}

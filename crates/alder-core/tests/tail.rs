@@ -155,3 +155,32 @@ fn tail_gusts_use_the_critical_altitude_23_425_d_23_443_c() {
         .unwrap();
     assert!(side.total_n > low_side.total_n);
 }
+
+#[test]
+fn commuter_tailplane_gets_the_rough_air_gust_at_vb() {
+    // 23.425(a)(1) takes the gust velocities of 23.333(c), which for commuters include 66 ft/s at VB
+    // (23.333(c)(1)(iii)).
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/light_twin_far23.toml")).unwrap();
+    c.aircraft.category = alder_core::contract::Category::Commuter;
+    let v = vn::compute(&c).unwrap();
+    let w = wing::compute(&c, &v).unwrap();
+    let t = tail::compute(&c, &v, &w).unwrap();
+    let vb = v.diagrams[0]
+        .points
+        .iter()
+        .find(|p| p.label == "B+")
+        .unwrap()
+        .v_eas_ms;
+    let up = case(&t, "full load / up-gust VB");
+    let down = case(&t, "full load / down-gust VB");
+    let vc = case(&t, "full load / up-gust VC");
+    assert!((up.v_eas_ms - vb).abs() < 1e-9);
+    assert!((up.increment_n + down.increment_n).abs() < 1e-9);
+    // Same airplane and altitude: the increment goes with Ude V (23.425(d)).
+    let ratio = 66.0 * vb / (50.0 * c.speeds.vc_eas_ms);
+    assert!((up.increment_n / vc.increment_n - ratio).abs() < 1e-9);
+    // Not a commuter category airplane: no VB gust.
+    let (_, normal) = run();
+    assert!(!normal.cases.iter().any(|k| k.label.ends_with("gust VB")));
+}

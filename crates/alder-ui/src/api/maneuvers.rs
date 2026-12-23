@@ -476,7 +476,7 @@ fn pitch_view(c: &Contract, query: &str) -> Result<View, Stop> {
                 "hold": k.hold_s, "n_peak": k.n_peak, "qdot": k.pitch_accel_rad_s2,
                 "tail": k.tail_inertia_n,
                 "tail_up": k.tail_total_n.map(|x| x.0), "tail_down": k.tail_total_n.map(|x| x.1),
-                "reached": if k.attainable { "yes" } else { "NO (stops)" }})
+                "reached": k.reached.label()})
         })
         .collect();
     let recoveries: Vec<Value> = r

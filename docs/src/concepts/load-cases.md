@@ -450,7 +450,7 @@ and carry a warning; they are not a 25.341 result.
 | Checked manoeuvre at VA, VC, VD: nose-up n = 1.0, angular acceleration `+39 nm/V (nm - 1.5)`; nose-down n = nm, `-39 nm/V (nm - 1.5)` (V in knots); total = balancing load plus `Iyy x acceleration / arm` | 23.423(b) |
 | Sudden pitch control at VA, nose-up and nose-down, as a time history (see below); needs `[pitch_control]` | 23.423(a) |
 | Flaps fully extended at VF: balancing at n = 1 and 2.0, and gusts of 25 ft/s on the 1 g balancing load, at the critical altitude; needs `vf_eas_ms` and `aero.cm_ac_flaps` | 23.421(b), 23.425(a)(2), (c), 23.345(a) |
-| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s) and VD (25 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d) |
+| Horizontal gust `Kg Ude V a_ht S_ht (1 - de/da) / 498`, added to the 1 g balancing load, at VC (50 ft/s), VD (25 ft/s) and, for commuters, VB (66 ft/s), each at its critical altitude (the clause column of the result names it) | 23.425(a), (d), 23.333(c)(1) |
 | Unsymmetrical loading: one side 100 %, the other `100 - 10 (n - 1)` % (at most 80 %) | 23.427(b) |
 | Vertical gust `Kgt Ude V a_vt S_vt / 498` with the lateral mass ratio, at the critical altitude; `a_vt` is `rudder.cl_alpha_per_rad` when given, else the Helmbold estimate | 23.443(a), (c) |
 | Commuter: the same formula at VB (66 ft/s) and VF (25 ft/s), at the critical altitude (VB reduced to 38 ft/s at 50,000 ft) | 23.443(b) |
@@ -943,6 +943,9 @@ moment and shear the fuselage and centre section must react. Inertia relief stay
 the 23.349(b) torsion increment (`dCm = -0.01 delta`, delta the down deflection in degrees, over the aileron span) is added
 at points A and C+, and again with the load factor at two thirds of the positive manoeuvring factor (the least the
 clause names); the deflection is an input because 23.455 gives it by speed and control layout.
+
+With `[compressibility]` or a thrust balance, the unsymmetrical cases and the 23.349(b) aileron torsion take every altitude
+and thrust variant of these points. The steady-roll manoeuvres of 25.349(a) start from the sea-level, zero-thrust point A.
 
 **Roll inertia (23.347(a), 25.349).** The unbalanced rolling moment of each unsymmetrical case is reacted by the
 principal masses: `alder roll` gives the roll acceleration `moment / Ixx` and the root shear and Mx of both wings with
@@ -1879,15 +1882,24 @@ control data: `max_deflection_deg` (the stops), `cm_delta_per_rad` (positive for
 (negative), `cm_q_per_rad` (negative, per `q c / 2V`) and, optionally, `cl_alpha_per_rad` and `cl_delta_per_rad`. The pitch
 inertia is `longitudinal.iyy_kgm2` or summed from the mass items (an under-estimate, with a warning).
 
-The control movements are those of Figure 3 with `t1` from Table I: (a) the triangle with the deflection that just reaches
-the load factor, or, when that exceeds the stops, the ramp with the stop deflection held for the least time `t2`; (b) the
-ramp held for `t3` (ALDER uses the stop deflection, because the clause leaves it open); (c) the ramp that runs through
-minus half the peak and reaches the load factor at that moment. The corners are VA and VC at the positive limit and VC at the
-negative limit, for every loading condition (clause 3.2.2c names the maximum-aft CG only). The table gives the deflection,
-the hold time, the load factor reached, the peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia
-part; add the balancing load). "NO (stops)" means the stops cannot reach the load factor in the model (for shape (c) the
-load factor at the end moment, which can be below the peak shown). The deflection is the surface deflection: pilot force and the control
-system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust vectoring) is `alder mil-translate`, below.
+The control movements are those of Figure 3 with `t1` from Table I. No shape passes the target load factor: the
+clause asks for a deflection and a hold "just sufficient" (3.2.2b and c).
+
+- (a) The triangle with the deflection that just reaches the load factor, or, when that exceeds the stops, the ramp
+  with the stop deflection held for the least time `t2`.
+- (b) The ramp held for `t3`: the least `t3` for which a deflection within the stops reaches the load factor within
+  `2 t1 + t3`. That is the largest such deflection and the fastest movement; often `t3 = 0`, the same as (a).
+- (c) The ramp that runs through minus half the peak and reaches the load factor at that moment. An airplane that
+  follows the control quickly reaches its largest load factor **before** the control gets to minus half, and then no
+  `t4` and deflection satisfy the clause without passing the target on the way. ALDER then uses the deflection that
+  reaches the target, with the least `t4`, and prints **yes, before -d/2**.
+
+The corners are VA and VC at the positive limit and VC at the negative limit, for every loading condition (clause
+3.2.2c names the maximum-aft CG only). The table gives the deflection, the hold time, the load factor reached, the
+peak pitch acceleration and `Iyy q'` as a force at the tail arm (only the inertia part; add the balancing load).
+"NO (stops)" means the stops cannot reach the load factor in the model. The deflection is the surface deflection:
+pilot force and the control system are not modelled, nor 3.2.2e augmented controls. 3.2.2.2 (DLC and thrust
+vectoring) is `alder mil-translate`, below.
 
 Two more tables follow. **3.2.2d recovery**: from the moment of the largest load factor of each 3.2.2a case the opposite stop is
 applied in 0.2 s (the clause says abrupt and gives no time); the table gives the load factor at the far end (capped at
