@@ -94,12 +94,15 @@ uncorrected, and how large it is:
   ratio (Report 572, aspect ratio 6) gives -2.4 %. The flight measurement above agrees. No correction is made.
 * **Fin loads of the rudder reversal (25.353) and engine failure (23.367, 25.367).** These were not corrected. For
   an aspect-ratio-3 fin, Report 921 figure 4(b) (digitised) gives a lift slope 1.19 times the low-speed value at
-  Mach 0.8, and about 1.09 at Mach 0.6 (Helmbold's formula gives 1.195 and 1.095). `alder yaw` now multiplies the
+  Mach 0.8, and about 1.09 at Mach 0.6 (Helmbold's formula gives 1.195 and 1.095). `alder yaw` multiplies the
   fin and rudder slopes by your `compressibility.tail_cl_alpha_ratio`.
-* **Still not corrected:** the dynamic gust and turbulence analyses, the pitch manoeuvre time histories, the lateral
-  gust and dihedral loads, control surface loads, and the other load commands. The slope of a high-aspect-ratio wing
-  rises much more than a fin's (about 1.4 times at Mach 0.8 for aspect ratio 10, unswept, from figure 4(b)), so for
-  a fast airplane these need your own correction.
+* **Gust, turbulence, manoeuvre and dihedral-gust loads.** These take the slopes at the Mach number of each speed
+  and altitude from your `[compressibility]` data (see [load cases](../concepts/load-cases.md)). The slope of a
+  high-aspect-ratio wing rises much more than a fin's (about 1.4 times at Mach 0.8 for aspect ratio 10, unswept,
+  from figure 4(b)), so give the data for a fast airplane. The correction is checked by hand and against the same
+  airplane with scaled low-speed slopes (`crates/alder-core/tests/mach_correction.rs`), not against test data.
+* **Still not corrected:** loads that rest on your coefficients (control surfaces, tabs, flaps, rolling),
+  `alder special` and the other load commands.
 
 ## Inertia relief
 

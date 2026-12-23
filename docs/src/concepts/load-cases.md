@@ -66,9 +66,26 @@ rigid. The regulations print no method, so these methods are ALDER's.
   centre take the values at M. Cases away from sea level are named `A@20000ft`. With `tail_cl_alpha_ratio`
   (tail slope over its low-speed value) the tail gust, sideslip and rudder loads of `alder tail` are multiplied by it at
   the case speed, the largest over the altitudes, and so are the fin forces of the rudder reversal and engine-failure
-  cases of `alder yaw`. The spanwise lift shape, the dihedral-gust and dynamic-response loads and the other load
-  commands are not Mach-corrected. For Part 23 the tail table adds the balancing tail loads of
+  cases of `alder yaw`. For Part 23 the tail table adds the balancing tail loads of
   the corrected wing cases.
+* **The gust, turbulence and manoeuvre analyses** use the same data. Each takes the slope at the Mach number of its
+  speed and altitude, no higher than MC (MD above VC): the load keeps its speed even where that exceeds MC at altitude,
+  which errs high. Wing and whole-airplane slopes are multiplied by `cl_alpha_per_rad(M) / aero.cl_alpha_per_rad`,
+  tail and fin slopes by `tail_cl_alpha_ratio` (1 when not given). The altitudes where VC reaches MC and VD reaches MD
+  are added. Slopes you give elsewhere (`htail_lift_slope_per_rad`, `rudder.cl_alpha_per_rad`, the `mil-gust` slope
+  options) are taken as low-speed values.
+
+  | Analysis | What is corrected |
+  | --- | --- |
+  | `alder gust`, `alder turbulence`, with `--lateral`, `--multi-axis`, `--round-clock`, `--nacelle` | wing, tail, fin and device slopes; the default downwash gradient follows the wing slope |
+  | `alder pitch`, the MIL 3.2.2 manoeuvres and the steady pitch rates of `alder tail` | `[pitch_control]` derivatives, taken as low-speed values: `CL_alpha` and `Cm_alpha` with the wing slope, `CL_delta`, `Cm_delta`, `Cm_q` with the tail slope; `cm_ac`, `ac_frac` (which also moves `Cm_alpha`) and `CL max` in the balancing load and stall value |
+  | `alder mil-gust` | wing and tail slopes |
+  | 23.427(c), 25.427(c) dihedral gust | wing, tail and fin slopes; the downwash keeps its low-speed (larger load) value |
+  | 23.345 and 25.345 flap gusts, `alder mil-translate` | wing slope |
+
+  Not corrected: the spanwise lift shape, the indicial lift lag, loads that rest on your coefficients (control surface
+  hinge moments and pressures, tabs, flaps, rolling), `alder special` (canard and tandem data) and the other load
+  commands.
 * **`max_continuous_thrust_n`** on each engine: every case is balanced without thrust and with maximum continuous thrust
   (`+thrust` cases), with drag (from `aero.cd0`, `aero.k1`) and the fuselage normal force of `[longitudinal]`. Wing-mounted
   thrust and the fore-and-aft inertia of off-centre masses twist the wing; the fuselage takes the remaining couple.
@@ -214,7 +231,7 @@ The dynamic tables of `alder gust` and `alder gust --lateral` also list `nacelle
 for the outermost engine alone.
 
 **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
-Mach number effect on the lag; AC 25.341-1 prefers a three-dimensional panel method), the model is
+Mach number effect on the lag; the slopes follow Mach number with `[compressibility]`; AC 25.341-1 prefers a three-dimensional panel method), the model is
 wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no stability
 augmentation (25.341(a)(7)). The unsteady run does include the gust penetration delay: when sweep or
 taper put the strip leading edges more than 2 ms of flight apart, the strips are split into four spanwise groups,
@@ -502,8 +519,9 @@ stop (`max_deflection_deg`, and `max_deflection_nose_down_deg` if it differs) or
 opposite limit. A "sudden" movement is instantaneous unless you give `max_rate_deg_s` (25.331(a)(1)). `alder tail` adds
 the largest up and down tail load of each clause and loading condition, so 23.427(b) and 25.427(b) include them.
 
-The result is only as good as the derivatives: the same values are used for every loading condition, the model has no
-Mach, thrust, flexibility or nonlinear effects, and the surface deflection is taken proportional to the flight deck
+The result is only as good as the derivatives: the same values are used for every loading condition (scaled with Mach
+number only when `[compressibility]` is given, see above), the model has no
+thrust, flexibility or nonlinear effects, and the surface deflection is taken proportional to the flight deck
 control. Not computed: canard airplanes. Sources: printed Part 23 p. 226 and Part 25 pp. 421 and 423-425.
 
 **System inputs (25.331(c)(2)(iv), Part 25).** A stick pusher or similar is your data; neither the rule nor ALDER

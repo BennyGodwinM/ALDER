@@ -257,7 +257,7 @@ fn combined(
     let k_dw = (1.0 - de).max(0.1);
     let a_t = crate::tail::helmbold_slope(ht.span_m * ht.span_m / ht.area_m2);
     let cbar = wing_s.area_m2 / wing_s.span_m;
-    let alts = gust_altitudes(&c.speeds);
+    let alts = crate::flight_effects::load_altitudes_m(c, gust_altitudes(&c.speeds));
     let ude = |name: &str, ft: f64| -> f64 {
         gust * if part25 {
             let u = crate::vn25::uref_fps(ft);
@@ -293,11 +293,14 @@ fn combined(
             let mut dh = 0.0f64;
             for &h in &alts {
                 let rho = isa(h).density_kgm3 / KGM3_PER_SLUGFT3;
-                let kg = gust_load_factor_us(w_psf, rho, m_to_ft(cbar), a_w, ms_to_kt(v), 1.0).1;
+                // Slopes at the Mach number; the downwash stays at its low-speed (larger tail load) value.
+                let aw = a_w * crate::flight_effects::wing_slope_ratio(c, v, h);
+                let kg = gust_load_factor_us(w_psf, rho, m_to_ft(cbar), aw, ms_to_kt(v), 1.0).1;
                 let l = kg
                     * ude(vname, m_to_ft(h))
                     * ms_to_kt(v)
                     * a_t
+                    * crate::flight_effects::tail_ratio_at(c, v, h)
                     * (ht.area_m2 / (M_PER_FT * M_PER_FT))
                     * k_dw
                     / 498.0
@@ -310,7 +313,8 @@ fn combined(
                 .iter()
                 .filter(|k| k.condition == cond.name && k.label.ends_with(vname) && k.total_n > 0.0)
                 .map(|k| k.total_n)
-                .fold(0.0, f64::max);
+                .fold(0.0, f64::max)
+                * crate::flight_effects::tail_slope_ratio(c, v).unwrap_or(1.0);
             for th in [0.0f64, 45.0, 90.0, 135.0, 180.0] {
                 let (gl, gr) = rotated_gust_halves(dh, k_dw, gamma, th.to_radians());
                 let share = 0.5 * bal / gamma.cos().max(0.1);
@@ -334,6 +338,10 @@ fn combined(
         ht.dihedral_deg,
         if supported { ", supported by the vertical tail" } else { "" },
         if part25 { "" } else { "; yawing manoeuvres put no load on a flat horizontal tail here, and the dihedral loads they cause are not modelled" }
+    ));
+    notes.push(crate::flight_effects::slope_note(
+        c,
+        &format!("the {clause} gust (the downwash stays at its low-speed value)"),
     ));
 }
 

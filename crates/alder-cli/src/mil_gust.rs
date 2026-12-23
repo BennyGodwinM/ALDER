@@ -113,6 +113,11 @@ pub fn run(all_args: &[String]) -> i32 {
         "A of `alder turbulence` uses L = 2500 ft, so it matches 3.5.2.2 above 2500 ft only. Not computed: 3.5.2.1 rational probability analysis (needs publication SEG TDR 67-28 and mission profiles) and 3.5.2.4 low level contour operations (SEG-TR-65-04).",
     ]
     .map(String::from);
+    let mut notes = notes.to_vec();
+    notes.push(format!(
+        "{} Slopes given by --htail-slope, --vtail-slope or --extended-slope are taken as low-speed values and corrected the same way.",
+        alder_core::flight_effects::slope_note(&contract, "the gust formulas")
+    ));
     if crate::collect::active() {
         let a = alder_report::analyses::mil_gust(class.name(), &rows, &envelope, &notes);
         crate::collect::push(crate::with_inputs(a, all_args));

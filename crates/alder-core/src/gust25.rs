@@ -32,6 +32,7 @@
 
 use crate::atmosphere::isa;
 use crate::contract::{Contract, Issue, SurfaceKind};
+use crate::flight_effects::{load_altitudes_m, slope_note, tail_ratio_at, wing_slope_ratio};
 use crate::gustdyn::{self, DynInputs, ModeData, Planform};
 use crate::loading::conditions;
 use crate::units::*;
@@ -491,12 +492,14 @@ pub(crate) fn speed_points(
 
 /// Rigid pitch and the horizontal tail for one loading condition from `[longitudinal]`, or `None` (with a
 /// reason in `issues`) when the data do not allow it.
+#[allow(clippy::too_many_arguments)]
 fn pitch_tail(
     c: &Contract,
     lg: &crate::contract::Longitudinal,
     cond: &crate::loading::Condition,
     wing: &crate::contract::Surface,
     a_wing: f64,
+    tail_ratio: f64,
     issues: &mut Vec<Issue>,
     warned_iyy: &mut bool,
 ) -> Option<gustdyn::PitchTail> {
@@ -510,7 +513,8 @@ fn pitch_tail(
     let a_t = lg
         .htail_lift_slope_per_rad
         .unwrap_or_else(|| helmbold_slope(ht.span_m * ht.span_m / ht.area_m2))
-        * lg.htail_dynamic_pressure_ratio.unwrap_or(1.0);
+        * lg.htail_dynamic_pressure_ratio.unwrap_or(1.0)
+        * tail_ratio;
     let x_t = x_ac_horizontal(ht).0;
     let x_w = x_ac_horizontal(wing).0;
     if x_t <= x_cg {
@@ -660,11 +664,35 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
         let source = fm
             .map(|f| f.source.clone())
             .unwrap_or_else(|| "none (rigid airplane)".to_string());
-        let pitch = longitudinal
-            .as_ref()
-            .and_then(|lg| pitch_tail(c, lg, cond, wing, a_wing, issues, &mut warned_iyy));
+        let points = speed_points(diag, st.device.map(|d| d.v_design_eas_ms), st.mid_cd);
+        // Lift slopes, and so the pitch and tail model, change with the Mach number of each speed and
+        // altitude. The coupling is used at all of them or, if the airplane is unstable at any, at none.
+        let pitch_at: Option<Vec<Vec<gustdyn::PitchTail>>> = longitudinal.as_ref().and_then(|lg| {
+            points
+                .iter()
+                .map(|&(_, v_eas, _)| {
+                    st.alts
+                        .iter()
+                        .map(|&h| {
+                            pitch_tail(
+                                c,
+                                lg,
+                                cond,
+                                wing,
+                                a_wing * wing_slope_ratio(c, v_eas, h),
+                                tail_ratio_at(c, v_eas, h),
+                                issues,
+                                &mut warned_iyy,
+                            )
+                        })
+                        .collect()
+                })
+                .collect()
+        });
+        // The arms are the same at every speed and altitude.
+        let pitch = pitch_at.as_ref().and_then(|p| p.first()?.first());
         // streamwise position of each wing strip quarter chord; the model shifts it to the leading edge for the gust arrival
-        let strip_x: Vec<f64> = match &pitch {
+        let strip_x: Vec<f64> = match pitch {
             Some(pt) => pt.wing_arm_m.clone(),
             None => pf
                 .eta()
@@ -680,12 +708,12 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
             eta: (e.position_m[1].abs() / (0.5 * wing.span_m)).min(1.0),
             arm_m: e.position_m[0] - cond.cg_m[0],
         });
-        let points = speed_points(diag, st.device.map(|d| d.v_design_eas_ms), st.mid_cd);
-        for (label, v_eas, scale) in points {
+        for (i, &(label, v_eas, scale)) in points.iter().enumerate() {
             let altitudes = st
                 .alts
                 .iter()
-                .map(|&h| {
+                .enumerate()
+                .map(|(j, &h)| {
                     let iso = isa(h);
                     let sigma = iso.density_kgm3 / crate::atmosphere::RHO0;
                     let v_tas = v_eas / sigma.sqrt();
@@ -696,10 +724,10 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                         sigma,
                         v_tas_ms: v_tas,
                         inputs: DynInputs {
-                            pitch: pitch.clone(),
+                            pitch: pitch_at.as_ref().map(|p| p[i][j].clone()),
                             mass_kg: cond.mass_kg,
                             planform: pf.clone(),
-                            a_per_rad: a_wing,
+                            a_per_rad: a_wing * wing_slope_ratio(c, v_eas, h),
                             rho_kgm3: iso.density_kgm3,
                             v_tas_ms: v_tas,
                             wing_mass_per_strip_kg: wm.clone(),
@@ -974,6 +1002,7 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
         "Gust: 25.341(a)(2) 1-cosine, (a)(3) H from 30 to 350 ft in 1 ft steps, (a)(4) Uds = Uref Fg (H/350)^(1/6), (a)(5) Uref (0.5 Uref at VD), (a)(6) Fg.".to_string(),
         "Response: one rigid heave degree of freedom, dw/dt = k (U - w), k = rho V S a/(2 m), quasi-steady lift with the whole-airplane lift-curve slope, constant speed, no pitch, no lift lag. Not modelled: structural flexibility (25.341(a)(1)), unsteady aerodynamics, tail loads, continuous turbulence (25.341(b)), lateral gusts, system non-linearities (25.341(a)(7)).".to_string(),
         "Evaluated at sea level, the design altitude and the maximum operating altitude; the largest increment governs. The down-gust is the mirror image (1 - dn).".to_string(),
+        slope_note(c, "the gust response"),
     ];
     let (zmo_m, zmo_ft, fg0) = flight_profile(c, &mut issues, &mut assumptions);
     let a = aero.cl_alpha_per_rad;
@@ -993,6 +1022,7 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
     }
     let mut alts = vec![0.0, c.speeds.design_altitude_m, zmo_m];
     alts.dedup_by(|x, y| (*x - *y).abs() < 1.0);
+    let alts = load_altitudes_m(c, alts);
     let conds = conditions(c);
     let mut rows = Vec::new();
     for (diag, cond) in vn.diagrams.iter().zip(conds.iter()) {
@@ -1016,7 +1046,7 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
                 let case = GustCase {
                     mass_kg: cond.mass_kg,
                     wing_area_m2: s_m2,
-                    a_per_rad: a,
+                    a_per_rad: a * wing_slope_ratio(c, p.v_eas_ms, h),
                     v_eas_ms: p.v_eas_ms,
                     altitude_m: h,
                     uref_fps: uref,
