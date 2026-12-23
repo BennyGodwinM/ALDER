@@ -30,6 +30,7 @@ under **Unreleased**.
 
 ### Fixed
 - With `[lower_load_factors]`, Part 25 V-n point G stayed at the n = -1 stall speed; it is now on the negative stall line at the lowered load factor.
+- `alder pitch --mil-class` and `alder yaw --mil-class` stopped with `unknown argument '--json'` on a contract with a Part 23 or Part 25 basis.
 - `alder report` includes the fuselage box margins (`[fuselage_box]`). Only the report written from the app had them.
 - Stringer crippling with three or more corners used Gerard's coefficient 1.30 for every section. NACA TN 3784 table 15 gives 1.1 for formed and 1.2 for extruded sections, so the allowable was up to 18 % (formed) or 8 % (extruded) high. **Margins go down** for the crippling and column checks of such stringers (wing, tail and fuselage boxes, report); loads are unchanged.
 - With `compressibility.tail_cl_alpha_ratio`, the fin forces of the 25.353 rudder reversal and of the engine-failure cases (23.367, 25.367) in `alder yaw` are now corrected for Mach number. Reversal loads scale with the ratio, so they go **up** when it is above 1; engine-failure loads change with it through the yaw response.

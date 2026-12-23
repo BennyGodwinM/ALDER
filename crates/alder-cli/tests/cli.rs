@@ -432,6 +432,28 @@ fn mil_pitch_reports_the_three_shapes() {
 }
 
 #[test]
+fn mil_pitch_and_yaw_run_on_a_contract_with_a_civil_basis() {
+    // Both stopped with "unknown argument '--json'" on a Part 23 or Part 25 contract.
+    let ex = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/transport_far25.toml"
+    );
+    let mut text = std::fs::read_to_string(ex).unwrap();
+    text.push_str("\n[pitch_control]\nmax_deflection_deg = 20.0\ncm_delta_per_rad = 1.3\ncm_alpha_per_rad = -1.2\ncm_q_per_rad = -15.0\ncl_alpha_per_rad = 5.2\n");
+    let path = std::env::temp_dir().join("alder-test-mil-civil-basis.toml");
+    std::fs::write(&path, text).unwrap();
+    for cmd in ["pitch", "yaw"] {
+        let o = alder()
+            .args([cmd, path.to_str().unwrap(), "--mil-class", "VT"])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.success(), "{cmd}: {err}");
+        assert!(String::from_utf8_lossy(&o.stdout).contains("MIL-A-8861B(AS) 3."));
+    }
+}
+
+#[test]
 fn mil_oei_lists_the_engine_out_cases() {
     let ex = concat!(
         env!("CARGO_MANIFEST_DIR"),
