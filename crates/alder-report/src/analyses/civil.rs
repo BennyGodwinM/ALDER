@@ -1190,13 +1190,14 @@ pub fn water(w: &WaterLoads) -> Analysis {
     );
     if let Some(f) = &w.aux_float {
         a.notes.push(format!(
-            "Auxiliary float at y = {} m (each of the pair): ry {}, beta_s {} deg, L {} N (formula {} N, three displacements {} N). {p}.535(d) as printed would give a side load of {} N.",
+            "Auxiliary float at y = {} m (each of the pair): ry {}, beta_s {} deg, L {} N (formula {} N, three displacements {} N). {} would give a side load of {} N.",
             num(f.y_m, 3),
             num(f.ry, 3),
             num(f.beta_s_deg, 1),
             num(f.load_n, 0),
             num(f.formula_load_n, 0),
             num(f.limit_load_n, 0),
+            w.printed_d_source(),
             num(f.printed_d_side_n, 0),
         ));
         a.table(

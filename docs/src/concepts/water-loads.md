@@ -41,9 +41,9 @@ there; nothing is scaled off a curve.
 
 ## Where the printed text needs care
 
-* 23.535(d) prints a side component of 0.025 tan beta, 25.535(d) prints 3.25 tan beta. ALDER uses
-  0.25 (as in (e), and the current eCFR text of 25.535(d)) and reports what the printed value would
-  give. Agree this with your authority.
+* 23.535(d) prints a side component of 0.025 tan beta, and the 2017 print of 25.535(d) has
+  3.25 tan beta where the current 14 CFR 25.535(d) reads 0.25. ALDER uses 0.25 (as in (e) and the
+  current 25.535(d)) and reports what the older value would give. Agree this with your authority.
 * 23.535(d) refers to "the load specified in paragraph (a)", which gives none; the step load of (b)
   is used.
 * 23.535(f) defines VS0 in knots without a unit factor. ALDER evaluates the drag and side forces

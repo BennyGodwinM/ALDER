@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Fixed
+- `alder water` on a FAR-25 basis no longer says that 25.535(d) prints a side coefficient of 3.25 tan beta. Only the 2017 print does; the current 14 CFR 25.535(d) reads 0.25, which ALDER already used. The warning, the printed result and the report now name the 2017 print. No load changes.
+
 ## [0.2.1] - 2026-12-23
 
 ### Highlights
