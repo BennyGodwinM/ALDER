@@ -527,3 +527,35 @@ fn zero_wing_fuel_wing_loads_stay_at_the_reduced_manoeuvring_factor() {
         }
     }
 }
+
+/// The clean wing's `[compressibility]` data (CL max, `cm_ac`) must not reach the flap cases.
+#[test]
+fn clean_wing_moment_data_do_not_replace_the_flap_moment() {
+    let without = with_flaps();
+    let mut with = without.clone();
+    let a = with.aero.as_ref().unwrap().cl_alpha_per_rad;
+    with.compressibility = Some(alder_core::contract::Compressibility {
+        mach: vec![0.0, 0.8],
+        cl_alpha_per_rad: vec![a, a],
+        cl_max_clean: vec![1.5, 1.5],
+        cl_max_neg: Vec::new(),
+        cm_ac: vec![-0.01, -0.01],
+        ac_frac: Vec::new(),
+        tail_cl_alpha_ratio: Vec::new(),
+    });
+    let x = highlift::compute(&without).unwrap();
+    let y = highlift::compute(&with).unwrap();
+    assert_eq!(x.cases.len(), y.cases.len());
+    assert!(!x.cases.is_empty());
+    for (p, q) in x.cases.iter().zip(&y.cases) {
+        assert!(
+            close(p.root_bending_nm, q.root_bending_nm, 1e-6)
+                && close(p.root_torsion_nm, q.root_torsion_nm, 1e-6),
+            "{} {}: {} vs {}",
+            p.item,
+            p.point,
+            p.root_torsion_nm,
+            q.root_torsion_nm
+        );
+    }
+}

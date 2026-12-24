@@ -836,7 +836,8 @@ The 25.345(a)(2) gust is a rational estimate: rigid airplane free to heave, 1-co
 Kuessner) lift; pitch and elastic modes are not included.
 
 **The lift of a flap or device** (`delta_cl q S`) is spread over its span in proportion to chord, the remaining wing
-lift keeps the clean distribution, and `cm_ac` of the position acts over the whole span. This is an engineering
+lift keeps the clean distribution, and `cm_ac` of the position acts over the whole span (`[compressibility]` is
+clean-wing data and is not applied to the flap and device cases, which use the position's own values at sea level). This is an engineering
 approximation of ALDER, not part of the rules; replace it with measured distributions for certification.
 
 **Flap, mechanism and supports** (one side): normal force `cn q S_flap` at the design speed, in the head-on gust, with

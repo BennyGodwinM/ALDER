@@ -247,6 +247,9 @@ fn airplane_case(cx: &Ctx, k: usize, cfg: &Config, p: &Point) -> Result<Airplane
             s.cm_ac = Some(cfg.cm_ac);
         }
     }
+    // `[compressibility]` is clean-wing data: its CL max must not limit the load factor, nor its cm_ac
+    // replace the position's moment.
+    c2.compressibility = None;
     // The position's cm_ac is the wing-body value: only the change with lift of the fuselage is added.
     if let Some(a) = c2.aero.as_mut() {
         a.body_cm0 = a.body_cm0.map(|_| 0.0);
