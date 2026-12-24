@@ -114,6 +114,7 @@ pub fn run(all_args: &[String]) -> i32 {
     ]
     .map(String::from);
     let mut notes = notes.to_vec();
+    notes.push(alder_core::wing::body_moment_note(&contract));
     notes.push(format!(
         "{} Slopes given by --htail-slope, --vtail-slope or --extended-slope are taken as low-speed values and corrected the same way.",
         alder_core::flight_effects::slope_note(&contract, "the gust formulas")

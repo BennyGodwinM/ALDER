@@ -442,7 +442,12 @@ pub(crate) fn longitudinal(
             out.drag_n = q_s * (cd0 + k1 * cl * cl);
             out.moment_nm += (wing_z_m - cg[2]) * out.drag_n;
         }
-        if let Some(lg) = &c.longitudinal {
+        // aero.body_cm0 and body_dcm_dcl, when given, are the whole fuselage moment of the balance.
+        if let Some(lg) = c
+            .longitudinal
+            .as_ref()
+            .filter(|_| crate::wing::body_moment(c).is_none())
+        {
             if let (Some(cn_a), Some(x_b)) =
                 (lg.fuselage_normal_force_slope_per_rad, lg.fuselage_ac_x_m)
             {
@@ -523,7 +528,7 @@ pub(crate) fn notes(
             if part25 { "25.321(d)" } else { "23.321, 23.331(a)" },
             max_continuous_thrust_n(c),
             if c.aero.as_ref().is_some_and(|a| a.cd0.is_some() && a.k1.is_some()) { "taken" } else { "not given: aero.cd0 and k1" },
-            if c.longitudinal.as_ref().is_some_and(|l| l.fuselage_normal_force_slope_per_rad.is_some() && l.fuselage_ac_x_m.is_some()) { "taken" } else { "not given" },
+            if crate::wing::body_moment(c).is_some() { "not taken, aero.body_cm0 and body_dcm_dcl are" } else if c.longitudinal.as_ref().is_some_and(|l| l.fuselage_normal_force_slope_per_rad.is_some() && l.fuselage_ac_x_m.is_some()) { "taken" } else { "not given" },
         ));
     } else {
         assumptions.push("Thrust, drag and body moments are neglected in the moment balance (25.321(d)); give max_continuous_thrust_n on the engines to include them.".into());

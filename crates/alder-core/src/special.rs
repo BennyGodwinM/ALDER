@@ -179,7 +179,7 @@ fn forward_analysis(
             )
         })?;
     let (xf, cf, yf) = geometry(f);
-    let (xa, ca, _) = geometry(a);
+    let (mut xa, ca, _) = geometry(a);
     if xf >= xa {
         return Err(fail(
             "forward_surface.surface",
@@ -187,14 +187,15 @@ fn forward_analysis(
             "Check root_le_m of both surfaces.",
         ));
     }
-    let pair = Pair {
-        f,
-        a,
-        xf,
-        xa,
-        m0: section_moment(f, issues) * f.area_m2 * cf + section_moment(a, issues) * a.area_m2 * ca,
-    };
     let tandem = f.kind == SurfaceKind::Wing;
+    let mut m0 =
+        section_moment(f, issues) * f.area_m2 * cf + section_moment(a, issues) * a.area_m2 * ca;
+    // The fuselage moment is referred to the wing, which a tandem pair does not single out.
+    if let Some((cm0, k)) = crate::wing::body_moment(c).filter(|_| !tandem) {
+        m0 += cm0 * a.area_m2 * ca;
+        xa -= k * ca;
+    }
+    let pair = Pair { f, a, xf, xa, m0 };
     let (s_ref, c_ref) = if tandem {
         let s = f.area_m2 + a.area_m2;
         (
@@ -413,6 +414,11 @@ fn forward_analysis(
     ));
     assumptions.push("Pitch inertia from longitudinal.iyy_kgm2, else from the mass items (an under-estimate unless they carry their own inertia).".to_string());
     assumptions.push("23.423(a) is instantaneous, without the pitch response; the 23.423(b) rows solve lift and moment together, so both surfaces change.".to_string());
+    assumptions.push(match crate::wing::body_moment(c).filter(|_| !tandem) {
+        Some((cm0, k)) => format!("Fuselage pitching moment (aero.body_cm0 {cm0}, aero.body_dcm_dcl {k}) referred to the aft wing: its area, mean chord {:.2} m, aerodynamic centre and lift.", geometry(pair.a).1),
+        None if crate::wing::body_moment(c).is_some() => "The fuselage pitching moment of aero.body_cm0 and body_dcm_dcl is NOT used in the tandem balance: a tandem pair has no single wing to refer it to.".into(),
+        None => "The fuselage pitching moment is NOT included in the canard or tandem balance (aero.body_cm0 and aero.body_dcm_dcl include it for a canard).".into(),
+    });
     if !data.flight_test_validated {
         issues.push(issue(
             Severity::Warning,

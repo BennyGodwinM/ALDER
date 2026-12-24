@@ -61,29 +61,33 @@ The report's coefficients are reproduced: `K1'` 8.00 (published 8.0), `K2'` 20.0
 | CG | Quantity | NACA 759 | ALDER | Difference |
 | --- | --- | --- | --- | --- |
 | 30 % | load factor increment on the plateau (2.0 s) | 8.29 | 8.09 | -2 % |
-| | largest up tail load increment, lb | 5850 | 5766 | -1.4 % |
-| | largest down tail load increment, lb | -2810 | -2569 | -9 % |
-| | tail load on the plateau (2.0 s), lb | 5600 | 5111 | -9 % |
+| | largest up tail load increment, lb | 5850 | 5473 | -6 % |
+| | largest down tail load increment, lb | -2810 | -2438 | -13 % |
+| | tail load on the plateau (2.0 s), lb | 5600 | 4852 | -13 % |
 | 25 % | peak load factor increment | 8.88 | 8.80 | -1 % |
-| | largest up tail load increment, lb | 4780 | 4786 | +0.1 % |
-| | largest down tail load increment, lb | -2750 | -2490 | -9 % |
-| | tail load on the plateau (2.0 s), lb | 4040 | 3448 | -15 % |
+| | largest up tail load increment, lb | 4780 | 4619 | -3 % |
+| | largest down tail load increment, lb | -2750 | -2403 | -13 % |
+| | tail load on the plateau (2.0 s), lb | 4040 | 3327 | -18 % |
 
 The load factor agrees within 0.3 g at every point read, through the pull-up and the reversal.
 
 ### The plotted tail load is about 10 % high
 
-ALDER is as much as 15 % below Figure 8, but Figure 8 does not agree with the report's own equations. ALDER is
-within 350 lb of equations 13 and 14 along the whole motion.
+ALDER is as much as 18 % below Figure 8, but Figure 8 does not agree with the report's own equations. ALDER is
+within 200 lb of equations 13 and 14 along the whole motion.
 
 On the plateau (2.0 s) the airplane is in a steady pull-up, so the tail load must balance the pitching moments of
 the wing-body and of the elevator camber (the report's equation 6 with no accelerations). At the load factor that
 Figure 8 plots:
 
-| CG | Tail load that balances the airplane | ALDER | Figure 8 |
-| --- | --- | --- | --- |
-| 30 % | 5090 lb | 5110 lb | 5600 lb (+10 %) |
-| 25 % | 3550 lb | 3450 lb | 4040 lb (+14 %) |
+| CG | Tail load that balances the airplane | Figure 8 |
+| --- | --- | --- |
+| 30 % | 5090 lb | 5600 lb (+10 %) |
+| 25 % | 3550 lb | 4040 lb (+14 %) |
+
+At ALDER's own load factor at 2.0 s (8.09 and 8.21 g from angle of attack) the same equation gives 4964 and 3514 lb.
+ALDER gives 4852 and 3327 lb, and leaves out the elevator's camber moment (83 and 166 lb, see below): with it
+added, ALDER is within 1 % of the equation.
 
 A second motion in the report (Figures 9 to 11, a rapid reversal) shows the same thing: the load factor peak of
 8.75 given in the text is reproduced (ALDER 8.57; the 2 % is the report's rounded `K3' = 100`), but the tail load peak is plotted at about 8000 lb (digitised) where
@@ -94,9 +98,12 @@ empirical damping factor `K = 1.1` multiplies both angle-of-attack terms of equa
 only to the pitch-rate term of its moment equation, and leaves it out of equation 13 as printed. This explanation
 is an **inference**; the report does not say how the curves were computed. ALDER's calculation is unchanged.
 
-ALDER is 3 % under the balance load at 25 % because it leaves out the elevator's own camber moment in the
-balancing part of the tail load (see below). The contract has one elevator moment coefficient, which cannot be
-split into tail lift and camber.
+The tail load leaves out the elevator's own camber moment. The contract has one elevator moment coefficient, which
+cannot be split into tail lift and camber.
+
+An earlier version of this comparison passed the distance from the CG to the tail to `tail_load_increment_n`, which
+takes the distance between the wing-body and tail aerodynamic centres. The tail loads of ALDER printed here were
+3 to 5 % high. ALDER's commands already used the right distance.
 
 ## Errors found and fixed
 
@@ -108,19 +115,20 @@ split into tail lift and camber.
   747 damping is 8 % low. Give it with `alder pitch --cm-alpha-dot` (per radian of `alpha' c / 2V`, negative
   for an aft tail). Adding it to `cm_q_per_rad` instead is not equivalent: it makes the airplane too stiff.
 - **The tail force was inertia only.** `Iyy q'` over the tail arm is zero in a steady pull-up, where the tail
-  increment above is 3.4 to 5.1 klb. In the 25 % case its peak is 37 % of the total peak. ALDER now also
+  increment above is 3.3 to 4.9 klb. In the 25 % case its peak is 39 % of the total peak. ALDER now also
   reports the largest and smallest total tail load (balancing plus inertia).
 - A positive `cl_delta_per_rad` with an aft tail now gives a warning: with ALDER's sign (positive is nose up)
   it must be negative.
 
 ## Not validated
 
-- No **flight-measured** time history was compared.
+- Flight-measured pull-ups are on [Horizontal tail loads in pull-ups](tail_loads.md).
 - The control shapes and search of 3.2.2a to d and 3.2.2.1 (only the dynamics underneath).
 - `alder pitch` runs at sea level. At altitude the same equivalent airspeed gives less aerodynamic pitch
   damping (roughly by the square root of the density ratio). The comparisons above at altitude use the model
   directly, not the command.
-- The tail load leaves out the fuselage pitching moment, the elevator's own section moment, downwash lag
-  beyond `Cm_alphadot`, the spanwise split and flexibility. A fuselage moment moves the wing-body aerodynamic
-  centre forward, which raises the manoeuvre tail load.
+- The tail load leaves out the elevator's own section moment, downwash lag beyond `Cm_alphadot`, the spanwise
+  split and flexibility, and the fuselage pitching moment unless `aero.body_cm0` and `body_dcm_dcl` are given. A fuselage moment moves the wing-body aerodynamic
+  centre forward, which raises the manoeuvre tail load; [in flight](tail_loads.md) this was most of the tail load
+  per g.
 - Compressibility, nonlinear lift, control-system and pilot-force effects.

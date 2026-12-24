@@ -388,7 +388,8 @@ fn history(case: &Cg) -> History {
                 W759 * LB,
                 a.iyy_kgm2,
                 cg_aft_ac,
-                XT * FT,
+                // `tail_load_increment_n` wants the arm between the aerodynamic centres; XT is from the CG.
+                XT * FT + cg_aft_ac,
             )
         })
         .collect();
@@ -413,9 +414,9 @@ fn naca759_load_factor_history() {
 /// Extremes of the tail load increment read from Figure 8 (lb): largest up, largest down.
 const FIGURE_PEAKS: [(f64, f64); 2] = [(5850.0, -2810.0), (4780.0, -2750.0)];
 
-/// Tail load two ways. (1) The report's aerodynamic equations 13 and 14 along ALDER's motion: within 350 lb of
-/// ALDER's equilibrium result. (2) Figure 8 as printed: peak up load within 2 percent, peak down load 9 to 10
-/// percent low, plateau 9 to 15 percent low, and 1.1 klb apart at one point of the steep reversal (25 percent,
+/// Tail load two ways. (1) The report's aerodynamic equations 13 and 14 along ALDER's motion: within 200 lb of
+/// ALDER's equilibrium result. (2) Figure 8 as printed: peak up load 3 to 6 percent low, peak down load 13
+/// percent low, plateau 13 to 18 percent low, and 1.1 klb apart at one point of the steep reversal (25 percent,
 /// 2.8 s). The report's own moment equation (6) gives about 5100 and 3600 lb on the plateau, not the 5600 and
 /// 4040 lb plotted: the figure is high (see the tests below).
 #[test]
@@ -436,9 +437,9 @@ fn naca759_tail_load_history() {
                 "{} t {t}: tail {ours:.0} lb, eq 13 {eq13:.0}, figure {fig}",
                 case.name
             );
-            assert!((ours - eq13).abs() < 350.0, "{} t {t}", case.name);
+            assert!((ours - eq13).abs() < 200.0, "{} t {t}", case.name);
             let steep = i == 1 && t == 2.8;
-            let limit = if steep { 1200.0 } else { 750.0 };
+            let limit = if steep { 1250.0 } else { 900.0 };
             assert!((ours - fig).abs() < limit, "{} t {t}", case.name);
         }
         let up = h.tail.iter().fold(f64::MIN, |m, &x| m.max(x)) / LB;
@@ -450,10 +451,10 @@ fn naca759_tail_load_history() {
             pct(up, fig_up),
             pct(down, fig_down)
         );
-        assert!(pct(up, fig_up).abs() < 2.0);
-        assert!(pct(down, fig_down).abs() < 11.0);
+        assert!(pct(up, fig_up).abs() < 7.0);
+        assert!(pct(down, fig_down).abs() < 14.0);
         let plateau = h.tail[2000] / LB / case.figure[3].2;
-        assert!((0.83..0.95).contains(&plateau), "{plateau}");
+        assert!((0.81..0.88).contains(&plateau), "{plateau}");
     }
 }
 
@@ -564,18 +565,29 @@ fn balancing_759(case: &Cg, dn: f64) -> f64 {
 }
 
 /// Figure 8 does not satisfy the report's own moment equation: on the plateau it plots 10 to 14 percent
-/// more tail load than balances the airplane at the load factor it plots. ALDER does balance it.
+/// more tail load than balances the airplane at the load factor it plots. ALDER does balance it: at its own load
+/// factor it is within 1 percent of equation (6) once the elevator's camber moment, which it leaves out of the
+/// tail load, is added.
 #[test]
 fn naca759_plateau_balances_the_moment_but_figure_8_does_not() {
     for (case, (low, high)) in CASES.iter().zip([(1.08, 1.13), (1.11, 1.17)]) {
         let (_, dn, figure) = case.figure[3];
         let balance = balancing_759(case, dn);
-        let ours = history(case).tail[2000] / LB;
+        let h = history(case);
+        let de = case.elevator[1].1.to_radians();
+        let camber = -0.57 * de * Q759 * ST759 * (ST759 / 16.0) / XT;
+        let ours = h.tail[2000] / LB;
+        // The report's load factor is the lift from angle of attack only.
+        let dn_ours = Q759 * S759 * A_WING * h.r[2000].alpha_rad / W759;
+        let at_ours = balancing_759(case, dn_ours);
         println!(
-            "{}: balance {balance:.0} lb, ALDER {ours:.0}, figure 8 {figure:.0}",
+            "{}: balance {balance:.0} lb, figure 8 {figure:.0}; at {dn_ours:.2} g ALDER {ours:.0} + camber {camber:.0}, equation 6 {at_ours:.0}",
             case.name
         );
-        assert!(pct(ours, balance).abs() < 3.0, "{ours} vs {balance}");
+        assert!(
+            pct(ours + camber, at_ours).abs() < 1.0,
+            "{ours} vs {at_ours}"
+        );
         assert!(
             (low..high).contains(&(figure / balance)),
             "{figure} vs {balance}"
@@ -650,5 +662,6 @@ fn naca759_figure_10_rapid_reversal() {
     println!("dn {dn_peak:.2} (text 8.75); tail peak: eq 13 {printed:.0}, ALDER {ours:.0}, figure {figure}");
     assert!((dn_peak - 8.75).abs() < 0.3, "{dn_peak}");
     assert!((1.05..1.14).contains(&(figure / printed)), "{printed}");
-    assert!(pct(ours, figure).abs() < 8.0, "{ours}");
+    assert!(pct(ours, figure).abs() < 11.0, "{ours}");
+    assert!(pct(ours, printed).abs() < 2.0, "{ours} vs {printed}");
 }

@@ -72,6 +72,11 @@ cl_max_clean = 1.5
 cl_max_neg = 1.0
 cl_alpha_per_rad = 5.0
 # cm_ac_flaps = -0.25          # flaps fully extended; with vf_eas_ms, for the flap tail loads (23.421(b), 23.425(a)(2))
+# Fuselage (and nacelle) pitching moment for the balancing tail load: wing-body less wing alone, about the wing
+# aerodynamic centre, on the wing area and mean aerodynamic chord, nose up positive. Give both or neither; without
+# them the balance has no fuselage moment. Take them from tail-off wind-tunnel or CFD data, not from these numbers.
+# body_cm0 = -0.03             # at zero wing-body lift
+# body_dcm_dcl = 0.08          # change with lift coefficient; positive moves the aerodynamic centre forward
 # span_loading = "weissinger"  # wing lift by lifting-surface theory (sweep, surfaces.tip_twist_deg); default "schrenk"
 
 # Pitch manoeuvres 23.423(a) / 25.331(c) (`alder pitch`, `alder tail`): your derivatives, nose-up positive.

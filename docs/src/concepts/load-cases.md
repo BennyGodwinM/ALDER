@@ -87,7 +87,7 @@ rigid. The regulations print no method, so these methods are ALDER's.
   hinge moments and pressures, tabs, flaps, rolling), `alder special` (canard and tandem data) and the other load
   commands.
 * **`max_continuous_thrust_n`** on each engine: every case is balanced without thrust and with maximum continuous thrust
-  (`+thrust` cases), with drag (from `aero.cd0`, `aero.k1`) and the fuselage normal force of `[longitudinal]`. Wing-mounted
+  (`+thrust` cases), with drag (from `aero.cd0`, `aero.k1`) and the fuselage normal force of `[longitudinal]` (not when `aero.body_dcm_dcl` is given, see [the fuselage moment](#fuselage-pitching-moment-in-the-balance-contract-045)). Wing-mounted
   thrust and the fore-and-aft inertia of off-centre masses twist the wing; the fuselage takes the remaining couple.
   Nacelle aerodynamics enter only through that fuselage normal force (give it for fuselage and nacelles
   together) and the wing moment coefficient; propeller forces, slipstream and in-plane wing loads are not computed.
@@ -248,7 +248,7 @@ gives the wing and tail strips an angle of attack and, through the pitch rate, a
 with the same indicial lift as the wing, meets the gust after the wing's aerodynamic centre (AC 25.341-1 para 7.4.3, the time to fly the distance) and sees the wing's downwash
 as a fraction `d(epsilon)/d(alpha)` of the wing's wash (`downwash_gradient`, default `2a/(pi AR)` of the wing, flagged). In the indicial model (`alder gust`) the wash from the wing's heave and pitch reaches the tail one travel time later (wing aerodynamic centre to tail, `epsilon(t) = e alpha(t - l/V)`, the delay a second order Pade approximation, good to about `omega l/V` = 2) and the gust part of it arrives with the delayed gust; `alder turbulence` uses the same model, so it has the lag too; only the quasi-steady runs (`--quasi-steady`) keep the instantaneous downwash. The wing's wash is its kinematic angle of attack (not its lagged lift or elastic modes). Tail lift-curve slope: `htail_lift_slope_per_rad` or the
 Helmbold estimate, times `htail_dynamic_pressure_ratio` (default 1.0). The result gains three channels per speed point, `pitch_accel`, `tail_load` (net, both halves) and `tail_bending` (one tail root), and the
-load factor and wing loads include the pitch-heave coupling. **Fuselage pitch moment (contract 0.22).** Give `fuselage_normal_force_slope_per_rad` (`dCN/dalpha` of the fuselage and other bodies, based on the wing area) and `fuselage_ac_x_m` (the x position of the centre of that force) together to add the fuselage normal force: it sees the gust and the airplane's heave and pitch like the wing but with no downwash, quasi-steady, and meets the gust no earlier than the wing (a fuselage force ahead of the CG is destabilising and its true earlier arrival is not modelled). Both values are designer inputs (wind tunnel, Multhopp or similar), not estimated by ALDER; absent, the fuselage adds no moment. The airplane must be statically stable on the wing, tail and this force: where the CG is at or behind their neutral point that condition is
+load factor and wing loads include the pitch-heave coupling. **Fuselage pitch moment (contract 0.22).** Give `fuselage_normal_force_slope_per_rad` (`dCN/dalpha` of the fuselage and other bodies, based on the wing area) and `fuselage_ac_x_m` (the x position of the centre of that force) together to add the fuselage normal force: it sees the gust and the airplane's heave and pitch like the wing but with no downwash, quasi-steady, and meets the gust no earlier than the wing (a fuselage force ahead of the CG is destabilising and its true earlier arrival is not modelled). Both values are designer inputs (wind tunnel, Multhopp or similar), not estimated by ALDER; absent, the fuselage adds no moment to the gust response. (The balancing tail load takes `aero.body_cm0` and `body_dcm_dcl`, see [the fuselage moment](#fuselage-pitching-moment-in-the-balance-contract-045).) The airplane must be statically stable on the wing, tail and this force: where the CG is at or behind their neutral point that condition is
 skipped with an error that says so. Check: heave, pitch, tail and the fuselage force match an independent RK4 of the strip forces to 0.4 %. **Still not a compliance method** (no tail flexibility; the fuselage force is a single quasi-steady lump; downwash lag only with indicial lift; the delay is checked against the published lag-in-downwash formula, not against a measured airplane, see the validation pages). Example `examples/transport_far25_pitch.toml` (synthetic).
 
 ### Lateral gust: `alder gust --lateral`
@@ -430,6 +430,62 @@ carried by the fuselage.
 NACA 4-digit name, ALDER estimates it by thin-airfoil theory and flags it as estimated (it
 over-predicts by roughly 10%).
 
+### Fuselage pitching moment in the balance (contract 0.45)
+
+The fuselage (with nacelles) has its own pitching moment, and the balancing tail load has to hold it. ALDER has no
+way to work it out from the geometry and does not estimate it. Give both values in `[aero]`, from tail-off
+wind-tunnel or CFD data:
+
+| Field | Definition |
+| --- | --- |
+| `body_cm0` | zero-lift moment of the wing-body (tail off) less that of the wing alone |
+| `body_dcm_dcl` | change of the fuselage moment per unit lift coefficient: how far, in mean aerodynamic chords, the fuselage moves the aerodynamic centre **forward** of the wing's. Positive (the usual sign) is destabilising |
+
+Both are about the wing aerodynamic centre (quarter chord of the mean aerodynamic chord), on the wing area and mean
+aerodynamic chord, nose up positive, so `Cm_body = body_cm0 + body_dcm_dcl CL`. `CL` is the lift coefficient of the
+wing and body, `(n W - L_tail) / (q S)`. From a tail-off `dCm/dalpha` about a CG at `x_cg` (x aft) and the tail-off
+lift slope `CL_alpha`, on the chord `c`:
+
+    body_dcm_dcl = (dCm/dalpha) / CL_alpha - (x_cg - x_ac,wing) / c
+
+The balance then is, with `x_wb = x_ac,wing - body_dcm_dcl c`,
+
+    L_tail = [ (cm_ac + body_cm0) q S c - (x_wb - x_cg) n W ] / (x_tail - x_wb)
+
+plus the thrust, drag, twist and deflection terms of the sections further down.
+
+**Do not count the fuselage twice.** `surfaces.cm_ac` of the wing, `compressibility.cm_ac` and `ac_frac`, and
+`cm_c4` of `aero.sectional` must be wing-alone values. If yours are wing-body values, leave `body_cm0` and
+`body_dcm_dcl` out, or take the fuselage out of them.
+
+The values are used at every Mach number. Without them no load changes, and `alder loads`, `tail`, `pitch`,
+`fuselage`, `special` and the MIL commands say that the fuselage moment is not included.
+
+| Used in | How |
+| --- | --- |
+| `alder loads`, and the fuselage loads, FEA export, box margins, residual strength and report built on it | every balanced case; the fuselage loads apply the moment as one couple at the wing root (its spread along the fuselage is not known) |
+| `alder tail` | balancing rows, the 1 g or `n` balance that gust and manoeuvre increments are added to, empennage and fin-interference rows |
+| `alder pitch` (civil and MIL-A-8861B(AS) 3.2.2) | the balancing part at the instantaneous `n`; the tail arm is from the wing-body aerodynamic centre. Your `[pitch_control]` derivatives must already be for the whole airplane |
+| `alder mil-gust` (1 g balance), `alder mil-flight` 3.1.13 | the balancing load |
+| flaps out: `aero.cm_ac_flaps` (tail) and the positions of `[high_lift]` | those `cm_ac` values are wing-body values at zero lift, so **only `body_dcm_dcl` is added**. If yours were measured at the lift of the condition, that change is counted twice |
+| `alder special`, canard | referred to the aft wing |
+
+| Not used in | |
+| --- | --- |
+| the gust and manoeuvre **increments** of the rule formulas | the formulas have no fuselage term |
+| the dynamic pitch model of `alder gust` and `alder turbulence` | only the `[longitudinal]` fuselage normal force (the values here are in the 1 g tail load) |
+| `alder special`, tandem wings | there is no single wing to refer it to |
+| `alder mil-translate`, `alder appendix-a`, `[[empennage_loads]]` | no moment balance about a wing aerodynamic centre |
+| `alder mil-bumper` | takes the whole-airplane `aero.cm0` |
+
+With these values given, the thrust balance does not also add the moment of the `[longitudinal]` fuselage normal
+force. Without them that normal force still enters the thrust-balanced wing cases, as before, and nowhere else in
+the balance.
+
+**Check.** With the forward movement of the aerodynamic centre from the wind tunnel (0.09 chords), the balancing
+tail load of an SB2C-1 dive bomber in three flight pull-ups is 8 to 10 % below the measurement; without it, 80 % low
+([validation](../validation/tail_loads.md)).
+
 Not modelled yet: pitch acceleration, flaps, drag and thrust offsets, twist and aeroelastic
 effects, asymmetric (single-engine or one-sided) mass, and landing, ground and control-surface
 cases. These are on the roadmap. (Twist is modelled with the Weissinger method below; thrust, drag
@@ -550,7 +606,7 @@ airplane to the fin load.
 (with `--mil-class` the same command gives the military cases below). ALDER integrates the linear short-period model
 (angle of attack and pitch rate, constant speed) from 1 g trim with your `[pitch_control]` derivatives, at sea level
 and the design altitude, for every loading condition. The horizontal tail load at each instant is the moment balance of
-the rigid airplane, `L_t = L_bal(n, V) - Iyy q' / (x_t - x_ac,wing)`: the balancing load at the instantaneous load
+the rigid airplane, `L_t = L_bal(n, V) - Iyy q' / (x_t - x_ac)`, `x_ac` the wing aerodynamic centre, or the wing-body one with `aero.body_dcm_dcl`: the balancing load at the instantaneous load
 factor plus the pitching-inertia part. Give `[longitudinal] iyy_kgm2`; without it the inertia is summed from the mass
 items and flagged. The `--json` file holds each history every 0.02 s.
 
@@ -1078,7 +1134,7 @@ The rule asks for it without giving a method. Where ALDER takes it into account:
 
 | Influence | Where | Data |
 | --- | --- | --- |
-| Wing and body on the balancing tail load | the tail load is the moment balance about the CG with the airplane's pitching moment | `[aero]` |
+| Wing and body on the balancing tail load | the tail load is the moment balance about the CG with the wing lift at its aerodynamic centre and the wing `cm_ac`. The fuselage and nacelle pitching moment is included only if you give it; without it the manoeuvre tail load can be [much too low](../validation/tail_loads.md) | wing `cm_ac`, `aero.body_cm0`, `aero.body_dcm_dcl` |
 | Wing downwash on the horizontal tail | tail gusts, combined empennage gust | `[longitudinal] downwash_gradient`, else an estimate |
 | Downwash and Cm in the pitch manoeuvres | your airplane derivatives | `[pitch_control]` |
 | Sidewash on the fin | the sideslip part of the fin load in 23.441, 25.351, 25.353 and engine failure, and the lateral gust of 25.341 | `[directional] fin_sidewash_factor` (1 without it) |
@@ -1225,7 +1281,7 @@ from the wing and tail loads. It reports, per case, shear and bending by station
 (every mass item, the wing root reaction, the tail) at the station of largest bending:
 
 * **Symmetric flight**: one case per governing wing-load case. The free body is the wing root reaction (force and
-  pitching moment), the balancing tail load, and the inertia of every mass item the wing does not carry. The force and moment
+  pitching moment), the balancing tail load, the fuselage pitching moment of `aero.body_cm0` and `body_dcm_dcl` if given (a couple at the wing root), and the inertia of every mass item the wing does not carry. The force and moment
   closure is reported (about 0 % when the wing, tail and mass positions agree); the diagram is stepped because items are point masses.
 * **Pressure, 23.365(d)**: axial force (ellipse area) and hoop line load at 1.33 times the relief valve setting
   (`fuselage.delta_p_pa`), read from the printed page. The combinations with other loads are below.

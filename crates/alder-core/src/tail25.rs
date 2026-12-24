@@ -81,7 +81,7 @@ fn compute_rules(
         for cond in crate::loading::conditions(c) {
             for n in [1.0, 2.0] {
                 let Some(l) =
-                    crate::wing::balancing_tail_load(c, cm_f, cond.cg_m[0], cond.mass_kg, n, vf)
+                    crate::wing::wing_body_tail_load(c, cm_f, cond.cg_m[0], cond.mass_kg, n, vf)
                 else {
                     continue;
                 };
@@ -210,6 +210,7 @@ fn compute_rules(
     let mut assumptions = vec![
             "Loads are limit loads, positive up; the unsymmetrical cases give the load on the more heavily loaded side as the full tail load and 80 % on the other (25.427(b): 100 % of the maximum loading on one side).".into(),
             "The balancing loads come from the wing-load cases (no pitching acceleration).".into(),
+            crate::wing::body_moment_note(c),
     ];
     assumptions.extend(extra);
     Ok(TailLoads {

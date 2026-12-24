@@ -3,6 +3,22 @@
     "Aero": {
       "additionalProperties": false,
       "properties": {
+        "body_cm0": {
+          "description": "Zero-lift pitching-moment coefficient of the fuselage, with the nacelles and other bodies and their\ninterference with the wing: the wing-body (tail off) value less the wing-alone value, about the wing\naerodynamic centre, on the wing reference area and mean aerodynamic chord, nose up positive. Give it\nwith `body_dcm_dcl`. Absent: the pitch balance has no fuselage moment. Do not give it if\n`surfaces.cm_ac` of the wing is already a wing-body value.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "body_dcm_dcl": {
+          "description": "Change of the fuselage pitching moment with the wing-body lift coefficient, `dCm/dCL` on the same\nreferences: positive = nose up with more lift (destabilising, the usual sign). It is the distance, in\nmean aerodynamic chords, by which the fuselage moves the aerodynamic centre forward of the wing's.\nGive it with `body_cm0`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "cd0": {
           "format": "double",
           "type": [
@@ -5479,5 +5495,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.44"
+  "x-schema-version": "0.45"
 }

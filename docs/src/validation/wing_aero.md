@@ -159,6 +159,6 @@ tested against hand sums, not against a measurement.
 
 ## Not validated
 
-Flaps, ailerons and nacelle or fuselage carry-over in the span load; twist against a measurement; chordwise loading and wing torsion;
-root shear and bending measured on a swept wing; aeroelastic redistribution; the balancing tail load against a
-measurement.
+Flaps, ailerons and nacelle or fuselage carry-over in the span load; twist against a measurement; chordwise loading
+and wing torsion; root shear and bending measured on a swept wing; aeroelastic redistribution. The balancing tail load
+is compared with flight measurements on [another page](tail_loads.md).

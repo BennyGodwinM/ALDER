@@ -1413,6 +1413,19 @@ pub struct Aero {
     /// (negative = nose down), for the flaps-extended balancing and gust tail loads (23.421(b), 23.425(a)(2)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cm_ac_flaps: Option<f64>,
+    /// Zero-lift pitching-moment coefficient of the fuselage, with the nacelles and other bodies and their
+    /// interference with the wing: the wing-body (tail off) value less the wing-alone value, about the wing
+    /// aerodynamic centre, on the wing reference area and mean aerodynamic chord, nose up positive. Give it
+    /// with `body_dcm_dcl`. Absent: the pitch balance has no fuselage moment. Do not give it if
+    /// `surfaces.cm_ac` of the wing is already a wing-body value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_cm0: Option<f64>,
+    /// Change of the fuselage pitching moment with the wing-body lift coefficient, `dCm/dCL` on the same
+    /// references: positive = nose up with more lift (destabilising, the usual sign). It is the distance, in
+    /// mean aerodynamic chords, by which the fuselage moves the aerodynamic centre forward of the wing's.
+    /// Give it with `body_cm0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_dcm_dcl: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
