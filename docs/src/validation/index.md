@@ -17,3 +17,4 @@ one airplane or one chart says nothing about an airplane outside it.
 - [Landing gear and water loads](ground_water.md)
 - [Vertical tail in rudder kicks](flight_loads.md)
 - [Horizontal tail loads in pull-ups](tail_loads.md)
+- [Swept-wing tail loads at Mach 0.6 to 1.0](swept_tail.md)

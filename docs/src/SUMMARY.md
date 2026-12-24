@@ -45,6 +45,7 @@
   - [Landing gear and water loads](validation/ground_water.md)
   - [Vertical tail in rudder kicks](validation/flight_loads.md)
   - [Horizontal tail loads in pull-ups](validation/tail_loads.md)
+  - [Swept-wing tail loads at Mach 0.6 to 1.0](validation/swept_tail.md)
 - [Technical report export](reports.md)
 - [Importing from AVIDES and ORION](importers.md)
 - [Roadmap](roadmap.md)
