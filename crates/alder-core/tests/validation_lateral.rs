@@ -6,7 +6,7 @@
 //!    the printed page plus 6. Every number was read from the page image.
 //! 2. The one-degree-of-freedom fin gust formula of 14 CFR 23.443(c) (1 January 2017 edition).
 //! 3. NACA TN 3741 (Funk and Rhyne, 1956): calculated and flight-measured gust loads on the vertical tail
-//!    of a jet bomber.
+//!    of a jet bomber (B-45), and why ALDER's unsteady load is higher (lift functions of NACA Report 681).
 //!
 //! See `docs/src/validation/lateral.md` for what is and is not validated.
 
@@ -801,9 +801,11 @@ fn one_degree_of_freedom_limit_over_the_range_of_mass_ratio() {
 
 // ---- NACA TN 3741: gust load on a vertical tail -----------------------------------------------
 
-/// One flight of the B-47 of NACA TN 3741 (Funk and Rhyne, "An investigation of the loads on the vertical
+/// One flight of the B-45 of NACA TN 3741 (Funk and Rhyne, "An investigation of the loads on the vertical
 /// tail of a jet-bomber airplane resulting from flight through rough air", October 1956,
-/// <https://ntrs.nasa.gov/citations/19930084537>). Printed page = PDF page - 1.
+/// <https://ntrs.nasa.gov/citations/19930084537>). Printed page = PDF page - 1. TN 3741 calls it a "jet-powered
+/// medium bomber"; its reference 9, NACA RM L52G21 (NTRS 19930087215), names the B-45A, and the span (89.04 ft)
+/// and wing area agree.
 struct Flight {
     name: &'static str,
     // Table I (p. 24): weight (lb), equivalent airspeed (ft/s), air density (slug/ft3), I_z (slug ft2),
@@ -862,14 +864,14 @@ const FLIGHTS: [Flight; 2] = [
 // Table I (p. 24): wing area and span, total vertical tail area, the part above the strain gages, its mean
 // aerodynamic chord (ft, ft2) and lift-curve slope (per rad); Table IV: C_Y_beta of the airplane and of the
 // measured part.
-const B47_S: f64 = 1175.0;
-const B47_B: f64 = 89.04;
-const B47_SVT: f64 = 127.8;
-const B47_SVT_MEASURED: f64 = 96.0;
-const B47_CVT: f64 = 9.57;
-const B47_AVT: f64 = 1.83;
-const B47_CY_B: f64 = -0.25;
-const B47_CY_B_VT: f64 = -0.15;
+const B45_S: f64 = 1175.0;
+const B45_B: f64 = 89.04;
+const B45_SVT: f64 = 127.8;
+const B45_SVT_MEASURED: f64 = 96.0;
+const B45_CVT: f64 = 9.57;
+const B45_AVT: f64 = 1.83;
+const B45_CY_B: f64 = -0.25;
+const B45_CY_B_VT: f64 = -0.15;
 
 fn true_airspeed_fps(f: &Flight) -> f64 {
     let q = 0.5 * 0.002378 * f.ve_fps * f.ve_fps;
@@ -882,44 +884,44 @@ fn report_transfer(f: &Flight, hz: f64) -> f64 {
     let v = true_airspeed_fps(f);
     let q = 0.5 * 0.002378 * f.ve_fps * f.ve_fps;
     let m = f.w_lb / G_FPS2;
-    let mu = m / (f.rho * B47_S * B47_B);
-    let k2 = f.iz / (m * B47_B * B47_B);
-    let two_d = -v * f.cn_r / (4.0 * mu * k2 * B47_B) - v * B47_CY_B / (2.0 * mu * B47_B);
-    let w02 = v * v * f.cn_b / (2.0 * mu * k2 * B47_B * B47_B)
-        + v * v * (f.cn_r * B47_CY_B - f.cn_b * f.cy_r) / (8.0 * mu * mu * k2 * B47_B * B47_B);
+    let mu = m / (f.rho * B45_S * B45_B);
+    let k2 = f.iz / (m * B45_B * B45_B);
+    let two_d = -v * f.cn_r / (4.0 * mu * k2 * B45_B) - v * B45_CY_B / (2.0 * mu * B45_B);
+    let w02 = v * v * f.cn_b / (2.0 * mu * k2 * B45_B * B45_B)
+        + v * v * (f.cn_r * B45_CY_B - f.cn_b * f.cy_r) / (8.0 * mu * mu * k2 * B45_B * B45_B);
     let w = 2.0 * PI * hz;
     let num = C(
         -w * w,
-        w * v / (4.0 * mu * k2 * B47_B) * (f.cn_b * f.cy_r_vt / B47_CY_B_VT - f.cn_r),
+        w * v / (4.0 * mu * k2 * B45_B) * (f.cn_b * f.cy_r_vt / B45_CY_B_VT - f.cn_r),
     );
     let den = C(v * (w02 - w * w), v * two_d * w);
     let t = num.div(den);
-    (q * B47_S * B47_CY_B_VT).abs() * t.0.hypot(t.1)
+    (q * B45_S * B45_CY_B_VT).abs() * t.0.hypot(t.1)
 }
 
 /// ALDER's model of the flight: sway and yaw (the report's two degrees of freedom), a rectangular fin of the
 /// report's area and mean chord with its quarter chord at the tail length, and the rest of the airplane's side
 /// force at the CG (the report takes the yawing moment to come from the tail alone).
-fn b47_model(f: &Flight, unsteady: bool) -> gustdyn::Model {
-    let chord = B47_CVT * FT;
+fn b45_model(f: &Flight, unsteady: bool) -> gustdyn::Model {
+    let chord = B45_CVT * FT;
     let ap = LatAirplane {
         mass_kg: f.w_lb * LB,
         izz_kgm2: f.iz * SLUG_FT2,
         x_cg_m: 0.0,
         z_cg_m: 0.0,
         fin: FinData {
-            area_m2: B47_SVT * FT * FT,
-            height_m: B47_SVT / B47_CVT * FT,
+            area_m2: B45_SVT * FT * FT,
+            height_m: B45_SVT / B45_CVT * FT,
             taper: 1.0,
             sweep_le_rad: 0.0,
             root_le_x_m: f.arm_ft * FT - 0.25 * chord,
             root_le_z_m: 0.0,
-            a_per_rad: B47_AVT,
+            a_per_rad: B45_AVT,
             elastic_axis_frac: 0.4,
             mass_per_strip_kg: None,
         },
         fin_modes: Vec::new(),
-        body: Some((-B47_CY_B - B47_AVT * B47_SVT / B47_S, B47_S * FT * FT, 0.0)),
+        body: Some((-B45_CY_B - B45_AVT * B45_SVT / B45_S, B45_S * FT * FT, 0.0)),
         wing: None,
         nacelle: None,
     };
@@ -935,7 +937,7 @@ fn alder_transfer(model: &gustdyn::Model, hz: f64) -> f64 {
         .unwrap();
     let (re, im) = gustdyn::response(model, 2.0 * PI * hz)[i];
     // N per m/s to lb per ft/s, and the measured part of the tail
-    re.hypot(im) * FT / 4.448_222 * B47_SVT_MEASURED / B47_SVT
+    re.hypot(im) * FT / 4.448_222 * B45_SVT_MEASURED / B45_SVT
 }
 
 /// Peak frequency (cycles/s) and peak of |T|^2 between 0.2 and 0.8 cycles/s.
@@ -975,7 +977,7 @@ fn phi_report(om: f64) -> f64 {
 #[test]
 fn quasi_steady_tail_load_response_matches_tn_3741_eq_9() {
     for f in &FLIGHTS {
-        let m = b47_model(f, false);
+        let m = b45_model(f, false);
         // The two are the same equations of motion; 2 % covers the three-figure inputs of Table IV.
         for hz in [0.2, 0.3, 0.36, 0.4, 0.5, 0.7, 1.0, 1.6] {
             let r = alder_transfer(&m, hz) / report_transfer(f, hz);
@@ -996,18 +998,18 @@ fn quasi_steady_tail_load_response_matches_tn_3741_eq_9() {
 
 #[test]
 fn lateral_turbulence_a_bar_integrates_the_tn_3741_response() {
-    // ALDER's own continuous-turbulence integral (25.341(b) von Karman spectrum) on the B-47 model against
+    // ALDER's own continuous-turbulence integral (25.341(b) von Karman spectrum) on the B-45 model against
     // the same spectrum on the report's transfer function.
     for f in &FLIGHTS {
-        let m = b47_model(f, false);
+        let m = b45_model(f, false);
         let i = m
             .outputs
             .iter()
             .position(|o| o.name == "fin_shear")
             .unwrap();
         let ab = alder_core::turbulence::a_bar(&m, true_airspeed_fps(f) * FT)[i] / 4.448_222
-            * B47_SVT_MEASURED
-            / B47_SVT;
+            * B45_SVT_MEASURED
+            / B45_SVT;
         let want = rms(f, |h| report_transfer(f, h), alder_core::turbulence::phi);
         assert!((ab / want - 1.0).abs() < 0.01, "{}: {ab} {want}", f.name);
     }
@@ -1018,14 +1020,223 @@ fn unsteady_lift_raises_the_resonant_tail_load() {
     // NOT a validation: it pins a known weakness. ALDER's default two-dimensional Wagner lag also acts on
     // the yaw motion of a fin of aspect ratio 1.4, which takes damping out of the Dutch roll. The report
     // lags the gust only. ALDER's rms is 15 to 16 % higher (nearer the flight value, which proves nothing)
-    // and the resonant peak of |T| 37 to 38 % higher.
+    // and the resonant peak of |T| 37 to 38 % higher. The causes are taken apart below.
     for f in &FLIGHTS {
-        let m = b47_model(f, true);
+        let m = b45_model(f, true);
         let ratio = rms(f, |h| alder_transfer(&m, h), phi_report)
             / rms(f, |h| report_transfer(f, h), phi_report);
         assert!((1.13..1.18).contains(&ratio), "{}: rms {ratio}", f.name);
         let p = (peak(|h| alder_transfer(&m, h)).1 / peak(|h| report_transfer(f, h)).1).sqrt();
         assert!((1.33..1.43).contains(&p), "{}: peak {p}", f.name);
+    }
+}
+
+// ---- why the unsteady tail load is higher -----------------------------------------------------
+
+/// Indicial function `1 - sum A exp(-b s)`, `s` in semichords, as (A, b) terms; empty: no lag.
+type Indicial = &'static [(f64, f64)];
+/// R. T. Jones, two dimensions: ALDER's `WAGNER` (motion) and `KUESSNER` (gust).
+const WAGNER_2D: Indicial = &gustdyn::WAGNER;
+const KUESSNER_2D: Indicial = &gustdyn::KUESSNER;
+/// R. T. Jones, "The unsteady lift of a wing of finite aspect ratio", NACA Report 681 (NTRS 19930091758),
+/// elliptic wings, eq. (29) (motion) and eq. (45) (gust), each divided by its final value. Read from the
+/// page images; 3 is the lowest aspect ratio it gives.
+const MOTION_A3: Indicial = &[(0.283, 0.540)];
+const GUST_A3: Indicial = &[(0.679, 0.558), (0.227, 3.20)];
+const MOTION_A6: Indicial = &[(0.361, 0.381)];
+const GUST_A6: Indicial = &[(0.448, 0.290), (0.272, 0.725), (0.193, 3.00)];
+
+#[derive(Clone, Copy)]
+struct Aero {
+    motion: Indicial,
+    gust: Indicial,
+    /// Two-dimensional apparent mass `pi rho b^2` with its `V alpha'` term.
+    apparent_mass: bool,
+    /// Gust reaches the fin after the body.
+    penetration: bool,
+    /// Flow angle of the circulatory lift taken at the three-quarter chord (thin-aerofoil theory) instead
+    /// of the quarter chord.
+    three_quarter_chord: bool,
+}
+
+const QUASI_STEADY: Aero = Aero {
+    motion: &[],
+    gust: &[],
+    apparent_mass: false,
+    penetration: false,
+    three_quarter_chord: false,
+};
+const ALDER_UNSTEADY: Aero = Aero {
+    motion: WAGNER_2D,
+    gust: KUESSNER_2D,
+    apparent_mass: true,
+    penetration: true,
+    three_quarter_chord: false,
+};
+
+/// The same sway-and-yaw airplane as `b45_model`, solved directly at one frequency, so that each
+/// assumption can be changed on its own: |load above the gages / gust velocity|, lb per ft/s.
+fn closed_form(f: &Flight, aero: Aero, hz: f64) -> f64 {
+    let v = true_airspeed_fps(f) * FT;
+    let rho = f.rho * 515.378_8;
+    let (c, area) = (B45_CVT * FT, B45_SVT * FT * FT);
+    let arm = f.arm_ft * FT;
+    let (m, izz) = (f.w_lb * LB, f.iz * SLUG_FT2);
+    let w = 2.0 * PI * hz;
+    let s = C(0.0, w);
+    let real = |x: f64| C(x, 0.0);
+    let indicial = |terms: Indicial| {
+        let sn = C(0.0, w * 0.5 * c / v);
+        terms.iter().fold(C(1.0, 0.0), |acc, &(a, b)| {
+            acc.sub(real(a).mul(sn).div(sn.add(real(b))))
+        })
+    };
+    let kf = 0.5 * rho * v * B45_AVT * area;
+    let kb = 0.5 * rho * v * (-B45_CY_B - B45_AVT * B45_SVT / B45_S) * B45_S * FT * FT;
+    let ma = if aero.apparent_mass {
+        PI * rho * (0.5 * c).powi(2) * area / c
+    } else {
+        0.0
+    };
+    let tau = if aero.penetration {
+        (arm - 0.25 * c) / v
+    } else {
+        0.0
+    };
+    let rate_arm = if aero.three_quarter_chord {
+        arm + 0.5 * c
+    } else {
+        arm
+    };
+    let lag = indicial(aero.motion);
+    // fin side force = fu U + fy y + fp psi (sway y, yaw psi)
+    let fu = real(kf)
+        .mul(indicial(aero.gust))
+        .mul(C((w * tau).cos(), -(w * tau).sin()));
+    let fy = real(-kf).mul(lag).mul(s).sub(real(ma).mul(s).mul(s));
+    let fp = real(kf)
+        .mul(lag)
+        .mul(real(rate_arm).mul(s).add(real(v)))
+        .add(real(ma).mul(real(arm).mul(s).mul(s).add(real(v).mul(s))));
+    // equations of motion [a11 a12; a21 a22] [y; psi] = [r1; r2]
+    let a11 = real(m).mul(s).mul(s).sub(fy).add(real(kb).mul(s));
+    let a12 = real(0.0).sub(fp).sub(real(kb * v));
+    let a21 = real(arm).mul(fy);
+    let a22 = real(izz).mul(s).mul(s).add(real(arm).mul(fp));
+    let (r1, r2) = (fu.add(real(kb)), real(-arm).mul(fu));
+    let det = a11.mul(a22).sub(a12.mul(a21));
+    let y = r1.mul(a22).sub(a12.mul(r2)).div(det);
+    let psi = a11.mul(r2).sub(a21.mul(r1)).div(det);
+    let load = fu.add(fy.mul(y)).add(fp.mul(psi));
+    load.0.hypot(load.1) * FT / 4.448_222 * B45_SVT_MEASURED / B45_SVT
+}
+
+#[test]
+fn alder_lateral_model_is_its_stated_theory() {
+    // No implementation error behind the difference: ALDER's state-space model and a direct solution of the
+    // same equations (Jones' lags, apparent mass, penetration delay, lift and flow at the quarter chord)
+    // agree, unsteady and quasi-steady.
+    for f in &FLIGHTS {
+        for (unsteady, aero) in [(true, ALDER_UNSTEADY), (false, QUASI_STEADY)] {
+            let m = b45_model(f, unsteady);
+            for hz in [0.05, 0.2, 0.37, 0.5, 1.0, 3.0] {
+                let r = alder_transfer(&m, hz) / closed_form(f, aero, hz);
+                assert!((r - 1.0).abs() < 1e-5, "{} {unsteady} {hz}: {r}", f.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_tail_load_difference_taken_apart() {
+    // rms (TN 3741 spectrum) and resonant peak of |T|, each over the report's eq. (9).
+    let cases: [(&str, Aero, f64, f64); 9] = [
+        ("quasi-steady", QUASI_STEADY, 1.00, 1.00),
+        (
+            "+ apparent mass and penetration",
+            Aero {
+                apparent_mass: true,
+                penetration: true,
+                ..QUASI_STEADY
+            },
+            0.92,
+            0.85,
+        ),
+        (
+            "+ Kuessner lag of the gust",
+            Aero {
+                motion: &[],
+                ..ALDER_UNSTEADY
+            },
+            0.90,
+            0.84,
+        ),
+        (
+            "+ Wagner lag of the motion (ALDER)",
+            ALDER_UNSTEADY,
+            1.16,
+            1.37,
+        ),
+        (
+            "ALDER with aspect ratio 6 lags",
+            Aero {
+                motion: MOTION_A6,
+                gust: GUST_A6,
+                ..ALDER_UNSTEADY
+            },
+            0.955,
+            0.925,
+        ),
+        (
+            "ALDER with aspect ratio 3 lags",
+            Aero {
+                motion: MOTION_A3,
+                gust: GUST_A3,
+                ..ALDER_UNSTEADY
+            },
+            0.94,
+            0.89,
+        ),
+        (
+            "ALDER with aspect ratio 3 lags, no apparent mass",
+            Aero {
+                motion: MOTION_A3,
+                gust: GUST_A3,
+                apparent_mass: false,
+                ..ALDER_UNSTEADY
+            },
+            1.025,
+            1.055,
+        ),
+        (
+            "ALDER with flow at the 3/4 chord",
+            Aero {
+                three_quarter_chord: true,
+                ..ALDER_UNSTEADY
+            },
+            1.085,
+            1.21,
+        ),
+        (
+            "quasi-steady with flow at the 3/4 chord",
+            Aero {
+                three_quarter_chord: true,
+                ..QUASI_STEADY
+            },
+            0.95,
+            0.91,
+        ),
+    ];
+    for f in &FLIGHTS {
+        let rms0 = rms(f, |h| report_transfer(f, h), phi_report);
+        let peak0 = peak(|h| report_transfer(f, h)).1;
+        for (name, aero, want_rms, want_peak) in cases {
+            let r = rms(f, |h| closed_form(f, aero, h), phi_report) / rms0;
+            let p = (peak(|h| closed_form(f, aero, h)).1 / peak0).sqrt();
+            println!("|{}|{name}|{r:.3}|{:.0}|{p:.3}|", f.name, f.rms_calc * r);
+            assert!((r - want_rms).abs() < 0.01, "{} {name}: rms {r}", f.name);
+            assert!((p - want_peak).abs() < 0.012, "{} {name}: peak {p}", f.name);
+        }
     }
 }
 
@@ -1035,7 +1246,7 @@ fn figure_8_of_tn_3741_does_not_follow_from_its_own_tables() {
     // with Tables I and IV, which ALDER follows (the measured load spectrum peaks at 0.36 cycles/s, p. 19).
     // We cannot explain the difference from the report, so Figure 8 is recorded here and not claimed.
     for f in &FLIGHTS {
-        let m = b47_model(f, false);
+        let m = b45_model(f, false);
         let (hz, t2) = peak(|h| alder_transfer(&m, h));
         let (rf, rt) = (hz / f.fig8_peak[0], t2 / f.fig8_peak[1]);
         println!(
@@ -1048,9 +1259,9 @@ fn figure_8_of_tn_3741_does_not_follow_from_its_own_tables() {
 }
 
 #[test]
-fn helmbold_fin_slope_is_ten_percent_above_the_b47_value() {
+fn helmbold_fin_slope_is_ten_percent_above_the_b45_value() {
     // TN 3741 Table I: fin aspect ratio 1.43, lift-curve slope 1.83 per rad (flight loads, so it includes
     // the fin's flexibility). ALDER's default for the same aspect ratio is 2.02.
-    let r = helmbold_slope(1.43) / B47_AVT;
+    let r = helmbold_slope(1.43) / B45_AVT;
     assert!((1.05..1.15).contains(&r), "{r}");
 }

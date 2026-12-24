@@ -11,7 +11,7 @@ It does **not** make the lateral analysis a means of compliance with 14 CFR 25.3
 | Fin load response to side gust, sway and yaw, quasi-steady | Matches a published calculation within 2 % |
 | Fin gust load, one degree of freedom, unsteady lift | Within 2 % of the 23.443 formula at mass ratios of 50 and more; 10 % at 3 |
 | Dutch roll and roll mode of three airplanes | Trend right, errors large: see below |
-| Default unsteady lift on a yawing fin | Not validated; raises the resonant load |
+| Default unsteady lift on a yawing fin | Not validated; raises the resonant load, probably too much (section 1) |
 | Roll, wing loads, elastic modes, round-the-clock and multi-axis loads | Not validated |
 
 ## 1. Vertical tail load in a side gust: NACA TN 3741
@@ -19,7 +19,10 @@ It does **not** make the lateral analysis a means of compliance with 14 CFR 25.3
 J. Funk and R. H. Rhyne, *An investigation of the loads on the vertical tail of a jet-bomber airplane resulting
 from flight through rough air*, NACA TN 3741, October 1956
 ([NTRS 19930084537](https://ntrs.nasa.gov/citations/19930084537)). The report calculates the tail load transfer
-function of a B-47 in sway and yaw (eq. 9, p. 15) and compares its rms load with flight measurement.
+function of a jet medium bomber in sway and yaw (eq. 9, p. 15) and compares its rms load with flight measurement.
+The airplane is the B-45: the report does not name it, but its reference 9 (NACA RM L52G21,
+[NTRS 19930087215](https://ntrs.nasa.gov/citations/19930087215)) is the B-45A, and the span (89.04 ft) and wing area
+agree. Earlier versions of this page and its test said B-47; no number changes.
 
 Inputs, from Table I (p. 24) and Table IV (p. 27):
 
@@ -46,15 +49,47 @@ same spectrum integrated over eq. (9) within 1 %.
 
 Two warnings:
 
-- **The unsteady lift (ALDER's default) is not confirmed.** ALDER applies the two-dimensional Wagner lag to the
-  airplane's yaw motion as well as to the gust. On this fin (aspect ratio 1.4) that removes Dutch roll damping:
-  the resonant peak is 37 to 38 % higher than eq. (9) and the rms load 15 to 16 % higher. A finite fin lags
-  much less than a two-dimensional section, so this is probably an overestimate. That the unsteady values are
-  nearer the flight values proves nothing: the report puts its own shortfall down to uncertain derivatives and
-  gust spectra.
+- **The unsteady lift (ALDER's default) is not confirmed** and is probably too high on this fin. See below.
 - **The report's Figure 8 (plotted response) does not follow from its own tables.** It peaks at about 0.333
   cycles/s (digitised); eq. (9) with Tables I and IV, and ALDER, peak at 0.37 to 0.38, near the measured 0.36
   (p. 19). The plotted peak is also 14 to 18 % lower. Figure 8 is not used as a check.
+
+### Why the unsteady load is higher
+
+ALDER's unsteady rms load is 15 to 16 % above the report's calculation and its resonant peak 37 to 38 % above. It is
+not a programming error: a direct solution of ALDER's stated equations matches its model within 0.001 % at every
+frequency tried. The difference is the assumptions, changed here one group at a time (rearward / forward c.g.; rms
+and peak are ratios to eq. 9 of the report):
+
+| Model | rms | rms load, lb | Resonant peak |
+| --- | --- | --- | --- |
+| Quasi-steady | 1.00 / 1.00 | 711 / 829 | 1.00 / 1.00 |
+| + two-dimensional apparent mass and gust penetration from body to fin | 0.92 / 0.92 | 653 / 763 | 0.85 / 0.85 |
+| + Küssner lag of the gust (the report also lags the gust) | 0.90 / 0.91 | 643 / 751 | 0.84 / 0.85 |
+| **+ Wagner lag of the airplane's motion: ALDER's default** | **1.16 / 1.16** | **824 / 957** | **1.38 / 1.37** |
+| ALDER with Jones' lift functions for aspect ratio 6 | 0.95 / 0.96 | 679 / 793 | 0.92 / 0.93 |
+| ALDER with Jones' lift functions for aspect ratio 3 | 0.94 / 0.94 | 667 / 779 | 0.89 / 0.89 |
+| the same without apparent mass | 1.02 / 1.03 | 728 / 849 | 1.05 / 1.06 |
+| ALDER with the flow angle at the 3/4 chord | 1.08 / 1.08 | 772 / 898 | 1.21 / 1.21 |
+| quasi-steady with the flow angle at the 3/4 chord | 0.95 / 0.95 | 677 / 791 | 0.91 / 0.91 |
+
+- **The cause is the two-dimensional Wagner function on the airplane's motion.** A lagged weathercock stiffness feeds
+  energy into the Dutch roll. The report lags only the gust.
+- This fin has aspect ratio about 1.4 (about 2.1 effective with the horizontal tail, NACA RM L52G21). With the
+  finite-aspect-ratio lift functions of R. T. Jones (NACA Report 681,
+  [NTRS 19930091758](https://ntrs.nasa.gov/citations/19930091758), eq. 29 and 45), even at aspect ratio 3, the
+  lowest given, the increase disappears. The lift missing at the first instant falls with aspect ratio (0.50, 0.36,
+  0.28 for two dimensions, 6 and 3), so a fin of lower aspect ratio should lag less still (inference).
+- **ALDER takes the flow angle of a yawing (or pitching) surface at its quarter chord.** Two-dimensional unsteady
+  theory takes it at the three-quarter chord (NACA Report 681, eq. 32 and 33), which adds damping. The quarter
+  chord is the usual stability-derivative convention, and it is what makes the quasi-steady model match eq. 9. It
+  matters only where the chord is not small against the tail arm (here 4.8 ft against 32 ft).
+- The flight values (840 to 917 lb) lie above the quasi-steady calculation and near ALDER's unsteady one. That
+  proves nothing: the report puts its own shortfall down to uncertain derivatives and gust spectra.
+
+ALDER is unchanged. It takes no fin lift function as input; `--quasi-steady` gives the other bound. On this
+airplane the finite-span results are within 6 % of the quasi-steady rms, but the quasi-steady value is also 9 to
+17 % below flight, so this is no reason to use `--quasi-steady` for design.
 
 ## 2. One-degree-of-freedom fin gust formula: 14 CFR 23.443(c)
 
@@ -186,9 +221,9 @@ by an amount that is not validated either. The peak of a discrete gust depends m
 
 | Item | Source needed |
 | --- | --- |
-| Unsteady lift on a yawing, low-aspect-ratio fin | Finite-aspect-ratio indicial data and measured fin loads in forced yaw |
+| Unsteady lift on a yawing, low-aspect-ratio fin | Measured fin loads in forced yaw. Published finite-aspect-ratio lift functions (section 1) stop at aspect ratio 3 |
 | Tuned 25.341(a) lateral gust loads against flight | Measured side-gust time history together with fin root loads |
 | Effect of roll on the fin load; wing root and nacelle loads in a side gust | A published three-degree-of-freedom lateral gust calculation with its inputs |
 | Antisymmetric wing modes, fin bending, fin torque and bending distribution | A published modal model with calculated or measured loads |
 | Round-the-clock and multi-axis combinations | A published worked example |
-| Fin lift-curve slope, sidewash, body side force | Set from data here, not predicted. For the B-47 fin, ALDER's default slope is 10 % above the report's flight value |
+| Fin lift-curve slope, sidewash, body side force | Set from data here, not predicted. For the B-45 fin, ALDER's default slope is 10 % above the report's flight value |
