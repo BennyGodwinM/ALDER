@@ -352,7 +352,7 @@ the contract has them) and gives the limit increment `U_sigma A_bar` of the late
 roll acceleration, the fin shear, bending and torque and the wing root shear and bending. The rule gives
 one spectrum and no separate transverse form, so the same one is used; the run does not compute the
 discrete lateral rows. Check: the fin shear `A_bar` is a fraction of, and below, the steady gain of the
-fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 3741
+fin lift to a side gust; on a B-45 the quasi-steady fin load matches NACA TN 3741
 ([Validation: lateral gust](../validation/lateral.md)). The limits of the lateral gust model apply.
 
 ### Speed brakes and spoilers extended: 25.373(a)
