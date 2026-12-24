@@ -14,8 +14,8 @@ but it never requires them.
 It is a workflow tool, not a solver. It wraps existing tools, and for every result it records the
 inputs, the tool versions and the regulation clause behind it, so a number can always be traced back.
 
-> **Status: v0.2.1 (released 23 Dec 2026)** is the latest release. Several 0.2.0 and 0.1.0 results
-> were wrong or missed cases and are fixed, so rerun earlier projects (see the CHANGELOG). Each page
+> **Status: v0.3.0 (released 24 Dec 2026)** is the latest release. Several results of 0.2.1 and
+> earlier were wrong or missed cases and are fixed, so rerun earlier projects (see the CHANGELOG). Each page
 > of this guide marks what is implemented and what is planned. See the [roadmap](roadmap.md).
 
 ## What ships and what is planned

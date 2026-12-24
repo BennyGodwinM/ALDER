@@ -7,6 +7,15 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+### Highlights
+- **Results can differ from 0.2.1: rerun earlier projects** that have flap or speed-device cases with `[compressibility]` (wing root loads could be far too low), use `alder mil-gear` (a tricycle's taxi-in nose gear load was low, and load rows were missing) or `alder mil-field --stroke-time-s` (peak tire forces could be missed), or rely on `alder mil-test` with tied margins.
+- **The balancing tail load has no fuselage moment unless you give one.** Without `aero.body_cm0` and `aero.body_dcm_dcl` it can be much too low (about 80 % on one aircraft measured in flight). The output says so.
+- New: an optional swept and twisted wing load method (Weissinger; Schrenk stays the default), the fuselage moment inputs, and more comparisons with published test data. In NACA flight tests, hull bottom point pressures reached 2.9 times the Part 23 limit pressure.
+
+The methods are preliminary and are not a means of compliance. The binaries are not code signed.
+
 ### Added
 - Optional lifting-surface span loading (contract 0.44, additive: `aero.span_loading = "weissinger"` and `surfaces[].tip_twist_deg`): Weissinger's method (NACA Report 921) with sweep, linear twist and, with `[compressibility]`, the Prandtl-Glauert effect of Mach number, in `alder loads`, the report, the FEA export, the box margins, the flap cases and the loads built on them. The default is still Schrenk and its results do not change. On swept-back wings it was about 2 % below wind-tunnel pressure measurements in root bending moment (NACA TN 1476). The app's Spanwise screen still labels it "Schrenk estimate".
 - Fuselage pitching moment in the balancing tail load (contract 0.45, additive: `aero.body_cm0`, `aero.body_dcm_dcl`, wing-body less wing alone, about the wing aerodynamic centre), in `alder loads`, `tail`, `pitch`, the MIL 3.2.2, 3.5 gust and 3.1.13 loads, the canard balance, and what is built on them (fuselage loads, FEA export, report). With flaps or devices out only `body_dcm_dcl` is added, because their `cm_ac` is a wing-body value. ALDER does not estimate the values. Without them no load changes, and the output now says the fuselage moment is **not included**. With the forward movement of the aerodynamic centre from a wind tunnel, the balancing load of an SB2C-1 goes from about 80 % low to 8 to 10 % low against flight pull-ups.
