@@ -60,6 +60,7 @@ under **Unreleased**.
 - Browser version: it starts again without a network, as documented. It kept no copy of the engine, so a reload offline failed once the browser had stopped its background worker.
 - A page that is still on "Loading…" after 20 seconds now says what to do.
 - Contracts and requirements file refreshed for 2026-12-23 (statuses through PR 301, contract 0.42, release 0.2.0).
+- Contracts and requirements file refreshed for 2026-12-24 (statuses through PR 316, contract 0.43, release PR 317 open).
 
 ## [0.2.0] - 2026-12-22
 
