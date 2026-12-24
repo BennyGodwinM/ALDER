@@ -211,6 +211,15 @@ fn part_25_cites_its_sections_and_printed_coefficient() {
     let r = compute(&c).unwrap();
     assert_eq!(r.part, "25");
     assert!(r.landing.iter().all(|l| l.clause.starts_with("25.529")));
+    // Only the 2017 print has 3.25: the current 25.535(d) reads 0.25, so say which text is meant.
+    assert_eq!(r.printed_d_source(), "The 2017 print of 25.535(d)");
+    let warning = r
+        .issues
+        .iter()
+        .find(|i| i.path == "water.aux_float")
+        .unwrap();
+    assert!(warning.message.contains("2017 print of 25.535(d)"));
+    assert!(warning.message.contains("the current text 0.25"));
     let f = r.aux_float.unwrap();
     near(
         f.printed_d_side_n,

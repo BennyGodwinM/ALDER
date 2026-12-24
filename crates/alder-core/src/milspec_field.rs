@@ -189,7 +189,12 @@ impl QuarterCar {
     /// Peak tire force and strut compression for a road input `road(t)` (m, up positive) over `duration` seconds.
     /// Deflections are measured from static equilibrium; the tire cannot pull (force floors at zero).
     pub fn simulate(&self, road: &dyn Fn(f64) -> f64, duration: f64) -> Peak {
-        let dt = (1.0 / (40.0 * self.f_max())).min(2e-3);
+        self.simulate_step(road, duration, f64::INFINITY)
+    }
+
+    /// [`Self::simulate`] with a time step no longer than `max_dt` seconds.
+    fn simulate_step(&self, road: &dyn Fn(f64) -> f64, duration: f64, max_dt: f64) -> Peak {
+        let dt = (1.0 / (40.0 * self.f_max())).min(2e-3).min(max_dt);
         let g = G0;
         let d0 = (self.ms + self.mu) * g / self.kt;
         let force = |zs: f64, zu: f64, vs: f64, vu: f64, t: f64| {
@@ -257,6 +262,24 @@ fn single(h: f64, l: f64, xi: f64) -> f64 {
     } else {
         0.0
     }
+}
+
+/// Lengths (m) of the 3.11.3.7.1 single contours when the airplane travels `max_m` during the compression stroke:
+/// the printed minimum 2 ft, 5 and 10 ft, the longer wavelengths of `lengths_ft` and the printed maximum `max_m`
+/// (capped at the 1,000 ft of Figure 1). Empty when `max_m` is below 2 ft.
+fn single_lengths_m(max_m: f64, lengths_ft: &[f64]) -> Vec<f64> {
+    let max_ft = (max_m / FT).min(1000.0);
+    if max_ft < 2.0 {
+        return Vec::new();
+    }
+    let mut out: Vec<f64> = [2.0, 5.0, 10.0]
+        .iter()
+        .chain(lengths_ft)
+        .filter(|&&l| l < max_ft)
+        .map(|l| l * FT)
+        .collect();
+    out.push(max_ft * FT);
+    out
 }
 
 struct Share {
@@ -434,27 +457,34 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                                 r,
                             );
                         }
-                        // 3.11.3.7.1 single contour, 2 ft up to speed x stroking time.
-                        if let Some(ts) = inp.stroke_time_s {
-                            if l >= 2.0 * FT && l <= v * ts {
-                                let road = |t: f64| single(h, l, v * t);
-                                let p = qc.simulate(&road, l / v + 1.0);
-                                let r = Response {
-                                    clause: "3.11.3.7.1".into(),
-                                    case: format!("single contour, {}", class.name()),
-                                    leg: s.leg.name.clone(),
-                                    speed_ms: v,
-                                    wavelength_m: l,
-                                    height_m: h,
-                                    skew_deg: 0.0,
-                                    static_n: s.static_n,
-                                    peak_tire_n: p.tire_n,
-                                    peak_stroke_m: p.stroke_m,
-                                    liftoff: p.liftoff,
-                                    over_stroke: p.stroke_m > stroke,
-                                };
-                                record(&r.clause.clone(), &r.case.clone(), 0, r);
-                            }
+                    }
+                }
+            }
+            // 3.11.3.7.1 single contour: 2 ft up to speed x stroking time, within the Figure 1 wavelengths.
+            if let Some(ts) = inp.stroke_time_s {
+                for &class in &classes {
+                    for &v in &speeds {
+                        for l in single_lengths_m(v * ts, &lengths_ft) {
+                            let (_, hi_in) = height_bounds_in(class, l / FT);
+                            let h = hi_in * IN;
+                            let road = |t: f64| single(h, l, v * t);
+                            // A short contour passes in milliseconds: keep at least 50 steps across it.
+                            let p = qc.simulate_step(&road, l / v + 1.0, l / v / 50.0);
+                            let r = Response {
+                                clause: "3.11.3.7.1".into(),
+                                case: format!("single contour, {}", class.name()),
+                                leg: s.leg.name.clone(),
+                                speed_ms: v,
+                                wavelength_m: l,
+                                height_m: h,
+                                skew_deg: 0.0,
+                                static_n: s.static_n,
+                                peak_tire_n: p.tire_n,
+                                peak_stroke_m: p.stroke_m,
+                                liftoff: p.liftoff,
+                                over_stroke: p.stroke_m > stroke,
+                            };
+                            record(&r.clause.clone(), &r.case.clone(), 0, r);
                         }
                     }
                 }
@@ -512,7 +542,7 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
             responses.extend(worst.into_values());
         }
         assumptions.push("Per-leg linear quarter-car (static share, leg unsprung mass, your tire and strut stiffness): no pitch, heave or roll coupling, no bottoming stops. It is an estimate, not a method printed in the specification. Steps, holes and obstructions are ideal instantaneous steps held for 2 s (speed does not enter): the tire sees kt x height at once, with no enveloping of the edge, so these values are conservative.".into());
-        assumptions.push("The worst response is listed over the Figure 1 wavelengths 20 to 1000 ft at the upper height bound of each class, 8 speeds up to --max-speed-ms and the skew angles. 3.9 asks for all combinations of heights and lengths: the upper bound gives the largest input but not necessarily the worst resonance.".into());
+        assumptions.push("The worst response is listed over the Figure 1 wavelengths 20 to 1000 ft (single contours of 3.11.3.7.1: 2 ft up to speed times stroking time) at the upper height bound of each class, 8 speeds up to --max-speed-ms and the skew angles. 3.9 asks for all combinations of heights and lengths: the upper bound gives the largest input but not necessarily the worst resonance.".into());
     } else {
         issues.push(warn(
             "--tire-k-npm",
