@@ -47,6 +47,22 @@ fn drift_landing_uses_half_vertical_and_the_printed_side_ratios() {
     // Both side loads push the airplane the same way: inward on one main, outward on the other.
     assert!(mains.legs[0].side_n * mains.legs[1].side_n > 0.0);
     assert!(mains.legs[0].side_n.abs() > mains.legs[1].side_n.abs());
+    // 3.11.3.5: each main sees both the 0.8 inward and the 0.6 outward load.
+    for leg in ["main left", "main right"] {
+        let inward = |l: &alder_core::ground::LegLoad| {
+            let y = if leg == "main left" { 1.0 } else { -1.0 };
+            y * l.side_n / l.vertical_n
+        };
+        let mut seen: Vec<f64> = g
+            .cases
+            .iter()
+            .filter(|c| c.clause == "3.11.3.5" && c.label.contains("mains"))
+            .map(|c| inward(c.legs.iter().find(|l| l.leg == leg).unwrap()))
+            .collect();
+        seen.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(seen.len(), 2);
+        assert!((seen[0] + 0.6).abs() < 1e-9 && (seen[1] - 0.8).abs() < 1e-9);
+    }
     let aux = g
         .cases
         .iter()
@@ -164,9 +180,78 @@ fn taxi_in_engagement_shifts_load_by_hook_moment() {
     let total: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
     assert!((total - w).abs() < 1e-6 * w);
     let nose = k.legs.iter().find(|l| l.leg == "nose").unwrap().vertical_n;
-    // static nose share minus H dz / wheelbase (dz = 1 m, wheelbase 7.8 m)
+    // Static nose share plus H dz / wheelbase (dz = 1 m, wheelbase 7.8 m): an aft force below the CG
+    // pitches the nose down, as braking does.
     let static_nose = w * (8.8 - cond.cg_m[0]) / 7.8;
-    assert!((nose - (static_nose - h * 1.0 / 7.8)).abs() < 1e-6 * w);
+    assert!((nose - (static_nose + h * 1.0 / 7.8)).abs() < 1e-6 * w);
+}
+
+#[test]
+fn taxi_in_engagement_unloads_a_tail_wheel() {
+    let text = include_str!("../../../examples/transport_far25.toml")
+        .replace("kind = \"tricycle\"", "kind = \"taildragger\"")
+        .replace(
+            "position_m = [1.0, 0.0, -2.6]",
+            "position_m = [18.0, 0.0, -2.6]",
+        );
+    let cg = alder_core::loading::conditions(&Contract::from_toml_str(&text).unwrap())[0].cg_m;
+    // Mains 1 m ahead of the CG, tail wheel at 18 m.
+    let xm = cg[0] - 1.0;
+    let text = text.replace("[8.8, ", &format!("[{xm}, "));
+    let c = Contract::from_toml_str(&text).unwrap();
+    let w = alder_core::loading::conditions(&c)[0].mass_kg * G0;
+    let h = 0.25 * w;
+    let g = compute(
+        &c,
+        &GearInput {
+            hook_force_n: Some(h),
+            hook_pos_m: Some([0.0, cg[2] - 1.0]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let k = g.cases.iter().find(|k| k.clause == "3.11.3.4").unwrap();
+    let tail = k.legs.iter().find(|l| l.leg == "nose").unwrap().vertical_n;
+    let base = 18.0 - xm;
+    let static_tail = w * (cg[0] - xm) / base;
+    assert!((tail - (static_tail - h * 1.0 / base).max(0.0)).abs() < 1e-6 * w);
+}
+
+#[test]
+fn dual_wheel_rows_cover_the_three_w_taxi_case_and_the_arrested_cases() {
+    let (g, w) = run(&GearInput {
+        hook_force_n: Some(0.25 * 9.81 * 20000.0),
+        hook_pos_m: Some([0.0, -2.6]),
+        carrier: true,
+        ..Default::default()
+    });
+    let text = include_str!("../../../examples/transport_far25.toml").replace(
+        "position_m = [1.0, 0.0, -2.6]\n",
+        "position_m = [1.0, 0.0, -2.6]\nwheels = 2\n",
+    );
+    let c = Contract::from_toml_str(&text).unwrap();
+    let nose = compute(&c, &GearInput::default()).unwrap();
+    // 3.14.3.4: 50 % of the separate 3 W nose gear taxi load, not only of the 2 W share.
+    let flat3 = nose
+        .wheels
+        .iter()
+        .find(|x| x.case == "flat tire taxiing, auxiliary gear 3 W")
+        .unwrap();
+    assert!((flat3.wheel_vertical_n - 1.5 * w).abs() < 1e-6 * w);
+    // 3.14.3.2 and 3.14.3.3 on the 3.11.3.4 and 3.11.3.9.2 loads.
+    for clause in ["3.11.3.4", "3.11.3.9.2"] {
+        let k = g.cases.iter().find(|k| k.clause == clause).unwrap();
+        let v = k.legs.iter().find(|l| l.leg == "main left").unwrap();
+        for (what, f) in [("flat tire", 0.45), ("unequal inflation", 0.6)] {
+            let case = format!("{}, {what}", k.label);
+            let row = g
+                .wheels
+                .iter()
+                .find(|x| x.case == case && x.leg == "main left")
+                .unwrap();
+            assert!((row.wheel_vertical_n - f * v.vertical_n).abs() < 1e-6 * w);
+        }
+    }
 }
 
 #[test]
