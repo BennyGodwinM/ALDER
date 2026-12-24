@@ -660,7 +660,7 @@ fn no_pitch_split(lay: &Layout, cg: [f64; 3], vmax: f64, k_main: f64, k_aux: f64
         .sum::<f64>()
         / nm;
     let aux = mu(at_axle(lay.aux), k_aux);
-    (main * aux < 0.0).then(|| vmax * main / (main - aux))
+    (main * aux < 0.0).then_some(vmax * main / (main - aux))
 }
 
 /// AMC 25.491 para 5.a and 6 (CS-25 only): the discrete load of the taxi, take-off and landing run,
