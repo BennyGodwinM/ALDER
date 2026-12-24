@@ -466,8 +466,7 @@ straight-tapered planform with its sweep, aspect ratio and taper.
   (their rules or methods fix the distribution). The wing aerodynamic centre of the tail balance
   does not move with the method.
 * **`aero.sectional` wins.** With sectional data for the wing, the method and the twist are not used.
-* **The app's Spanwise screen** still labels any distribution that is not sectional
-  "Schrenk estimate"; the assumptions listed beside the plot name the method used.
+* **The app's Spanwise screen** labels the plot with the method used.
 
 It is not conservative against measurement: see
 [the validation](../validation/wing_aero.md#weissingers-method).
