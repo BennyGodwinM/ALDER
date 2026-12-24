@@ -16,3 +16,4 @@ one airplane or one chart says nothing about an airplane outside it.
 - [Wing span loading, atmosphere, airspeeds and compressibility](wing_aero.md)
 - [Landing gear and water loads](ground_water.md)
 - [Vertical tail in rudder kicks](flight_loads.md)
+- [Horizontal tail loads in pull-ups](tail_loads.md)

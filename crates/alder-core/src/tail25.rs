@@ -210,6 +210,7 @@ fn compute_rules(
     let mut assumptions = vec![
             "Loads are limit loads, positive up; the unsymmetrical cases give the load on the more heavily loaded side as the full tail load and 80 % on the other (25.427(b): 100 % of the maximum loading on one side).".into(),
             "The balancing loads come from the wing-load cases (no pitching acceleration).".into(),
+            crate::wing::NO_BODY_MOMENT.into(),
     ];
     assumptions.extend(extra);
     Ok(TailLoads {

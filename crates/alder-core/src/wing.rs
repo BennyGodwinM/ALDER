@@ -378,6 +378,9 @@ pub fn balancing_tail_load(
     Some((m0 - dw * n * mass_kg * G0) / (xt - pf.x_ac_mac()))
 }
 
+/// Said wherever the balancing tail load is listed (`docs/src/validation/tail_loads.md`).
+pub(crate) const NO_BODY_MOMENT: &str = "The balancing tail load has no fuselage or nacelle pitching moment, only the wing cm_ac. A body moves the wing-body aerodynamic centre forward: if it is dx ahead of the wing's, the up tail load at load factor n is low by about n W dx / l (l between the wing and tail aerodynamic centres). In flight this has been most of the manoeuvre tail load.";
+
 /// Distance from the wing aerodynamic centre to the tail aerodynamic centre used by
 /// [`balancing_tail_load`] (m, positive for an aft tail).
 pub(crate) fn balancing_arm_m(c: &Contract) -> Option<f64> {
@@ -975,6 +978,7 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
     let mut assumptions = vec![
         "Quasi-static symmetric flight; pitch acceleration and its inertia relief are not modelled.".to_string(),
         "Tail load from moment balance about the CG with the wing lift at its aerodynamic centre (quarter chord unless compressibility data move it) and the tail lift at its MAC quarter chord.".to_string(),
+        NO_BODY_MOMENT.to_string(),
         if user.is_some() {
             "Wing lift distribution supplied by the user (aero.sectional), scaled to the wing lift.".to_string()
         } else {

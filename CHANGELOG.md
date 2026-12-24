@@ -7,7 +7,12 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- Validation of the manoeuvring and balancing horizontal tail load against flight measurements in six pull-ups (NACA ARR L5H11, [tail loads](docs/src/validation/tail_loads.md)). With the fuselage moment taken from wind-tunnel data the dive bomber's peak tail loads are within 12 %; **without it, as the commands compute them, the balancing load there is about 80 % low**. No result changes.
+
 ### Fixed
+- The guide said the balancing tail load includes the pitching moment of the wing and body. It has only the wing `cm_ac`: the fuselage and nacelle moment is not included. The guide now says so, and `alder wing` and `alder tail` list it under assumptions. Loads are unchanged.
+- The NACA Report 759 comparison of the pitch validation page printed tail loads 3 to 5 % high (the test gave the wrong tail arm; the commands were right). The differences from the report's figure are now 3 to 18 %.
 - `alder mil-test` no longer drops a test to design ultimate when its margin of safety only ties the smallest one: MIL-A-8867C(AS) Tables II.f, IV.a-d and IX.a-b ask for that only when another test is *more* critical. Before, one of two tied tests (or II.f tied with II.a) was listed at design ultimate instead of failing.
 - `alder mil-spectrum` arrestment rows now say the hook force is the **horizontal component** (MIL-A-8866C(AS) 3.7.2.2), not the resultant force.
 

@@ -1041,7 +1041,7 @@ The rule asks for it without giving a method. Where ALDER takes it into account:
 
 | Influence | Where | Data |
 | --- | --- | --- |
-| Wing and body on the balancing tail load | the tail load is the moment balance about the CG with the airplane's pitching moment | `[aero]` |
+| Wing and body on the balancing tail load | the tail load is the moment balance about the CG with the wing lift at its aerodynamic centre and the wing `cm_ac`. The fuselage and nacelle pitching moment is **not** included, which can make the manoeuvre tail load [much too low](../validation/tail_loads.md) | wing `cm_ac` |
 | Wing downwash on the horizontal tail | tail gusts, combined empennage gust | `[longitudinal] downwash_gradient`, else an estimate |
 | Downwash and Cm in the pitch manoeuvres | your airplane derivatives | `[pitch_control]` |
 | Sidewash on the fin | the sideslip part of the fin load in 23.441, 25.351, 25.353 and engine failure, and the lateral gust of 25.341 | `[directional] fin_sidewash_factor` (1 without it) |
