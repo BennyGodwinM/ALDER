@@ -70,7 +70,9 @@ fn arrestment_rows_say_the_hook_force_is_the_horizontal_component() {
     let (rows, _) = ground_spectrum(&usage()).unwrap();
     let hook: Vec<&Row> = rows.iter().filter(|r| r.clause == "3.7.2.2").collect();
     assert_eq!(hook.len(), 2);
-    assert!(hook.iter().all(|r| r.event.contains("horizontal hook force")));
+    assert!(hook
+        .iter()
+        .all(|r| r.event.contains("horizontal hook force")));
     assert_eq!((hook[0].cycles, hook[1].cycles), (720.0, 80.0));
 }
 
