@@ -231,7 +231,7 @@ The dynamic tables of `alder gust` and `alder gust --lateral` also list `nacelle
 for the outermost engine alone.
 
 **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
-Mach number effect on the lag; the slopes follow Mach number with `[compressibility]`; AC 25.341-1 prefers a three-dimensional panel method), the model is
+Mach number effect on the lag, which can make short gusts [low by about 10 %](../validation/gust_tunnel.md); the slopes follow Mach number with `[compressibility]`; AC 25.341-1 prefers a three-dimensional panel method), the model is
 wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no stability
 augmentation (25.341(a)(7)). The unsteady run does include the gust penetration delay: when sweep or
 taper put the strip leading edges more than 2 ms of flight apart, the strips are split into four spanwise groups,

@@ -8,6 +8,7 @@ Values read from a graph are labelled digitised. None of these comparisons is a 
 one airplane or one chart says nothing about an airplane outside it.
 
 - [Vertical gust and turbulence](gust.md)
+- [Discrete gust against gust-tunnel tests](gust_tunnel.md)
 - [Downwash lag](downwash.md)
 - [Lateral and antisymmetric gust](lateral.md)
 - [Pitch manoeuvre](pitch.md)

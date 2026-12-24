@@ -36,6 +36,7 @@
 - [Wing box margins](box.md)
 - [Validation against published data](validation/index.md)
   - [Vertical gust and turbulence](validation/gust.md)
+  - [Gust-tunnel tests](validation/gust_tunnel.md)
   - [Downwash lag](validation/downwash.md)
   - [Lateral and antisymmetric gust](validation/lateral.md)
   - [Pitch manoeuvre](validation/pitch.md)

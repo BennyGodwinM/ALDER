@@ -8,6 +8,7 @@ under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Validation of the discrete gust against gust-tunnel tests (NACA TN 1528 and 1976, [gust-tunnel tests](docs/src/validation/gust_tunnel.md)). **The dynamic gust can be low for short gusts:** 12 % below the measurement on an aspect-ratio-6 wing in a sharp-edged gust, because the lift-growth functions are two-dimensional. No result changes.
 - Validation of the pitch manoeuvre and tail load on a swept-wing jet at Mach 0.59 to 1.0 against flight measurements (NACA RM A53G10, [swept-wing tail loads](docs/src/validation/swept_tail.md)). At Mach 0.59 the first tail-load peak and the peak load factor are within 1 %; **the second peak, on the way back, is mostly high** (+37 to +98 % at Mach 0.59 and 0.85) and was once 43 % low at Mach 1.0. No result changes.
 
 ## [0.3.0] - 2026-12-24
