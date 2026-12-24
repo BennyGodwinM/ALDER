@@ -44,8 +44,8 @@ factor with the aspect-ratio-6 functions is above the two-dimensional one by:
 
 These are for aspect ratio 6 with the same lift slope; a higher aspect ratio is closer to two dimensions. At
 TN 2964's gradient of 12.5 chords the difference is a few percent. AC 25.341-1 accepts a two-dimensional
-analysis, and ALDER has no finite-span option. On a light or low-aspect-ratio straight wing, compare the rigid
-result of `alder gust` with the `Kg` formula of `alder loads`.
+analysis, and ALDER has no finite-span option: where a short gust sizes a straight wing of low aspect ratio, allow
+for it.
 
 ## Static margin and pitch, NACA TN 1976
 
@@ -62,13 +62,13 @@ what a fuselage pitching moment does. Smallest tail (0.199 ft2 at 0.91 ft), 1.27
 | 16 chords | 1.13 / 1.11 / 1.51 | 0.75 / 0.90 / 1.02 | +33 % / +36 % |
 
 The **change** with CG position over the whole range agrees; the steps between do not (the measurements are not
-smooth). The **level** is 17 to 34 % low in ALDER. The report's own calculation of this model (table XII, 1.76 g
+smooth). The **level** is 14 to 34 % low in ALDER. The report's own calculation of this model (table XII, 1.76 g
 for the sharp edge at 25 %) is also well above ALDER, and above the aspect-ratio-6 solution; the difference could
 not be reconciled from what the report prints, so the test conditions of these points are uncertain.
 
 ## Not validated
 
 * The `[longitudinal]` fuselage normal force: no published case with its inputs and a gust result was found.
-  TN 1528 found that adding a fuselage to its swept model changed the load factor by 3 % or less (1.48 to 1.43 g
+  TN 1528 found that adding a fuselage to its swept model changed the load factor by less than 4 % (1.48 to 1.43 g
   and 1.13 to 1.12 g with pitch), but gives no fuselage force data.
 * Pitch on a swept wing, a canard or a tailless airplane, and any full-scale flight measurement.

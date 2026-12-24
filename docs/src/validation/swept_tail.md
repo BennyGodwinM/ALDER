@@ -46,7 +46,7 @@ modelled.
 
 Figure 17 gives the two peaks per g of peak load factor against the control frequency `w1` (pi over the time of one
 half-cycle). The report does not print the pulse shape, so ALDER is run with the measured pulse of figure 16
-stretched to each `w1` (a plain half sine changes the first peak by up to -18 % and the second by up to +8 %).
+stretched to each `w1` (a plain half sine instead lowers the first peak by 14 to 25 % and changes the second by -7 to +18 %).
 
 | Mach | `w1`, rad/s | First peak: flight / ALDER, lb per g | Second peak: flight / ALDER, lb per g |
 | --- | --- | --- | --- |
