@@ -751,7 +751,12 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
                 .iter()
                 .map(|d| -0.5 * it.mass_kg * G0 * d / tot)
                 .collect();
-            let xs: Vec<f64> = (0..=N).map(|k| x_le[k] + frac * chord[k]).collect();
+            let mut xs: Vec<f64> = (0..=N).map(|k| x_le[k] + frac * chord[k]).collect();
+            // Taper and sweep put the mean of that line away from the item's x: move it there, so
+            // the distributed mass keeps the centre of gravity the pitch balance takes.
+            let fx: Vec<f64> = f.iter().zip(&xs).map(|(f, x)| f * x).collect();
+            let shift = it.position_m[0] - span_integral(&y, &fx) / span_integral(&y, &f);
+            xs.iter_mut().for_each(|x| *x += shift);
             inertia.push((i, it.name.clone(), Cum::from_density(&y, &f, &xs, &zeros)));
         } else if it.position_m[1].abs() > 1e-9 && it.position_m[1].abs() <= pf.s {
             if it.position_m[1] > 0.0 {
@@ -1159,7 +1164,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
         } else {
             "Wing lift distribution by Schrenk's approximation (NACA TM 948); no built-in twist or flap effects.".to_string()
         },
-        "Spanwise mass is distributed in proportion to local chord over its span range; its chordwise position is the item's x relative to the local chord.".to_string(),
+        "Spanwise mass is distributed in proportion to local chord over its span range; it lies along a line of constant chord fraction, moved fore or aft so that its centre of gravity is at the item's x.".to_string(),
         "Items at the centreline without a spanwise entry are carried by the fuselage and give no wing relief.".to_string(),
         "Loads are limit loads; ultimate is limit times the ultimate factor (x.303 of the certification part).".to_string(),
     ];

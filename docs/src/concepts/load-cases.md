@@ -422,7 +422,7 @@ outboard loading is upward; torsion is positive nose-up, about the elastic axis.
 elastic axis the moment is resolved along and across it.
 
 **Wing mass and fuel** are given with `spanwise = { surface = "wing", eta_start = 0.0, eta_end = 1.0 }`
-on a mass item (total for both sides, spread by chord). Point masses off the centreline, such as
+on a mass item (total for both sides, spread by chord, its centre of gravity at the item's x). Point masses off the centreline, such as
 engines, are carried by the wing at their position. Items on the centreline without `spanwise` are
 carried by the fuselage.
 

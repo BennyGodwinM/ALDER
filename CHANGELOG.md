@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Fixed
+- **Rerun projects with `spanwise` mass items on a swept or tapered wing:** the wing loads spread such an item with its centre of gravity away from the item's x (which the balancing tail load uses), so root torsion was off and the fuselage free body did not close (on the example transport with a 35 degree sweep the item's centre of gravity was 0.4 m out). The spread is now moved to keep it at the item's x, as the ground loads already did.
+
 ## [0.3.0] - 2026-12-24
 
 ### Highlights
