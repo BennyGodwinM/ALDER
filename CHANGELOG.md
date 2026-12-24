@@ -9,6 +9,8 @@ under **Unreleased**.
 
 ### Fixed
 - `alder mil-field` with `--stroke-time-s`: the MIL-A-8863C(AS) 3.11.3.7.1 single contours started at the 20 ft wavelength, not the printed 2 ft, and missed the printed maximum (speed times stroking time). **Peak tire forces can go up** (in one example by 39 % for the nose gear on a semi-prepared field).
+- `alder mil-test` no longer drops a test to design ultimate when its margin of safety only ties the smallest one: MIL-A-8867C(AS) Tables II.f, IV.a-d and IX.a-b ask for that only when another test is *more* critical. Before, one of two tied tests (or II.f tied with II.a) was listed at design ultimate instead of failing.
+- `alder mil-spectrum` arrestment rows now say the hook force is the **horizontal component** (MIL-A-8866C(AS) 3.7.2.2), not the resultant force.
 
 ## [0.2.1] - 2026-12-23
 

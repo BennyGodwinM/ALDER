@@ -1704,7 +1704,7 @@ and test to use, per service life, with the 4-life (analysis) and 2-life (test) 
   whether a count is per sign, so ALDER reports cycles at that amplitude.
 - **3.7.3** per taxi run: 2 hard braking, 5 medium braking, 5 turns at 0.4 W, 1 pivot per three runs. **3.7.1** per catapult
   take-off: 2 buffing cycles, tensioning, off-centre release (half right, half left), 10 % at the upper 90-90 tow force.
-  **3.7.2.2** arrestments: 90 % at limit hook force and side 0.6 W, 10 % at the 90-90 force and side 1.0 W. **3.7.4** sudden
+  **3.7.2.2** arrestments: horizontal component of the hook force at limit load and side 0.6 W for 90 %, at the upper 90-90 force and side 1.0 W for 10 %. **3.7.4** sudden
   extension and extension/retraction cycles. **3.8** pressurization: 20,000 cycles with `--transport`, otherwise twice the landings.
 - **3.5 maneuvers**: the contracting activity sets the exceedances, so you supply a CSV of load factor and exceedances per 1000
   flight hours. ALDER turns it into occurrences per band (differences of the exceedance counts), loads each band at its
@@ -1835,7 +1835,8 @@ loads, pressures, speeds or lives of its own; they are all inputs.
 ALDER's readings, printed with the result:
 
 - Only the most critical of Tables IVa to IVd, and of IXa and IXb, goes to failure, and II.f goes only to design
-  ultimate when the wing is more critical for II.a. "More critical" is the smaller margin of safety that you give.
+  ultimate when the wing is more critical for II.a. "More critical" is the smaller margin of safety that you give;
+  tests with equal margins both go to failure.
   Tables IVc and IVd print their own letter in the list, taken as printing errors.
 - Which test is a flight condition (3.3.1b) is ALDER's split; `flight = true` or `false` overrides it.
 - Table I.e names a 2.0 W drag load with magnitude design ultimate and does not say whether 2.0 W already holds the
