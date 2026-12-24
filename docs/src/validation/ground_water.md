@@ -1,6 +1,6 @@
 # Landing gear and water loads
 
-Three comparisons with NACA measurements. The tests are in
+Four comparisons with NACA measurements. The tests are in
 `crates/alder-core/tests/validation_ground_water.rs`. No ALDER result changed.
 
 ## Dynamic landing: oleo gear drop tests
@@ -75,10 +75,50 @@ The measured values are accelerations; with the wing carrying 0.7 to 1.0 of the 
 water reaction was at most 2.24 g. The rule bounds every landing. That is an envelope check of a design formula, not
 a prediction: the formula takes no sinking speed, trim or sea state.
 
+## Hull bottom pressures: they are not the peaks a gauge sees
+
+Smiley and Haines, *Comparison of Water-Load Distributions Obtained during Seaplane Landings with Bureau of
+Aeronautics Specifications*, NACA RM SL9G01, 1949 ([NTRS 20090026524](https://ntrs.nasa.gov/citations/20090026524)):
+50 moderate landings in calm water of a flying boat with 1 inch pressure gauges in the forebody.
+
+Inputs: 20,000 lb and stalling speed 65 mph flaps down (table I, p. 11), used for both `VS0` and `VS1` (no take-off
+flap value is given; a higher `VS1` would raise the local pressures by its square); dead rise from figures 2 and 3
+(20 degrees aft of 110 in from the bow; **digitised** ahead of that, about +/-1.5 degrees). The partial chine
+flare (about 1.5 degrees less dead rise at the chine) is left out. Pressures are the report's table VII (p. 17).
+
+`23.533(b)(1)` local pressure (keel to chine, interpolated to the gauge) against the largest of the 50 landings:
+
+| Gauge | Ahead of step, in | From keel, in | Largest measured, lb/in² (run) | ALDER local (limit) | Measured / ALDER |
+| --- | --- | --- | --- | --- | --- |
+| 3 | 162.8 | 2.2 | 9 (1) | 16.5 | 0.55 |
+| 4 | 149.8 | 2.2 | 13 (1) | 16.9 | 0.77 |
+| 5 | 122.4 | 2.2 | 14 (5) | 14.0 | 1.00 |
+| 6 | 92.5 | 2.4 | 19 (50) | 15.1 | 1.26 |
+| 7 | 92.5 | 17.0 | 20 (50) | 13.8 | 1.45 |
+| 8 | 92.5 | 32.0 | 5 (1) | 12.6 | 0.40 |
+| 9 | 92.5 | 43.5 | 2 (1) | 11.6 | 0.17 |
+| 10 | 81.5 | 2.2 | 22 (29) | 15.5 | 1.42 |
+| 11 | 58.6 | 2.2 | 29 (21) | 16.3 | 1.78 |
+| 14 | 31.1 | 12.0 | 47 (50) | 16.4 | **2.87** |
+| 15 | 31.1 | 17.0 | 37 (20) | 15.9 | 2.33 |
+| 17 | 31.1 | 43.2 | 32 (23) | 13.3 | 2.41 |
+| 18 | 18.8 | 2.2 | 41 (50) | 17.8 | 2.31 |
+
+**Near the step the measured peaks are above the rule's local pressure, by up to 2.9 times**, and above 1.5 times it
+(ultimate) by up to 1.9 times. It is not one bad landing: gauge 14 was above the limit value in 41 of 50. The report
+says the same of the Navy specification of the day, and judges it less serious than it looks: a peak covers an inch
+or two, the plating between stringers about 5 inches (p. 7). ALDER prints the 14 CFR equation correctly; do not read
+its local pressure as the largest pressure a point of the bottom will see.
+
+Averaged over the whole beam the report gives only "less than 9 lb/in²" at sections 31 and 92.5 in ahead of the step
+(pp. 8, 9). ALDER's `(c)` distributed pressures there are 7.7 and 6.7 lb/in², so this neither confirms them nor shows
+them exceeded. The report's total water loads were about half its design values.
+
 ## Not validated
 
-- Rough water, bow and stern landings (figure 2 factors `K1`), unsymmetrical cases, take-off (`23.531`), bottom
-  pressures (`23.533`) and auxiliary floats (`23.535`): no published measurement was compared.
+- Rough water, bow and stern landings (figure 2 factors `K1`), unsymmetrical cases, take-off (`23.531`),
+  afterbody and flared-bottom pressures and auxiliary floats (`23.535`): no published measurement was compared.
+- Structural (area-averaged) pressures on plating and stringers: the comparison above is with point gauges.
 - Gear drag and side loads, inclined or metered-pin struts, strut friction, tire hysteresis, pitch coupling between
   legs, spring-back, and the structural-mode amplification.
 - Rough-runway and taxi loads (`25.491`): no comparison.
