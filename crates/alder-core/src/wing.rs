@@ -9,9 +9,10 @@
 //!   tail lift at the quarter chord of its mean aerodynamic chord and the wing section moment
 //!   about the quarter chord (23.331(a): "appropriate balancing horizontal tail load").
 //! * Wing lift distribution: Schrenk's approximation (mean of the chord-proportional and the
-//!   elliptic distribution, O. Schrenk, NACA TM 948, 1940), or a user-supplied sectional
-//!   distribution (`aero.sectional`, for example from AVL or StokesFOAM) scaled to the lift.
-//!   No built-in twist and no flap.
+//!   elliptic distribution, O. Schrenk, NACA TM 948, 1940), or with `aero.span_loading =
+//!   "weissinger"` lifting-surface theory with sweep and twist ([`crate::span_load`]), or a
+//!   user-supplied sectional distribution (`aero.sectional`, for example from AVL or StokesFOAM)
+//!   scaled to the lift. No flap, and no twist with Schrenk.
 //! * Dihedral is ignored: loads are resolved along the vertical body axis.
 //! * Inertia relief from every mass item that the wing carries, at n g. Items at the centreline
 //!   without a `spanwise` entry are carried by the fuselage and do not relieve the wing.
@@ -22,8 +23,9 @@
 //! axis `bending` and `torsion` resolve the moment along and across it.
 
 use crate::atmosphere::RHO0;
-use crate::contract::{Contract, Issue, Severity, SurfaceKind};
+use crate::contract::{Contract, Issue, Severity, SpanLoading, SurfaceKind};
 use crate::loading::{conditions, Condition};
+use crate::span_load::{self, SpanLoad};
 use crate::units::G0;
 use crate::vn::VnResult;
 use std::f64::consts::PI;
@@ -111,6 +113,8 @@ pub struct WingLoads {
     pub envelope_min: Vec<Resultant>,
     pub cm_ac: f64,
     pub cm_ac_basis: String,
+    /// The wing lift is spread by Weissinger's method (`aero.span_loading`, without sectional data).
+    pub weissinger: bool,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
 }
@@ -174,15 +178,103 @@ fn user_distribution<'a>(
         .and_then(|a| a.sectional.iter().find(|d| d.surface == wing.name))
 }
 
+/// Whether the wing lift is spread by Weissinger's method: asked for, and no sectional data.
+pub(crate) fn uses_weissinger(c: &Contract, wing: &crate::contract::Surface) -> bool {
+    c.aero.as_ref().and_then(|a| a.span_loading) == Some(SpanLoading::Weissinger)
+        && user_distribution(c, wing).is_none()
+}
+
+/// Quarter-chord sweep of a straight-tapered surface, radians.
+fn quarter_chord_sweep_rad(s: &crate::contract::Surface) -> f64 {
+    let aspect = s.span_m * s.span_m / s.area_m2;
+    (s.sweep_le_deg.to_radians().tan() - (1.0 - s.taper) / (aspect * (1.0 + s.taper))).atan()
+}
+
+fn weissinger_load(wing: &crate::contract::Surface, mach: f64) -> std::rc::Rc<SpanLoad> {
+    span_load::weissinger(&span_load::Input {
+        aspect_ratio: wing.span_m * wing.span_m / wing.area_m2,
+        taper: wing.taper,
+        sweep_qc_rad: quarter_chord_sweep_rad(wing),
+        tip_twist_rad: wing.tip_twist_deg.unwrap_or(0.0).to_radians(),
+        mach,
+        section_slope_ratio: 1.0,
+    })
+}
+
+/// Span stations of the wing-load integration: `eta = sin(theta)` clusters them near the tip, where
+/// the elliptic loading is steep.
+pub(crate) fn eta_nodes() -> Vec<f64> {
+    (0..=N)
+        .map(|k| (PI / 2.0 * k as f64 / N as f64).sin())
+        .collect()
+}
+
+/// The span integral of a density on the nodes `y` (one semi-span).
+fn span_integral(y: &[f64], f: &[f64]) -> f64 {
+    (0..N)
+        .map(|k| 0.5 * (f[k] + f[k + 1]) * (y[k + 1] - y[k]))
+        .sum()
+}
+
+/// The zero-lift (basic) load of the wing's twist, Weissinger's method only.
+pub(crate) struct TwistLoad {
+    /// Lift per unit span and unit dynamic pressure at [`eta_nodes`], m; no net lift.
+    pub(crate) density: Vec<f64>,
+    /// Its nose-up couple, both wings, as a moment coefficient on the wing area and MAC.
+    pub(crate) cm: f64,
+}
+
+/// `None` without twist or without Weissinger's method. `ac_frac` is the chord fraction at which the
+/// section lift acts.
+pub(crate) fn twist_load(
+    c: &Contract,
+    wing: &crate::contract::Surface,
+    mach: f64,
+    ac_frac: f64,
+) -> Option<TwistLoad> {
+    if !uses_weissinger(c, wing) || wing.tip_twist_deg.unwrap_or(0.0) == 0.0 {
+        return None;
+    }
+    let pf = Planform::new(wing, 0.40);
+    let load = weissinger_load(wing, mach);
+    let eta = eta_nodes();
+    let y: Vec<f64> = eta.iter().map(|e| e * pf.s).collect();
+    let mean_chord = pf.area / (2.0 * pf.s);
+    let mut density: Vec<f64> = eta.iter().map(|&e| mean_chord * load.basic(e)).collect();
+    // No net lift on these stations exactly: what the interpolation leaves goes as the additional load.
+    let additional: Vec<f64> = eta.iter().map(|&e| load.additional(e)).collect();
+    let k = span_integral(&y, &density) / span_integral(&y, &additional);
+    for (d, a) in density.iter_mut().zip(&additional) {
+        *d -= k * a;
+    }
+    let moment: Vec<f64> = y
+        .iter()
+        .zip(&density)
+        .map(|(&yy, d)| d * (pf.x_le(yy) + ac_frac * pf.chord(yy)))
+        .collect();
+    // Lift aft of the axis is nose-down; both wings.
+    let cm = -2.0 * span_integral(&y, &moment) / (pf.area * pf.mac);
+    Some(TwistLoad { density, cm })
+}
+
 /// Spanwise lift density of one semi-span at the stations `y` (m), not yet normalised: the supplied
-/// sectional distribution of `aero.sectional`, else Schrenk's mean of chord and ellipse.
+/// sectional distribution of `aero.sectional`, else Weissinger's additional load at `mach` when asked
+/// for, else Schrenk's mean of chord and ellipse.
 pub(crate) fn lift_density(
     c: &Contract,
     wing: &crate::contract::Surface,
     pf: &Planform,
     y: &[f64],
+    mach: f64,
 ) -> Vec<f64> {
     let user = user_distribution(c, wing);
+    if uses_weissinger(c, wing) {
+        let load = weissinger_load(wing, mach);
+        return y
+            .iter()
+            .map(|&yy| load.additional(yy / pf.s) / pf.s)
+            .collect();
+    }
     y.iter()
         .map(|&yy| {
             let e = yy / pf.s;
@@ -373,7 +465,10 @@ pub fn balancing_tail_load(
     let pf = Planform::new(wing, 0.40);
     let xt = Planform::new(tail, 0.4).x_ac_mac();
     let q = 0.5 * RHO0 * v_eas_ms * v_eas_ms;
-    let m0 = cm_ac * q * pf.area * pf.mac;
+    // A twisted wing's basic load is a couple; taken at the sea-level Mach number of the speed.
+    let mach = crate::flight_effects::slope_mach(c, v_eas_ms, 0.0).unwrap_or(0.0);
+    let cm = cm_ac + twist_load(c, wing, mach, 0.25).map_or(0.0, |t| t.cm);
+    let m0 = cm * q * pf.area * pf.mac;
     let dw = pf.x_ac_mac() - cg_x_m;
     Some((m0 - dw * n * mass_kg * G0) / (xt - pf.x_ac_mac()))
 }
@@ -419,10 +514,20 @@ fn vc_maneuver_point(
 
 /// Compute wing loads for every point of every V-n diagram and the manoeuvre point at VC.
 pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
-    crate::basis::finish(c, compute_rules(c, vn))
+    crate::basis::finish(c, compute_rules(c, vn, 0.0))
 }
 
-fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
+/// [`compute`] for a contract whose `aero.sectional` already holds a lift shape with a twist load in
+/// it: `twist_cm` is that load's couple ([`TwistLoad::cm`]), which the balancing tail load holds.
+pub(crate) fn compute_shaped(
+    c: &Contract,
+    vn: &VnResult,
+    twist_cm: f64,
+) -> Result<WingLoads, Vec<Issue>> {
+    crate::basis::finish(c, compute_rules(c, vn, twist_cm))
+}
+
+fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads, Vec<Issue>> {
     if !(c.aircraft.cert_basis.is_part23() || c.aircraft.cert_basis.is_part25())
         && vn.part != "user"
     {
@@ -498,12 +603,17 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         ));
     }
 
-    if user_distribution(c, wing).is_none() {
-        let aspect = wing.span_m * wing.span_m / wing.area_m2;
-        let sweep_qc = (wing.sweep_le_deg.to_radians().tan()
-            - (1.0 - wing.taper) / (aspect * (1.0 + wing.taper)))
-            .atan()
-            .to_degrees();
+    let weissinger = uses_weissinger(c, wing);
+    if !weissinger && user_distribution(c, wing).is_none() {
+        if wing.tip_twist_deg.unwrap_or(0.0) != 0.0 {
+            issues.push(issue(
+                Severity::Warning,
+                "surfaces.wing.tip_twist_deg",
+                "Schrenk's approximation ignores twist: the given tip twist is not in these loads",
+                "Set aero.span_loading = \"weissinger\" to include it.",
+            ));
+        }
+        let sweep_qc = quarter_chord_sweep_rad(wing).to_degrees();
         if sweep_qc > SCHRENK_SWEEP_LIMIT_DEG {
             issues.push(issue(
                 Severity::Warning,
@@ -516,9 +626,7 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         }
     }
 
-    // Nodes: eta = sin(theta) clusters stations near the tip, where the elliptic loading is steep.
-    let theta: Vec<f64> = (0..=N).map(|k| PI / 2.0 * k as f64 / N as f64).collect();
-    let eta: Vec<f64> = theta.iter().map(|t| t.sin()).collect();
+    let eta = eta_nodes();
     let y: Vec<f64> = eta.iter().map(|e| e * pf.s).collect();
     let chord: Vec<f64> = y.iter().map(|&yy| pf.chord(yy)).collect();
     let x_le: Vec<f64> = y.iter().map(|&yy| pf.x_le(yy)).collect();
@@ -539,20 +647,26 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
             Severity::Warning,
             "aero.sectional",
             format!(
-                "using the supplied distribution from '{}' instead of Schrenk",
-                d.source
+                "using the supplied distribution from '{}' instead of {}",
+                d.source,
+                match c.aero.as_ref().and_then(|a| a.span_loading) {
+                    Some(SpanLoading::Weissinger) => "Weissinger",
+                    _ => "Schrenk",
+                }
             ),
             "Check it was computed for the wing alone or with the right interference.",
         ));
     }
     let user = user_distribution(c, wing);
-    let mut unit_density = lift_density(c, wing, &pf, &y);
-    let area_under: f64 = (0..N)
-        .map(|k| 0.5 * (unit_density[k] + unit_density[k + 1]) * (y[k + 1] - y[k]))
-        .sum();
-    for v in unit_density.iter_mut() {
-        *v /= area_under;
-    }
+    let unit_at = |mach: f64| -> Vec<f64> {
+        let mut v = lift_density(c, wing, &pf, &y, mach);
+        let area_under = span_integral(&y, &v);
+        for x in v.iter_mut() {
+            *x /= area_under;
+        }
+        v
+    };
+    let low_speed_density = unit_at(0.0);
     let zeros = vec![0.0; N + 1];
     let cm_density_unit: Vec<f64> = chord.iter().map(|ch| ch * ch).collect();
     let pitch_unit = Cum::from_density(&y, &zeros, &x_qc, &cm_density_unit);
@@ -647,12 +761,6 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         .sum();
     let mut highest_mach: Option<f64> = None;
     let mut diverged: Option<String> = None;
-    // The span integral of a density on the nodes (one semi-span).
-    let span_integral = |f: &[f64]| -> f64 {
-        (0..N)
-            .map(|k| 0.5 * (f[k] + f[k + 1]) * (y[k + 1] - y[k]))
-            .sum()
-    };
     for (d, cond) in vn.diagrams.iter().zip(conds.iter()) {
         // Every point of the diagram, not only the governing corners, and the manoeuvre point at VC:
         // a part may be critical inside the envelope (23.333(a), 25.321(c), 25.333(a)).
@@ -677,12 +785,25 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
                 .or(highest_mach);
             let q = 0.5 * RHO0 * p.v_eas_ms * p.v_eas_ms;
             let weight = p.n * cond.mass_kg * G0;
-            let m0 = p.cm_ac * q * pf.area * pf.mac;
+            // Only Weissinger's load shape changes with Mach number.
+            let mach = p.mach.unwrap_or(0.0);
+            let unit_density = if weissinger {
+                unit_at(mach)
+            } else {
+                low_speed_density.clone()
+            };
+            let twist = twist_load(c, wing, mach, p.ac_frac);
+            let twist_cm = shape_cm + twist.as_ref().map_or(0.0, |t| t.cm);
+            let m0 = (p.cm_ac + twist_cm) * q * pf.area * pf.mac;
             // The wing lift acts at the aerodynamic centre of each section.
             let x_lift: Vec<f64> = (0..=N).map(|k| x_le[k] + p.ac_frac * chord[k]).collect();
             let x_ac = pf.x_ac_mac() + (p.ac_frac - 0.25) * pf.mac;
             let lift_unit = Cum::from_density(&y, &unit_density, &x_lift, &zeros);
             let pitch = pitch_unit.scaled(p.cm_ac * q);
+            let basic = twist.map(|t| {
+                let f: Vec<f64> = t.density.iter().map(|d| d * q).collect();
+                Cum::from_density(&y, &f, &x_lift, &zeros)
+            });
             for &thrust_on in thrusts {
                 let lg = crate::flight_effects::longitudinal(
                     c,
@@ -764,6 +885,9 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
                 let mut l_t = tail_load(0.0);
                 if let Some(stiff) = &c.wing_stiffness {
                     let mut fixed = pitch.clone();
+                    if let Some(b) = &basic {
+                        fixed.add(b);
+                    }
                     fixed.add(&thrust_right);
                     for (_, cum) in &inertia_parts {
                         fixed.add(cum);
@@ -805,7 +929,7 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
                             .map(|(a, b)| (a - b).abs())
                             .fold(0.0, f64::max);
                         extra = next;
-                        let added = span_integral(&extra);
+                        let added = span_integral(&y, &extra);
                         shift = extra
                             .iter()
                             .zip(&unit_density)
@@ -814,7 +938,7 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
                         let moment: Vec<f64> =
                             shift.iter().zip(&x_lift).map(|(f, x)| f * x).collect();
                         // Both wings; aft lift is nose-down.
-                        let shift_couple = -2.0 * span_integral(&moment);
+                        let shift_couple = -2.0 * span_integral(&y, &moment);
                         let before = l_t;
                         l_t = tail_load(shift_couple);
                         let scale = weight.abs() + l_t.abs() + 1.0;
@@ -835,6 +959,9 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
                 let mut comps: Vec<(String, Cum)> = Vec::new();
                 comps.push(("wing aerodynamic lift".into(), lift_unit.scaled(l_w / 2.0)));
                 comps.push(("wing section pitching moment".into(), pitch.clone()));
+                if let Some(b) = &basic {
+                    comps.push(("wing twist lift (zero net)".into(), b.clone()));
+                }
                 if c.wing_stiffness.is_some() {
                     comps.push((
                         "aeroelastic redistribution of lift".into(),
@@ -977,6 +1104,8 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         "Tail load from moment balance about the CG with the wing lift at its aerodynamic centre (quarter chord unless compressibility data move it) and the tail lift at its MAC quarter chord.".to_string(),
         if user.is_some() {
             "Wing lift distribution supplied by the user (aero.sectional), scaled to the wing lift.".to_string()
+        } else if weissinger {
+            format!("Wing lift distribution by Weissinger's L-method (NACA Report 921), aero.span_loading: straight-tapered planform with its quarter-chord sweep of {:.1} degrees, flat wake, section lift-curve slope 2 pi/beta, linear tip twist {:.1} degrees; no fuselage, nacelle or flap effects. Each case takes the Prandtl-Glauert stretch at its Mach number (incompressible without [compressibility]). The twist adds a load proportional to q with no net lift, whose couple is in the balancing tail load; the wing aerodynamic centre of that balance is not changed by the method. On swept-back wings the method's root bending moment was about 2 percent below wind-tunnel pressure measurements (validation page).", quarter_chord_sweep_rad(wing).to_degrees(), wing.tip_twist_deg.unwrap_or(0.0))
         } else {
             "Wing lift distribution by Schrenk's approximation (NACA TM 948); no built-in twist or flap effects.".to_string()
         },
@@ -985,6 +1114,14 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         "Loads are limit loads; ultimate is limit times the ultimate factor (x.303 of the certification part).".to_string(),
     ];
     crate::flight_effects::notes(c, vn.part, highest_mach, &mut assumptions, &mut issues);
+    if let Some(m) = highest_mach.filter(|m| weissinger && *m > 0.9) {
+        issues.push(issue(
+            Severity::Warning,
+            "aero.span_loading",
+            format!("the cases reach M {m:.2}: the Prandtl-Glauert stretch of the span loading is not reliable above about M 0.9 (it is held at M {:.2})", span_load::MACH_MAX),
+            "Give aero.sectional from a transonic method.",
+        ));
+    }
     Ok(WingLoads {
         surface: wing.name.clone(),
         ultimate_factor: ult,
@@ -998,6 +1135,7 @@ fn compute_rules(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
         envelope_min: env_min,
         cm_ac,
         cm_ac_basis: cm_basis.into(),
+        weissinger,
         assumptions,
         issues,
     })

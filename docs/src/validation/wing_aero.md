@@ -2,7 +2,7 @@
 
 ALDER's atmosphere, airspeed relation, spanwise wing lift and compressibility corrections against published
 tables, calculations and one set of flight measurements. ALDER's results are not a compliance showing. The tests are
-in `crates/alder-core/tests/validation_wing_aero.rs`.
+in `crates/alder-core/tests/validation_wing_aero.rs` and `span_loading.rs`.
 
 ## Standard atmosphere and airspeeds
 
@@ -57,6 +57,53 @@ when the quarter-chord sweep is above 15 degrees and no `aero.sectional` is give
 unchanged. Sweep also changes how the load is divided along the span, so outboard stations are not covered by this
 comparison. Forward sweep was not compared.
 
+## Weissinger's method
+
+With `aero.span_loading = "weissinger"` ALDER solves Weissinger's lifting-surface approximation (NACA
+Report 921) with 100 horseshoe vortices per semi-span. Doubling them moves the centre of pressure by
+less than 0.2 %. The default is still Schrenk. The tests are in `crates/alder-core/tests/span_loading.rs`.
+
+**Wind-tunnel pressure measurements.** NACA TN 1476 (Van Dorn and DeYoung, 1947,
+[NTRS 19930082478](https://ntrs.nasa.gov/citations/19930082478)) measured the additional span loading
+of five wings and compared it with Weissinger's method and Falkner's lifting surface. Table I (PDF
+p. 85), spanwise centre of pressure in semi-spans, with the report's section lift-curve slope of
+0.103 per degree:
+
+| Quarter-chord sweep, aspect ratio, taper | Measured | Report's Weissinger | Falkner | ALDER Weissinger | Schrenk |
+| --- | --- | --- | --- | --- | --- |
+| -45.2, 2.99, 0.376 | 0.401 | 0.399 | 0.398 | 0.396 | 0.424 (+5.8 %) |
+| -29.6, 4.45, 0.405 | 0.420 | 0.403 | 0.408 | 0.404 | 0.427 (+1.6 %) |
+| 0.9, 4.47, 0.542 | 0.433 | 0.425 | 0.429 | 0.426 | 0.437 (+1.0 %) |
+| 31.0, 4.66, 0.442 | 0.444 | 0.440 | 0.439 | 0.437 (**-1.5 %**) | 0.430 (**-3.2 %**) |
+| 46.4, 3.45, 0.418 | 0.450 | 0.442 | 0.446 | 0.441 (**-1.9 %**) | 0.428 (**-4.9 %**) |
+
+The percentages are against the measurement and are those of the root bending moment from the
+additional airload. ALDER takes a section lift-curve slope of `2 pi / beta` in its loads; with it the
+centres of pressure differ from the column above by 0.001 at most.
+
+The measured loading itself (figure 2, PDF p. 88, **digitised**, about +/-0.015), `c cl / (c_mean CL)`
+of the two swept-back wings, agrees with ALDER within 0.035 at `eta` = 0.35 to 0.85. Nearer the root the
+measured loading of the 46 degree wing dips (about 1.13 at `eta` = 0.25, against 1.18).
+
+**Report 921's own charts.** The wings of the table in the sweep section above, against figure 5:
+ALDER's centre of pressure is 0.9 to 2.7 % below the chart. The charts are the report's seven-point
+solution; a finer solution of the same theory gives a slightly more inboard load (for aspect ratio 6,
+35 degrees: 0.451 with seven points, 0.446 with 31). So against the converged theory Schrenk is low
+by about 1 to 3 %, not the 3 to 5 % of the chart comparison, and against the measurements above by 3
+to 5 %.
+
+**Twist.** Report 921, figure 7 (printed p. 47, **digitised**, about +/-0.0003): basic loading per
+degree of twist of an unswept wing, aspect ratio 6, taper 0.5. At the root the report's Weissinger
+curve has 0.0207 and Falkner's 0.0168; ALDER has 0.0191. At `eta` = 0.8 they have -0.0138, -0.0130
+and ALDER -0.0135. No measurement of a twisted swept wing is compared.
+
+**What this does and does not show.** On the swept-back wings the method is closer to the
+measurements than Schrenk, and still 1.5 to 2 % low at the root: it is not conservative, and no
+factor is added. The comparison is at low speed, on wings of aspect ratio 3 to 4.7, with the
+additional load only. Nacelles, fuselage carry-over, flow separation and aeroelastic bending (which
+unloads the tip of a swept-back wing: see `[wing_stiffness]`) are not in it. The Mach number
+correction is the Prandtl-Glauert rule, checked only against Report 921's charts.
+
 ## Flight measurement: centre of pressure of a wing panel
 
 NACA Report 859 (Clousing, Turner and Rolls, 1946,
@@ -89,7 +136,8 @@ VB of the Part 25 example agrees with the formula of 25.335(d)(1) evaluated by h
 With `[compressibility]`, the V-n points, wing loads and tail loads use your data against Mach number. What is left
 uncorrected, and how large it is:
 
-* **Spanwise lift shape.** The change of the centre of pressure from Mach 0 to 0.8 in Report 921 is -0.2 % to -1.0 %
+* **Spanwise lift shape.** With Schrenk, not corrected (with [Weissinger's method](#weissingers-method)
+  it is). The change of the centre of pressure from Mach 0 to 0.8 in Report 921 is -0.2 % to -1.0 %
   for the swept cases above; for an unswept rectangular wing of aspect ratio 10, lifting line at the reduced aspect
   ratio (Report 572, aspect ratio 6) gives -2.4 %. The flight measurement above agrees. No correction is made.
 * **Fin loads of the rudder reversal (25.353) and engine failure (23.367, 25.367).** These were not corrected. For
@@ -111,6 +159,6 @@ tested against hand sums, not against a measurement.
 
 ## Not validated
 
-Twist, flaps, ailerons and nacelle or fuselage carry-over in the span load; chordwise loading and wing torsion;
+Flaps, ailerons and nacelle or fuselage carry-over in the span load; twist against a measurement; chordwise loading and wing torsion;
 root shear and bending measured on a swept wing; aeroelastic redistribution; the balancing tail load against a
 measurement.

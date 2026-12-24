@@ -387,6 +387,10 @@ pub struct Surface {
     pub dihedral_deg: f64,
     #[serde(default)]
     pub incidence_deg: f64,
+    /// Wing only: aerodynamic twist of the tip relative to the root, degrees, linear along the span,
+    /// negative = washout. Used only with `aero.span_loading = "weissinger"`; absent means none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip_twist_deg: Option<f64>,
     /// Root leading-edge position in the contract frame (m).
     pub root_le_m: [f64; 3],
     /// Chordwise position of the structural (elastic) axis as a fraction of local chord.
@@ -1362,6 +1366,17 @@ pub struct Aileron {
     pub section_cm_delta_per_rad: Option<f64>,
 }
 
+/// Method of the wing's spanwise lift distribution.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SpanLoading {
+    /// Schrenk's approximation (NACA TM 948): no sweep, no twist.
+    Schrenk,
+    /// Weissinger's L-method (NACA Report 921): sweep, aspect ratio, taper, linear twist and, with
+    /// `[compressibility]`, the Prandtl-Glauert effect of Mach number on the load shape.
+    Weissinger,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Aero {
@@ -1389,6 +1404,11 @@ pub struct Aero {
     /// Sectional distributions per surface (from StokesFOAM, AVL or VSPAERO).
     #[serde(default)]
     pub sectional: Vec<SectionalDistribution>,
+    /// How the wing lift is spread along the span when `sectional` holds nothing for the wing:
+    /// `schrenk` (default) or `weissinger` (lifting-surface theory with sweep and
+    /// `surfaces.tip_twist_deg`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span_loading: Option<SpanLoading>,
     /// Wing-body pitching-moment coefficient about the wing aerodynamic centre with the flaps fully extended
     /// (negative = nose down), for the flaps-extended balancing and gust tail loads (23.421(b), 23.425(a)(2)).
     #[serde(default, skip_serializing_if = "Option::is_none")]

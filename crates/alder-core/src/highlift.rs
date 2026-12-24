@@ -13,8 +13,8 @@
 //!
 //! Approximations, all of them stated in the result:
 //! * The lift increment of a flap or device (`delta_cl q S`) is spread over its span in proportion to
-//!   the local chord; the rest of the wing lift keeps the clean distribution (Schrenk, or
-//!   `aero.sectional`). This is an engineering approximation, not part of the regulation.
+//!   the local chord; the rest of the wing lift keeps the clean distribution (Schrenk, Weissinger
+//!   with `aero.span_loading`, or `aero.sectional`). This is an engineering approximation, not part of the regulation.
 //! * The pitching-moment coefficient given for the position is applied over the whole span in
 //!   proportion to chord squared.
 //! * The 25.345(a)(2) gust is the 1-cosine gust of `Uds` = 25 ft/s and `H` = 12.5 mean chords on a
@@ -122,13 +122,6 @@ struct Ctx<'a> {
     part25: bool,
 }
 
-/// `eta` stations of the wing-load integration (the nodes of `wing::compute`).
-fn eta_nodes() -> Vec<f64> {
-    (0..=200)
-        .map(|k| (PI / 2.0 * k as f64 / 200.0).sin())
-        .collect()
-}
-
 fn interp(x: &[f64], y: &[f64], at: f64) -> f64 {
     let pts: Vec<(f64, f64)> = x.iter().copied().zip(y.iter().copied()).collect();
     lerp(&pts, at)
@@ -151,24 +144,44 @@ pub fn lift_shape(
     eta0: f64,
     eta1: f64,
 ) -> Option<(Vec<f64>, Vec<f64>)> {
+    lift_shape_at(c, l_w, d_l, eta0, eta1, 0.0, 0.0)
+}
+
+/// [`lift_shape`] at a Mach number and dynamic pressure, which only Weissinger's method uses: the
+/// clean distribution is then its additional load at `mach` plus `q` times the twist's zero-lift load.
+fn lift_shape_at(
+    c: &Contract,
+    l_w: f64,
+    d_l: f64,
+    eta0: f64,
+    eta1: f64,
+    mach: f64,
+    q: f64,
+) -> Option<(Vec<f64>, Vec<f64>)> {
     let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing)?;
     let pf = Planform {
         area_m2: wing.area_m2,
         span_m: wing.span_m,
         taper: wing.taper,
     };
-    let eta = eta_nodes();
+    let eta = crate::wing::eta_nodes();
     let chord: Vec<f64> = eta.iter().map(|&e| pf.chord(e)).collect();
     let user = c
         .aero
         .as_ref()
         .and_then(|a| a.sectional.iter().find(|d| d.surface == wing.name));
     let semi = wing.span_m / 2.0;
+    let weissinger = crate::wing::uses_weissinger(c, wing);
     let mut clean: Vec<f64> = match user {
         Some(d) => eta
             .iter()
             .map(|&e| interp(&d.eta, &d.cl_c_over_cref, e))
             .collect(),
+        None if weissinger => {
+            let y: Vec<f64> = eta.iter().map(|e| e * semi).collect();
+            let pf = crate::wing::Planform::new(wing, 0.40);
+            crate::wing::lift_density(c, wing, &pf, &y, mach)
+        }
         None => eta
             .iter()
             .zip(&chord)
@@ -191,6 +204,12 @@ pub fn lift_shape(
     let l_w = if l_w.abs() < 1e-3 { 1e-3 } else { l_w };
     for (cl, p) in clean.iter_mut().zip(part.iter_mut()) {
         *cl = (l_w - d_l) * *cl / ac + d_l * *p / ap;
+    }
+    // The shape is over eta: lift per unit eta is lift per unit span times the semi-span, both wings.
+    if let Some(t) = crate::wing::twist_load(c, wing, mach, 0.25) {
+        for (cl, b) in clean.iter_mut().zip(&t.density) {
+            *cl += 2.0 * semi * q * b;
+        }
     }
     Some((eta, clean))
 }
@@ -225,8 +244,22 @@ fn airplane_case(cx: &Ctx, k: usize, cfg: &Config, p: &Point) -> Result<Airplane
             .unwrap_or(0.0);
     let l_w = p.n * cond.mass_kg * G0 - l_t;
     let q = 0.5 * RHO0 * p.v * p.v;
-    let Some((eta, shape)) = lift_shape(cx.c, l_w, q * cx.area * cfg.delta_cl, cfg.eta0, cfg.eta1)
-    else {
+    let mach = crate::flight_effects::slope_mach(cx.c, p.v, 0.0).unwrap_or(0.0);
+    let twist_cm =
+        cx.c.surfaces
+            .iter()
+            .find(|s| s.kind == SurfaceKind::Wing)
+            .and_then(|w| crate::wing::twist_load(cx.c, w, mach, 0.25))
+            .map_or(0.0, |t| t.cm);
+    let Some((eta, shape)) = lift_shape_at(
+        cx.c,
+        l_w,
+        q * cx.area * cfg.delta_cl,
+        cfg.eta0,
+        cfg.eta1,
+        mach,
+        q,
+    ) else {
         return Err(vec![err(
             "high_lift",
             format!("'{}': the span range holds no wing station", cfg.item),
@@ -289,7 +322,7 @@ fn airplane_case(cx: &Ctx, k: usize, cfg: &Config, p: &Point) -> Result<Airplane
         assumptions: Vec::new(),
         issues: Vec::new(),
     };
-    let wing = crate::wing::compute(&c2, &vn)?;
+    let wing = crate::wing::compute_shaped(&c2, &vn, twist_cm)?;
     let w = &wing.cases[0];
     let fus = c2
         .fuselage
@@ -1194,6 +1227,12 @@ pub fn compute(c: &Contract) -> Result<HighLiftResult, Vec<Issue>> {
         ],
         issues: Vec::new(),
     };
+    if wings
+        .first()
+        .is_some_and(|w| crate::wing::uses_weissinger(c, w))
+    {
+        out.assumptions.push("The clean distribution is Weissinger's (aero.span_loading) with the incompressible or Mach-stretched additional load at the flap speed, plus the zero-lift load of the clean wing's twist, whose couple is in the balancing tail load; the deflected flap's own effect on that shape is not computed.".into());
+    }
     if part25 {
         out.assumptions.push(format!(
             "25.345(a)(2) gust: 1-cosine, Uds = {FLAP_GUST_FPS} ft/s, H = {FLAP_GUST_CHORDS} mean chords, rigid airplane in heave with indicial (Wagner, Kuessner; Jones' approximations) lift; no pitch or elastic modes. Lift slope: the position's cl_alpha_per_rad, else the clean one."

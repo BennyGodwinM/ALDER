@@ -569,7 +569,8 @@ pub(crate) fn compute(c: &Contract, all: &[Computed], gear: &GearPoints) -> Opti
     let pf = Planform::new(wing, 0.40);
     let dy = pf.s / STRIPS as f64;
     let ys: Vec<f64> = (0..STRIPS).map(|k| (k as f64 + 0.5) * dy).collect();
-    let density = lift_density(c, wing, &pf, &ys);
+    // Landing speeds: the incompressible load shape, without the twist's zero-lift load.
+    let density = lift_density(c, wing, &pf, &ys, 0.0);
     let total: f64 = density.iter().sum();
     let lift = ys
         .iter()
@@ -710,7 +711,11 @@ pub(crate) fn compute(c: &Contract, all: &[Computed], gear: &GearPoints) -> Opti
     let assumptions = vec![
         "Rigid airplane; inertia loads -m g n - m (a x r) on every mass item, with the load factor n from the external loads and the angular acceleration a from the full inertia tensor of the distributed mass items (it can differ from the balance table, which uses the point masses or the given inertias).".to_string(),
         "Items with a spanwise range are spread on both wings in proportion to chord; items and gear legs outboard of half the fuselage width are on the wing unless gear.legs.attach says otherwise; the rest is on the fuselage.".to_string(),
-        "Wing lift of the landing cases is spread as in the flight loads (Schrenk or aero.sectional) with its resultant through the CG.".to_string(),
+        if crate::wing::uses_weissinger(c, wing) {
+            "Wing lift of the landing cases is spread by Weissinger's incompressible additional load (the twist's zero-lift load is not added) with its resultant through the CG.".to_string()
+        } else {
+            "Wing lift of the landing cases is spread as in the flight loads (Schrenk or aero.sectional) with its resultant through the CG.".to_string()
+        },
         "Each gear load enters the structure with its moment from where the case applies it (axle or ground contact point); the wing loads reach the fuselage as one force and moment at the wing root on the elastic axis.".to_string(),
         "Limit loads. The elastic response of the airframe (25.473(c)(4)) is not included.".to_string(),
     ];

@@ -255,20 +255,7 @@ pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
         id: "wing".into(),
         name: format!("Wing spanwise loads, quasi-static ({})", w.surface),
         equations: vec![
-            Equation {
-                id: "E-W1".into(),
-                name: "Schrenk spanwise lift distribution".into(),
-                expression: "l(y) = (L / S) (c(y) + c_ell(y)) / 2; c_ell(y) = (4 S / (pi b)) sqrt(1 - (2y/b)^2)".into(),
-                symbols: vec![
-                    ("l".into(), "lift per unit span (N/m)".into()),
-                    ("L".into(), "wing lift (N)".into()),
-                    ("S".into(), "wing area (m2)".into()),
-                    ("b".into(), "span (m)".into()),
-                    ("c(y)".into(), "local chord (m)".into()),
-                ],
-                source: "O. Schrenk, NACA TM 948 (1940), untwisted wing".into(),
-                verified_against: Some("O. Schrenk, NACA TM 948 (1940), printed pp. 2-3 (PDF pp. 6-7); checked against the rendered printed page on 2026-12-23 by an ALDER development session. It is an approximation: see the validation page on wing loads".into()),
-            },
+            span_load_equation(w.weissinger),
             Equation {
                 id: "E-W2".into(),
                 name: "Inertia relief".into(),
@@ -291,6 +278,40 @@ pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
     });
 }
 
+/// Equation E-W1: the method that spreads the wing lift along the span.
+fn span_load_equation(weissinger: bool) -> Equation {
+    if weissinger {
+        return Equation {
+            id: "E-W1".into(),
+            name: "Weissinger spanwise lift distribution".into(),
+            expression: "no flow through the wing at 3/4 chord from a lifting line at 1/4 chord and its trailing vortices: sum_j A_kj G_j = alpha_k; l(y) = rho V Gamma(y); Mach number by the Prandtl-Glauert stretch x/beta".into(),
+            symbols: vec![
+                ("l".into(), "lift per unit span (N/m)".into()),
+                ("Gamma".into(), "circulation (m2/s), G = Gamma / V".into()),
+                ("A_kj".into(), "upwash at control point k of horseshoe vortex j of unit circulation".into()),
+                ("alpha_k".into(), "incidence at control point k: the wing's angle plus the linear twist".into()),
+                ("beta".into(), "sqrt(1 - M^2)".into()),
+            ],
+            source: "J. Weissinger, NACA TM 1120 (1947); J. DeYoung and C. W. Harper, NACA Report 921 (1948)".into(),
+            verified_against: Some("results compared with NACA Report 921 and the wind-tunnel pressure measurements of NACA TN 1476, not with a formula on a page: see the validation page on wing loads".into()),
+        };
+    }
+    Equation {
+        id: "E-W1".into(),
+        name: "Schrenk spanwise lift distribution".into(),
+        expression: "l(y) = (L / S) (c(y) + c_ell(y)) / 2; c_ell(y) = (4 S / (pi b)) sqrt(1 - (2y/b)^2)".into(),
+        symbols: vec![
+            ("l".into(), "lift per unit span (N/m)".into()),
+            ("L".into(), "wing lift (N)".into()),
+            ("S".into(), "wing area (m2)".into()),
+            ("b".into(), "span (m)".into()),
+            ("c(y)".into(), "local chord (m)".into()),
+        ],
+        source: "O. Schrenk, NACA TM 948 (1940), untwisted wing".into(),
+        verified_against: Some("O. Schrenk, NACA TM 948 (1940), printed pp. 2-3 (PDF pp. 6-7); checked against the rendered printed page on 2026-12-23 by an ALDER development session. It is an approximation: see the validation page on wing loads".into()),
+    }
+}
+
 /// Manifest records for the wing results: one per case root load.
 pub fn wing_manifest_records(w: &WingLoads, uses_estimated_inputs: bool) -> Vec<ResultRecord> {
     w.cases
@@ -298,8 +319,13 @@ pub fn wing_manifest_records(w: &WingLoads, uses_estimated_inputs: bool) -> Vec<
         .map(|c| ResultRecord {
             id: format!("{}.root", case_id(&c.condition, &c.point)),
             source: format!(
-                "{}; Schrenk (NACA TM 948, 1940) spanwise lift; statics",
-                c.clause
+                "{}; {} spanwise lift; statics",
+                c.clause,
+                if w.weissinger {
+                    "Weissinger (NACA Report 921, 1948)"
+                } else {
+                    "Schrenk (NACA TM 948, 1940)"
+                }
             ),
             uses_estimated_inputs,
             verification: "computed by alder loads; not compared with an independent tool".into(),

@@ -72,6 +72,7 @@ cl_max_clean = 1.5
 cl_max_neg = 1.0
 cl_alpha_per_rad = 5.0
 # cm_ac_flaps = -0.25          # flaps fully extended; with vf_eas_ms, for the flap tail loads (23.421(b), 23.425(a)(2))
+# span_loading = "weissinger"  # wing lift by lifting-surface theory (sweep, surfaces.tip_twist_deg); default "schrenk"
 
 # Pitch manoeuvres 23.423(a) / 25.331(c) (`alder pitch`, `alder tail`): your derivatives, nose-up positive.
 # [pitch_control]

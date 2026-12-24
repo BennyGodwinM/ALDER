@@ -13,7 +13,7 @@ The **Spanwise** tab of [`alder ui`](../ui.md) plots shear, bending moment and t
 
 Loads are **limit loads** on the right wing; ultimate is the stated factor times limit. Bending is the moment about the axis across the elastic axis, torque is about the elastic axis, positive nose-up.
 
-The aero distribution is labelled on the screen: *Schrenk estimate, not CFD* unless the project carries imported sectional loads (from ORION or AVL), which are then scaled to the wing lift. Warnings from the V-n and wing-load calculation and the assumptions are listed in the side panel.
+The aero distribution is labelled on the screen: *Schrenk estimate, not CFD* unless the project carries imported sectional loads (from ORION or AVL), which are then scaled to the wing lift. With [`aero.span_loading = "weissinger"`](../concepts/load-cases.md#swept-or-twisted-wings-the-span-loading-method) the plotted loads are Weissinger's, but the label still says Schrenk: go by the assumptions in the side panel. Warnings from the V-n and wing-load calculation and the assumptions are listed in the side panel.
 
 If no project is open, the project cannot be read, or it has errors, the screen shows the problem and the next step instead of charts. Projects with `cert_basis = "none"` use the limit load factors entered on the [Load cases](../ui.md) screen; until they are entered, this screen says so and links there.
 

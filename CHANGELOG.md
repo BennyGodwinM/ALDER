@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- Optional lifting-surface span loading (contract 0.44, additive: `aero.span_loading = "weissinger"` and `surfaces[].tip_twist_deg`): Weissinger's method (NACA Report 921) with sweep, linear twist and, with `[compressibility]`, the Prandtl-Glauert effect of Mach number, in `alder loads`, the report, the FEA export, the box margins, the flap cases and the loads built on them. The default is still Schrenk and its results do not change. On swept-back wings it was about 2 % below wind-tunnel pressure measurements in root bending moment (NACA TN 1476). The app's Spanwise screen still labels it "Schrenk estimate".
+
 ## [0.2.1] - 2026-12-23
 
 ### Highlights
