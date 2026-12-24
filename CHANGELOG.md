@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Fixed
+- `alder mil-field` with `--stroke-time-s`: the MIL-A-8863C(AS) 3.11.3.7.1 single contours started at the 20 ft wavelength, not the printed 2 ft, and missed the printed maximum (speed times stroking time). **Peak tire forces can go up** (in one example by 39 % for the nose gear on a semi-prepared field).
+
 ## [0.2.1] - 2026-12-23
 
 ### Highlights
