@@ -438,6 +438,14 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
                 .filter(|e| e.position_m[1] * ys < 0.0 || ys.abs() < 1e-6)
                 .collect();
             if operating.is_empty() {
+                issues.push(warn(
+                    "--thrust-cold-n",
+                    format!(
+                        "3.12.5: no engine is on the side opposite the {} ski, so no frozen-ski case is listed for it",
+                        fixed.name
+                    ),
+                    "Assess this ski with the thrust your program takes for a fixed ski.",
+                ));
                 continue;
             }
             let tot = t * operating.len() as f64;
