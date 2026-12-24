@@ -16,10 +16,11 @@ impl Dim {
         Dim([self.0[0] * n, self.0[1] * n, self.0[2] * n])
     }
     pub fn sqrt(self) -> Option<Dim> {
-        self.0
-            .iter()
-            .all(|e| e % 2 == 0)
-            .then(|| Dim([self.0[0] / 2, self.0[1] / 2, self.0[2] / 2]))
+        self.0.iter().all(|e| e % 2 == 0).then_some(Dim([
+            self.0[0] / 2,
+            self.0[1] / 2,
+            self.0[2] / 2,
+        ]))
     }
     /// Readable form such as `L T^-1`.
     pub fn describe(self) -> String {
