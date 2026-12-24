@@ -58,5 +58,8 @@ there; nothing is scaled off a curve.
   interpolated linearly between stations. Without keel heights a load is only "perpendicular to
   the keel" and its moment uses the whole load as vertical.
 * Bow and stern cases need the CG forward of the step, as figure 2 is drawn.
+* The local pressures are the rule's design values, not the largest a point of the bottom sees: flight
+  measurements with 1 inch gauges reach 2.9 times them near the step
+  ([Validation: landing gear and water loads](../validation/ground_water.md)).
 * Not computed: a rational analysis (23.521(b)) or ANC-3 (25.521(b)); the distribution of the
   hull loads into wing and fuselage shear and bending; the pressure loading areas of 23.533(b).
