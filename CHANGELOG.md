@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Fixed
+- `alder mil-gear` (MIL-A-8863C(AS)), **rerun earlier projects**: the 3.11.3.4 taxi-in engagement of a tricycle moved the hook moment the wrong way, so the nose gear load was low (it is now static plus H dz / wheelbase, not minus); taildragger results are unchanged. The 3.11.3.5 drift landing gave each main only one of the 0.8 inward and 0.6 outward side loads; both are now listed. On dual wheels, the 3.14.3.4 flat tire taxiing row for the 3 W nose gear case was missing, and the 3.14.3.2 and 3.14.3.3 rows now also cover the 3.11.3.4 and 3.11.3.9.2 loads.
+
 ## [0.2.1] - 2026-12-23
 
 ### Highlights
