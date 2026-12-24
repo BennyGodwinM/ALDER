@@ -294,7 +294,7 @@ fn compute_rules(
     issues.extend(t_tail);
     let mut assumptions = vec![
         "Loads are limit loads. Horizontal loads are positive up, vertical loads toward +y.".to_string(),
-        crate::wing::NO_BODY_MOMENT.to_string(),
+        crate::wing::body_moment_note(c),
         "Tail lift-curve slopes use the Helmbold formula from the aspect ratio (estimated, 23.425(d) and 23.443(c) 'a').".to_string(),
         "Downwash factor 1 - de/da with de/da = 2 a_wing / (pi AR_wing) (estimated).".to_string(),
         "Pitch and yaw inertia come from the mass items about the CG, point masses unless an item gives its own inertia (an under-estimate otherwise).".to_string(),
@@ -404,7 +404,8 @@ fn compute_rules(
             // Flaps extended: 23.421(b) balancing to n = 2.0 (23.345(a)(1)) and 23.425(a)(2) gusts at VF.
             if let (Some(vf), Some(cm_f)) = (sp.vf_eas_ms, aero.cm_ac_flaps) {
                 let flap_bal = |n: f64| {
-                    balancing_tail_load(c, cm_f, cond.cg_m[0], cond.mass_kg, n, vf).unwrap_or(0.0)
+                    crate::wing::wing_body_tail_load(c, cm_f, cond.cg_m[0], cond.mass_kg, n, vf)
+                        .unwrap_or(0.0)
                 };
                 for n in [1.0, 2.0] {
                     push(

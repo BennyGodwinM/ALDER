@@ -230,6 +230,14 @@ struct Config {
     eta1: f64,
 }
 
+/// The fuselage moment with flaps or a device out, whose cm_ac is a wing-body value.
+fn flap_body_note(c: &Contract) -> String {
+    match crate::wing::body_moment(c) {
+        Some((_, k)) => format!("Fuselage pitching moment: each position's cm_ac is taken as the wing-body value at zero lift, so aero.body_cm0 is not added again; aero.body_dcm_dcl {k} moves the aerodynamic centre forward as with flaps up. If your cm_ac was measured at the lift of the condition, that change is counted twice."),
+        None => "Fuselage pitching moment: only what is in each position's (wing-body) cm_ac; the forward movement of the aerodynamic centre with lift is NOT included (give aero.body_cm0 and aero.body_dcm_dcl).".into(),
+    }
+}
+
 /// Wing (and fuselage) loads of one point of one loading condition.
 fn airplane_case(cx: &Ctx, k: usize, cfg: &Config, p: &Point) -> Result<AirplaneCase, Vec<Issue>> {
     let cond = &cx.conds[k];
@@ -238,6 +246,10 @@ fn airplane_case(cx: &Ctx, k: usize, cfg: &Config, p: &Point) -> Result<Airplane
         if s.kind == SurfaceKind::Wing {
             s.cm_ac = Some(cfg.cm_ac);
         }
+    }
+    // The position's cm_ac is the wing-body value: only the change with lift of the fuselage is added.
+    if let Some(a) = c2.aero.as_mut() {
+        a.body_cm0 = a.body_cm0.map(|_| 0.0);
     }
     let l_t =
         crate::wing::balancing_tail_load(&c2, cfg.cm_ac, cond.cg_m[0], cond.mass_kg, p.n, p.v)
@@ -1222,6 +1234,7 @@ pub fn compute(c: &Contract) -> Result<HighLiftResult, Vec<Issue>> {
             "Limit loads. Flap manoeuvre and gust points at sea level (en route: the critical altitude).".into(),
             "The flap or device lift increment (delta_cl q S) is spread over its span in proportion to chord; the rest of the wing lift keeps the clean distribution (engineering approximation). The position's cm_ac is applied over the whole span.".into(),
             "Balancing tail load from moment balance about the CG with the position's cm_ac; drag, thrust, slipstream on the wing and pitching acceleration are not included in the airplane loads (23.345(c) permits this for Part 23).".into(),
+            flap_body_note(c),
             "Flap loads are for one side, at the given CN: flap weight and chordwise forces are not included; supports and actuator by statics.".into(),
             format!("Slipstream on the flap: actuator-disc momentum theory, propeller efficiency {ASSUMED_PROP_EFFICIENCY} (assumed); the contract's one power rating stands for maximum continuous and take-off power."),
         ],

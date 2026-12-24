@@ -72,6 +72,8 @@ pub struct WingCase {
     pub thrust_n: f64,
     /// Nose-up moment that the fuselage carries from thrust, drag and body loads, N m.
     pub fuselage_couple_nm: f64,
+    /// Nose-up fuselage pitching moment of `aero.body_cm0` and `body_dcm_dcl` in the balance, N m (0 without).
+    pub body_moment_nm: f64,
     /// Streamwise incidence change at the tip by deflection, degrees (0 without `[wing_stiffness]`).
     pub tip_incidence_change_deg: f64,
     /// Balancing tail load (N, up), 0 when the contract has no tail or canard.
@@ -440,16 +442,38 @@ pub(crate) fn wing_tail_ac_x(c: &Contract) -> Option<(f64, f64)> {
         .surfaces
         .iter()
         .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard))?;
+    let pf = Planform::new(wing, 0.40);
     Some((
-        Planform::new(wing, 0.40).x_ac_mac(),
+        pf.x_ac_mac() - body_moment(c).map_or(0.0, |b| b.1 * pf.mac),
         Planform::new(tail, 0.4).x_ac_mac(),
     ))
 }
 
+/// The fuselage pitching moment of `aero.body_cm0` and `aero.body_dcm_dcl`: `(cm0, dcm_dcl)`.
+pub(crate) fn body_moment(c: &Contract) -> Option<(f64, f64)> {
+    let a = c.aero.as_ref()?;
+    Some((a.body_cm0?, a.body_dcm_dcl?))
+}
+
 /// Balancing tail load (N, up) that holds pitch equilibrium about the CG at load factor `n` and
 /// speed `v_eas_ms` with no pitching acceleration (14 CFR 23.421): the same moment balance that
-/// `compute` uses for each governing V-n point. `None` when there is no wing or tail.
+/// `compute` uses for each governing V-n point. `cm_ac` is the wing section moment; the fuselage moment of
+/// `aero.body_cm0` and `aero.body_dcm_dcl` is added when given. `None` when there is no wing or tail.
 pub fn balancing_tail_load(
+    c: &Contract,
+    cm_ac: f64,
+    cg_x_m: f64,
+    mass_kg: f64,
+    n: f64,
+    v_eas_ms: f64,
+) -> Option<f64> {
+    let cm0 = body_moment(c).map_or(0.0, |b| b.0);
+    wing_body_tail_load(c, cm_ac + cm0, cg_x_m, mass_kg, n, v_eas_ms)
+}
+
+/// [`balancing_tail_load`] for a zero-lift moment coefficient that is already the wing-body value
+/// (`aero.cm_ac_flaps`): `aero.body_cm0` is not added again; `aero.body_dcm_dcl` still is.
+pub(crate) fn wing_body_tail_load(
     c: &Contract,
     cm_ac: f64,
     cg_x_m: f64,
@@ -469,12 +493,23 @@ pub fn balancing_tail_load(
     let mach = crate::flight_effects::slope_mach(c, v_eas_ms, 0.0).unwrap_or(0.0);
     let cm = cm_ac + twist_load(c, wing, mach, 0.25).map_or(0.0, |t| t.cm);
     let m0 = cm * q * pf.area * pf.mac;
-    let dw = pf.x_ac_mac() - cg_x_m;
-    Some((m0 - dw * n * mass_kg * G0) / (xt - pf.x_ac_mac()))
+    // The fuselage moment that grows with the wing-body lift moves the aerodynamic centre forward.
+    let x_ac = pf.x_ac_mac() - body_moment(c).map_or(0.0, |b| b.1 * pf.mac);
+    let dw = x_ac - cg_x_m;
+    Some((m0 - dw * n * mass_kg * G0) / (xt - x_ac))
 }
 
-/// Said wherever the balancing tail load is listed (`docs/src/validation/tail_loads.md`).
-pub(crate) const NO_BODY_MOMENT: &str = "The balancing tail load has no fuselage or nacelle pitching moment, only the wing cm_ac. A body moves the wing-body aerodynamic centre forward: if it is dx ahead of the wing's, the up tail load at load factor n is low by about n W dx / l (l between the wing and tail aerodynamic centres). In flight this has been most of the manoeuvre tail load.";
+/// What the pitch balance takes for the fuselage, said wherever a balancing tail load is listed
+/// (`docs/src/validation/tail_loads.md`).
+pub fn body_moment_note(c: &Contract) -> String {
+    match body_moment(c) {
+        Some((cm0, k)) => format!("Fuselage pitching moment in the pitch balance, from your aero.body_cm0 {cm0} and aero.body_dcm_dcl {k}: Cm = body_cm0 + body_dcm_dcl CL about the wing aerodynamic centre, on the wing area and mean aerodynamic chord, CL of the wing-body lift (n W less the tail load), the same at every Mach number. surfaces.wing.cm_ac (and compressibility.cm_ac and ac_frac, and cm_c4 in aero.sectional) must be wing-alone values: a wing-body value there counts the fuselage twice. The increments that a rule or specification formula adds to the balancing load (gust, checked and unchecked manoeuvre) have no fuselage term."),
+        None => {
+            let normal_force = c.longitudinal.as_ref().is_some_and(|l| l.fuselage_normal_force_slope_per_rad.is_some());
+            format!("The fuselage (and nacelle) pitching moment is NOT included in the balancing tail load, only the wing cm_ac{}. A body moves the wing-body aerodynamic centre forward: if it is dx ahead of the wing's, the up tail load at load factor n is low by about n W dx / l (l between the wing and tail aerodynamic centres). In flight this has been most of the manoeuvre tail load. Give aero.body_cm0 and aero.body_dcm_dcl from tail-off wind-tunnel or CFD data to include it.", if normal_force { " (your longitudinal.fuselage_normal_force_slope_per_rad is used only in the gust dynamics and, when engine thrust is balanced, in the wing load cases)" } else { "" })
+        }
+    }
+}
 
 /// Distance from the wing aerodynamic centre to the tail aerodynamic centre used by
 /// [`balancing_tail_load`] (m, positive for an aft tail).
@@ -484,7 +519,9 @@ pub(crate) fn balancing_arm_m(c: &Contract) -> Option<f64> {
         .surfaces
         .iter()
         .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard))?;
-    Some(Planform::new(tail, 0.4).x_ac_mac() - Planform::new(wing, 0.40).x_ac_mac())
+    let pf = Planform::new(wing, 0.40);
+    let body = body_moment(c).map_or(0.0, |b| b.1 * pf.mac);
+    Some(Planform::new(tail, 0.4).x_ac_mac() - pf.x_ac_mac() + body)
 }
 
 /// The positive manoeuvre point at VC, on the stall line where that limits it.
@@ -818,10 +855,18 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
                     pf.root[2],
                     x_ac,
                 );
+                // Fuselage moment `body_m0 + body_dx L_wb`: a couple and a forward shift of the point the
+                // wing-body lift acts at. Ignored, like the trim moment, without a balancing surface.
+                let (body_m0, body_dx) = body_moment(c)
+                    .filter(|_| x_ac_tail.is_some())
+                    .map_or((0.0, 0.0), |(cm0, k)| {
+                        (cm0 * q * pf.area * pf.mac, k * pf.mac)
+                    });
                 let tail_load = |couple: f64| match x_ac_tail {
                     Some(xt) => {
-                        let dw = x_ac - cond.cg_m[0];
-                        (m0 + lg.moment_nm + couple - dw * weight) / (xt - x_ac)
+                        let x_wb = x_ac - body_dx;
+                        let dw = x_wb - cond.cg_m[0];
+                        (m0 + body_m0 + lg.moment_nm + couple - dw * weight) / (xt - x_wb)
                     }
                     None => 0.0,
                 };
@@ -1025,6 +1070,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
                     altitude_m: p.altitude_m,
                     thrust_n,
                     fuselage_couple_nm: lg.moment_nm - in_wing,
+                    body_moment_nm: body_m0 + body_dx * l_w,
                     tip_incidence_change_deg: tip_twist,
                     tail_load_n: l_t,
                     wing_lift_n: l_w,
@@ -1105,7 +1151,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
     let mut assumptions = vec![
         "Quasi-static symmetric flight; pitch acceleration and its inertia relief are not modelled.".to_string(),
         "Tail load from moment balance about the CG with the wing lift at its aerodynamic centre (quarter chord unless compressibility data move it) and the tail lift at its MAC quarter chord.".to_string(),
-        NO_BODY_MOMENT.to_string(),
+        body_moment_note(c),
         if user.is_some() {
             "Wing lift distribution supplied by the user (aero.sectional), scaled to the wing lift.".to_string()
         } else if weissinger {
@@ -1163,7 +1209,7 @@ pub fn to_json(w: &WingLoads) -> String {
         .cases
         .iter()
         .map(|c| {
-            json!({
+            let mut v = json!({
                 "label": c.label, "condition": c.condition, "point": c.point, "clause": c.clause,
                 "v_eas_ms": c.v_eas_ms, "n": c.n, "mass_kg": c.mass_kg,
                 "mach": c.mach, "altitude_m": c.altitude_m, "thrust_n": c.thrust_n,
@@ -1177,7 +1223,11 @@ pub fn to_json(w: &WingLoads) -> String {
                     my_nm: w.ultimate(c.root.my_nm), bending_nm: w.ultimate(c.root.bending_nm),
                     torsion_nm: w.ultimate(c.root.torsion_nm)}),
                 "components": c.components.iter().map(|k| json!({"name": k.name, "root_limit": r(&k.root)})).collect::<Vec<_>>(),
-            })
+            });
+            if c.body_moment_nm != 0.0 {
+                v["body_moment_nm"] = c.body_moment_nm.into();
+            }
+            v
         })
         .collect();
     let v = json!({

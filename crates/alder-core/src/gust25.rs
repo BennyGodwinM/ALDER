@@ -775,6 +775,9 @@ pub(crate) fn dynamic_notes(c: &Contract, unsteady: bool, assumptions: &mut Vec<
         assumptions.push("Dynamic analysis (quasi-steady): modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, quasi-steady strip lift with the whole-airplane lift-curve slope spread in proportion to chord, gust applied simultaneously along the span, constant speed. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
         assumptions.push(format!("Dynamic analysis NOT modelled (quasi-steady run): unsteady aerodynamics (lift lag), gust penetration delay along the wing and to the tail, {}fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341(a)(1) and (b) require unsteady aerodynamics and all significant degrees of freedom, so this is not a compliance method.", if c.longitudinal.is_some() { "(rigid pitch and the horizontal tail of `[longitudinal]` are included, with a quasi-steady downwash,) " } else { "rigid pitch, tail, " }));
     }
+    if c.longitudinal.is_some() && crate::wing::body_moment(c).is_some() {
+        assumptions.push("aero.body_cm0 and body_dcm_dcl are NOT part of the dynamic pitch model, whose only fuselage moment is the longitudinal normal force; they are in the 1 g balancing tail load.".into());
+    }
     if c.flexible
         .iter()
         .any(|m| m.modes.iter().any(|k| k.damping_ratio.is_none()))

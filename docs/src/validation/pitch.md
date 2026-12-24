@@ -127,8 +127,8 @@ takes the distance between the wing-body and tail aerodynamic centres. The tail 
 - `alder pitch` runs at sea level. At altitude the same equivalent airspeed gives less aerodynamic pitch
   damping (roughly by the square root of the density ratio). The comparisons above at altitude use the model
   directly, not the command.
-- The tail load leaves out the fuselage pitching moment, the elevator's own section moment, downwash lag
-  beyond `Cm_alphadot`, the spanwise split and flexibility. A fuselage moment moves the wing-body aerodynamic
+- The tail load leaves out the elevator's own section moment, downwash lag beyond `Cm_alphadot`, the spanwise
+  split and flexibility, and the fuselage pitching moment unless `aero.body_cm0` and `body_dcm_dcl` are given. A fuselage moment moves the wing-body aerodynamic
   centre forward, which raises the manoeuvre tail load; [in flight](tail_loads.md) this was most of the tail load
   per g.
 - Compressibility, nonlinear lift, control-system and pilot-force effects.

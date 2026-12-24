@@ -668,12 +668,16 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
         }
     }
     let mut assumptions = vec![format!(
-        "{what}: linear two-degree-of-freedom short-period model at constant speed from 1 g trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}), used for every loading condition; surface deflection proportional to the flight deck control; Cm_alphadot is taken as zero (less pitch damping than the airplane has). Tail load = balancing load at the instantaneous n and entry speed minus Iyy q' over the {arm:.2} m between the wing and tail aerodynamic centres (wing pitching moment only, no fuselage moment). Sea level and {:.0} m; no thrust or flexibility effects.",
+        "{what}: linear two-degree-of-freedom short-period model at constant speed from 1 g trim, driven by your [pitch_control] derivatives (Cm_alpha {:.3}, Cm_q {:.3}, Cm_delta {:.3} per rad; CL_alpha {cla:.2} per rad, CL_delta {cld:.2}), used for every loading condition; surface deflection proportional to the flight deck control; Cm_alphadot is taken as zero (less pitch damping than the airplane has). Tail load = balancing load at the instantaneous n and entry speed minus Iyy q' over the {arm:.2} m between the wing and tail aerodynamic centres. Sea level and {:.0} m; no thrust or flexibility effects.",
         pc.cm_alpha_per_rad,
         pc.cm_q_per_rad,
         pc.cm_delta_per_rad,
         c.speeds.design_altitude_m
     )];
+    assumptions.push(crate::wing::body_moment_note(c));
+    if crate::wing::body_moment(c).is_some() {
+        assumptions.push("The fuselage moment enters the balancing load (and the tail arm is from the wing-body aerodynamic centre). The motion comes from your [pitch_control] derivatives, which must be for the whole airplane: aero.body_dcm_dcl is not added to Cm_alpha.".into());
+    }
     assumptions.push(if c.compressibility.is_some() {
         "Mach correction: the derivatives above are taken as low-speed values. At the Mach number of each speed and altitude (no higher than MC, MD above VC) CL_alpha and Cm_alpha are multiplied by cl_alpha_per_rad(M) / aero.cl_alpha_per_rad, CL_delta, Cm_delta and Cm_q by tail_cl_alpha_ratio (1 when not given), and compressibility.cm_ac, ac_frac (which also moves Cm_alpha) and CL max are used in the balancing load and stall value. This scaling is ALDER's, not a method of the regulation. The altitudes include the design and highest altitudes and those where VC reaches MC and VD reaches MD.".to_string()
     } else {

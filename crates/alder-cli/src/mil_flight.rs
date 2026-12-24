@@ -155,6 +155,9 @@ pub fn run(all_args: &[String]) -> i32 {
     if crate::collect::active() {
         r.notes
             .push(if preset { same_x } else { no_points }.to_string());
+        if preset {
+            r.notes.push(alder_core::wing::body_moment_note(&contract));
+        }
         let a = alder_report::analyses::mil_flight(&r);
         crate::collect::push(crate::with_inputs(a, all_args));
         return 0;
@@ -186,6 +189,7 @@ pub fn run(all_args: &[String]) -> i32 {
             );
         }
         eprintln!("note: {same_x}");
+        eprintln!("note: {}", alder_core::wing::body_moment_note(&contract));
     } else {
         eprintln!("note: {no_points}");
     }

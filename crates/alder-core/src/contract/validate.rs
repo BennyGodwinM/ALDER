@@ -1464,6 +1464,53 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
             );
         }
     }
+    if let Some(a) = &c.aero {
+        for (name, x, typical) in [
+            ("body_cm0", a.body_cm0, 0.2),
+            ("body_dcm_dcl", a.body_dcm_dcl, 0.4),
+        ] {
+            let Some(x) = x else { continue };
+            let path = format!("aero.{name}");
+            if !(x.is_finite() && x.abs() < 1.0) {
+                v.err(
+                    path,
+                    format!("must be a number between -1 and 1, got {x}"),
+                    "Give the fuselage pitching-moment data on the wing area and mean aerodynamic chord.",
+                );
+            } else if x.abs() > typical {
+                v.warn(
+                    path,
+                    format!("{x} is large for a fuselage"),
+                    "Check the reference area, chord and moment point: it is the wing-body value less the wing alone, about the wing aerodynamic centre.",
+                );
+            }
+        }
+        if a.body_cm0.is_some() != a.body_dcm_dcl.is_some() {
+            v.err(
+                if a.body_cm0.is_some() { "aero.body_dcm_dcl" } else { "aero.body_cm0" },
+                "body_cm0 and body_dcm_dcl must be given together",
+                "Give both the zero-lift fuselage pitching moment and its change with lift coefficient (0 is allowed), or neither.",
+            );
+        }
+        if a.body_dcm_dcl.is_some_and(|k| k < 0.0) {
+            v.warn(
+                "aero.body_dcm_dcl",
+                "is negative: a fuselage that moves the aerodynamic centre aft is unusual",
+                "Positive means the moment goes nose up as the lift coefficient rises.",
+            );
+        }
+        let normal_force = c
+            .longitudinal
+            .as_ref()
+            .is_some_and(|l| l.fuselage_normal_force_slope_per_rad.is_some());
+        if a.body_dcm_dcl.is_some() && normal_force {
+            v.warn(
+                "aero.body_dcm_dcl",
+                "longitudinal.fuselage_normal_force_slope_per_rad is also given: the pitch balance takes aero.body_cm0 and body_dcm_dcl only; the normal force is still used in the gust dynamics",
+                "Check that the two describe the same fuselage.",
+            );
+        }
+    }
     if let Some(pc) = &c.pitch_control {
         v.pos(
             "pitch_control.max_deflection_deg",

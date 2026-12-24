@@ -176,6 +176,33 @@ fn tandem_uses_both_wings_and_missing_data_is_reported() {
         .any(|n| n.contains("[forward_surface]")));
 }
 
+/// `aero.body_cm0` and `body_dcm_dcl` are referred to the aft wing of a canard airplane: the balance moves its
+/// aerodynamic centre forward and adds the couple.
+#[test]
+fn canard_balance_takes_the_fuselage_moment() {
+    let plain = canard();
+    let mut c = canard();
+    let a = c.aero.as_mut().unwrap();
+    a.body_cm0 = Some(-0.04);
+    a.body_dcm_dcl = Some(0.1);
+    let forward = |c: &Contract| {
+        let v = vn::compute(c).unwrap();
+        compute(c, Some(&v)).unwrap()
+    };
+    let (p, b) = (forward(&plain), forward(&c));
+    let (p0, b0) = (
+        &p.forward.as_ref().unwrap().balance[0],
+        &b.forward.as_ref().unwrap().balance[0],
+    );
+    assert!(b0.forward_n != p0.forward_n);
+    assert!((b0.forward_n + b0.aft_n - p0.forward_n - p0.aft_n).abs() < 1e-6);
+    assert!(b
+        .assumptions
+        .iter()
+        .any(|s| s.contains("referred to the aft wing")));
+    assert!(p.assumptions.iter().any(|s| s.contains("NOT included")));
+}
+
 #[test]
 fn flick_manoeuvre_loads_are_summed_and_balanced() {
     let mut c = canard();

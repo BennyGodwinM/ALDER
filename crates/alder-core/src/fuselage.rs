@@ -517,6 +517,10 @@ fn compute_rules(
         "Rigid airframe, quasi-static, no pitch acceleration in the flight cases (as the wing loads).".to_string(),
     ];
     // Items spread along the fuselage act as a row of point masses, which smooths the diagrams.
+    assumptions.push(match crate::wing::body_moment(c) {
+        Some(_) => "The fuselage pitching moment of aero.body_cm0 and body_dcm_dcl acts in the flight cases as one couple at the wing root: how it is spread along the fuselage (local up and down air loads) is not known, so the fuselage shear and bending do not show that spread.".into(),
+        None => crate::wing::body_moment_note(c),
+    });
     let original = c;
     let (expanded, conds) = expand_lengthwise(c, &conditions(c));
     let c = &expanded;
@@ -616,6 +620,16 @@ fn compute_rules(
                 x_m: wing_x_root,
                 force_n: 0.0,
                 couple_nm: wc.fuselage_couple_nm,
+                roll_nm: 0.0,
+            });
+        }
+        if wc.body_moment_nm != 0.0 {
+            loads.push(Load {
+                name: "fuselage aerodynamic pitching moment".into(),
+                kind: "body",
+                x_m: wing_x_root,
+                force_n: 0.0,
+                couple_nm: wc.body_moment_nm,
                 roll_nm: 0.0,
             });
         }

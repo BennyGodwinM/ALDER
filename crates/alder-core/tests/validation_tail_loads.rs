@@ -365,6 +365,47 @@ fn balancing_tail_load_at_the_measured_peak_load_factor() {
     }
 }
 
+/// The fuselage-moment input as a user gives it: the wing stays at its quarter chord and `aero.body_dcm_dcl` is
+/// the wind-tunnel forward movement of the aerodynamic centre, in chords. The balancing load is then the "tunnel
+/// moment" one. `body_cm0` cancels in an increment from 1 g and is zero here.
+#[test]
+fn the_body_input_reproduces_the_tunnel_moment() {
+    // (flight, aero.body_dcm_dcl, difference from the measured balancing-instant tail load, percent)
+    let expected = [
+        (&SB2C_6, 0.0906, -9.8),
+        (&SB2C_10, 0.0908, -8.3),
+        (&SB2C_11, 0.0907, -9.4),
+        (&P40K, 0.0338, -50.1),
+        (&XP51_10, 0.0431, -62.5),
+        (&BT9B, 0.0769, -64.2),
+    ];
+    for (f, dcm_dcl, difference) in expected {
+        let k = (f.cg_aft_ac_ft() - f.cg_aft_quarter_ft()) / f.chord();
+        println!("{}: body_dcm_dcl {k:.4}", f.name);
+        assert!((k - dcm_dcl).abs() < 5e-4, "{}: {k}", f.name);
+        let (mut c, cg) = contract(f, f.cg_aft_quarter_ft());
+        let a = c.aero.as_mut().expect("example");
+        a.body_cm0 = Some(0.0);
+        a.body_dcm_dcl = Some(k);
+        let (t, dn) =
+            f.dn.iter()
+                .copied()
+                .fold((0.0, f64::MIN), |m, p| if p.1 > m.1 { p } else { m });
+        let load = |n: f64| {
+            balancing_tail_load(&c, 0.0, cg, f.w * LB_MASS, n, f.v_mph * 0.447_04)
+                .expect("wing and tail")
+        };
+        let lb = (load(dn) - load(0.0)) / LB;
+        assert!(
+            (lb - balancing_lb(f, f.cg_aft_ac_ft(), dn)).abs() < 0.1,
+            "{}",
+            f.name
+        );
+        let measured = interp(f.tail, t);
+        assert!((pct(lb, measured) - difference).abs() < 2.0, "{}", f.name);
+    }
+}
+
 struct Peaks {
     /// Largest load factor increment.
     dn: f64,

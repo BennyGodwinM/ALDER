@@ -4,9 +4,11 @@ The horizontal tail load ALDER computes, against flight measurements in six pull
 pull-up maneuvers*, NACA ARR L5H11, 1945 ([NTRS 19930092473](https://ntrs.nasa.gov/citations/19930092473)). The
 tests are in `crates/alder-core/tests/validation_tail_loads.rs`. It is not a compliance showing.
 
-**The main result:** `alder wing`, `alder tail` and `alder pitch` leave out the fuselage and nacelle pitching moment,
-and on these airplanes that makes the manoeuvre tail load much too low. With the moment put in from wind-tunnel data,
-ALDER's balancing load on the dive bomber was within 10 % of the measurement; without it, 80 % low.
+**The main result:** without the fuselage and nacelle pitching moment the manoeuvre tail load on these airplanes is
+much too low. With the moment put in from wind-tunnel data, ALDER's balancing load on the dive bomber was within 10 %
+of the measurement; without it, 80 % low. Since contract 0.45 you give it as `aero.body_cm0` and
+`aero.body_dcm_dcl` ([definitions](../concepts/load-cases.md#fuselage-pitching-moment-in-the-balance-contract-045));
+without them `alder loads`, `tail` and `pitch` leave it out and say so.
 
 ## The data
 
@@ -29,9 +31,12 @@ ALDER's `balancing_tail_load` at the measured peak load factor, against the tail
 elevator history or dynamics enter. The measurement also holds the pitch-inertia load, which at a load-factor peak
 acts upward, so the balancing part alone should be somewhat lower.
 
-"25 % chord" is what the commands do: the wing lift acts at the quarter chord of the wing mean chord and no other
-body adds a moment. "Tunnel moment" moves that point to where the wind tunnel puts it for wing and body together,
-16 to 22 % of the mean chord (from the report's tail-off `dCm/dalpha`), 3 to 9 % of chord further forward.
+"25 % chord" is what the commands do without the fuselage input: the wing lift acts at the quarter chord of the wing
+mean chord and no other body adds a moment. "Tunnel moment" moves that point to where the wind tunnel puts it for
+wing and body together, 16 to 22 % of the mean chord (from the report's tail-off `dCm/dalpha`), 3 to 9 % of chord
+further forward. The commands give the tunnel column when `aero.body_dcm_dcl` is that movement: 0.091 (SB2C-1),
+0.034 (P-40K), 0.043 (XP-51), 0.077 (BT-9B), with `body_cm0 = 0` (it cancels in an increment from 1 g). This is the
+same data put in another way, not a second, independent comparison.
 
 | Flight | Load factor increment | Measured tail load, lb | ALDER, tunnel moment | ALDER, 25 % chord |
 | --- | --- | --- | --- | --- |
@@ -91,7 +96,8 @@ load) the two differ by at most 45 lb on every flight.
 
 ## What this means for your loads
 
-* The balancing and manoeuvre tail loads have **no fuselage or nacelle pitching moment**, only the wing `cm_ac`.
+* Give `aero.body_cm0` and `aero.body_dcm_dcl`. Without them the balancing and manoeuvre tail loads have
+  **no fuselage or nacelle pitching moment**, only the wing `cm_ac`.
   A body moves the wing-body aerodynamic centre forward. If it lies `dx` ahead of the wing's, the up tail load at
   load factor `n` is low by about `n W dx / l`, with `l` the distance between the wing and tail aerodynamic centres.
   The same applies to the down load at negative load factor. Get `dx` from tail-off wind-tunnel data:
