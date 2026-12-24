@@ -4530,8 +4530,9 @@ fn water_cmd(args: &[String]) -> i32 {
             );
         }
         println!(
-            "  {}.535(d) as printed would give a side load of {:.0} N",
-            r.part, f.printed_d_side_n
+            "  {} would give a side load of {:.0} N",
+            r.printed_d_source(),
+            f.printed_d_side_n
         );
     }
     for s in &r.seawing {

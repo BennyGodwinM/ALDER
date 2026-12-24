@@ -41,9 +41,9 @@ there; nothing is scaled off a curve.
 
 ## Where the printed text needs care
 
-* 23.535(d) prints a side component of 0.025 tan beta, 25.535(d) prints 3.25 tan beta. ALDER uses
-  0.25 (as in (e), and the current eCFR text of 25.535(d)) and reports what the printed value would
-  give. Agree this with your authority.
+* 23.535(d) prints a side component of 0.025 tan beta, and the 2017 print of 25.535(d) has
+  3.25 tan beta where the current 14 CFR 25.535(d) reads 0.25. ALDER uses 0.25 (as in (e) and the
+  current 25.535(d)) and reports what the older value would give. Agree this with your authority.
 * 23.535(d) refers to "the load specified in paragraph (a)", which gives none; the step load of (b)
   is used.
 * 23.535(f) defines VS0 in knots without a unit factor. ALDER evaluates the drag and side forces
@@ -58,5 +58,8 @@ there; nothing is scaled off a curve.
   interpolated linearly between stations. Without keel heights a load is only "perpendicular to
   the keel" and its moment uses the whole load as vertical.
 * Bow and stern cases need the CG forward of the step, as figure 2 is drawn.
+* The local pressures are the rule's design values, not the largest a point of the bottom sees: flight
+  measurements with 1 inch gauges reach 2.9 times them near the step
+  ([Validation: landing gear and water loads](../validation/ground_water.md)).
 * Not computed: a rational analysis (23.521(b)) or ANC-3 (25.521(b)); the distribution of the
   hull loads into wing and fuselage shear and bending; the pressure loading areas of 23.533(b).

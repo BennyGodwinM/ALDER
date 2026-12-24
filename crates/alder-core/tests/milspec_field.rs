@@ -115,3 +115,37 @@ fn compute_lists_roughness_and_responds_with_user_inputs() {
     };
     assert_eq!(main("main left", 0.0), main("main right", 0.0));
 }
+
+#[test]
+fn single_contours_run_from_the_printed_two_feet_to_the_stroking_distance() {
+    // 3.11.3.7.1: 30 m/s for 0.1 s is 3 m (9.8 ft), shorter than the first 20 ft wavelength of the sweep.
+    let inp = FieldInput {
+        airplane_type: Some(AirplaneType::Stol),
+        max_speed_ms: Some(30.0),
+        tire_k_npm: Some(2.0e6),
+        strut_k_npm: Some(4.0e5),
+        strut_c_nspm: Some(2.0e4),
+        stroke_time_s: Some(0.1),
+        skews_deg: vec![0.0],
+    };
+    let r = compute(&contract(), &inp).unwrap();
+    let single: Vec<_> = r
+        .responses
+        .iter()
+        .filter(|x| x.clause == "3.11.3.7.1")
+        .collect();
+    assert!(!single.is_empty());
+    assert!(single
+        .iter()
+        .all(|x| x.wavelength_m >= 2.0 * 0.3048 - 1e-9 && x.wavelength_m <= 3.0 + 1e-9));
+    // Below 2 ft of travel there is no contour to run.
+    let none = compute(
+        &contract(),
+        &FieldInput {
+            stroke_time_s: Some(0.01),
+            ..inp
+        },
+    )
+    .unwrap();
+    assert!(none.responses.iter().all(|x| x.clause != "3.11.3.7.1"));
+}

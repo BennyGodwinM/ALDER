@@ -352,7 +352,7 @@ the contract has them) and gives the limit increment `U_sigma A_bar` of the late
 roll acceleration, the fin shear, bending and torque and the wing root shear and bending. The rule gives
 one spectrum and no separate transverse form, so the same one is used; the run does not compute the
 discrete lateral rows. Check: the fin shear `A_bar` is a fraction of, and below, the steady gain of the
-fin lift to a side gust; on a B-47 the quasi-steady fin load matches NACA TN 3741
+fin lift to a side gust; on a B-45 the quasi-steady fin load matches NACA TN 3741
 ([Validation: lateral gust](../validation/lateral.md)). The limits of the lateral gust model apply.
 
 ### Speed brakes and spoilers extended: 25.373(a)
@@ -1416,14 +1416,15 @@ clause status is in [MIL specification coverage](mil-coverage.md).
 Inputs that the specification leaves to your program come from flags: `--n-ground` (the ground reaction factor of your worst
 symmetrical landing, from the drop test), `--hook-n` (upper boundary of the arresting force, MIL-STD-2066), `--steering-torque-nm`,
 `--thrust-n` with `--holdback-deg` and `--tow-n` (catapult). It lists 3.11.3.5 drift landing (half the maximum vertical load; side
-0.4 on the auxiliary gear either way; 0.8 inward on one main and 0.6 outward on the other), 3.11.3.9.2 arrested run with brakes
+0.4 on the auxiliary gear either way; 0.8 inward on one main and 0.6 outward on the other, then with the sides exchanged), 3.11.3.9.2 arrested run with brakes
 (vertical 2 W, drag 0.8 of the vertical but not more than W in total), 3.11.3.9.1 side load 1.0 W when the hook force exceeds 2 W,
 3.12.6 steering, 3.14.1.1(e) 20 g on each unsprung mass, the 60/40 dual-wheel inflation and the flat-tire landing (60 %, or 45 % with
-`--carrier`) and taxiing (50 %) loads on a single wheel (legs with `wheels = 2`), and the catapult formulas
+`--carrier`) and taxiing (50 %, for both the 2 W and the 3 W taxi cases) loads on a single wheel (legs with `wheels = 2`; the
+inflation and flat-tire landing rows also cover the 3.11.3.4 and 3.11.3.9.2 loads), and the catapult formulas
 `H = 1.65 (T + 5500 + 0.2 W)/cos(theta) + 0.06 R` and `R = 1.35 (T + 5500 + 0.2 W)/cos(theta)` (pounds in the specification;
 ALDER takes and returns newtons). Further cases, each needing data the specification leaves to your program (all flagged user-supplied):
 
-- **3.11.3.4 taxi-in engagement** (`--hook-n` with `--hook-z-m`): free-rolling wheels, horizontal aft hook force; the moment `H x (CG height - hook height)` moves load between nose and mains, and a warning says when the nose gear unloads (the static result is then invalid). Three-point attitude only; run it once per boundary of the MIL-STD-2066 arresting force.
+- **3.11.3.4 taxi-in engagement** (`--hook-n` with `--hook-z-m`): free-rolling wheels, horizontal aft hook force; the moment `H x (CG height - hook height)` moves load forward, onto a nose gear and off a tail wheel (as braking does), and a warning says when a gear unloads completely (the static result is then invalid). Three-point attitude only; run it once per boundary of the MIL-STD-2066 arresting force.
 - **3.14.5.3 tail bumper tipback** (`--bumper-x-m`, `--bumper-z-m`, `--bumper-skid`): rolling backwards, braked, friction 0.95 at the mains, the airplane inclined 5 degrees either way, bumper and mains on the deck, quasi-static (the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered). Bumper drag 0.4 for a skid or pad, plus the 3.14.5 side load of 0.2 times the vertical.
 - **3.12.5 frozen ski** (`--thrust-cold-n`, thrust per engine at -60 F): each leg alternately fixed in the three-point attitude, thrust of the engines on the opposite side taken as the fixed ski's drag (the other skis are assumed to give none), with the yaw moment and the side couple needed to react it. The ski torque and the distribution of the side reaction are not computed.
 
@@ -1742,7 +1743,7 @@ and test to use, per service life, with the 4-life (analysis) and 2-life (test) 
   whether a count is per sign, so ALDER reports cycles at that amplitude.
 - **3.7.3** per taxi run: 2 hard braking, 5 medium braking, 5 turns at 0.4 W, 1 pivot per three runs. **3.7.1** per catapult
   take-off: 2 buffing cycles, tensioning, off-centre release (half right, half left), 10 % at the upper 90-90 tow force.
-  **3.7.2.2** arrestments: 90 % at limit hook force and side 0.6 W, 10 % at the 90-90 force and side 1.0 W. **3.7.4** sudden
+  **3.7.2.2** arrestments: horizontal component of the hook force at limit load and side 0.6 W for 90 %, at the upper 90-90 force and side 1.0 W for 10 %. **3.7.4** sudden
   extension and extension/retraction cycles. **3.8** pressurization: 20,000 cycles with `--transport`, otherwise twice the landings.
 - **3.5 maneuvers**: the contracting activity sets the exceedances, so you supply a CSV of load factor and exceedances per 1000
   flight hours. ALDER turns it into occurrences per band (differences of the exceedance counts), loads each band at its
@@ -1873,7 +1874,8 @@ loads, pressures, speeds or lives of its own; they are all inputs.
 ALDER's readings, printed with the result:
 
 - Only the most critical of Tables IVa to IVd, and of IXa and IXb, goes to failure, and II.f goes only to design
-  ultimate when the wing is more critical for II.a. "More critical" is the smaller margin of safety that you give.
+  ultimate when the wing is more critical for II.a. "More critical" is the smaller margin of safety that you give;
+  tests with equal margins both go to failure.
   Tables IVc and IVd print their own letter in the list, taken as printing errors.
 - Which test is a flight condition (3.3.1b) is ALDER's split; `flight = true` or `false` overrides it.
 - Table I.e names a 2.0 W drag load with magnitude design ultimate and does not say whether 2.0 W already holds the

@@ -5,9 +5,9 @@
 //! 366-367, Part 25 pp. 444-448 and 570-572). The K1 and K2 values are those lettered on figure 2,
 //! joined by the straight lines the figure draws, so nothing is scaled off a curve. Where the
 //! printed text is not usable as printed:
-//! * 23.535(d) prints a side component of `0.025 tan beta` and 25.535(d) prints `3.25 tan beta`.
-//!   ALDER uses 0.25 (23.535(e), and the current eCFR text of 25.535(d)) and reports the printed
-//!   value beside it.
+//! * 23.535(d) prints a side component of `0.025 tan beta` and the 2017 print of 25.535(d) has
+//!   `3.25 tan beta` (the current 14 CFR 25.535(d) reads 0.25). ALDER uses 0.25 (23.535(e), and the
+//!   current 25.535(d)) and reports the printed value beside it.
 //! * 23.535(f) and 25.535(f) define VS0 in knots but give no unit factor; ALDER evaluates the drag
 //!   and side forces with VS0 as a speed in consistent units (dynamic pressure).
 //! * 23.535(d) and 25.535(d) say "0.75 times the load specified in paragraph (a)", which gives no
@@ -228,6 +228,18 @@ pub struct WaterLoads {
     pub not_computed: Vec<String>,
     pub assumptions: Vec<String>,
     pub issues: Vec<Issue>,
+}
+
+impl WaterLoads {
+    /// The text whose 535(d) side coefficient [`FloatLoads::printed_d_side_n`] applies.
+    pub fn printed_d_source(&self) -> String {
+        // The current 14 CFR 25.535(d) reads 0.25; only the older print has 3.25.
+        if self.part == "25" {
+            "The 2017 print of 25.535(d)".to_owned()
+        } else {
+            format!("{}.535(d) as printed", self.part)
+        }
+    }
 }
 
 fn issue(sev: Severity, path: &str, msg: impl Into<String>, act: impl Into<String>) -> Issue {
@@ -731,13 +743,19 @@ fn compute_rules(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
                             None,
                         ),
                     ];
-                    // The 2017 print of 23.535(d) has 0.025; 25.535(d) and CS 23.535(d) print 3.25.
+                    // The 2017 print of 23.535(d) has 0.025; that of 25.535(d) and CS 23.535(d) have
+                    // 3.25. The current 14 CFR 25.535(d) reads 0.25.
                     let far23_print = part == "23" && c.aircraft.cert_basis != CertBasis::Cs23;
                     let printed = if far23_print { 0.025 } else { 3.25 };
+                    let said = if part == "25" {
+                        "the 2017 print of 25.535(d) has a side coefficient of 3.25 tan beta, the current text 0.25; 0.25 is used and the 2017 value".to_owned()
+                    } else {
+                        format!("{part}.535(d) prints a side coefficient of {printed} tan beta; 0.25 is used and the printed value")
+                    };
                     issues.push(issue(
                         Severity::Warning,
                         "water.aux_float",
-                        format!("{part}.535(d) prints a side coefficient of {printed} tan beta; 0.25 is used and the printed value is reported beside it"),
+                        format!("{said} is reported beside it"),
                         "Agree the coefficient with your certification authority.",
                     ));
                     // 23.535(g): K2 = 1.0 and the dead rise of (b).

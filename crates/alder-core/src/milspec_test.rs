@@ -650,17 +650,15 @@ fn matrix(inp: &Input) -> (Vec<MatrixRow>, Vec<String>, Vec<String>) {
         let table = group[0].split('.').next().unwrap_or_default();
         let names = format!("{}-{}", group[0], group[group.len() - 1]);
         if margins.len() == group.len() {
-            let most = margins
-                .iter()
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|x| x.0);
-            for r in rows.iter_mut().filter(|r| group.contains(&r.test.as_str())) {
-                if Some(r.test.as_str()) != most {
-                    r.magnitude = Magnitude::DesignUltimate;
-                    r.special = format!(
-                        "design ultimate only: {} is more critical (your margins)",
-                        most.unwrap_or_default()
-                    );
+            // The tables drop a test to design ultimate only if another is *more* critical, so
+            // tests that tie for the smallest margin all stay failing.
+            if let Some(&(most, lowest)) = margins.iter().min_by(|a, b| a.1.total_cmp(&b.1)) {
+                for &(id, _) in margins.iter().filter(|x| x.1 > lowest) {
+                    if let Some(r) = rows.iter_mut().find(|r| r.test == id) {
+                        r.magnitude = Magnitude::DesignUltimate;
+                        r.special =
+                            format!("design ultimate only: {most} is more critical (your margins)");
+                    }
                 }
             }
         } else {
@@ -669,7 +667,7 @@ fn matrix(inp: &Input) -> (Vec<MatrixRow>, Vec<String>, Vec<String>) {
     }
     match (margin(&inp.statics, "II.a"), margin(&inp.statics, "II.f")) {
         (Some(a), Some(gust)) => {
-            if a <= gust {
+            if a < gust {
                 if let Some(r) = rows.iter_mut().find(|r| r.test == "II.f") {
                     r.magnitude = Magnitude::DesignUltimate;
                     r.special =
@@ -1551,6 +1549,30 @@ mod tests {
         }
         let r = compute(&input(&(m("II.a", 0.3) + &m("II.f", 0.2)))).unwrap();
         assert_eq!(row(&r, "II.f").magnitude, Magnitude::Failing);
+    }
+
+    #[test]
+    fn equal_margins_are_not_more_critical() {
+        let text: String = [
+            ("IV.a", 0.05),
+            ("IV.b", 0.05),
+            ("IV.c", 0.3),
+            ("IV.d", 0.4),
+            ("IX.a", 0.0),
+            ("IX.b", 0.0),
+            ("II.a", 0.1),
+            ("II.f", 0.1),
+        ]
+        .iter()
+        .map(|(id, ms)| format!("[[static]]\ntest = \"{id}\"\nmargin_of_safety = {ms}\n"))
+        .collect();
+        let r = compute(&input(&text)).unwrap();
+        for id in ["IV.a", "IV.b", "IX.a", "IX.b", "II.f"] {
+            assert_eq!(row(&r, id).magnitude, Magnitude::Failing, "{id}");
+        }
+        for id in ["IV.c", "IV.d"] {
+            assert_eq!(row(&r, id).magnitude, Magnitude::DesignUltimate, "{id}");
+        }
     }
 
     #[test]

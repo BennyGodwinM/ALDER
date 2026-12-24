@@ -137,22 +137,28 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
     let mut assumptions = vec!["Navy (AS) version of MIL-A-8863C. Limit loads.".to_string()];
     // 3.11.3.5 drift landing.
     if let Some(ng) = inp.n_ground {
-        let mut legs = Vec::new();
-        for (i, m) in mains.iter().enumerate() {
-            let half = 0.5 * ng * w * vr / nm;
-            let toward_centre = if m.position_m[1] > 0.0 { -1.0 } else { 1.0 };
-            let (mag, dir) = if i == 0 {
-                (0.8, toward_centre)
-            } else {
-                (0.6, -toward_centre)
-            };
-            legs.push(leg(&m.name, half, 0.0, dir * mag * half));
+        // Each main takes the 0.8 inward and the 0.6 outward side load, so both sides lead in turn.
+        for (tag, inward_right) in [("left main inward", false), ("right main inward", true)] {
+            let legs = mains
+                .iter()
+                .map(|m| {
+                    let half = 0.5 * ng * w * vr / nm;
+                    let right = m.position_m[1] > 0.0;
+                    let toward_centre = if right { -1.0 } else { 1.0 };
+                    let (mag, dir) = if right == inward_right {
+                        (0.8, toward_centre)
+                    } else {
+                        (0.6, -toward_centre)
+                    };
+                    leg(&m.name, half, 0.0, dir * mag * half)
+                })
+                .collect();
+            cases.push(GroundCase {
+                label: format!("drift landing, mains (0.8 inward / 0.6 outward), {tag}"),
+                clause: "3.11.3.5".into(),
+                legs,
+            });
         }
-        cases.push(GroundCase {
-            label: "drift landing, mains (0.8 inward / 0.6 outward)".into(),
-            clause: "3.11.3.5".into(),
-            legs,
-        });
         if let Some(f) = aux.first() {
             let v = 0.5 * ng * w * vf;
             for (tag, s) in [("right", 1.0), ("left", -1.0)] {
@@ -287,9 +293,13 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
             if !two {
                 continue;
             }
-            if k.clause == "3.12.4" && k.label.contains("2 W") {
+            if k.clause == "3.12.4" {
                 wheels.push(WheelLoad {
-                    case: "flat tire taxiing".into(),
+                    case: if k.label.contains("2 W") {
+                        "flat tire taxiing".into()
+                    } else {
+                        "flat tire taxiing, auxiliary gear 3 W".into()
+                    },
                     leg: lg.leg.clone(),
                     clause: "3.14.3.4".into(),
                     wheel_vertical_n: 0.5 * lg.vertical_n,
@@ -312,29 +322,31 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
     // 3.11.3.4 taxi-in engagement: free-rolling wheels, horizontal aft hook force.
     match (inp.hook_pos_m, inp.hook_force_n, aux.first()) {
         (Some([_, zh]), Some(h), Some(f)) => {
-            let d = (f.position_m[0] - xm).abs();
+            // Aft hook force below the CG pitches the nose down: load moves forward, onto a nose gear and off a
+            // tail wheel. The signed wheelbase (positive for a nose gear) carries the direction.
             let dz = cond.cg_m[2] - zh;
-            let shift = h * dz / d;
-            let nose = w * vf - shift;
-            let main_total = w * vr + shift;
+            let shift = h * dz / (xm - f.position_m[0]);
+            let aux_n = w * vf + shift;
+            let main_total = w * vr - shift;
             let mut legs: Vec<LegLoad> = mains
                 .iter()
-                .map(|m| leg(&m.name, main_total / nm, 0.0, 0.0))
+                .map(|m| leg(&m.name, main_total.max(0.0) / nm, 0.0, 0.0))
                 .collect();
-            legs.push(leg(&f.name, nose.max(0.0), 0.0, 0.0));
+            legs.push(leg(&f.name, aux_n.max(0.0), 0.0, 0.0));
             cases.push(GroundCase {
                 label: "taxi-in engagement, three-point attitude".into(),
                 clause: "3.11.3.4".into(),
                 legs,
             });
-            if nose < 0.0 {
+            if aux_n < 0.0 || main_total < 0.0 {
+                let lifted = if aux_n < 0.0 { "auxiliary" } else { "main" };
                 issues.push(warn(
                     "--hook-n",
-                    "3.11.3.4: the hook force lifts the nose gear off the deck in the three-point attitude, so the airplane rotates and the static loads are not valid",
+                    format!("3.11.3.4: the hook force lifts the {lifted} gear off the deck in the three-point attitude, so the airplane rotates and the static loads are not valid"),
                     "Check the hook position and force; use a rotational analysis for this case.",
                 ));
             }
-            assumptions.push("3.11.3.4: wheels roll freely (no gear drag), the hook force is horizontal at the hook height `--hook-z-m` and equals --hook-n; the pitching moment H x (CG height - hook height) moves load between nose and mains. The maximum tail-down attitude, the cable plane angle and the range of arresting forces (MIL-STD-2066) are not modelled: run this per boundary force.".into());
+            assumptions.push("3.11.3.4: wheels roll freely (no gear drag), the hook force is horizontal at the hook height `--hook-z-m` and equals --hook-n; the pitching moment H x (CG height - hook height) moves load forward (onto a nose gear, off a tail wheel). The maximum tail-down attitude, the cable plane angle and the range of arresting forces (MIL-STD-2066) are not modelled: run this per boundary force.".into());
         }
         (None, Some(_), Some(_)) => assumptions.push(
             "3.11.3.4 taxi-in engagement needs --hook-z-m (hook height) as well as --hook-n; not computed.".into(),
@@ -343,6 +355,34 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
             "3.11.3.4 taxi-in engagement needs --hook-z-m (hook height) and --hook-n; not computed.".into(),
         ),
         _ => {}
+    }
+    // 3.14.3.2 and 3.14.3.3 also cover the other 3.11 landing cases computed here (drift is enveloped by the
+    // symmetrical landing rows).
+    let flat = if inp.carrier { 0.45 } else { 0.60 };
+    for k in &cases {
+        if k.clause != "3.11.3.4" && k.clause != "3.11.3.9.2" {
+            continue;
+        }
+        for lg in &k.legs {
+            let two = gear
+                .legs
+                .iter()
+                .any(|g| g.name == lg.leg && g.wheels.unwrap_or(1) >= 2);
+            if !two {
+                continue;
+            }
+            for (what, clause, factor) in [
+                ("flat tire", "3.14.3.3", flat),
+                ("unequal inflation", "3.14.3.2", 0.6),
+            ] {
+                wheels.push(WheelLoad {
+                    case: format!("{}, {what}", k.label),
+                    leg: lg.leg.clone(),
+                    clause: clause.into(),
+                    wheel_vertical_n: factor * lg.vertical_n,
+                });
+            }
+        }
     }
     // 3.14.5.3 tail bumper tipback and 3.14.5 combined load.
     if let Some([xb, zb]) = inp.bumper_pos_m {
@@ -398,6 +438,14 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
                 .filter(|e| e.position_m[1] * ys < 0.0 || ys.abs() < 1e-6)
                 .collect();
             if operating.is_empty() {
+                issues.push(warn(
+                    "--thrust-cold-n",
+                    format!(
+                        "3.12.5: no engine is on the side opposite the {} ski, so no frozen-ski case is listed for it",
+                        fixed.name
+                    ),
+                    "Assess this ski with the thrust your program takes for a fixed ski.",
+                ));
                 continue;
             }
             let tot = t * operating.len() as f64;

@@ -9,6 +9,13 @@ under **Unreleased**.
 
 ### Added
 - Optional lifting-surface span loading (contract 0.44, additive: `aero.span_loading = "weissinger"` and `surfaces[].tip_twist_deg`): Weissinger's method (NACA Report 921) with sweep, linear twist and, with `[compressibility]`, the Prandtl-Glauert effect of Mach number, in `alder loads`, the report, the FEA export, the box margins, the flap cases and the loads built on them. The default is still Schrenk and its results do not change. On swept-back wings it was about 2 % below wind-tunnel pressure measurements in root bending moment (NACA TN 1476). The app's Spanwise screen still labels it "Schrenk estimate".
+### Fixed
+- `alder mil-field` with `--stroke-time-s`: the MIL-A-8863C(AS) 3.11.3.7.1 single contours started at the 20 ft wavelength, not the printed 2 ft, and missed the printed maximum (speed times stroking time). **Peak tire forces can go up** (in one example by 39 % for the nose gear on a semi-prepared field).
+- `alder mil-gear --thrust-cold-n` now warns when a ski gets no 3.12.5 frozen-ski case (for example the main skis of an airplane with one centreline engine) instead of leaving it out silently. No load changes.
+- `alder mil-test` no longer drops a test to design ultimate when its margin of safety only ties the smallest one: MIL-A-8867C(AS) Tables II.f, IV.a-d and IX.a-b ask for that only when another test is *more* critical. Before, one of two tied tests (or II.f tied with II.a) was listed at design ultimate instead of failing.
+- `alder mil-spectrum` arrestment rows now say the hook force is the **horizontal component** (MIL-A-8866C(AS) 3.7.2.2), not the resultant force.
+- `alder mil-gear` (MIL-A-8863C(AS)), **rerun earlier projects**: the 3.11.3.4 taxi-in engagement of a tricycle moved the hook moment the wrong way, so the nose gear load was low (it is now static plus H dz / wheelbase, not minus); taildragger results are unchanged. The 3.11.3.5 drift landing gave each main only one of the 0.8 inward and 0.6 outward side loads; both are now listed. On dual wheels, the 3.14.3.4 flat tire taxiing row for the 3 W nose gear case was missing, and the 3.14.3.2 and 3.14.3.3 rows now also cover the 3.11.3.4 and 3.11.3.9.2 loads.
+- `alder water` on a FAR-25 basis no longer says that 25.535(d) prints a side coefficient of 3.25 tan beta. Only the 2017 print does; the current 14 CFR 25.535(d) reads 0.25, which ALDER already used. The warning, the printed result and the report now name the 2017 print. No load changes.
 
 ## [0.2.1] - 2026-12-23
 

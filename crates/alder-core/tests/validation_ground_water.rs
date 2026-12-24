@@ -7,14 +7,19 @@
 //! * NACA Report 1248 (Milwitzky, Lindquist and Potter, "An Experimental Study of Applied Ground Loads in
 //!   Landing", 1955, NTRS 19930092250): spin-up drag loads with forward speed.
 //! * NACA TN 1781 (Steiner, 1949, NTRS 19930082453): 32 smooth-water landings of a full-scale flying boat.
+//! * NACA RM SL9G01 (Smiley and Haines, 1949, NTRS 20090026524): bottom pressures of a flying boat in calm
+//!   water landings.
 
+use alder_core::contract::Contract;
 use alder_core::gear_drop::{simulate, Drop, DropLeg};
 use alder_core::gear_dyn::{spin_up, SPIN_UP_FRICTION};
-use alder_core::water::{operations_factor, step_load_factor, C1};
+use alder_core::water::{compute, operations_factor, step_load_factor, WaterLoads, C1};
 
 const FT: f64 = 0.3048;
 const LBF: f64 = 4.448_221_615_260_5;
 const LB: f64 = 0.453_592_37;
+const IN: f64 = 0.0254;
+const PSI: f64 = LBF / (IN * IN);
 
 // Table III (p. 42): pneumatic area, hydraulic area, net orifice area (ft2), air volume (ft3), initial
 // air pressure (lb/ft2), upper and lower weights (lb).
@@ -191,4 +196,141 @@ fn step_load_factor_bounds_the_landings_of_naca_tn_1781() {
     // The readings are accelerations (p. 3); the wing carried 0.7 to 1.0 of the weight at contact (table V,
     // p. 24), so the water reaction was at most 0.3 more.
     assert!(MEASURED_N.iter().all(|&m| m + 0.3 < n));
+}
+
+// ---- NACA RM SL9G01: bottom pressures of a flying boat ------------------------------------------
+
+// Table I (p. 11): flying weight in the tests (lb, approximate), stalling speed flaps down (mph). Figure 2:
+// forebody step 255 in aft of the bow, second step at 447 in.
+const SL9_W_LB: f64 = 20_000.0;
+const SL9_VS_MPH: f64 = 65.0;
+const SL9_STEP_IN: f64 = 255.0;
+const SL9_STERN_IN: f64 = 447.0;
+
+/// Keel dead rise (deg) against distance from the bow (in), DIGITISED from figure 3 (about +/-1.5 deg ahead
+/// of 110 in; 20 deg as given from there aft). Half beam at the chine (in) from the table of figure 2.
+const SL9_HULL: [(f64, f64, f64); 11] = [
+    (0.0, 68.0, 1.0),
+    (50.0, 42.0, 34.0),
+    (92.2, 24.0, 42.5),
+    (105.2, 21.0, 43.5),
+    (132.6, 20.0, 44.9),
+    (162.5, 20.0, 45.0),
+    (173.5, 20.0, 45.0),
+    (196.4, 20.0, 45.0),
+    (223.9, 20.0, 44.8),
+    (236.2, 20.0, 44.5),
+    (SL9_STERN_IN, 20.0, 1.0),
+];
+
+/// Forebody gauges: number, distance ahead of the step and from the keel centre line (in, Table III,
+/// p. 13), and the largest pressure of the 50 landings (lb/in2, Table VII, p. 17) with its run.
+const SL9_GAUGES: [(u32, f64, f64, f64, u32); 13] = [
+    (3, 162.8, 2.2, 9.0, 1),
+    (4, 149.8, 2.2, 13.0, 1),
+    (5, 122.4, 2.2, 14.0, 5),
+    (6, 92.5, 2.4, 19.0, 50),
+    (7, 92.5, 17.0, 20.0, 50),
+    (8, 92.5, 32.0, 5.0, 1),
+    (9, 92.5, 43.5, 2.0, 1),
+    (10, 81.5, 2.2, 22.0, 29),
+    (11, 58.6, 2.2, 29.0, 21),
+    (14, 31.1, 12.0, 47.0, 50),
+    (15, 31.1, 17.0, 37.0, 20),
+    (17, 31.1, 43.2, 32.0, 23),
+    (18, 18.8, 2.2, 41.0, 50),
+];
+
+fn sl9g01_boat() -> WaterLoads {
+    let mut c = Contract::from_toml_str(include_str!("../../../examples/amphibian_far23.toml"))
+        .expect("example");
+    let kg = SL9_W_LB * LB;
+    let vs = SL9_VS_MPH * 0.447_04;
+    c.aircraft.mtow_kg = kg;
+    c.aircraft.max_landing_mass_kg = Some(kg);
+    c.speeds.vs0_eas_ms = Some(vs);
+    c.speeds.vs1_eas_ms = vs;
+    let w = c.water.as_mut().expect("water");
+    w.design_landing_mass_kg = Some(kg);
+    w.takeoff_mass_kg = Some(kg);
+    w.vs1_takeoff_eas_ms = Some(vs);
+    w.aux_float = None;
+    w.hull.bow_x_m = 0.0;
+    w.hull.step_x_m = SL9_STEP_IN * IN;
+    w.hull.stern_x_m = SL9_STERN_IN * IN;
+    let proto = w.hull.stations[0].clone();
+    w.hull.stations = SL9_HULL
+        .iter()
+        .map(|&(x, beta, half)| {
+            let mut s = proto.clone();
+            s.x_m = x * IN;
+            s.deadrise_deg = beta;
+            s.keel_deadrise_deg = None;
+            s.keel_z_m = Some(-1.0);
+            s.chine_half_beam_m = Some(half * IN);
+            s.chine_z_m = Some(-1.0 + half * IN * beta.to_radians().tan());
+            s
+        })
+        .collect();
+    compute(&c).expect("water loads")
+}
+
+/// ALDER's 23.533 local and distributed pressures (lb/in2) at a distance from the bow (in) and from the
+/// keel: local pressure linear from the keel to 0.75 of it at the chine (unflared bottom, 23.533(b)(1)).
+fn sl9g01_design(r: &WaterLoads, x_in: f64, y_in: f64) -> (f64, f64) {
+    let at = |x: f64| {
+        r.pressures
+            .iter()
+            .find(|p| p.body == "forebody" && (p.x_m - x * IN).abs() < 1e-6)
+    };
+    // every gauge and section is within 0.6 in of a hull station of SL9_HULL
+    let h = SL9_HULL
+        .iter()
+        .find(|h| (h.0 - x_in).abs() < 0.6)
+        .expect("station");
+    let (p, half) = (at(h.0).expect("station"), h.2);
+    let local = p.keel_pa + (p.chine_pa - p.keel_pa) * (y_in / half).min(1.0);
+    (local / PSI, p.distributed_pa / PSI)
+}
+
+/// Gauge 14 (31 in ahead of the step, 12 in from the keel) in all 50 landings, lb/in2, Table VII.
+const SL9_GAUGE_14: [f64; 50] = [
+    13., 13., 22., 16., 22., 32., 14., 9., 24., 22., 29., 17., 20., 26., 22., 18., 29., 2., 17.,
+    28., 26., 16., 33., 32., 32., 17., 20., 16., 31., 25., 41., 28., 24., 0., 18., 18., 32., 25.,
+    30., 18., 18., 17., 20., 24., 27., 25., 18., 20., 19., 47.,
+];
+
+#[test]
+fn bottom_pressures_against_sl9g01() {
+    let r = sl9g01_boat();
+    let mut worst = (0.0_f64, 0);
+    for (gauge, ahead, y, measured, run) in SL9_GAUGES {
+        let x = SL9_STEP_IN - ahead;
+        let (local, _) = sl9g01_design(&r, x, y);
+        let ratio = measured / local;
+        println!("|{gauge}|{ahead}|{y}|{measured:.0} ({run})|{local:.1}|{ratio:.2}|");
+        if ratio > worst.0 {
+            worst = (ratio, gauge);
+        }
+    }
+    // The measured point peaks exceed the rule's local design (limit) pressure near the step, by up to
+    // 2.9 times. ALDER prints the rule's equation; this is a finding about what that pressure means, not a
+    // tolerance to meet.
+    let (limit_14, _) = sl9g01_design(&r, 223.9, 12.0);
+    let above = SL9_GAUGE_14.iter().filter(|&&p| p > limit_14).count();
+    println!("gauge 14 above the limit pressure in {above} of 50 landings");
+    assert_eq!(above, 41);
+    assert_eq!(worst.1, 14);
+    assert!((2.7..3.1).contains(&worst.0), "{worst:?}");
+    // the step station by hand: 0.00213 x K2 x 56.48^2 / tan 20
+    let (keel, distributed) = sl9g01_design(&r, 236.2, 0.0);
+    assert!((keel - 18.0).abs() < 0.2, "{keel}");
+    // Averaged over the whole beam the report measured "less than 9 lb/in2" at both sections.
+    let (_, at_a) = sl9g01_design(&r, 223.9, 0.0);
+    let (_, at_b) = sl9g01_design(&r, 162.5, 0.0);
+    println!("distributed A-A {at_a:.2} B-B {at_b:.2} (keel at step station {distributed:.2})");
+    assert!(
+        (7.3..8.1).contains(&at_a) && (6.3..7.1).contains(&at_b),
+        "{at_a} {at_b}"
+    );
 }
