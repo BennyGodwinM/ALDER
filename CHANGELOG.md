@@ -7,6 +7,8 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- Optional lifting-surface span loading (contract 0.44, additive: `aero.span_loading = "weissinger"` and `surfaces[].tip_twist_deg`): Weissinger's method (NACA Report 921) with sweep, linear twist and, with `[compressibility]`, the Prandtl-Glauert effect of Mach number, in `alder loads`, the report, the FEA export, the box margins, the flap cases and the loads built on them. The default is still Schrenk and its results do not change. On swept-back wings it was about 2 % below wind-tunnel pressure measurements in root bending moment (NACA TN 1476). The app's Spanwise screen still labels it "Schrenk estimate".
 ### Fixed
 - `alder mil-field` with `--stroke-time-s`: the MIL-A-8863C(AS) 3.11.3.7.1 single contours started at the 20 ft wavelength, not the printed 2 ft, and missed the printed maximum (speed times stroking time). **Peak tire forces can go up** (in one example by 39 % for the nose gear on a semi-prepared field).
 - `alder mil-gear --thrust-cold-n` now warns when a ski gets no 3.12.5 frozen-ski case (for example the main skis of an airplane with one centreline engine) instead of leaving it out silently. No load changes.

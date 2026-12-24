@@ -111,7 +111,8 @@ ALDER.register("spanwise", {
     function draw() {
       const q = QS[qk], c = cur();
       tabs.replaceChildren(...Object.entries(QS).map(([k, v]) => el("button", {type: "button", role: "tab", "aria-selected": String(k === qk), id: "sw-tab-" + k, onclick: () => { qk = k; draw(); }}, v.tab)));
-      const src = d.source === "sectional" ? "Aero distribution: supplied sectional loads (scaled to the wing lift)" : "Aero distribution: Schrenk estimate, not CFD";
+      const est = d.source === "weissinger" ? "Weissinger lifting-surface estimate, not CFD" : "Schrenk estimate, not CFD";
+      const src = d.source === "sectional" ? "Aero distribution: supplied sectional loads (scaled to the wing lift)" : "Aero distribution: " + est;
       sub.textContent = `Case ${c.label} (${c.clause}) · ${d.surface} semi-span · ${src}`;
       big.replaceChildren(chart(d, q, c, env, true, (big.clientWidth || 640) - 2));
       small.replaceChildren(...Object.entries(QS).filter(([k]) => k !== qk).map(([, v]) => chart(d, v, c, env, false, ((big.clientWidth || 640) - 14) / 2 - 2)));
@@ -129,8 +130,8 @@ ALDER.register("spanwise", {
         el("div", {class: "sec-t", style: "margin-top:0"}, "Component breakdown at root"),
         el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Source"), el("th", {class: "sw-r"}, "Vz kN"), el("th", {class: "sw-r"}, "Bending kN·m"))), el("tbody", {}, comps)),
         el("p", {class: "sw-note"}, `Case ${c.label}: n = ${fmt(c.n, 2)}, ${fmt(c.v_eas_ms, 1)} m/s EAS, ${fmt(c.mass_kg, 0)} kg. Limit loads, right wing; ultimate = ${d.ultimate_factor} × limit.`),
-        el("p", {class: "sw-note"}, d.source === "sectional" ? "Aero distribution from imported sectional loads. Source is labelled on every plot." : "Aero distribution is the Schrenk approximation. Source is labelled on every plot."),
-        d.source === "sectional" ? null : el("span", {class: "pill w"}, "Schrenk estimate, not CFD"),
+        el("p", {class: "sw-note"}, d.source === "sectional" ? "Aero distribution from imported sectional loads. Source is labelled on every plot." : `Aero distribution is ${d.source === "weissinger" ? "Weissinger's lifting-surface method" : "the Schrenk approximation"}. Source is labelled on every plot.`),
+        d.source === "sectional" ? null : el("span", {class: "pill w"}, est),
         ...d.issues.map(i => el("div", {class: "banner " + (i.severity === "error" ? "e" : "w"), role: i.severity === "error" ? "alert" : "note"}, `${i.message} ${i.action}`)),
         d.assumptions.length ? el("details", {}, el("summary", {class: "sec-t"}, "Assumptions"), el("ul", {class: "sw-note"}, d.assumptions.map(a => el("li", {}, a)))) : null);
     }

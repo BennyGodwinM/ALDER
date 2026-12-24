@@ -414,7 +414,7 @@ carries (wing structure, wing fuel, engines).
 |---|---|
 | Symmetric flight at the point's load factor and speed | 23.321, 23.333 to 23.341 |
 | Balancing tail (or canard) load from moment equilibrium about the CG | 23.331(a) |
-| Lift distribution: Schrenk's approximation, or your own `aero.sectional` (AVL, StokesFOAM, hand) | NACA TM 948 |
+| Lift distribution: Schrenk's approximation (default), [Weissinger's method](#swept-or-twisted-wings-the-span-loading-method) if you ask for it, or your own `aero.sectional` (AVL, StokesFOAM, hand) | NACA TM 948; NACA Report 921 |
 | Inertia relief at n g from items on the wing | 23.321, 23.343 |
 
 Conventions: x aft, y right, z up. Shear is positive up; the bending moment is positive when the
@@ -432,7 +432,44 @@ over-predicts by roughly 10%).
 
 Not modelled yet: pitch acceleration, flaps, drag and thrust offsets, twist and aeroelastic
 effects, asymmetric (single-engine or one-sided) mass, and landing, ground and control-surface
-cases. These are on the roadmap.
+cases. These are on the roadmap. (Twist is modelled with the Weissinger method below; thrust, drag
+and deflection with the data of the sections further down.)
+
+### Swept or twisted wings: the span loading method
+
+Schrenk's approximation knows the chord and the span, not the sweep or the twist. On a swept-back
+wing it puts too little lift outboard. To use lifting-surface theory instead, add
+
+```toml
+[aero]
+span_loading = "weissinger"   # default "schrenk"
+
+[[surfaces]]
+name = "wing"
+tip_twist_deg = -3.0          # optional: tip relative to root, negative = washout
+```
+
+(contract 0.44). The method is Weissinger's L-method (NACA Report 921): a lifting line on the
+quarter-chord line and no flow through the wing at the three-quarter chord, solved for your
+straight-tapered planform with its sweep, aspect ratio and taper.
+
+* **Mach number.** With `[compressibility]`, each case's load shape takes the Prandtl-Glauert stretch
+  at its Mach number; without it, the shape is incompressible, as everything else then is.
+* **Twist** is linear along the span. It adds a lift in proportion to `q` with no net force (with
+  washout, up inboard and down outboard). Its pitching couple goes into the balancing tail load, so
+  the tail, pitch and flight loads change with it.
+* **What uses it:** `alder loads`, the report, the FEA export, the wing box margins, the flap
+  cases (`alder highlift`), `alder fuel`, and every other load that starts from the
+  wing loads. Wing lift in the landing cases takes its low-speed shape without the twist load.
+* **What does not:** the tail surfaces (Schrenk), the strip theory of the rolling, discrete gust,
+  turbulence and static aeroelastic analyses, `alder special`, `alder truss` and Appendix A
+  (their rules or methods fix the distribution). The wing aerodynamic centre of the tail balance
+  does not move with the method.
+* **`aero.sectional` wins.** With sectional data for the wing, the method and the twist are not used.
+* **The app's Spanwise screen** labels the plot with the method used.
+
+It is not conservative against measurement: see
+[the validation](../validation/wing_aero.md#weissingers-method).
 
 ### Wing loads for Part 25
 

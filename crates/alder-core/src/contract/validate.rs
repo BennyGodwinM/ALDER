@@ -1335,6 +1335,21 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                 "Give the leading-edge sweep in degrees.",
             );
         }
+        if let Some(t) = s.tip_twist_deg {
+            if !(t.is_finite() && t.abs() <= 20.0) {
+                v.err(
+                    format!("{p}.tip_twist_deg"),
+                    format!("{t} is outside -20..20 degrees"),
+                    "Give the tip twist relative to the root in degrees; washout is negative.",
+                );
+            } else if s.kind != SurfaceKind::Wing {
+                v.warn(
+                    format!("{p}.tip_twist_deg"),
+                    "only the wing's span loading uses the twist",
+                    "Remove it from this surface.",
+                );
+            }
+        }
         v.finite3(&format!("{p}.root_le_m"), s.root_le_m);
         if let Some(e) = s.elastic_axis_frac {
             if !(0.0..=1.0).contains(&e) {

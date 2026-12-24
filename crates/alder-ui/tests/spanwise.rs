@@ -135,3 +135,21 @@ fn spanwise_cert_basis_none_uses_limits_from_query() {
     assert_eq!(status, 400, "{body}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn spanwise_names_the_weissinger_method() {
+    let text = std::fs::read_to_string(example("light_twin_gear_far23.toml")).unwrap();
+    assert!(text.contains("[aero]\n"));
+    let path = std::env::temp_dir().join(format!("alder-weissinger-{}.toml", std::process::id()));
+    std::fs::write(
+        &path,
+        text.replacen("[aero]\n", "[aero]\nspan_loading = \"weissinger\"\n", 1),
+    )
+    .unwrap();
+    let port = serve(Some(path.clone()));
+    let (status, body) = get(port, "/api/spanwise");
+    std::fs::remove_file(&path).ok();
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["source"], "weissinger");
+}

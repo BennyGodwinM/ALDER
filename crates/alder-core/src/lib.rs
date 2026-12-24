@@ -73,6 +73,7 @@ pub mod pitch;
 pub mod plot;
 pub mod residual;
 pub mod rolling;
+pub mod span_load;
 pub mod special;
 pub mod speeds;
 pub mod tail;

@@ -110,7 +110,13 @@ fn payload(c: &Contract, project: &str, w: &WingLoads, vn_issues: &[Value]) -> V
     json!({
         "project": project, "surface": w.surface, "span_m": span_m,
         "ultimate_factor": w.ultimate_factor,
-        "source": if sectional { "sectional" } else { "schrenk" },
+        "source": if sectional {
+            "sectional"
+        } else if w.weissinger {
+            "weissinger"
+        } else {
+            "schrenk"
+        },
         "eta": w.eta,
         "cases": cases,
         "extremes": w.extremes.iter().map(|e| json!({

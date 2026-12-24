@@ -482,7 +482,13 @@ pub(crate) fn notes(
     };
     match &c.compressibility {
         Some(k) => {
-            assumptions.push(format!("{mach_rule}: every V-n point is evaluated at sea level, the design and highest altitudes, the altitudes at which VC reaches MC and VD reaches MD, and its own gust altitude, with your [compressibility] data interpolated at the Mach number (standard atmosphere, M = V_EAS / (a0 sqrt(p/p0))). Speeds are limited by MC (MD for points D and E). Manoeuvre load factors are limited by CL max(M), with points A and G moved along that stall line; gust increments are rescaled by Kg a Ude V of 23.341(c) with a(M) (also for the preliminary Part 25 gust points). The wing section moment and aerodynamic centre take your values at M. Not Mach-corrected: the spanwise lift shape. Other load commands state their own Mach correction."));
+            let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing);
+            let shape = if wing.is_some_and(|w| crate::wing::uses_weissinger(c, w)) {
+                "The spanwise lift shape (Weissinger) takes the Prandtl-Glauert stretch at M."
+            } else {
+                "Not Mach-corrected: the spanwise lift shape."
+            };
+            assumptions.push(format!("{mach_rule}: every V-n point is evaluated at sea level, the design and highest altitudes, the altitudes at which VC reaches MC and VD reaches MD, and its own gust altitude, with your [compressibility] data interpolated at the Mach number (standard atmosphere, M = V_EAS / (a0 sqrt(p/p0))). Speeds are limited by MC (MD for points D and E). Manoeuvre load factors are limited by CL max(M), with points A and G moved along that stall line; gust increments are rescaled by Kg a Ude V of 23.341(c) with a(M) (also for the preliminary Part 25 gust points). The wing section moment and aerodynamic centre take your values at M. {shape} Other load commands state their own Mach correction."));
             assumptions.push(if k.tail_cl_alpha_ratio.is_empty() {
                 format!("{mach_rule}: tail surface slopes are not Mach-corrected (give compressibility.tail_cl_alpha_ratio).")
             } else {

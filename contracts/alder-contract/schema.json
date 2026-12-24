@@ -84,6 +84,17 @@
             "$ref": "#/$defs/SectionalDistribution"
           },
           "type": "array"
+        },
+        "span_loading": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpanLoading"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the wing lift is spread along the span when `sectional` holds nothing for the wing:\n`schrenk` (default) or `weissinger` (lifting-surface theory with sweep and\n`surfaces.tip_twist_deg`)."
         }
       },
       "required": [
@@ -3878,6 +3889,21 @@
       ],
       "type": "object"
     },
+    "SpanLoading": {
+      "description": "Method of the wing's spanwise lift distribution.",
+      "oneOf": [
+        {
+          "const": "schrenk",
+          "description": "Schrenk's approximation (NACA TM 948): no sweep, no twist.",
+          "type": "string"
+        },
+        {
+          "const": "weissinger",
+          "description": "Weissinger's L-method (NACA Report 921): sweep, aspect ratio, taper, linear twist and, with\n`[compressibility]`, the Prandtl-Glauert effect of Mach number on the load shape.",
+          "type": "string"
+        }
+      ]
+    },
     "Spanwise": {
       "additionalProperties": false,
       "description": "A mass spread along one surface in proportion to local chord, over a span fraction range.\n`mass_kg` is the total for both sides; each semi-span carries half.",
@@ -4344,6 +4370,14 @@
           "type": "number"
         },
         "thickness_ratio": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tip_twist_deg": {
+          "description": "Wing only: aerodynamic twist of the tip relative to the root, degrees, linear along the span,\nnegative = washout. Used only with `aero.span_loading = \"weissinger\"`; absent means none.",
           "format": "double",
           "type": [
             "number",
@@ -5445,5 +5479,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.43"
+  "x-schema-version": "0.44"
 }
