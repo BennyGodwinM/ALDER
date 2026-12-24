@@ -7,6 +7,10 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Fixed
+- `alder mil-test` no longer drops a test to design ultimate when its margin of safety only ties the smallest one: MIL-A-8867C(AS) Tables II.f, IV.a-d and IX.a-b ask for that only when another test is *more* critical. Before, one of two tied tests (or II.f tied with II.a) was listed at design ultimate instead of failing.
+- `alder mil-spectrum` arrestment rows now say the hook force is the **horizontal component** (MIL-A-8866C(AS) 3.7.2.2), not the resultant force.
+
 ## [0.2.1] - 2026-12-23
 
 ### Highlights
