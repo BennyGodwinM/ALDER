@@ -7,6 +7,15 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+### Highlights
+- **Some 0.3.0 loads were wrong, some of them too low: rerun projects** with `spanwise` mass items or `aero.span_loading = "weissinger"` on a swept or tapered wing, point masses that differ between the two wings, or speed brakes or spoilers on a swept wing in `alder gust` or `turbulence`.
+- **The dynamic gust can be low for short gusts:** 12 % below a wind-tunnel test on an aspect-ratio-6 wing in a sharp-edged gust. This is not changed in this release.
+- New, optional: wing torsion in the dynamic gust and turbulence analyses, and tire hysteresis, strut inclination and strut friction in the dynamic landing. Without the new inputs those results are the same as before.
+
+The methods are preliminary and are not a means of compliance. The binaries are not code signed.
+
 ### Added
 - **Optional tire hysteresis, strut inclination and strut friction in the dynamic landing** (contract 0.47, additive: `gear.legs[].dynamics.tire_unload_curve_m_n`, `tire_unload_exponent`, `strut_inclination_deg`, `strut_friction`), after NACA Report 1154. **Without them the results are the same as before.** With the report's tire loop the rebound deflection matches its 11.63 ft/s drop test better (not the 8.86 ft/s one); the first peak load cannot change, and the strut stroke stays about 0.05 ft high. Friction acts only on an inclined strut; neither it nor inclination is checked against measurements.
 - **Wing torsion in the dynamic gust and turbulence analyses** (contract 0.46, additive: `flexible[].modes[].twist_rad_per_m` and `mass.items[].spanwise.pitch_radius_of_gyration_frac`). Modes may give the streamwise twist of the wing about its elastic axis; lift, unsteady lag terms and the loads then include bend-twist coupling, `alder gust` and `alder turbulence` (also `--lateral`) give the wing root torque (when the wing items give their pitch radius of gyration), the nacelle loads follow the twisted section, and speeds at which the model diverges or flutters are reported as errors instead of loads. `alder import modes --twist R2 --length-unit m` reads it from Nastran F06, punch and OP2 rotations. Checked against Theodorsen's equations, the closed-form divergence and lift effectiveness of a cantilever wing and the Goland wing's flutter speed; not against measured gust data. **Modes without twist give the same results as before.**
