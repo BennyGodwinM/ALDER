@@ -10,6 +10,9 @@ under **Unreleased**.
 ### Changed
 - Contracts and requirements file refreshed for releases 0.2.1 to 0.4.0 and contract 0.47 (docs only).
 
+### Fixed
+- **Rerun `alder mil-gear` with `--bumper-x-m`: tail bumper tipback loads (3.14.5.3) change and were usually too low.** The airplane was turned 5 degrees to the deck whatever the bumper position, although bumper and mains on the deck fix its attitude; the 5 degrees is the deck inclination. On the example transport with the bumper at x 14, z -1.8 m and a skid, the vertical load was 31.8 kN nose up and 11.0 kN nose down, and is now 39.7 kN for both. A bumper that is not aft of the mains and clear of the ground now gives a warning and no load.
+
 ## [0.4.0] - 2026-12-25
 
 ### Highlights
