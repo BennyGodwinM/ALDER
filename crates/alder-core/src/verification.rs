@@ -32,6 +32,8 @@ const DATE: &str = "2026-12-13";
 const CS23: &str = "EASA CS-23 Amendment 4";
 const CS25: &str = "EASA CS-25 Amendment 28";
 const CS_DATE: &str = "2026-12-22";
+/// The CS pages of the flap, zero wing fuel, Appendix A and special-configuration paragraphs.
+const CS_DATE_DEVICES: &str = "2026-12-25";
 const FR302: &str =
     "14 CFR 25.302 as added by 89 FR 68732 (Federal Register, 27 Aug 2024, govinfo PDF)";
 /// Pages read again for the gust altitudes and the ground loads.
@@ -96,7 +98,7 @@ fn first_section(clause: &str) -> Option<&str> {
 /// The recorded check of a CS paragraph.
 fn lookup_cs(section: &str) -> Option<Verification> {
     let (document, pages) = match section {
-        "23.301" | "23.303" => (CS23, "PDF p. 30"),
+        "23.301" | "23.302" | "23.303" => (CS23, "PDF p. 30"),
         "23.321" | "23.331" => (CS23, "PDF pp. 30-31"),
         "23.333" => (CS23, "PDF pp. 31-32"),
         "23.335" => (CS23, "PDF pp. 32-33"),
@@ -107,6 +109,7 @@ fn lookup_cs(section: &str) -> Option<Verification> {
         "23.361" | "23.363" => (CS23, "PDF pp. 35-36"),
         "23.365" => (CS23, "PDF p. 36"),
         "23.371" => (CS23, "PDF pp. 36-37"),
+        "23.373" => (CS23, "PDF p. 37"),
         "23.391" | "23.393" | "23.395" => (CS23, "PDF p. 37"),
         "23.397" => (CS23, "PDF pp. 37-38"),
         "23.399" | "23.405" | "23.407" | "23.409" => (CS23, "PDF p. 38"),
@@ -127,6 +130,7 @@ fn lookup_cs(section: &str) -> Option<Verification> {
         "25.335" => (CS25, "pp. 200-202"),
         "25.337" => (CS25, "p. 205"),
         "25.341" => (CS25, "pp. 206-209"),
+        "25.343" => (CS25, "pp. 226-227"),
         "25.345" => (CS25, "pp. 227-228"),
         "25.349" => (CS25, "pp. 228-229"),
         "25.351" => (CS25, "pp. 229-230"),
@@ -135,14 +139,14 @@ fn lookup_cs(section: &str) -> Option<Verification> {
         "25.362" => (CS25, "pp. 235-239"),
         "25.363" => (CS25, "p. 239"),
         "25.365" => (CS25, "pp. 239-240"),
-        "25.371" => (CS25, "p. 241"),
+        "25.371" | "25.373" => (CS25, "p. 241"),
         "25.391" | "25.393" | "25.395" => (CS25, "pp. 242-243"),
         "25.397" => (CS25, "p. 243"),
         "25.399" => (CS25, "p. 244"),
         "25.405" | "25.407" | "25.409" => (CS25, "pp. 244-245"),
         "25.415" => (CS25, "pp. 245-247"),
         "25.427" => (CS25, "pp. 247-248"),
-        "25.445" => (CS25, "p. 248"),
+        "25.445" | "25.457" => (CS25, "p. 248"),
         "25.473" => (CS25, "pp. 249-250"),
         "25.479" => (CS25, "pp. 250-251"),
         "25.481" | "25.483" => (CS25, "p. 251"),
@@ -159,10 +163,14 @@ fn lookup_cs(section: &str) -> Option<Verification> {
         "25.561" => (CS25, "pp. 275-276"),
         _ => return None,
     };
+    let checked = match section {
+        "23.302" | "23.373" | "25.343" | "25.373" | "25.457" => CS_DATE_DEVICES,
+        _ => CS_DATE,
+    };
     Some(Verification {
         document,
         pages,
-        checked: CS_DATE,
+        checked,
     })
 }
 
@@ -179,6 +187,13 @@ pub fn lookup(clause: &str) -> Option<Verification> {
             document: CS23,
             pages: "PDF pp. 140-149 (App A-1 to A-10)",
             checked: CS_DATE,
+        });
+    }
+    if cs && clause.contains("A23.") {
+        return Some(Verification {
+            document: CS23,
+            pages: "PDF pp. 140-149 (App A-1 to A-10), Figures A1 to A4 and Table 1",
+            checked: CS_DATE_DEVICES,
         });
     }
     // Appendix A to Part 23 (A23.11, Figures A5-A7): the clause numbers have two digits after the dot.

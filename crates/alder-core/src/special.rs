@@ -7,6 +7,11 @@
 //! the flick loads are the designer's ([`crate::contract::ForwardSurface`],
 //! [`crate::contract::FlickManoeuvre`]), and without them the cases are reported as not computed.
 //!
+//! EASA: CS 23.301(b), 23.302, 23.331(b), 23.333(c), 23.341(b), 23.347(b), 23.349(a), 23.421 and
+//! 23.423 (CS-23 Amendment 4, PDF pp. 30-40) state the same numbers and conditions. CS-23 takes the
+//! SI gust formula ([`gust_divisor`]), and AMC 23.341(b) (p. 177) replaces the alleviation factor of
+//! 23.341(c), which it calls not conservative for these configurations, by [`AMC_CANARD_KG`].
+//!
 //! Method for a canard or tandem pair (rigid airplane, both lifting surfaces):
 //! * Balance: `L_f + L_a = n W` and the pitching moments about the CG, `M0` from each surface's
 //!   section moment, equal `Iyy qdot` (zero for 23.421).
@@ -21,7 +26,12 @@ use crate::atmosphere::{isa, RHO0};
 use crate::contract::{Category, CertBasis, Contract, Issue, Severity, Surface, SurfaceKind};
 use crate::loading::{conditions, full_load_first, Condition};
 use crate::units::*;
-use crate::vn::{gust_altitudes, gust_load_factor_us, gust_velocity_fps, PointKind, VnResult};
+use crate::vn::{
+    gust_altitudes, gust_divisor, gust_load_factor, gust_velocity_fps, PointKind, VnResult,
+};
+
+/// AMC 23.341(b): gust alleviation factor of canard and tandem wing configurations (CS-23).
+pub const AMC_CANARD_KG: f64 = 1.2;
 
 /// Loads on the two surfaces for one condition, N, up positive.
 #[derive(Clone, Debug, PartialEq)]
@@ -299,7 +309,21 @@ fn forward_analysis(
                 let rho = isa(h).density_kgm3 / KGM3_PER_SLUGFT3;
                 let ude = gust_velocity_fps(ude0, ude50, m_to_ft(h));
                 let g = |slope: f64| {
-                    gust_load_factor_us(ws_psf, rho, m_to_ft(c_ref), slope, ms_to_kt(v), ude).0
+                    let cs23 = c.aircraft.cert_basis == CertBasis::Cs23;
+                    let (n, kg, _) = gust_load_factor(
+                        gust_divisor(c.aircraft.cert_basis),
+                        ws_psf,
+                        rho,
+                        m_to_ft(c_ref),
+                        slope,
+                        ms_to_kt(v),
+                        ude,
+                    );
+                    if cs23 {
+                        1.0 + (n - 1.0) * AMC_CANARD_KG / kg
+                    } else {
+                        n
+                    }
                 };
                 if g(a_total) > n_rat {
                     n_rat = g(a_total);
@@ -412,6 +436,11 @@ fn forward_analysis(
         "Canard/tandem: rigid airplane; lift acts at each mean-chord quarter point; reference area {s_ref:.2} m2 and chord {c_ref:.2} m for the gust mass ratio; rational lift slope {a_total:.3} against {a_c:.3} of 23.341(c). Data: {}.",
         data.data_source
     ));
+    if c.aircraft.cert_basis == CertBasis::Cs23 {
+        assumptions.push(format!(
+            "AMC 23.341(b): Kg = {AMC_CANARD_KG} in place of the alleviation factor of 23.341(c), for both surfaces and for the 23.341(c) comparison."
+        ));
+    }
     assumptions.push("Pitch inertia from longitudinal.iyy_kgm2, else from the mass items (an under-estimate unless they carry their own inertia).".to_string());
     assumptions.push("23.423(a) is instantaneous, without the pitch response; the 23.423(b) rows solve lift and moment together, so both surfaces change.".to_string());
     assumptions.push(match crate::wing::body_moment(c).filter(|_| !tandem) {
@@ -478,14 +507,19 @@ fn flick(c: &Contract, assumptions: &mut Vec<String>) -> Vec<FlickResult> {
         .collect()
 }
 
-/// Canard/tandem and flick loads of a Part 23 contract. `vn` is needed only with `forward_surface`.
+/// Canard/tandem and flick loads of a Part 23 or CS-23 contract. `vn` is needed only with
+/// `forward_surface`.
 pub fn compute(c: &Contract, vn: Option<&VnResult>) -> Result<SpecialLoads, Vec<Issue>> {
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    crate::basis::finish(c, compute_rules(c, vn))
+}
+
+fn compute_rules(c: &Contract, vn: Option<&VnResult>) -> Result<SpecialLoads, Vec<Issue>> {
+    if !c.aircraft.cert_basis.is_part23() {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
-            "the canard, tandem and flick cases are Part 23 paragraphs",
-            "Use cert_basis = \"far23\".",
+            "the canard, tandem wing and flick manoeuvre paragraphs are in the normal-category rules (far23, cs23) only; the transport rules (far25, cs25) have none",
+            "Use cert_basis = \"far23\" or \"cs23\".",
         )]);
     }
     let mut issues = Vec::new();
@@ -524,6 +558,9 @@ pub fn compute(c: &Contract, vn: Option<&VnResult>) -> Result<SpecialLoads, Vec<
     let flick = flick(c, &mut assumptions);
     if flick.is_empty() && acro {
         not_computed.push("23.347(b) flick (snap) manoeuvre: give [[flick_manoeuvres]] if the airplane is certified for flick manoeuvres.".to_string());
+        if c.aircraft.cert_basis == CertBasis::Cs23 {
+            not_computed.push("AMC 23.347(b): its distribution for want of better data (CL max on one wing and none on the other at VA, the tailplane balancing load times 1.5 and 0.5) is not computed; enter it in [[flick_manoeuvres]].".to_string());
+        }
     }
     if !flick.is_empty() && !acro {
         issues.push(issue(
@@ -541,6 +578,14 @@ pub fn compute(c: &Contract, vn: Option<&VnResult>) -> Result<SpecialLoads, Vec<
         issues,
     })
 }
+
+crate::cite_fields! {
+    SurfacePair { case, clause }
+    SurfaceGust { pair }
+    ForwardAnalysis { balance, gusts, manoeuvres }
+    SpecialLoads { forward, assumptions, not_computed, issues }
+}
+crate::cs_result!(SpecialLoads);
 
 pub fn to_json(r: &SpecialLoads) -> String {
     use serde_json::json;

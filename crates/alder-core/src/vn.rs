@@ -375,7 +375,7 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
         issues.extend(crate::basis::cs23_warning(
             c,
             "surfaces",
-            "AMC 23.341(b): the gust alleviation factor of 23.341 is not conservative enough for a canard or tandem wing; ALDER applies it unchanged",
+            "AMC 23.341(b): the gust alleviation factor of 23.341 is not conservative enough for a canard or tandem wing; the V-n diagram applies it unchanged (`alder special` takes Kg = 1.2 for the two surfaces)",
             "Consider Kg = 1.2 or a rational gust analysis.",
         ));
     }

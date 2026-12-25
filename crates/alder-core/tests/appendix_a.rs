@@ -1,8 +1,11 @@
 //! Appendix A to Part 23 (A23.1 to A23.11): digitised Figures A1 and A2, minimum speeds, flight
 //! conditions, unsymmetrical and tail loads, with values worked by hand.
 
-use alder_core::appendix_a::{compute, figure_a1, figure_a2, misfits, FIGURE_A1, FIGURE_A2};
-use alder_core::contract::{Aileron, Category, Contract, SurfaceKind};
+use alder_core::appendix_a::{
+    compute, figure_a1, figure_a1_cs23, figure_a2, misfits, FIGURE_A1, FIGURE_A1_CS23, FIGURE_A2,
+    FIGURE_A2_CS23,
+};
+use alder_core::contract::{Aileron, Category, CertBasis, Contract, SurfaceKind};
 
 const PSF: f64 = 4.448_221_615_260_5 / (0.3048 * 0.3048);
 const KT: f64 = 1852.0 / 3600.0;
@@ -68,6 +71,50 @@ fn digitised_charts_agree_with_each_other_within_two_percent() {
             assert!((v / mean - 1.0).abs() < 0.02, "row {i}: {v} vs {mean}");
         }
     }
+}
+
+#[test]
+fn cs23_charts_are_self_consistent_and_close_to_the_us_drawing() {
+    for (cs, us) in [(&FIGURE_A1_CS23, &FIGURE_A1), (&FIGURE_A2_CS23, &FIGURE_A2)] {
+        for (a, b) in cs.iter().zip(us) {
+            for (x, y) in a.iter().zip(b) {
+                assert!((x - y).abs() < 0.07, "{x} {y}");
+            }
+        }
+    }
+    for (i, (up, down)) in FIGURE_A1_CS23.iter().zip(&FIGURE_A2_CS23).enumerate() {
+        let mut inc = Vec::new();
+        for j in 0..6 {
+            let k = 1.0 + 0.1 * j as f64;
+            if up[j] > 1.0 {
+                inc.push((3.8 * up[j] - 1.0) / k);
+            }
+            if down[j] > 0.5 {
+                inc.push((3.8 * down[j] + 1.0) / k);
+            }
+        }
+        let mean = inc.iter().sum::<f64>() / inc.len() as f64;
+        for v in inc {
+            assert!((v / mean - 1.0).abs() < 0.05, "row {i}: {v} vs {mean}");
+        }
+    }
+    assert!(figure_a1_cs23(17.5, 1.0).is_some());
+}
+
+#[test]
+fn cs23_appendix_a_takes_both_torque_conditions() {
+    let mut c = single();
+    let far = compute(&c, Some(4)).unwrap();
+    c.aircraft.cert_basis = CertBasis::Cs23;
+    c.aircraft.cert_amendment = Some("Amdt 4".into());
+    // AMC A23.1: the fin aspect ratio of CS-23 is h^2 / 2S, so the same fin still fits.
+    let cs = compute(&c, Some(4)).unwrap();
+    assert_eq!((cs.n1, cs.n2), (far.n1, far.n2));
+    let propeller = far.engines.len();
+    assert_eq!(cs.engines.len(), 2 * propeller);
+    let (take_off, continuous) = (&cs.engines[0], &cs.engines[1]);
+    assert!(take_off.engine.contains("take-off"));
+    assert!((take_off.vertical_n - 0.75 * continuous.vertical_n).abs() < 1e-6);
 }
 
 #[test]

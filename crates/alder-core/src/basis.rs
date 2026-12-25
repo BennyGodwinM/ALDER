@@ -164,6 +164,7 @@ pub fn cs_text(text: &str) -> String {
         s = s
             .replace("A23.", "CS-23 A23.")
             .replace("CS-23 CS-23 A23.", "CS-23 A23.")
+            .replace("AMC CS-23 A23.", "AMC A23.")
             .replace("CS-23 Appendix CS-23 A23.", "CS-23 Appendix A23.");
     }
     let b = s.as_bytes();

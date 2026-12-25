@@ -65,6 +65,9 @@ fn run_all(c: &Contract) -> usize {
     assert_cites_cs("validate", &validate(c));
     let vn = check!("vn", alder_core::vn::compute(c));
     check!("flaps", alder_core::flaps::compute(c));
+    check!("highlift", alder_core::highlift::compute(c));
+    check!("fuel", alder_core::fuel::compute(c));
+    check!("appendix-a", alder_core::appendix_a::compute(c, None));
     check!("controls", alder_core::controls::compute(c));
     check!("water", alder_core::water::compute(c));
     check!("truss", alder_core::truss::compute(c));
@@ -76,6 +79,7 @@ fn run_all(c: &Contract) -> usize {
         }
     );
     let Some(vn) = vn else { return ran };
+    check!("special", alder_core::special::compute(c, Some(&vn)));
     check!("engine", alder_core::engine::compute(c, &vn, None));
     let Some(wing) = check!("wing", alder_core::wing::compute(c, &vn)) else {
         return ran;
@@ -433,5 +437,106 @@ fn residual_strength_runs_on_cs_and_cs25_cites_appendix_k() {
             assert!(r.assumptions.iter().any(|a| a.contains("Appendix K25.2")));
             assert_eq!(r.failure_loads.len(), 1);
         }
+    }
+}
+
+fn flaps_and_reserve(mut c: Contract) -> Contract {
+    use alder_core::contract::{
+        Category, FlapPhase, FlapSetting, HighLift, MassGroup, ReserveFuel, Spanwise,
+    };
+    let setting = |name: &str, phase, vf: f64, cl_max, delta_cl| FlapSetting {
+        name: name.into(),
+        phase,
+        v_design_eas_ms: vf,
+        v_operating_eas_ms: Some(vf - 5.0),
+        automatic: false,
+        cl_max,
+        delta_cl,
+        cm_ac: -0.2,
+        cl_alpha_per_rad: None,
+        cn_flap: Some(1.2),
+        cp_chord_frac: Some(0.4),
+    };
+    c.high_lift = Some(HighLift {
+        flap_settings: vec![
+            setting("takeoff", FlapPhase::Takeoff, 62.0, 1.9, 0.4),
+            setting("landing", FlapPhase::Landing, 60.0, 2.2, 0.7),
+        ],
+        flap: Some(alder_core::contract::FlapGeometry {
+            eta_start: 0.1,
+            eta_end: 0.6,
+            area_m2: 1.0,
+            chord_m: 0.3,
+            hinge_chord_frac: Some(0.1),
+            actuator_arm_m: Some(0.06),
+            support_eta: Some([0.15, 0.55]),
+        }),
+        speed_devices: Vec::new(),
+    });
+    c.aircraft.category = Category::Commuter;
+    let i = c
+        .mass
+        .items
+        .iter()
+        .position(|it| it.group == MassGroup::Fuel)
+        .unwrap();
+    c.mass.items[i].spanwise = Some(Spanwise {
+        surface: c.surfaces[0].name.clone(),
+        eta_start: 0.1,
+        eta_end: 0.5,
+        pitch_radius_of_gyration_frac: None,
+    });
+    let mut reserve = c.mass.items[i].clone();
+    reserve.name = "reserve fuel".into();
+    reserve.mass_kg = 40.0;
+    reserve.variable = false;
+    c.mass.items.push(reserve);
+    c.structural_reserve_fuel = Some(ReserveFuel {
+        items: vec!["reserve fuel".into()],
+        minutes: 45.0,
+    });
+    c
+}
+
+#[test]
+fn flap_positions_and_zero_wing_fuel_run_on_cs23() {
+    let far = flaps_and_reserve(contract(FAR23, CertBasis::Far23, "Amdt 23-48"));
+    let cs = flaps_and_reserve(contract(FAR23, CertBasis::Cs23, "Amdt 4"));
+
+    let us = alder_core::highlift::compute(&far).unwrap();
+    let r = alder_core::highlift::compute(&cs).unwrap();
+    assert_cites_cs("highlift", &r);
+    assert_eq!(r.cases.len(), us.cases.len());
+    assert!(r.cases.iter().any(|k| k.clause.contains("CS 23.345")));
+    assert!(r.assumptions.iter().any(|a| a.contains("AMC 23.345(d)")));
+
+    let us = alder_core::fuel::compute(&far).unwrap();
+    let r = alder_core::fuel::compute(&cs).unwrap();
+    assert_cites_cs("fuel", &r);
+    assert_eq!(r.wing.cases.len(), us.wing.cases.len());
+    assert!(r.wing.cases.iter().any(|k| k.clause.contains("CS 23.343")));
+}
+
+#[test]
+fn part_25_devices_give_the_same_numbers_on_cs25() {
+    let far = flaps_and_reserve(contract(FAR25, CertBasis::Far25, "Amdt 25-141"));
+    let mut cs = far.clone();
+    cs.aircraft.cert_basis = CertBasis::Cs25;
+    cs.aircraft.cert_amendment = Some("CS-25 Amdt 28".into());
+    let us = alder_core::highlift::compute(&far).unwrap();
+    let r = alder_core::highlift::compute(&cs).unwrap();
+    assert_cites_cs("highlift", &r);
+    assert_eq!(r.cases.len(), us.cases.len());
+    for (a, b) in r.cases.iter().zip(&us.cases) {
+        assert_eq!((a.n, a.root_bending_nm), (b.n, b.root_bending_nm));
+    }
+    let plain = contract(FAR25, CertBasis::Cs25, "CS-25 Amdt 28");
+    for refused in [
+        alder_core::appendix_a::compute(&plain, None).err(),
+        alder_core::special::compute(&plain, None).err(),
+    ] {
+        let issues = refused.expect("CS-25 has no such paragraphs");
+        assert_cites_cs("refusal", &issues);
+        assert_eq!(issues[0].path, "aircraft.cert_basis");
     }
 }
