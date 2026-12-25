@@ -251,6 +251,7 @@ fn commuter_with_reserve() -> Contract {
         surface: wing,
         eta_start: 0.1,
         eta_end: 0.5,
+        pitch_radius_of_gyration_frac: None,
     });
     let mut res = c.mass.items[i].clone();
     res.name = "reserve fuel".into();
@@ -502,6 +503,7 @@ fn zero_wing_fuel_wing_loads_stay_at_the_reduced_manoeuvring_factor() {
         surface: transport.surfaces[0].name.clone(),
         eta_start: 0.1,
         eta_end: 0.5,
+        pitch_radius_of_gyration_frac: None,
     });
     let mut res = transport.mass.items[fuel].clone();
     res.name = "reserve fuel".into();

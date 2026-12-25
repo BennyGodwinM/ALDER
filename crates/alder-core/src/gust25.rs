@@ -257,6 +257,7 @@ impl Trim1g {
             "n_cg" => Some(1.0),
             "root_shear" | "wing_root_shear" => Some(self.root_shear_n),
             "root_bending" | "wing_root_bending" => Some(self.root_bending_nm),
+            "root_torsion" | "wing_root_torsion" => Some(self.root_torsion_nm),
             "tail_load" => Some(self.tail_load_n),
             "pitch_accel" | "n_y" | "yaw_accel" | "roll_accel" | "fin_shear" | "fin_bending"
             | "fin_torque" => Some(0.0),
@@ -381,6 +382,230 @@ pub(crate) fn wing_mass_per_strip(
         any = true;
     }
     any.then_some(out)
+}
+
+/// True when any wing mode of `[[flexible]]` carries twist: the dynamic analyses then take the wing
+/// torsion into account and give the wing root torque.
+pub(crate) fn has_wing_twist(c: &Contract) -> bool {
+    c.flexible
+        .iter()
+        .any(|f| f.modes.iter().any(|m| !m.twist_rad_per_m.is_empty()))
+}
+
+/// Elastic axis of the wing as a fraction of chord when `elastic_axis_frac` is not given.
+pub(crate) const DEFAULT_WING_EA: f64 = 0.40;
+
+/// Aerodynamic centre of the wing (fraction of chord) at the Mach number of `v_eas_ms` and `h_m`.
+pub(crate) fn wing_ac_frac_at(c: &Contract, v_eas_ms: f64, h_m: f64) -> f64 {
+    match (
+        &c.compressibility,
+        crate::flight_effects::slope_mach(c, v_eas_ms, h_m),
+    ) {
+        (Some(k), Some(m)) if !k.ac_frac.is_empty() => {
+            crate::flight_effects::interp(&k.mach, &k.ac_frac, m)
+        }
+        _ => 0.25,
+    }
+}
+
+/// Names of the `spanwise` wing items of a condition without a pitch radius of gyration: with any of them the
+/// wing root torque of the dynamic analyses cannot be given.
+fn without_gyradius(
+    c: &Contract,
+    items: &[(usize, f64)],
+    wing: &crate::contract::Surface,
+) -> Vec<String> {
+    items
+        .iter()
+        .map(|&(i, _)| &c.mass.items[i])
+        .filter(|it| {
+            it.spanwise.as_ref().is_some_and(|s| {
+                s.surface == wing.name && s.pitch_radius_of_gyration_frac.is_none()
+            })
+        })
+        .map(|it| it.name.clone())
+        .collect()
+}
+
+/// The point masses of the right wing: mass items off the centreline and inside the span that are not spread,
+/// as `alder loads` takes them.
+fn wing_points(
+    c: &Contract,
+    items: &[(usize, f64)],
+    wing: &crate::contract::Surface,
+    pf: &Planform,
+    x_cg_m: f64,
+) -> Vec<gustdyn::PointMass> {
+    let semi = 0.5 * wing.span_m;
+    items
+        .iter()
+        .filter_map(|&(i, mass)| {
+            let it = &c.mass.items[i];
+            let y = it.position_m[1];
+            if it.spanwise.is_some() || it.lengthwise.is_some() || !(y > 1e-9 && y <= semi) {
+                return None;
+            }
+            let z_wing = wing.root_le_m[2] + y * wing.dihedral_deg.to_radians().tan();
+            Some(gustdyn::PointMass {
+                mass_kg: mass,
+                eta: y / semi,
+                aft_of_ea_m: aft_of_elastic_axis(wing, pf, it.position_m),
+                above_ea_m: it.position_m[2] - z_wing,
+                arm_m: it.position_m[0] - x_cg_m,
+                pitch_inertia_kgm2: it.inertia_kgm2.map_or(0.0, |v| v[1]),
+            })
+        })
+        .collect()
+}
+
+/// Axis, axis sweep, the chordwise moments of the `spanwise` wing mass and the point masses of the wing (their
+/// distance behind the CG is from `x_cg_m`). The aerodynamic centre is 0.25;
+/// set it with [`wing_ac_frac_at`] for each speed and altitude.
+pub(crate) fn torsion_geometry(
+    c: &Contract,
+    items: &[(usize, f64)],
+    wing: &crate::contract::Surface,
+    pf: &Planform,
+    x_cg_m: f64,
+) -> gustdyn::TorsionGeometry {
+    let ea = wing.elastic_axis_frac.unwrap_or(DEFAULT_WING_EA);
+    let semi = 0.5 * wing.span_m;
+    let tan_le = wing.sweep_le_deg.to_radians().tan();
+    let dx = semi * tan_le + ea * (pf.chord(1.0) - pf.chord(0.0));
+    let eta = pf.eta();
+    let (mut first, mut second) = (vec![0.0; gustdyn::STRIPS], vec![0.0; gustdyn::STRIPS]);
+    let mut own = vec![0.0; gustdyn::STRIPS];
+    let mut any = false;
+    for &(i, mass) in items {
+        let it = &c.mass.items[i];
+        let Some(sp) = &it.spanwise else { continue };
+        if sp.surface != wing.name {
+            continue;
+        }
+        let gyradius = sp.pitch_radius_of_gyration_frac.unwrap_or(0.0);
+        let ks: Vec<usize> = (0..eta.len())
+            .filter(|&k| eta[k] >= sp.eta_start && eta[k] <= sp.eta_end)
+            .collect();
+        let tot: f64 = ks.iter().map(|&k| pf.chord(eta[k])).sum();
+        // the chord fraction of the item's centre of gravity, held along the span as in the wing loads
+        let mid = 0.5 * (sp.eta_start + sp.eta_end);
+        let frac = (it.position_m[0] - wing.root_le_m[0] - mid * semi * tan_le) / pf.chord(mid);
+        for &k in &ks {
+            let m = 0.5 * mass * pf.chord(eta[k]) / tot;
+            let d = (frac - ea) * pf.chord(eta[k]);
+            first[k] += m * d;
+            second[k] += m * d * d;
+            own[k] += m * (gyradius * pf.chord(eta[k])).powi(2);
+            any = true;
+        }
+    }
+    gustdyn::TorsionGeometry {
+        ea_frac: ea,
+        ac_frac: 0.25,
+        cos_sweep_ea: 1.0 / (dx / semi).hypot(1.0),
+        mass_moments: any.then_some((first, second)),
+        own_inertia: (any && without_gyradius(c, items, wing).is_empty()).then_some(own),
+        points: wing_points(c, items, wing, pf, x_cg_m),
+    }
+}
+
+/// How far the pitch inertia of the wing mass items in a mode may exceed the whole generalised mass of the mode
+/// before the two are taken to contradict each other (the items are spread in proportion to chord, which is
+/// only roughly the real distribution).
+const INERTIA_EXCESS: f64 = 1.5;
+
+/// The first twisting mode whose generalised mass is too small for the wing mass the contract gives: a mode's
+/// generalised mass holds the pitch inertia of both wings times the twist squared, so it cannot be much less
+/// than that. Returns its name and the ratio.
+fn inconsistent_mode<'a>(
+    t: &gustdyn::TorsionGeometry,
+    modes: &'a [ModeData],
+) -> Option<(&'a str, f64)> {
+    let (_, second) = t.mass_moments.as_ref()?;
+    let own = t.own_inertia.as_ref()?;
+    modes.iter().find_map(|m| {
+        if m.twist.is_empty() {
+            return None;
+        }
+        let strips: f64 = (0..m.twist.len())
+            .map(|k| (second[k] + own[k]) * m.twist[k].powi(2))
+            .sum();
+        let points: f64 = t
+            .points
+            .iter()
+            .map(|p| {
+                let k = ((p.eta * m.twist.len() as f64) as usize).min(m.twist.len() - 1);
+                let about_ea = p.pitch_inertia_kgm2
+                    + p.mass_kg * (p.aft_of_ea_m.powi(2) + p.above_ea_m.powi(2));
+                about_ea * m.twist[k].powi(2)
+            })
+            .sum();
+        let ratio = 2.0 * (strips + points) / m.generalised_mass_kg;
+        (ratio > INERTIA_EXCESS).then_some((m.name.as_str(), ratio))
+    })
+}
+
+/// Drops the torque when the mass data and a mode contradict each other (see [`inconsistent_mode`]).
+pub(crate) fn check_mode_inertia(
+    t: &mut gustdyn::TorsionGeometry,
+    modes: &[ModeData],
+    issues: &mut Vec<Issue>,
+) {
+    let Some((name, ratio)) = inconsistent_mode(t, modes) else {
+        return;
+    };
+    let w = warn(
+        "flexible",
+        format!(
+            "the wing root torque is not computed: in mode '{name}' the pitch inertia of the wing mass items is {ratio:.1} times the mode's generalised mass, so the modes and the mass items do not describe the same wing"
+        ),
+        "Check generalised_mass_kg (both wings), the scaling of phi and twist_rad_per_m, and spanwise.pitch_radius_of_gyration_frac.",
+    );
+    if !issues.contains(&w) {
+        issues.push(w);
+    }
+    t.own_inertia = None;
+}
+
+/// Distance of a wing engine behind the elastic axis at its span station (m).
+pub(crate) fn aft_of_elastic_axis(
+    wing: &crate::contract::Surface,
+    pf: &Planform,
+    position_m: [f64; 3],
+) -> f64 {
+    let y = position_m[1].abs().min(0.5 * wing.span_m);
+    let ea = wing.elastic_axis_frac.unwrap_or(DEFAULT_WING_EA);
+    let x_ea = wing.root_le_m[0]
+        + y * wing.sweep_le_deg.to_radians().tan()
+        + ea * pf.chord(y / (0.5 * wing.span_m));
+    position_m[0] - x_ea
+}
+
+/// Mode data at `n` strips; the twist only when the mode gives one.
+pub(crate) fn mode_data(m: &crate::contract::ElasticMode, n: usize) -> ModeData {
+    ModeData {
+        name: m.name.clone(),
+        frequency_hz: m.frequency_hz,
+        damping_ratio: m.damping_ratio.unwrap_or(DEFAULT_DAMPING),
+        generalised_mass_kg: m.generalised_mass_kg,
+        phi: gustdyn::shape_at(&m.eta, &m.phi, n),
+        twist: if m.twist_rad_per_m.is_empty() {
+            Vec::new()
+        } else {
+            gustdyn::shape_at(&m.eta, &m.twist_rad_per_m, n)
+        },
+    }
+}
+
+/// The error for a flight condition at which the twisting wing has no stable response.
+pub(crate) fn unstable_issue(condition: &str, v_eas_ms: f64, altitude_m: f64) -> Issue {
+    err(
+        "flexible",
+        format!(
+            "'{condition}' at {v_eas_ms:.1} m/s EAS, {altitude_m:.0} m: the model with the mode twist is unstable (torsional divergence or flutter), so no dynamic gust loads are given at this speed"
+        ),
+        "Check the sign and size of twist_rad_per_m, the generalised masses, elastic_axis_frac and the modes against your divergence and flutter analysis (25.629). This strip model is not a flutter analysis.",
+    )
 }
 
 /// One altitude of a [`DynCase`]: the flight condition and the model inputs.
@@ -599,6 +824,75 @@ fn pitch_tail(
     })
 }
 
+/// What keeps the wing root torque from being given, or out of it.
+pub(crate) fn torque_data_issues(
+    c: &Contract,
+    items: &[(usize, f64)],
+    wing: &crate::contract::Surface,
+    t: &gustdyn::TorsionGeometry,
+    issues: &mut Vec<Issue>,
+) {
+    let mut add = |w: Issue| {
+        if !issues.contains(&w) {
+            issues.push(w);
+        }
+    };
+    // every item off the centreline is taken as wing-mounted, as in `alder loads`; one that is far from
+    // the wing (a rear fuselage engine) would dominate the torque
+    let pf = Planform {
+        area_m2: wing.area_m2,
+        span_m: wing.span_m,
+        taper: wing.taper,
+    };
+    let semi = 0.5 * wing.span_m;
+    let far: Vec<&str> = items
+        .iter()
+        .map(|&(i, _)| &c.mass.items[i])
+        .filter(|it| {
+            let y = it.position_m[1];
+            it.spanwise.is_none()
+                && it.lengthwise.is_none()
+                && y > 1e-9
+                && y <= semi
+                && aft_of_elastic_axis(wing, &pf, it.position_m).abs() > pf.chord(y / semi)
+        })
+        .map(|it| it.name.as_str())
+        .collect();
+    if !far.is_empty() {
+        add(warn(
+            "mass.items",
+            format!(
+                "the wing root torque takes {} as mounted on the wing, although further than the local chord from its elastic axis",
+                far.join(", ")
+            ),
+            "If an item is carried by the fuselage, put it on the centreline (y = 0) with its whole mass; otherwise check its position_m and the wing geometry.",
+        ));
+    }
+    let missing = without_gyradius(c, items, wing);
+    if t.mass_moments.is_none() {
+        add(warn(
+            "mass.items",
+            "no mass item is spread along the wing (`spanwise`): the wing root torque is not computed",
+            "Give the wing structure and wing fuel a `spanwise` range with pitch_radius_of_gyration_frac.",
+        ));
+    } else if !missing.is_empty() {
+        add(warn(
+            "mass.items",
+            format!(
+                "the wing root torque is not computed: no pitch_radius_of_gyration_frac in the `spanwise` range of {}. The pitch inertia of the wing sections is a large part of the torque when the wing twists",
+                missing.join(", ")
+            ),
+            "Give spanwise.pitch_radius_of_gyration_frac (radius of gyration about the item's centre of gravity over the local chord) from the mass properties model.",
+        ));
+    } else if wing_engine(c).is_some() && t.points.is_empty() {
+        add(warn(
+            "mass.items",
+            "the contract has wing engines but no mass item off the centreline on the right wing: the wing root torque leaves out their inertia",
+            "Give each wing engine as a mass item at its position.",
+        ));
+    }
+}
+
 /// Build the dynamic cases (one per condition and speed point).
 pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) -> Vec<DynCase> {
     let mut out = Vec::new();
@@ -652,16 +946,17 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
             .map(|f| {
                 f.modes
                     .iter()
-                    .map(|m| ModeData {
-                        name: m.name.clone(),
-                        frequency_hz: m.frequency_hz,
-                        damping_ratio: m.damping_ratio.unwrap_or(DEFAULT_DAMPING),
-                        generalised_mass_kg: m.generalised_mass_kg,
-                        phi: gustdyn::shape_at_strips(&m.eta, &m.phi),
-                    })
+                    .map(|m| mode_data(m, gustdyn::STRIPS))
                     .collect()
             })
             .unwrap_or_default();
+        let mut torsion =
+            has_wing_twist(c).then(|| torsion_geometry(c, &cond.items, wing, &pf, cond.cg_m[0]));
+        if let Some(t) = &mut torsion {
+            torque_data_issues(c, &cond.items, wing, t, issues);
+            check_mode_inertia(t, &modes, issues);
+        }
+        let twisting = modes.iter().any(|m| m.twist.iter().any(|x| *x != 0.0));
         let source = fm
             .map(|f| f.source.clone())
             .unwrap_or_else(|| "none (rigid airplane)".to_string());
@@ -708,9 +1003,27 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
             mass_kg: e.mass_kg,
             eta: (e.position_m[1].abs() / (0.5 * wing.span_m)).min(1.0),
             arm_m: e.position_m[0] - cond.cg_m[0],
+            aft_of_ea_m: aft_of_elastic_axis(wing, &pf, e.position_m),
         });
+        // with twist an engine swings on its arm from the elastic axis, so a slip in either x shows up large
+        if let Some(n) = nacelle.as_ref().filter(|_| twisting) {
+            if n.aft_of_ea_m.abs() > pf.chord(n.eta) {
+                let w = warn(
+                    "propulsion",
+                    format!(
+                        "the outermost wing engine is {:.1} m from the wing elastic axis, more than the {:.1} m chord there; with mode twist its nacelle load depends strongly on this arm",
+                        n.aft_of_ea_m.abs(),
+                        pf.chord(n.eta)
+                    ),
+                    "Check propulsion.position_m, the wing root_le_m, sweep and elastic_axis_frac.",
+                );
+                if !issues.contains(&w) {
+                    issues.push(w);
+                }
+            }
+        }
         for (i, &(label, v_eas, scale)) in points.iter().enumerate() {
-            let altitudes = st
+            let altitudes: Vec<DynAlt> = st
                 .alts
                 .iter()
                 .enumerate()
@@ -737,10 +1050,28 @@ pub(crate) fn dyn_cases(c: &Contract, st: &DynSetup, issues: &mut Vec<Issue>) ->
                             strip_x_m: Some(strip_x.clone()),
                             downwash_lag: true,
                             nacelle: nacelle.clone(),
+                            torsion: torsion.clone().map(|t| gustdyn::TorsionGeometry {
+                                ac_frac: wing_ac_frac_at(c, v_eas, h),
+                                ..t
+                            }),
                         },
                     }
                 })
                 .collect();
+            // Only twist gives the wing a static aerodynamic stiffness that can make it diverge or flutter.
+            if twisting {
+                let bad = altitudes.iter().find(|a| {
+                    let rigid = DynInputs {
+                        modes: Vec::new(),
+                        ..a.inputs.clone()
+                    };
+                    gustdyn::unstable(&gustdyn::build(&a.inputs), &gustdyn::build(&rigid))
+                });
+                if let Some(a) = bad {
+                    issues.push(unstable_issue(&cond.name, v_eas, a.altitude_m));
+                    continue;
+                }
+            }
             out.push(DynCase {
                 condition: cond.name.clone(),
                 mass_kg: cond.mass_kg,
@@ -763,6 +1094,9 @@ pub(crate) fn wing_engine(c: &Contract) -> Option<&crate::contract::Propulsor> {
         .max_by(|a, b| a.position_m[1].abs().total_cmp(&b.position_m[1].abs()))
 }
 
+/// What the wing torsion of the dynamic analyses assumes.
+pub(crate) const TORSION_NOTE: &str = "Wing torsion (modes with `twist_rad_per_m`): the elastic axis is the line at `surfaces[].elastic_axis_frac` of the chord (default 0.40, estimated), where `phi` is the displacement, and each streamwise section rotates about it by the mode twist (nose up positive). The aerodynamic centre is at 0.25 chord (or `compressibility.ac_frac` at the Mach number of each speed and altitude): the circulatory and gust lift act there, the downwash of the twist is taken at 0.75 chord with the same indicial lag, and the apparent mass, its inertia and the lift pi rho b^2 V theta' of thin airfoil theory are added (the last also in quasi-steady runs; rigid heave and pitch keep their quarter-chord treatment). `root_torsion` is the increment of the torque of one wing about the elastic axis at the root, nose up positive, resolved along that axis (as in `alder loads`): the air loads, the inertia of the `spanwise` wing items at the chord position of their centre of gravity with their pitch inertia (`spanwise.pitch_radius_of_gyration_frac`; no torque is given while one lacks it), and the point masses that the mass items put on the right wing (inertia Iyy when given). Root shear and bending do not include point masses, the torque does. `root_bending` stays the moment about the fore-and-aft axis; with the axis swept by L, the bending moment across it is root_bending / cos L - root_torsion tan L. The twist does not change the downwash at the tail. Speeds at which the model diverges or flutters are reported as errors and have no loads; this is not a flutter or divergence clearance (25.629). Verified against closed forms and the Goland wing, not against flight or wind-tunnel gust data.";
+
 /// Notes shared by the dynamic analyses.
 pub(crate) fn dynamic_notes(c: &Contract, unsteady: bool, assumptions: &mut Vec<String>) {
     if unsteady {
@@ -775,6 +1109,9 @@ pub(crate) fn dynamic_notes(c: &Contract, unsteady: bool, assumptions: &mut Vec<
     } else {
         assumptions.push("Dynamic analysis (quasi-steady): modal strip model (rigid heave plus the symmetric elastic modes of `[[flexible]]`), 40 strips, quasi-steady strip lift with the whole-airplane lift-curve slope spread in proportion to chord, gust applied simultaneously along the span, constant speed. Root shear and bending are increments of one wing over the 1 g trim, with the inertia of the `spanwise` wing items.".into());
         assumptions.push(format!("Dynamic analysis NOT modelled (quasi-steady run): unsteady aerodynamics (lift lag), gust penetration delay along the wing and to the tail, {}fuselage flexibility, antisymmetric modes, stability augmentation, point masses on the wing. 25.341(a)(1) and (b) require unsteady aerodynamics and all significant degrees of freedom, so this is not a compliance method.", if c.longitudinal.is_some() { "(rigid pitch and the horizontal tail of `[longitudinal]` are included, with a quasi-steady downwash,) " } else { "rigid pitch, tail, " }));
+    }
+    if has_wing_twist(c) {
+        assumptions.push(TORSION_NOTE.into());
     }
     if c.longitudinal.is_some() && crate::wing::body_moment(c).is_some() {
         assumptions.push("aero.body_cm0 and body_dcm_dcl are NOT part of the dynamic pitch model, whose only fuselage moment is the longitudinal normal force; they are in the 1 g balancing tail load.".into());

@@ -11,7 +11,7 @@
 //!   water landings.
 
 use alder_core::contract::Contract;
-use alder_core::gear_drop::{simulate, Drop, DropLeg};
+use alder_core::gear_drop::{curve_load, simulate, Drop, DropLeg};
 use alder_core::gear_dyn::{spin_up, SPIN_UP_FRICTION};
 use alder_core::water::{compute, operations_factor, step_load_factor, WaterLoads, C1};
 
@@ -39,7 +39,7 @@ const RHO_OIL: f64 = 1.65;
 const TIRE_D: f64 = 27.0 / 12.0;
 
 /// The gear as ALDER's inputs, straight from the report's constants. `bottoming` adds the second tire
-/// regime of figure 3(b) (p. 10). No tire hysteresis: ALDER has none.
+/// regime of figure 3(b) (p. 10). Without tire hysteresis; `tire_loop` adds it.
 fn gear(rho: f64, bottoming: bool) -> DropLeg {
     // Air spring, p_a0 A_a (v0 / (v0 - A_a s))^n, tabulated every 0.02 ft.
     let strut = (0..=29)
@@ -72,7 +72,36 @@ fn gear(rho: f64, bottoming: bool) -> DropLeg {
         tire,
         c1: 0.0,
         c2: c2 * LBF / (FT * FT),
+        ..Default::default()
     }
+}
+
+/// The gear with the whole tire loop of figure 3 (p. 10), every constant as printed. The loading curve also
+/// takes regime 2 of figure 3(a), which `gear` leaves out without bottoming. Rebound: regime 3 is the
+/// exponent 9.70 from the turning point (the printed m' of figure 3(b) passes through it), then regimes 4
+/// and 5, never above the loading curve.
+fn tire_loop(bottoming: bool) -> DropLeg {
+    let mut g = gear(RHO_OIL, bottoming);
+    if !bottoming {
+        for p in &mut g.tire {
+            p[1] = p[1].min(34_000.0 * (p[0] / FT / TIRE_D).powf(0.89) * LBF);
+        }
+    }
+    let (m4, m5) = if bottoming {
+        (126_100.0, 65_200.0)
+    } else {
+        (157_100.0, 65_500.0)
+    };
+    let rebound = (0..=60)
+        .map(|i| {
+            let z = 0.01 * f64::from(i) * FT;
+            let d = 0.01 * f64::from(i) / TIRE_D;
+            let f = f64::max(m4 * d.powf(1.73), m5 * d.powf(1.34)) * LBF;
+            [z, f.min(curve_load(&g.tire, z))]
+        })
+        .collect();
+    g.rebound = Some((rebound, 9.7));
+    g
 }
 
 /// The drop: the lift of the test equals the whole weight (p. 42).
@@ -143,6 +172,59 @@ fn drop_test_of_naca_1154() {
         assert!((tire - t.tire_ft).abs() < 0.03, "tire {tire}");
         // Same equations as the report's solution.
         assert!((tire - t.report_tire_ft).abs() < 0.006, "tire {tire}");
+    }
+}
+
+/// Stroke and tire deflection (ft) after the peak, figures 4(b) and 5(b) (pp. 15, 16), digitised within
+/// 0.01 ft: time (s), measured stroke (NaN: not read), measured tire deflection.
+const LATER: [[[f64; 3]; 2]; 2] = [
+    [[0.14, f64::NAN, 0.273], [0.158, 0.44, 0.225]],
+    [[0.14, f64::NAN, 0.362], [0.15, 0.51, 0.330]],
+];
+
+/// The report's tire loop: the peak (load, time, deflection) cannot see the rebound, the later history
+/// does. It helps the tire deflection at 11.63 ft/s, not at 8.86 ft/s, and hardly moves the stroke.
+#[test]
+fn tire_hysteresis_of_naca_1154() {
+    for (t, later) in TESTS.iter().zip(LATER) {
+        let without = drop_at(t.fps, RHO_OIL, t.bottoming);
+        let mut loading_only = tire_loop(t.bottoming);
+        loading_only.rebound = None;
+        let run = |leg| simulate((W1 + W2) * LB, 1.0, t.fps * FT, &[leg]);
+        let (same_loading, with) = (run(loading_only), run(tire_loop(t.bottoming)));
+        // The time steps differ (the rebound is steeper), so not bit for bit.
+        assert!((with.peaks[0].load_n / same_loading.peaks[0].load_n - 1.0).abs() < 1e-5);
+        assert!((with.peaks[0].time_s - same_loading.peaks[0].time_s).abs() < 1e-3);
+        let p = with.peaks[0];
+        println!(
+            "{} fps with loop: load {:.0} lb (fig. 2 {:+.1} %, histories {:+.1} %), t {:.3} s, tire {:.3} ft",
+            t.fps,
+            p.load_n / LBF,
+            100.0 * (p.load_n / LBF / t.load_fig2_lb - 1.0),
+            100.0 * (p.load_n / LBF / t.load_histories_lb - 1.0),
+            p.time_s,
+            p.tire_deflection_m / FT
+        );
+        let at = |d: &Drop, time: f64| {
+            let i = d.history.iter().position(|h| h[0] >= time).unwrap();
+            [d.motion[i][0][0] / FT, d.motion[i][0][1] / FT]
+        };
+        for [time, stroke, tire] in later {
+            let (a, b, c) = (at(&without, time), at(&same_loading, time), at(&with, time));
+            println!(
+                "  t {time}: stroke measured {stroke}, none {:.3}, loading {:.3}, loop {:.3}; tire \
+                 measured {tire}, none {:.3}, loading {:.3}, loop {:.3}",
+                a[0], b[0], c[0], a[1], b[1], c[1]
+            );
+            // The stroke stays high: hysteresis is not what the model misses.
+            if !stroke.is_nan() {
+                assert!(c[0] - stroke > 0.03 && c[0] < b[0], "stroke {}", c[0]);
+            }
+            assert!((c[1] - tire).abs() < 0.02, "tire {} at {time}", c[1]);
+            if t.bottoming {
+                assert!((c[1] - tire).abs() < 0.3 * (b[1] - tire).abs() + 0.001);
+            }
+        }
     }
 }
 

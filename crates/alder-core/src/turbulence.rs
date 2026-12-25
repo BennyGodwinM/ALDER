@@ -429,6 +429,7 @@ mod tests {
             strip_x_m: None,
             downwash_lag: false,
             nacelle: None,
+            torsion: None,
         }
     }
 
@@ -498,6 +499,7 @@ mod tests {
             phi: (0..STRIPS)
                 .map(|k| ((k as f64 + 0.5) / STRIPS as f64).powi(2))
                 .collect(),
+            twist: Vec::new(),
         }];
         let (_, rho) = a_bar_and_correlation(&build(&inp), 150.0);
         for row in &rho {
@@ -519,6 +521,7 @@ mod tests {
             phi: (0..STRIPS)
                 .map(|k| ((k as f64 + 0.5) / STRIPS as f64).powi(2))
                 .collect(),
+            twist: Vec::new(),
         }];
         let flex = build(&inp);
         let (ar, af) = (a_bar(&rigid, 150.0), a_bar(&flex, 150.0));

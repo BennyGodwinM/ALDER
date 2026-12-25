@@ -30,6 +30,7 @@ fn alder_lift_per_wash(n: f64) -> (f64, f64) {
         wash_shape: None,
         angle: vec![0.0],
         mass_kg: 0.0,
+        torsion: None,
     };
     let model = build_general(&GenInputs {
         rho_kgm3: 1.225,

@@ -398,6 +398,7 @@ pub fn flap_gust_increment(
         strip_x_m: None,
         downwash_lag: false,
         nacelle: None,
+        torsion: None,
     });
     let h_ft = m_to_ft(FLAP_GUST_CHORDS * area_m2 / span_m);
     let peaks = gustdyn::respond(&model, ft_to_m(FLAP_GUST_FPS), v, h_ft);

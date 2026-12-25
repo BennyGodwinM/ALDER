@@ -447,6 +447,13 @@ fn other_sets(c: &Contract, wing: &WingLoads, vc: f64, out: &mut ResidualLoads) 
 
     match crate::gust25::compute(c) {
         Ok(g) => {
+            // speed points left out because the twisting wing is unstable there must not pass unnoticed
+            out.issues.extend(
+                g.issues
+                    .iter()
+                    .filter(|i| i.path == "flexible" && i.severity == Severity::Error)
+                    .cloned(),
+            );
             let mut channels: Vec<(&str, &str, Vec<Value>)> = Vec::new();
             for d in g.dynamic.iter().filter(|d| within(d.v_eas_ms)) {
                 for ch in &d.channels {

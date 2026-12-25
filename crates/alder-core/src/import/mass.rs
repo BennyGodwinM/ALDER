@@ -152,6 +152,7 @@ pub fn parse(text: &str) -> Result<Vec<MassItem>, String> {
                 surface: s.to_string(),
                 eta_start: e[0],
                 eta_end: e[1],
+                pitch_radius_of_gyration_frac: None,
             }),
             (None, None) => None,
             _ => {

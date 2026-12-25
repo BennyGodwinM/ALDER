@@ -329,6 +329,15 @@ fn turbulence_increments(dry: &Contract, not_computed: &mut Vec<String>) -> Vec<
     };
     match crate::gust25::compute(dry) {
         Ok(g) => {
+            // speed points without dynamic loads (unstable with the mode twist)
+            not_computed.extend(
+                g.issues
+                    .iter()
+                    .filter(|i| {
+                        i.path == "flexible" && i.severity == crate::contract::Severity::Error
+                    })
+                    .map(|i| format!("25.343(b)(1)(ii) dynamic gust: {}", i.message)),
+            );
             for k in &g.rows {
                 push(
                     "25.341(a) rigid",
