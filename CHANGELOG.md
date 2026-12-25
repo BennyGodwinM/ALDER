@@ -12,6 +12,8 @@ under **Unreleased**.
 
 ### Fixed
 - **Rerun `alder mil-spectrum --type flared` and `mil-test` with `landing_type = "flared"`:** flared field landings took the non-flared column of MIL-A-8866C Table I with the MIL-A-8863C flared mean and sigma (-0.52 to 7.72 ft/s). They now take the printed flared column, 10 to 1 ft/s, so the fastest sinking speeds were too low.
+- **Rerun `alder mil-field`:** the continuous undulations of 3.9 (3.10.2, 3.11.3.8) started each leg at a phase set by its distance from the CG, so a leg away from the CG got a road step at the first instant. Too high on the example transport at 60 m/s, unprepared field: nose leg 660 kN (15.5 x static), now 297 kN (7.0 x). Every run now starts where the contour leaves level ground.
+- `alder mil-gear` listed the 3.14.3 dual-wheel inflation and flat-tire wheel loads for units with more than two wheels (60 % of a four-wheel unit's load on one wheel). 3.14.3 covers dual wheels only: such a unit now has no rows and a warning that names it.
 - `mil-spectrum`: the catapult release rows now say the off-centre spotting eccentricity is half that of MIL-L-22589 (MIL-A-8866C 3.7.1); the half was missing.
 - `alder mil-supplement` listed the 3.11.3.3 free-flight engagement at the mean touchdown speed only. 3.11.3.3(d) requires all speeds from V_PA to V_TD + 12 kn: the rows are now given at V_PA, V_TD and V_TD + 12 kn (at V_PA 120 kn and 1.3 W the largest pitching velocity is 0.0476 rad/s, not 0.0454), and the roll attitudes 0 and 2.0 degrees of 3.11.3.3(f) are stated.
 - `alder ui`, point masses that differ between the wings: the left wing now has its own rows on Load

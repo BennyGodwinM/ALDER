@@ -279,3 +279,26 @@ fn frozen_ski_drag_is_the_opposite_side_thrust() {
         .unwrap();
     assert_eq!(nose.forward_n, -240_000.0);
 }
+
+#[test]
+fn dual_wheel_rows_are_not_listed_for_a_four_wheel_unit() {
+    // 3.14.3 gives the distribution for dual wheels only.
+    let text = include_str!("../../../examples/transport_far25.toml")
+        .replace("stroke_m = 0.50\n", "stroke_m = 0.50\nwheels = 4\n");
+    let c = Contract::from_toml_str(&text).unwrap();
+    let g = compute(
+        &c,
+        &GearInput {
+            n_ground: Some(2.0),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(g.wheels.is_empty(), "{:?}", g.wheels);
+    for leg in ["main left", "main right"] {
+        assert!(g
+            .issues
+            .iter()
+            .any(|i| i.path == format!("gear.legs.{leg}.wheels")));
+    }
+}
