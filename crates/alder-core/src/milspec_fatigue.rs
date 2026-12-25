@@ -12,7 +12,8 @@
 //!   The table does not say whether the count is per sign, so ALDER reports it as the number of cycles of that amplitude.
 //! * 3.7.3 per taxi run: 2 hard braking (0.8 friction), 5 medium braking (half), 5 turns at 0.4 W side load (alternately in
 //!   and out), 1 pivot at half limit torque per three runs. 3.7.1 per catapult take-off: two buffing cycles (0 to 80 % of the
-//!   release load), the tensioning load and the release load, half the take-offs off-centre right and half left, and 10 % at
+//!   release load), the tensioning load and the release load (spotting eccentricity HALF that of MIL-L-22589), half the take-offs
+//!   off-centre right and half left, and 10 % at
 //!   the upper 90-90 tow force of MIL-STD-2066. 3.7.2.2 arrestments: the horizontal hook force is the limit load for 90 % and
 //!   the upper 90-90 force for 10 %,
 //!   side force 0.6 W for 90 % and 1.0 W for 10 %. 3.7.4.1 sudden extension cycles = touch-and-go landings + catapult take-offs.
@@ -72,6 +73,9 @@ const TABLE2: [(f64, f64); 8] = [
     (0.65, 0.15),
     (0.75, 0.005),
 ];
+
+/// Said when the landing type is flared.
+pub const FLARED_TYPE_NOTE: &str = "landing type flared: the Table I column for flared field landings is used (10 to 1 ft/s); Vv, sigma and V_PA do not enter.";
 
 fn row(clause: &str, event: &str, level: String, cycles: f64, note: &str) -> Row {
     Row {
@@ -225,14 +229,14 @@ pub fn ground_spectrum(u: &Usage) -> Result<(Vec<Row>, Vec<String>), String> {
         rows.push(row(
             "3.7.1c",
             "catapult release, off-centre right",
-            "release load with spotting eccentricity".into(),
+            "release load, off-centre by half the MIL-L-22589 spotting eccentricity".into(),
             c / 2.0,
             "half right, half left",
         ));
         rows.push(row(
             "3.7.1c",
             "catapult release, off-centre left",
-            "release load with spotting eccentricity".into(),
+            "release load, off-centre by half the MIL-L-22589 spotting eccentricity".into(),
             c / 2.0,
             "",
         ));
@@ -516,7 +520,10 @@ const MAX_EVENTS: f64 = 5e6;
 pub fn spectrum(i: &SpectrumInput) -> Result<Spectrum, SpectrumError> {
     use SpectrumError::{Data, Input, Usage};
     let mut usage = i.usage.clone();
-    if let Some(t) = i.landing_type {
+    // A flared field landing has its own Table I column, whatever `flared` says.
+    if i.landing_type == Some(LandingType::Flared) {
+        usage.flared = true;
+    } else if let Some(t) = i.landing_type {
         let vpa = i
             .vpa_kn
             .ok_or_else(|| Input("--type needs --vpa-kn".into()))?;
@@ -524,7 +531,10 @@ pub fn spectrum(i: &SpectrumInput) -> Result<Spectrum, SpectrumError> {
         usage.vv_fps = Some(m);
         usage.sigma_fps = Some(s);
     }
-    let (rows, notes) = ground_spectrum(&usage).map_err(Usage)?;
+    let (rows, mut notes) = ground_spectrum(&usage).map_err(Usage)?;
+    if i.landing_type == Some(LandingType::Flared) {
+        notes.push(FLARED_TYPE_NOTE.into());
+    }
     let mut out = Spectrum {
         rows,
         notes,

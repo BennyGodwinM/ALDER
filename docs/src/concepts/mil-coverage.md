@@ -156,7 +156,7 @@ The MIL V-n preset (`vn` and `loads` with `--mil-class`, `mil-flight` 3.1.13) ne
 | 3.6 gust loads | Partial: only the 4 % of life at VH check; the gust spectrum is yours | input |
 | 3.7.1, 3.7.2.2, 3.7.3, 3.7.4 catapult, arresting, ground, miscellaneous | `mil-spectrum` | printed |
 | 3.7.2.1 landing impacts, Table I | `mil-spectrum` (includes one tenth free-flight for the nose gear) | printed |
-| 3.8 pressurization | `mil-spectrum --gag-cycles`, `--transport` | printed |
+| 3.8 pressurization | `mil-spectrum` (twice `--landings`, or 20,000 with `--transport`) | printed |
 | 3.9 aeroacoustics and vibration | See 8870C | |
 | 3.10 repeated operation of devices, 3.11 fuel tanks | No: design and test | |
 | 3.12 balance weight attachments | `mil-balance` | printed |
