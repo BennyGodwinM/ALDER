@@ -66,17 +66,20 @@ pub struct FreeFlight {
     pub notes: Vec<String>,
 }
 
-/// 3.11.3.3 for carrier landings of type (a): sinking speeds up to the mean, engaging speeds per 3.11.3.3(b), lift 1.0 W and 1.3 W.
+/// 3.11.3.3 for carrier landings of type (a): sinking speeds up to the mean, engaging speeds per 3.11.3.3(b), lift 1.0 W and 1.3 W,
+/// each at the ends of the touchdown speed range of 3.11.3.3(d), V_PA and V_TD + 12 kn, and at the mean V_TD.
 pub fn free_flight(vpa_kn: f64) -> FreeFlight {
     let v_td = 1.05 * vpa_kn;
     let s = sink_speed(LandingType::CbA, v_td);
     let cases = [1.0, 1.3]
         .iter()
-        .map(|&lw| Engagement {
-            lift_over_weight: lw,
-            touchdown_kn: v_td,
-            pitch_rate_rad_s: pitch_rate(v_td, lw),
-            obstruction_applies: lw < 1.2,
+        .flat_map(|&lw| {
+            [vpa_kn, v_td, v_td + 12.0].map(|v| Engagement {
+                lift_over_weight: lw,
+                touchdown_kn: v,
+                pitch_rate_rad_s: pitch_rate(v, lw),
+                obstruction_applies: lw < 1.2,
+            })
         })
         .collect();
     FreeFlight {
@@ -89,7 +92,9 @@ pub fn free_flight(vpa_kn: f64) -> FreeFlight {
             "3.11.3.3(a): all sinking speeds of 3.11.3.1 below the mean, i.e. from 0 up to the mean value listed (type (a) landings).".into(),
             "3.11.3.3(b): for touchdown speeds below V_TD the engaging speeds are all values up to V_E = V_TD - 20 kn (the mean engaging speed of Table I); for touchdown speeds above V_TD, all values above V_E.".into(),
             "3.11.3.3(c): wing lift 1.0 W and, alternately, 1.3 W; at 1.3 W the obstruction run-over cases (3.11.3.7) need not apply.".into(),
-            "Pitching velocity from Table I note (c) at the mean touchdown speed 1.05 V_PA; the pitch attitude (3.11.2, Table I note (a)) and the arresting forces (MIL-STD-2066) are not computed.".into(),
+            "3.11.3.3(d): touchdown speeds are all values from V_PA to V_TD + 12 kn; the pitching velocity of 3.11.3.3(i) is listed at V_PA, V_TD and V_TD + 12 kn.".into(),
+            "3.11.3.3(f): roll attitude 0 and, alternately, 2.0 deg.".into(),
+            "Not computed: the pitch attitude of 3.11.3.3(e), the arresting forces of 3.11.3.3(g) (upper to lower boundary, MIL-STD-2066) and the CG heights at wire pickup of 3.11.3.3(h).".into(),
         ],
     }
 }
@@ -240,8 +245,20 @@ mod tests {
         let f = free_flight(120.0);
         assert!((f.touchdown_kn - 126.0).abs() < 1e-9);
         assert!((f.engaging_kn - 106.0).abs() < 1e-9);
-        assert_eq!(f.cases.len(), 2);
-        assert!(f.cases[0].obstruction_applies && !f.cases[1].obstruction_applies);
+        // 3.11.3.3(d): each lift at V_PA, V_TD and V_TD + 12 kn.
+        let v: Vec<f64> = f.cases.iter().map(|c| c.touchdown_kn).collect();
+        assert_eq!(v.len(), 6);
+        for (a, b) in v.iter().zip([120.0, 126.0, 138.0, 120.0, 126.0, 138.0]) {
+            assert!((a - b).abs() < 1e-9);
+        }
+        assert!(f.cases[0].obstruction_applies && !f.cases[5].obstruction_applies);
+        // The largest pitching velocity is at the lowest speed: 32.2 / (1.69 * 120) * 0.3.
+        let max = f
+            .cases
+            .iter()
+            .map(|c| c.pitch_rate_rad_s)
+            .fold(0.0, f64::max);
+        assert!((max - 32.2 / (1.69 * 120.0) * 0.3).abs() < 1e-12);
     }
 
     #[test]

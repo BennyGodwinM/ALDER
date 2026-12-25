@@ -1544,7 +1544,7 @@ inflation and flat-tire landing rows also cover the 3.11.3.4 and 3.11.3.9.2 load
 ALDER takes and returns newtons). Further cases, each needing data the specification leaves to your program (all flagged user-supplied):
 
 - **3.11.3.4 taxi-in engagement** (`--hook-n` with `--hook-z-m`): free-rolling wheels, horizontal aft hook force; the moment `H x (CG height - hook height)` moves load forward, onto a nose gear and off a tail wheel (as braking does), and a warning says when a gear unloads completely (the static result is then invalid). Three-point attitude only; run it once per boundary of the MIL-STD-2066 arresting force.
-- **3.14.5.3 tail bumper tipback** (`--bumper-x-m`, `--bumper-z-m`, `--bumper-skid`): rolling backwards, braked, friction 0.95 at the mains, the airplane inclined 5 degrees either way, bumper and mains on the deck, quasi-static (the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered). Bumper drag 0.4 for a skid or pad, plus the 3.14.5 side load of 0.2 times the vertical.
+- **3.14.5.3 tail bumper tipback** (`--bumper-x-m`, `--bumper-z-m`, `--bumper-skid`): rolling backwards, braked, friction 0.95 at the mains, the deck inclined 5 degrees either way, bumper and mains on the deck (which fixes the airplane's attitude to the deck, so both inclinations give the same bumper load and differ in deceleration), full loading only, quasi-static (the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered). Bumper drag 0.4 for a skid or pad, plus the 3.14.5 side load of 0.2 times the vertical.
 - **3.12.5 frozen ski** (`--thrust-cold-n`, thrust per engine at -60 F): each leg alternately fixed in the three-point attitude, thrust of the engines on the opposite side taken as the fixed ski's drag (the other skis are assumed to give none), with the yaw moment and the side couple needed to react it. The ski torque and the distribution of the side reaction are not computed.
 
 Not in this command: 3.8, 3.11.3.3, 3.14.5.1 and 3.14.6 (`alder mil-supplement`), field roughness (`alder mil-field`), and the drop-test, deck-reaction, barricade, retraction, hook, ski and over-rotation commands [below](#mil-a-8863cas-deck-reactions-ski-barricade-drop-test-retraction-hook-and-tail-bumper).
@@ -1576,8 +1576,9 @@ Limits: no pitch, heave or roll coupling between the legs, no bottoming stops, s
 Small clauses that need only numbers from your program: **3.8** the eight combinations of strut pressure and oil volume
 (each +-15 %) and tire pressure (+-20 %) around your recommended values (the test matrix for your drop-test and load runs);
 **3.11.3.3** free-flight engagement for type (a) carrier landings: the mean sinking speed, V_TD = 1.05 V_PA, V_E = V_TD - 20 kn,
-lift 1.0 W and 1.3 W (no obstruction run-over at 1.3 W) and the Table I note (c) pitching velocity
-`g/(1.69 V_TD) (L/W - 1)` (V_TD in knots, read from the page image); **3.11.3.10** barricade, the yaw moment of your drag
+lift 1.0 W and 1.3 W (no obstruction run-over at 1.3 W) and the 3.11.3.3(i) pitching velocity
+`g/(1.69 V_TD) (L/W - 1)` (V_TD in knots, read from the page image) at touchdown speeds V_PA, V_TD and V_TD + 12 kn (the
+range of 3.11.3.3(d)), with roll 0 and 2.0 degrees (3.11.3.3(f)); **3.11.3.10** barricade, the yaw moment of your drag
 component at 0, 5 and 10 ft off-centre (gear position and strap slipping are not modelled; the Figure 9 strap loads are
 `alder mil-barricade`); **3.14.5.1** tail bumper
 landing load (your 3.11 vertical load, drag 0.4 for a skid, side 0.2); and **3.14.6** a check of your seat load factor

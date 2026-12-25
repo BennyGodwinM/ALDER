@@ -130,33 +130,44 @@ fn tipback_matches_a_hand_moment_balance() {
     let cond = &alder_core::loading::conditions(&c)[0];
     let (xc, zc) = (cond.cg_m[0], cond.cg_m[2]);
     let w = cond.mass_kg * G0;
-    let (xb, zb) = (14.0, -1.8);
-    let g = compute(
-        &c,
-        &GearInput {
-            bumper_pos_m: Some([xb, zb]),
-            bumper_skid: true,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let th = 5.0_f64.to_radians();
-    let rot = |x: f64, z: f64| (x * th.cos() + z * th.sin(), -x * th.sin() + z * th.cos());
-    let (xc5, zc5) = rot(xc, zc);
-    let (xm, zm) = rot(8.8, -2.6);
-    let (xb5, zb5) = rot(xb, zb);
-    let am = (xm - xc5) + 0.95 * (zm - zc5);
-    let ab = (xb5 - xc5) + 0.4 * (zb5 - zc5);
-    let nb = w * am / (am - ab);
-    let h = g.handling.iter().find(|h| h.label.contains("nose up"));
-    if nb >= 0.0 && nb <= w {
-        let h = h.expect("tipback case listed");
+    // Mains at (8.8, -2.6), bumper 5.2 m aft and 0.8 m up.
+    let bumper = |x: f64, z: f64| {
+        compute(
+            &c,
+            &GearInput {
+                bumper_pos_m: Some([x, z]),
+                bumper_skid: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let g = bumper(14.0, -1.8);
+    // Distances measured along and normal to the deck, which lies through the main and bumper contacts.
+    let len = 5.2_f64.hypot(0.8);
+    let (dx, dz) = (xc - 8.8, zc + 2.6);
+    let along = (dx * 5.2 + dz * 0.8) / len;
+    let height = (dz * 5.2 - dx * 0.8) / len;
+    let am = -along - 0.95 * height;
+    let ab = len - along - 0.4 * height;
+    let nb = w * 5f64.to_radians().cos() * am / (am - ab);
+    assert!(am < 0.0 && nb > 0.0);
+    let rows: Vec<_> = g
+        .handling
+        .iter()
+        .filter(|h| h.clause == "3.14.5.3")
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for h in rows {
+        // The deck inclination turns gravity, not the airplane on the deck: both rows carry the same load.
         assert!((h.vertical_n - nb).abs() < 1e-6 * w);
         assert!((h.lateral_n - 0.2 * nb).abs() < 1e-6 * w);
         assert!((h.forward_n - 0.4 * nb).abs() < 1e-6 * w);
-    } else {
-        assert!(h.is_none());
     }
+    // A bumper below the ground in the static attitude is rejected, not given a load.
+    let g = bumper(14.0, -2.8);
+    assert!(g.handling.iter().all(|h| h.clause != "3.14.5.3"));
+    assert!(g.issues.iter().any(|i| i.path.contains("--bumper-z-m")));
 }
 
 #[test]

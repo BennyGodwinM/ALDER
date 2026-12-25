@@ -981,8 +981,9 @@ fn mil_supplement_cmd(args: &[String]) -> i32 {
         );
         for c in &f.cases {
             println!(
-                "  L/W {:.1}: pitching velocity {:+.4} rad/s (Table I note (c)){}",
+                "  L/W {:.1}, touchdown {:.1} kn: pitching velocity {:+.4} rad/s (3.11.3.3(i)){}",
                 c.lift_over_weight,
+                c.touchdown_kn,
                 c.pitch_rate_rad_s,
                 if c.obstruction_applies {
                     ""

@@ -699,6 +699,7 @@ pub fn mil_supplement(r: &MilSupplement) -> Analysis {
             "free-flight engagement: pitching velocity",
             &[
                 "Lift / weight",
+                "Touchdown speed kn",
                 "Pitching velocity rad/s",
                 "Obstruction run-over",
                 "Clause",
@@ -708,6 +709,7 @@ pub fn mil_supplement(r: &MilSupplement) -> Analysis {
                 .map(|c| {
                     vec![
                         num(c.lift_over_weight, 1),
+                        num(c.touchdown_kn, 1),
                         format!("{:+.4}", c.pitch_rate_rad_s),
                         if c.obstruction_applies {
                             "applies"

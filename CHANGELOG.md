@@ -13,6 +13,8 @@ under **Unreleased**.
 ### Fixed
 - **Rerun `alder mil-spectrum --type flared` and `mil-test` with `landing_type = "flared"`:** flared field landings took the non-flared column of MIL-A-8866C Table I with the MIL-A-8863C flared mean and sigma (-0.52 to 7.72 ft/s). They now take the printed flared column, 10 to 1 ft/s, so the fastest sinking speeds were too low.
 - `mil-spectrum`: the catapult release rows now say the off-centre spotting eccentricity is half that of MIL-L-22589 (MIL-A-8866C 3.7.1); the half was missing.
+- **Rerun `alder mil-gear` with `--bumper-x-m`: tail bumper tipback loads (3.14.5.3) change and were usually too low.** The airplane was turned 5 degrees to the deck whatever the bumper position, although bumper and mains on the deck fix its attitude; the 5 degrees is the deck inclination. On the example transport with the bumper at x 14, z -1.8 m and a skid, the vertical load was 31.8 kN nose up and 11.0 kN nose down, and is now 39.7 kN for both. A bumper that is not aft of the mains and clear of the ground now gives a warning and no load.
+- `alder mil-supplement` listed the 3.11.3.3 free-flight engagement at the mean touchdown speed only. 3.11.3.3(d) requires all speeds from V_PA to V_TD + 12 kn: the rows are now given at V_PA, V_TD and V_TD + 12 kn (at V_PA 120 kn and 1.3 W the largest pitching velocity is 0.0476 rad/s, not 0.0454), and the roll attitudes 0 and 2.0 degrees of 3.11.3.3(f) are stated.
 
 ## [0.4.0] - 2026-12-25
 
