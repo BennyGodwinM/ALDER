@@ -10,6 +10,10 @@ under **Unreleased**.
 ### Changed
 - Contracts and requirements file refreshed for releases 0.2.1 to 0.4.0 and contract 0.47 (docs only).
 
+### Fixed
+- **Rerun `alder mil-spectrum --type flared` and `mil-test` with `landing_type = "flared"`:** flared field landings took the non-flared column of MIL-A-8866C Table I with the MIL-A-8863C flared mean and sigma (-0.52 to 7.72 ft/s). They now take the printed flared column, 10 to 1 ft/s, so the fastest sinking speeds were too low.
+- `mil-spectrum`: the catapult release rows now say the off-centre spotting eccentricity is half that of MIL-L-22589 (MIL-A-8866C 3.7.1); the half was missing.
+
 ## [0.4.0] - 2026-12-25
 
 ### Highlights
