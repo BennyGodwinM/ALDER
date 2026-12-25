@@ -431,7 +431,7 @@ fn compute_rules(
                     * a_t
                     * (ht.area_m2 / (M_PER_FT * M_PER_FT))
                     * one_minus_de
-                    / 498.0
+                    / gust_divisor(c.aircraft.cert_basis)
                     * 4.448_221_615_260_5;
                 let clause = format!(
                     "23.425(a)(2), (c), 23.345(a)(2), gust at {:.0} ft",

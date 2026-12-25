@@ -1,7 +1,7 @@
 # EASA CS-23 and CS-25
 
 Set `cert_basis = "cs25"` or `"cs23"` and name the amendment. Every command that computes loads for
-`far25` or `far23` then computes them for the CS basis (except the four listed under
+`far25` or `far23` then computes them for the CS basis (water loads on `cs25` excepted, see
 [what is not computed](#what-cs-asks-for-that-alder-does-not-compute)), and the clauses in the
 output, the reports and the app are CS paragraph numbers. CS and 14 CFR share their paragraph numbers, so the method
 is the same unless the table below says otherwise.
@@ -35,6 +35,10 @@ An amendment that is not a CS-23 one (for example `"Amdt 23-64"`, which is 14 CF
 | Secondary control forces, 25.405 | 133 in-lb and ((1 + R)/3) x 50 lb | printed 15 Nm and ((25.4 + R)/76.2) x 222 N, 222 to 667 N |
 | Tie-down wind, 23.415(c) | 65 knots | 120 km/h |
 | Appendix A weight limit | 6,000 lb | 2,722 kg |
+| Appendix A, Figures A1 and A2 (gust load factors) | the FAA drawing | the CS-23 Amendment 4 drawing, which differs by up to 0.06 in n/n1; `alder appendix-a` uses it and warns where the US reading is higher |
+| Appendix A, fin aspect ratio of A23.1 | h²/S | h²/2S (AMC A23.1), also where `alder controls` judges applicability |
+| Appendix A, engine mount torque, A23.9(d)(2) | one condition | take-off torque with 75 % of the n1 loads, and maximum continuous torque with the n1 loads |
+| Gust factor of canard and tandem wings, AMC 23.341(b) (`alder special`) | Kg of 23.341(c) | Kg = 1.2 for both surfaces; `alder vn` applies 23.341(c) unchanged and warns |
 | Pressure factor, 25.365(d) | 1.33, or 1.67 above 45,000 ft | 1.33 |
 | Rudder control reversal, 25.353 (`alder yaw`) | powered rudder surfaces only (Amdt 25-147) | every rudder; the loads are **ultimate** |
 | Side-stick pilot forces, 25.397(d) | not in the rule | added to `alder controls` |
@@ -50,10 +54,8 @@ An amendment that is not a CS-23 one (for example `"Amdt 23-64"`, which is 14 CF
 
 Water loads: CS-25 has no water load requirements, so `alder water` computes nothing on `cs25`.
 
-`alder highlift`, `alder fuel`, `alder special` and `alder appendix-a` accept `far23` and `far25`
-only and refuse a CS basis. So a CS project gets no flap-position or speed-device conditions
-(23.345, 25.345, 25.373) and no zero-wing-fuel conditions (23.343(c), 25.343) from them, although
-the load factors and gust speeds of those paragraphs are the same in CS.
+`alder special` and `alder appendix-a` accept `far23` and `cs23` only: Part 25 and CS-25 have no
+canard, flick manoeuvre or Appendix A paragraphs.
 
 These are stated as warnings in the results they affect:
 
@@ -64,8 +66,10 @@ These are stated as warnings in the results they affect:
 - AMC 25.491, the dynamic bump and runway profile analysis (only the discrete load cases are computed).
 - AMC 25.341, gust gradients longer than 350 ft for large chords.
 - AMC 25.509, towbarless towing.
-- AMC 23.341(b), the gust factor of canard and tandem-wing airplanes.
-- AMC 23.347(b), the aerobatic snap-roll conditions.
+- AMC 23.347(b), the default snap-roll conditions (`alder special` sums the flick manoeuvre data you give).
+- CS 25.353 rudder control reversal with the en-route flaps extended (`alder yaw` computes the clean airplane).
+- AMC 25.345(c): `alder highlift` takes one design speed per en-route flap position, not VFC and VFD separately; give VFD.
+- A23.11(c)(1)(vi) of CS-23, the aileron, flap and tab chordwise distributions sketched in Appendix A Table 2.
 - The T-tail rolling moment from asymmetric and lateral gust flow.
 
 The CS pages behind each equation were read as rendered images; reports name the document and

@@ -19,6 +19,9 @@
 //! manoeuvres and on the gust velocities) and the fuselage flight load cases are computed for the same
 //! zero-wing-fuel airplane.
 //!
+//! EASA: CS 23.343(c) (CS-23 Amendment 4, PDF p. 34, ACJ 23.343(c) p. 177) and CS 25.343 (CS-25
+//! Amendment 28, pp. 226-227) state the same factors and conditions.
+//!
 //! Not computed, because they are not load calculations: the fatigue evaluation and the flutter,
 //! deformation and vibration requirements of 23.343(c)(2)-(3) and 25.343(b)(2)-(3).
 
@@ -40,8 +43,9 @@ pub const GUST_FRACTION: f64 = 0.85;
 /// A 25.341 increment over 1 g with zero wing fuel, already at 85 %.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReserveIncrement {
-    /// "25.341(a) rigid", "25.341(a) dynamic" or "25.341(b) continuous turbulence".
-    pub method: &'static str,
+    /// "25.341(a) rigid", "25.341(a) dynamic" or "25.341(b) continuous turbulence" (CS ones on a
+    /// CS basis).
+    pub method: String,
     pub condition: String,
     /// "B", "C", "CD" or "D".
     pub point: String,
@@ -141,12 +145,16 @@ fn why(e: &[Issue]) -> String {
 
 /// Compute the zero-wing-fuel conditions.
 pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
-    if c.aircraft.cert_basis != CertBasis::Far23 && !part25 {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+fn compute_rules(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
+    let part25 = c.aircraft.cert_basis.is_part25();
+    if !c.aircraft.cert_basis.is_part23() && !part25 {
         return Err(vec![err(
             "aircraft.cert_basis",
-            "the reserve fuel conditions are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "the reserve fuel conditions are implemented for far23, cs23, far25 and cs25 only",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
     if !part25 && c.aircraft.category != Category::Commuter {
@@ -260,7 +268,8 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
                 add(&mut issues, &f.issues);
                 fuselage = f.cases;
                 for k in &mut fuselage {
-                    if !k.clause.starts_with(part) {
+                    // The wing cases may already carry it, rewritten as a CS citation.
+                    if !k.clause.starts_with(part) && !k.clause.starts_with(&format!("CS {part}")) {
                         k.clause = format!("{part}, {}", k.clause);
                     }
                 }
@@ -272,6 +281,23 @@ pub fn compute(c: &Contract) -> Result<ReserveResult, Vec<Issue>> {
         }
     } else {
         not_computed.push("fuselage loads of the zero-wing-fuel cases: no [fuselage]".to_string());
+    }
+    // ACJ 23.343(c): where there are tanks outside the wing, the reserve belongs there first.
+    let reserve_in_wing = fuel
+        .iter()
+        .any(|&i| res.items.contains(&c.mass.items[i].name));
+    let fuel_elsewhere = c
+        .mass
+        .items
+        .iter()
+        .enumerate()
+        .any(|(i, it)| it.group == MassGroup::Fuel && !fuel.contains(&i));
+    if c.aircraft.cert_basis == CertBasis::Cs23 && reserve_in_wing && fuel_elsewhere {
+        issues.push(warn(
+            "structural_reserve_fuel.items",
+            "ACJ 23.343(c): with fuel tanks in the fuselage and in the wing, as much of the reserve as possible is assumed in the fuselage tanks",
+            "Check that the wing part of the reserve could not be carried in the fuselage tanks.",
+        ));
     }
     let q_note = format!(
         "Stall-line points use sea-level density {RHO0} kg/m3 and CL max clean; g = {G0} m/s2."
@@ -314,7 +340,7 @@ fn turbulence_increments(dry: &Contract, not_computed: &mut Vec<String>) -> Vec<
                     unit: &str,
                     value: f64| {
         out.push(ReserveIncrement {
-            method,
+            method: method.to_string(),
             condition: condition.to_string(),
             point: point.to_string(),
             v_eas_ms: v,
@@ -391,6 +417,12 @@ fn turbulence_increments(dry: &Contract, not_computed: &mut Vec<String>) -> Vec<
     }
     out
 }
+
+crate::cite_fields! {
+    ReserveIncrement { method }
+    ReserveResult { vn, wing, increments, tail, fuselage, not_computed, assumptions, issues }
+}
+crate::cs_result!(ReserveResult);
 
 pub fn to_json(r: &ReserveResult) -> String {
     use serde_json::json;

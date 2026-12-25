@@ -24,7 +24,7 @@ use crate::atmosphere::isa;
 use crate::contract::{Contract, Issue, Severity, Surface, SurfaceKind};
 use crate::tail::{TailCase, TailLoads};
 use crate::units::*;
-use crate::vn::{gust_altitudes, gust_load_factor_us, gust_velocity_fps};
+use crate::vn::{gust_altitudes, gust_divisor, gust_load_factor_us, gust_velocity_fps};
 use crate::wing::{balancing_tail_load, WingLoads};
 
 /// One combined, induced or unsymmetrical empennage condition, limit.
@@ -303,7 +303,7 @@ fn combined(
                     * crate::flight_effects::tail_ratio_at(c, v, h)
                     * (ht.area_m2 / (M_PER_FT * M_PER_FT))
                     * k_dw
-                    / 498.0
+                    / gust_divisor(c.aircraft.cert_basis)
                     * 4.448_221_615_260_5;
                 dh = dh.max(l);
             }

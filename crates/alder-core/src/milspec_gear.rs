@@ -173,7 +173,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
         // Flat tire landing and unequal inflation applied to the symmetrical landing load.
         let f = if inp.carrier { 0.45 } else { 0.60 };
         for l in &gear.legs {
-            if l.wheels.unwrap_or(1) >= 2 {
+            if l.wheels == Some(2) {
                 let unit = ng
                     * w
                     * if mains.iter().any(|m| m.name == l.name) {
@@ -289,7 +289,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
             let two = gear
                 .legs
                 .iter()
-                .any(|g| g.name == lg.leg && g.wheels.unwrap_or(1) >= 2);
+                .any(|g| g.name == lg.leg && g.wheels == Some(2));
             if !two {
                 continue;
             }
@@ -313,7 +313,14 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
             });
         }
     }
-    if !gear.legs.iter().any(|l| l.wheels.unwrap_or(1) >= 2) {
+    for l in gear.legs.iter().filter(|l| l.wheels.is_some_and(|n| n > 2)) {
+        issues.push(warn(
+            &format!("gear.legs.{}.wheels", l.name),
+            "3.14.3 gives the load distribution for dual wheels only: no wheel loads are listed for this unit",
+            "Take the distribution of a tandem or multiple-wheel unit from the detail specification.",
+        ));
+    }
+    if !gear.legs.iter().any(|l| l.wheels == Some(2)) {
         assumptions
             .push("3.14.3: no leg has `wheels = 2`, so no dual-wheel cases are listed.".into());
     } else {
@@ -367,7 +374,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
             let two = gear
                 .legs
                 .iter()
-                .any(|g| g.name == lg.leg && g.wheels.unwrap_or(1) >= 2);
+                .any(|g| g.name == lg.leg && g.wheels == Some(2));
             if !two {
                 continue;
             }

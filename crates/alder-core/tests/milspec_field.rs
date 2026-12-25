@@ -149,3 +149,29 @@ fn single_contours_run_from_the_printed_two_feet_to_the_stroking_distance() {
     .unwrap();
     assert!(none.responses.iter().all(|x| x.clause != "3.11.3.7.1"));
 }
+
+#[test]
+fn slow_roll_over_continuous_undulations_starts_on_level_ground() {
+    // At 1 m/s every contour of 3.9 is quasi-static. Phasing each leg by its position used to start the run
+    // with a road step (nose leg of this airplane: several times the static load).
+    let inp = FieldInput {
+        airplane_type: Some(AirplaneType::Stol),
+        max_speed_ms: Some(1.0),
+        tire_k_npm: Some(2.0e6),
+        strut_k_npm: Some(4.0e5),
+        strut_c_nspm: Some(2.0e4),
+        skews_deg: vec![0.0, 45.0],
+        ..Default::default()
+    };
+    let r = compute(&contract(), &inp).unwrap();
+    let rolling: Vec<_> = r
+        .responses
+        .iter()
+        .filter(|x| x.clause.starts_with("3.9"))
+        .collect();
+    // Three legs, three field classes, two skew angles.
+    assert_eq!(rolling.len(), 18);
+    for x in rolling {
+        assert!(x.ratio() < 1.1, "{} {} {}", x.leg, x.case, x.ratio());
+    }
+}

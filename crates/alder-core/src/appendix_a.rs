@@ -15,6 +15,11 @@
 //!   taken with the 1.05 factor of A23.7(e)(1).
 //!
 //! 23.301(d): when Appendix A is used, the whole appendix replaces 23.321 to 23.459.
+//!
+//! CS-23 Amendment 4 Appendix A (PDF pp. 140-149, AMC A23.1 p. 198) was compared page by page. It
+//! differs in Figures A1 and A2, which are another drawing ([`FIGURE_A1_CS23`], [`FIGURE_A2_CS23`]),
+//! in A23.9(d)(2), which has two engine torque conditions, and in the aspect ratio of the vertical
+//! tail (AMC A23.1: `h^2 / 2S`). The weight limit is printed as 2,722 kg.
 
 use crate::atmosphere::RHO0;
 use crate::contract::{
@@ -85,6 +90,60 @@ pub const FIGURE_A2: [[f64; 6]; 21] = [
     [0.500, 0.500, 0.500, 0.500, 0.500, 0.500],
 ];
 
+/// CS-23 Figure A1, `n3 / n1`, **digitised** from the 640 x 365 pixel chart in CS-23 Amendment 4
+/// (read to about 0.01), laid out as [`FIGURE_A1`]. It differs from the 14 CFR drawing by up to
+/// 0.05. The chart has one grid column too many between 60 and 80 on the `n1 W/S` axis; the reading
+/// there takes the grid lines as counted from the left, which gives the larger load factor.
+pub const FIGURE_A1_CS23: [[f64; 6]; 21] = [
+    [1.334, 1.422, 1.548, 1.631, 1.734, 1.834],
+    [1.275, 1.359, 1.472, 1.550, 1.619, 1.716],
+    [1.156, 1.231, 1.319, 1.419, 1.481, 1.556],
+    [1.069, 1.150, 1.231, 1.325, 1.387, 1.462],
+    [1.012, 1.087, 1.163, 1.254, 1.325, 1.394],
+    [1.000, 1.050, 1.113, 1.200, 1.281, 1.350],
+    [1.000, 1.019, 1.069, 1.156, 1.250, 1.312],
+    [1.000, 1.000, 1.044, 1.131, 1.219, 1.275],
+    [1.000, 1.000, 1.025, 1.106, 1.188, 1.244],
+    [1.000, 1.000, 1.012, 1.081, 1.156, 1.219],
+    [1.000, 1.000, 1.000, 1.062, 1.137, 1.194],
+    [1.000, 1.000, 1.000, 1.044, 1.113, 1.169],
+    [1.000, 1.000, 1.000, 1.031, 1.094, 1.144],
+    [1.000, 1.000, 1.000, 1.019, 1.069, 1.128],
+    [1.000, 1.000, 1.000, 1.000, 1.050, 1.106],
+    [1.000, 1.000, 1.000, 1.000, 1.038, 1.094],
+    [1.000, 1.000, 1.000, 1.000, 1.000, 1.062],
+    [1.000, 1.000, 1.000, 1.000, 1.000, 1.044],
+    [1.000, 1.000, 1.000, 1.000, 1.000, 1.038],
+    [1.000, 1.000, 1.000, 1.000, 1.000, 1.025],
+    [1.000, 1.000, 1.000, 1.000, 1.000, 1.006],
+];
+
+/// CS-23 Figure A2, the magnitude of `n4 / n1`, **digitised** as [`FIGURE_A1_CS23`]. It differs from
+/// the 14 CFR drawing by up to 0.06, mostly towards larger values.
+pub const FIGURE_A2_CS23: [[f64; 6]; 21] = [
+    [0.793, 0.912, 1.027, 1.125, 1.204, 1.310],
+    [0.734, 0.850, 0.953, 1.044, 1.109, 1.212],
+    [0.619, 0.725, 0.825, 0.912, 0.975, 1.069],
+    [0.544, 0.631, 0.731, 0.825, 0.890, 0.981],
+    [0.500, 0.569, 0.662, 0.750, 0.819, 0.912],
+    [0.500, 0.525, 0.606, 0.694, 0.769, 0.856],
+    [0.500, 0.500, 0.556, 0.650, 0.725, 0.806],
+    [0.500, 0.500, 0.525, 0.613, 0.688, 0.762],
+    [0.500, 0.500, 0.500, 0.581, 0.656, 0.731],
+    [0.500, 0.500, 0.500, 0.556, 0.629, 0.694],
+    [0.500, 0.500, 0.500, 0.537, 0.600, 0.662],
+    [0.500, 0.500, 0.500, 0.519, 0.581, 0.637],
+    [0.500, 0.500, 0.500, 0.500, 0.556, 0.619],
+    [0.500, 0.500, 0.500, 0.500, 0.544, 0.594],
+    [0.500, 0.500, 0.500, 0.500, 0.531, 0.581],
+    [0.500, 0.500, 0.500, 0.500, 0.512, 0.562],
+    [0.500, 0.500, 0.500, 0.500, 0.500, 0.531],
+    [0.500, 0.500, 0.500, 0.500, 0.500, 0.519],
+    [0.500, 0.500, 0.500, 0.500, 0.500, 0.500],
+    [0.500, 0.500, 0.500, 0.500, 0.500, 0.500],
+    [0.500, 0.500, 0.500, 0.500, 0.500, 0.500],
+];
+
 /// Linear interpolation in `x` and `K`. `None` outside the chart (`x < 5`, `K` outside 1.0..1.5);
 /// between 5 and the first reading the first reading is used, beyond the last the last.
 fn chart(table: &[[f64; 6]; 21], x: f64, k: f64) -> Option<f64> {
@@ -108,6 +167,16 @@ pub fn figure_a1(x: f64, k: f64) -> Option<f64> {
 /// Magnitude of `n4 / n1` of Figure A2 (digitised).
 pub fn figure_a2(x: f64, k: f64) -> Option<f64> {
     chart(&FIGURE_A2, x, k)
+}
+
+/// `n3 / n1` of CS-23 Figure A1 (digitised).
+pub fn figure_a1_cs23(x: f64, k: f64) -> Option<f64> {
+    chart(&FIGURE_A1_CS23, x, k)
+}
+
+/// Magnitude of `n4 / n1` of CS-23 Figure A2 (digitised).
+pub fn figure_a2_cs23(x: f64, k: f64) -> Option<f64> {
+    chart(&FIGURE_A2_CS23, x, k)
 }
 
 /// Positive manoeuvring factor `n1` of Table 1.
@@ -158,16 +227,24 @@ fn mac_ac(s: &Surface) -> (f64, f64) {
 pub fn misfits(c: &Contract) -> Vec<String> {
     let mut why = Vec::new();
     // CS-23 A23.1 prints the limit as 2,722 kg (6,000 lb).
-    let too_heavy = if c.aircraft.cert_basis == CertBasis::Cs23 {
+    let cs23 = c.aircraft.cert_basis == CertBasis::Cs23;
+    let too_heavy = if cs23 {
         c.aircraft.mtow_kg > 2722.0
     } else {
         c.aircraft.mtow_kg / KG_PER_LB > 6000.0
     };
     if too_heavy {
-        why.push(format!(
-            "maximum weight {:.0} lb exceeds 6,000 lb",
-            c.aircraft.mtow_kg / KG_PER_LB
-        ));
+        why.push(if cs23 {
+            format!(
+                "maximum weight {:.0} kg exceeds 2,722 kg",
+                c.aircraft.mtow_kg
+            )
+        } else {
+            format!(
+                "maximum weight {:.0} lb exceeds 6,000 lb",
+                c.aircraft.mtow_kg / KG_PER_LB
+            )
+        });
     }
     if c.propulsion.len() != 1
         || !matches!(
@@ -270,7 +347,8 @@ pub fn misfits(c: &Contract) -> Vec<String> {
     }
     match (vtail, wing) {
         (Some(v), Some(w)) => {
-            let ar = v.span_m * v.span_m / v.area_m2;
+            // AMC A23.1 of CS-23 halves the aspect ratio of the fin (h^2 / 2S).
+            let ar = v.span_m * v.span_m / v.area_m2 / if cs23 { 2.0 } else { 1.0 };
             if ar > 2.0 {
                 why.push(format!("vertical tail aspect ratio {ar:.2} exceeds 2"));
             }
@@ -300,7 +378,7 @@ pub fn misfits(c: &Contract) -> Vec<String> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlightCondition {
     pub label: &'static str,
-    pub clause: &'static str,
+    pub clause: String,
     pub v_eas_ms: f64,
     pub n: f64,
     /// Wing aerodynamic load normal to the relative wind, N, positive up (A23.7(e)(1)).
@@ -453,8 +531,36 @@ fn weight_case(
     let x = n1 * cond_mass * G0 / s_m2 / PA_PER_PSF;
     let m = min_speeds(n1, x, c.speeds.vc_eas_ms, c.speeds.vh_eas_ms);
     let k = (c.speeds.vc_eas_ms / m.vc_ms).max(1.0);
-    let n3 = figure_a1(x, k).map(|r| r * n1);
-    let n4 = figure_a2(x, k).map(|r| -r * n1);
+    let cs23 = c.aircraft.cert_basis == CertBasis::Cs23;
+    let (r3, r4) = if cs23 {
+        (figure_a1_cs23(x, k), figure_a2_cs23(x, k))
+    } else {
+        (figure_a1(x, k), figure_a2(x, k))
+    };
+    let n3 = r3.map(|r| r * n1);
+    let n4 = r4.map(|r| -r * n1);
+    // The two drawings of the charts differ; say so where the other one asks for more.
+    if cs23 {
+        for (figure, what, sign, here, us) in [
+            ("A1", "n3", 1.0, r3, figure_a1(x, k)),
+            ("A2", "n4", -1.0, r4, figure_a2(x, k)),
+        ] {
+            if let (Some(here), Some(us)) = (here, us) {
+                if us > here + 0.01 {
+                    issues.push(issue(
+                        Severity::Warning,
+                        "aircraft.cert_basis",
+                        format!(
+                            "{name}: CS-23 Figure {figure} gives {what} = {:.2}; the drawing of the US rule gives {:.2}. The CS-23 value is used",
+                            sign * here * n1,
+                            sign * us * n1
+                        ),
+                        "Take the larger one if the airplane is also certified to the US rule.",
+                    ));
+                }
+            }
+        }
+    }
     if n3.is_none() || n4.is_none() {
         issues.push(issue(
             Severity::Error,
@@ -476,14 +582,19 @@ fn weight_case(
 
 /// Compute the Appendix A loads. `cylinders` sets the piston torque factor of A23.9(d)(2).
 pub fn compute(c: &Contract, cylinders: Option<u32>) -> Result<AppendixALoads, Vec<Issue>> {
-    if c.aircraft.cert_basis != CertBasis::Far23 {
+    crate::basis::finish(c, compute_rules(c, cylinders))
+}
+
+fn compute_rules(c: &Contract, cylinders: Option<u32>) -> Result<AppendixALoads, Vec<Issue>> {
+    if !c.aircraft.cert_basis.is_part23() {
         return Err(vec![issue(
             Severity::Error,
             "aircraft.cert_basis",
-            "Appendix A belongs to Part 23",
-            "Use cert_basis = \"far23\".",
+            "the simplified criteria of Appendix A are in the normal-category rules (far23, cs23) only; the transport rules (far25, cs25) have no such appendix",
+            "Use cert_basis = \"far23\" or \"cs23\".",
         )]);
     }
+    let cs23 = c.aircraft.cert_basis == CertBasis::Cs23;
     let why = misfits(c);
     if !why.is_empty() {
         return Err(vec![issue(
@@ -575,7 +686,7 @@ pub fn compute(c: &Contract, cylinders: Option<u32>) -> Result<AppendixALoads, V
         let alpha = slope.map(|a| l / (q * s_m2) / a);
         FlightCondition {
             label,
-            clause,
+            clause: clause.to_string(),
             v_eas_ms: v,
             n,
             wing_airload_n: l,
@@ -791,26 +902,49 @@ pub fn compute(c: &Contract, cylinders: Option<u32>) -> Result<AppendixALoads, V
         if torque.is_none() {
             not_computed.push(format!("A23.9(d)(2) torque of '{}': needs power_w and rpm, and for an electric motor limit_torque_factor.", e.name));
         }
-        engines.push(EngineSupplement {
-            engine: e.name.clone(),
-            vertical_n: n1 * e.mass_kg * G0,
+        let mount = |engine: String, share: f64| EngineSupplement {
+            engine,
+            vertical_n: share * n1 * e.mass_kg * G0,
             torque_factor: factor,
             torque_nm: torque,
             side_factor,
             side_n: side_factor * e.mass_kg * G0,
-        });
+        };
+        if cs23 {
+            // CS-23 A23.9(d)(2)(i) and (ii).
+            engines.push(mount(
+                format!("{} (take-off power, 75 % of the n1 loads)", e.name),
+                0.75,
+            ));
+            engines.push(mount(
+                format!("{} (maximum continuous power, n1 loads)", e.name),
+                1.0,
+            ));
+        } else {
+            engines.push(mount(e.name.clone(), 1.0));
+        }
     }
 
     let mut assumptions = vec![
         "Loads are limit loads and independent of altitude (A23.7(a)); only the design weight is used for the flight conditions.".to_string(),
         "23.301(d): when Appendix A is used, the whole appendix replaces 23.321 to 23.459; do not mix it with the rational cases of the other commands.".to_string(),
         "n3 and n4 are DIGITISED from the graphs of Figures A1 and A2 (read to about 0.01 in n/n1), with K = VC/VC min and VC min at the same weight.".to_string(),
-        "Figure A3 VD relief read as 1.4 sqrt(n1/3.8) VC min.".to_string(),
+        if cs23 {
+            "Figures A1 and A2 are those of CS-23 Amendment 4, a drawing that differs from the US rule's by up to 0.06 in n/n1; between n1 W/S 60 and 80 its grid has one column too many and the reading with the larger load factor is taken. Figure A3 as printed.".to_string()
+        } else {
+            "Figure A3 VD relief read as 1.4 sqrt(n1/3.8) VC min.".to_string()
+        },
         "Wing airload = 1.05 n W for positive conditions and n W for negative ones (A23.7(e)(1)); its spanwise distribution is not set by the appendix.".to_string(),
         "Normal and chordwise components are estimates with the angle of attack CL/cl_alpha measured from zero lift.".to_string(),
         "A23.9(c)(3) takes the 75 percent wing load with the 1.05 factor; both ailerons move by the same angle (no differential), and the torsion is about the aerodynamic centre from the basic cm_ac plus the aileron increment.".to_string(),
         "Tail loadings are multiplied by the Table 2 note factor (higher of the VA and VC ratios squared).".to_string(),
     ];
+    if cs23 {
+        assumptions.push("A23.9(c)(3) prints \"at VC or VA\" in the CS text; the procedure of A23.9(c)(4), which is followed, gives VC or VD.".to_string());
+        assumptions.push("A23.9(d)(2): the contract's one power_w and rpm stand for both take-off and maximum continuous power; give the take-off rating.".to_string());
+        assumptions.push("A23.1: the fin aspect ratio is h^2 / 2S (AMC A23.1).".to_string());
+        not_computed.push("A23.11(c)(1)(vi): the aileron, flap and trim tab chordwise distributions sketched in Table 2.".to_string());
+    }
     assumptions.push(if aero.is_some() {
         format!("Conditions A and G use CNA = CL max of the contract ({:+.2}, {:+.2}; the appendix allows +/-1.35 without better data).", cna[0], cna[1])
     } else {
@@ -844,6 +978,12 @@ pub fn compute(c: &Contract, cylinders: Option<u32>) -> Result<AppendixALoads, V
         issues,
     })
 }
+
+crate::cite_fields! {
+    FlightCondition { clause }
+    AppendixALoads { conditions, assumptions, not_computed, issues }
+}
+crate::cs_result!(AppendixALoads);
 
 pub fn to_json(r: &AppendixALoads) -> String {
     use serde_json::json;

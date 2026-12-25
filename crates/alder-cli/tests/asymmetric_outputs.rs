@@ -51,6 +51,20 @@ fn loads_breaks_down_the_side_that_governs() {
         "{block}"
     );
     assert!(!block.contains("inertia: store"), "{block}");
+    // the case table has the left wing's own row, the one the critical root loads name
+    let table = out.split("Critical root loads").next().unwrap();
+    let critical = out
+        .lines()
+        .find(|l| l.trim_start().starts_with("max bending moment"))
+        .unwrap();
+    let case = critical.rsplit("  ").next().unwrap().trim();
+    assert!(case.ends_with("(left wing)"), "{critical}");
+    assert!(
+        table
+            .lines()
+            .any(|l| l.trim_start().starts_with(&format!("{case} "))),
+        "{table}"
+    );
     let plot = std::fs::read_to_string(svg.join("wing-bending.svg")).unwrap();
     assert!(plot.contains(", left wing"));
 

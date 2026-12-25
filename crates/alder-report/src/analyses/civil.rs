@@ -17,7 +17,7 @@ use alder_core::gustlat::LatResult;
 use alder_core::highlift::HighLiftResult;
 use alder_core::pitch::PitchLoads;
 use alder_core::residual::ResidualLoads;
-use alder_core::rolling::{AileronCase, RollManoeuvre, RollingLoads};
+use alder_core::rolling::{AileronCase, RollAccelCase, RollManoeuvre, RollingLoads};
 use alder_core::special::SpecialLoads;
 use alder_core::tail::TailLoads;
 use alder_core::tail25::BodySideForce;
@@ -419,6 +419,38 @@ fn notes(issues: &[Issue]) -> Vec<String> {
             Severity::Warning => warnings(std::slice::from_ref(i)).concat(),
         })
         .collect()
+}
+
+/// On an EASA basis, cite CS paragraphs and name the CS pages compared, for an analysis whose
+/// wording above is that of the US rule. `alder ui` shows the record without the report's rewrite.
+fn cite_cs(a: &mut Analysis, cs23_pages: &str, cs25_pages: &str) {
+    use alder_core::basis::Cite;
+    let is = |doc: &str| {
+        let start = format!("Certification basis {doc}");
+        a.assumptions.iter().any(|x| x.starts_with(&start))
+    };
+    let source = if is("CS-23") {
+        format!("CS-23 Amendment 4 (PDF {cs23_pages})")
+    } else if is("CS-25") {
+        format!("CS-25 Amendment 28 ({cs25_pages})")
+    } else {
+        return;
+    };
+    a.verification = format!(
+        "Conditions and numbers compared with EASA {source} on 2026-12-25; not an independent validation of the results"
+    );
+    a.basis.cite();
+    a.notes.cite();
+    a.limitations.cite();
+    for t in &mut a.tables {
+        t.caption.cite();
+        t.head.cite();
+        for x in t.rows.iter_mut().flatten() {
+            if x.trim().parse::<f64>().is_err() {
+                x.cite();
+            }
+        }
+    }
 }
 
 fn load(title: &str, basis: &str) -> Analysis {
@@ -1832,6 +1864,39 @@ pub fn rolling(r: &RollingLoads, part25: bool) -> Analysis {
             })
             .collect(),
     );
+    let balanced: Vec<Vec<String>> = r
+        .cases
+        .iter()
+        .filter_map(|k| {
+            let (p, l, o) = (
+                k.roll_accel_rad_s2?,
+                k.balanced_loaded_side?,
+                k.balanced_other_side?,
+            );
+            Some(vec![
+                k.label.clone(),
+                num(p, 2),
+                num(l.0 / 1000.0, 1),
+                num(l.1 / 1000.0, 1),
+                num(o.0 / 1000.0, 1),
+                num(o.1 / 1000.0, 1),
+            ])
+        })
+        .collect();
+    if !balanced.is_empty() {
+        a.table(
+            "root loads with the unbalanced moment reacted by the roll inertia of the principal masses (23.347(a), 25.349)",
+            &[
+                "Case",
+                "Roll accel rad/s2",
+                "Loaded root shear kN",
+                "Loaded root Mx kN.m",
+                "Other root shear kN",
+                "Other root Mx kN.m",
+            ],
+            balanced,
+        );
+    }
     a.assumptions = r.assumptions.clone();
     a
 }
@@ -1905,6 +1970,28 @@ pub fn roll_manoeuvres(m: &[RollManoeuvre], mil: bool) -> Analysis {
             })
             .collect(),
     );
+    let torsion: Vec<Vec<String>> = m
+        .iter()
+        .filter_map(|k| {
+            Some(vec![
+                k.label.clone(),
+                k.clause.clone(),
+                num(k.torsion_increment_nm?, 0),
+            ])
+        })
+        .collect();
+    if torsion.is_empty() {
+        a.notes.push(
+            "Wing torsion of the aileron deflections not computed: give aileron.section_cm_delta_per_rad."
+                .into(),
+        );
+    } else {
+        a.table(
+            "wing root torsion increment of the down-going aileron's wing (the other wing takes the opposite)",
+            &["Case", "Clause", "Torsion increment N.m"],
+            torsion,
+        );
+    }
     a.assumptions = lines(&[
         "Aileron lift on the aileron span from the contract's roll control derivative; roll-damping lift over the semi-span set so the rolling moments cancel.",
         "Bending increment is at the aileron's inboard station; the steady roll is moment-balanced at the root.",
@@ -1915,8 +2002,69 @@ pub fn roll_manoeuvres(m: &[RollManoeuvre], mil: bool) -> Analysis {
             "Flap airloads in the 3.3.2 landing approach: the clean wing is used.",
         ])
     } else {
-        lines(&["The 25.349(a)(1) angular acceleration at zero roll rate is printed by `alder roll` and not included in this report."])
+        Vec::new()
     };
+    a
+}
+
+/// `alder roll`: the maximum angular acceleration of 25.349(a)(1), roll rate zero.
+pub fn roll_accelerations(cases: &[RollAccelCase], issues: &[Issue]) -> Analysis {
+    let mut a = load(
+        "Rolling maximum angular acceleration",
+        "14 CFR 25.349(a)(1)",
+    );
+    a.estimated = true;
+    a.verification = "25.349(a) read from printed page 431 of the 1 Jan 2017 edition; the load distribution is ALDER's strip-theory reading (the rule states none) and is not validated".into();
+    // the roll inertia divides these loads, so its warning goes with them
+    let inertia: Vec<Issue> = issues
+        .iter()
+        .filter(|i| i.path == "directional.ixx_kgm2")
+        .cloned()
+        .collect();
+    a.notes = notes(&inertia);
+    a.notes.push("Limit loads, ESTIMATE: strip-theory aileron load with no roll damping, the rolling moment reacted by the roll inertia. Root loads are (shear, Mx) of each wing.".into());
+    a.table(
+        "total root loads",
+        &[
+            "Case",
+            "Clause",
+            "Aileron deg",
+            "Roll accel rad/s2",
+            "Down-aileron wing shear kN",
+            "Down-aileron wing Mx kN.m",
+            "Other wing shear kN",
+            "Other wing Mx kN.m",
+            "Torsion increment N.m",
+        ],
+        cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.label.clone(),
+                    k.clause.clone(),
+                    num(k.aileron_deg, 2),
+                    num(k.roll_accel_rad_s2, 3),
+                    num(k.down_aileron_wing.0 / 1000.0, 1),
+                    num(k.down_aileron_wing.1 / 1000.0, 1),
+                    num(k.other_wing.0 / 1000.0, 1),
+                    num(k.other_wing.1 / 1000.0, 1),
+                    k.torsion_increment_nm
+                        .map_or_else(|| "not computed".into(), |t| num(t, 0)),
+                ]
+            })
+            .collect(),
+    );
+    let worst = alder_core::rolling::worst_outboard(cases);
+    if !worst.is_empty() {
+        a.table(
+            "vertical load factor increment of the engines and point masses off the centreline",
+            &["Mass", "y m", "Increment +/-"],
+            worst
+                .iter()
+                .map(|(name, y, dn)| vec![name.to_string(), num(*y, 2), num(*dn, 3)])
+                .collect(),
+        );
+    }
     a
 }
 
@@ -2773,6 +2921,11 @@ pub fn highlift(r: &HighLiftResult) -> Analysis {
     );
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_computed.clone();
+    cite_cs(
+        &mut a,
+        "pp. 33-34, 37 and 177",
+        "pp. 200-202, 227-228, 241 and 248",
+    );
     a
 }
 
@@ -2841,7 +2994,7 @@ pub fn reserve_fuel(r: &ReserveResult) -> Analysis {
                 .iter()
                 .map(|k| {
                     vec![
-                        k.method.into(),
+                        k.method.clone(),
                         k.condition.clone(),
                         k.point.clone(),
                         num(k.v_eas_ms, 1),
@@ -2920,6 +3073,7 @@ pub fn reserve_fuel(r: &ReserveResult) -> Analysis {
     }
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_computed.clone();
+    cite_cs(&mut a, "pp. 34 and 177", "pp. 226-227");
     a
 }
 
@@ -2997,7 +3151,7 @@ pub fn appendix_a(r: &AppendixALoads, cylinders: Option<u32>) -> Analysis {
             .map(|k| {
                 vec![
                     k.label.into(),
-                    k.clause.into(),
+                    k.clause.clone(),
                     num(k.v_eas_ms, 1),
                     num(k.n, 2),
                     num(k.wing_airload_n, 0),
@@ -3162,6 +3316,7 @@ pub fn appendix_a(r: &AppendixALoads, cylinders: Option<u32>) -> Analysis {
     );
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_computed.clone();
+    cite_cs(&mut a, "pp. 140-149 and 198", "");
     a
 }
 
@@ -3291,6 +3446,13 @@ pub fn special(r: &SpecialLoads) -> Analysis {
     );
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_computed.clone();
+    cite_cs(&mut a, "pp. 30, 33-40, 177 and 178", "");
+    // AMC 23.341(b) gives the two surfaces of a canard or tandem wing airplane Kg = 1.2.
+    for h in a.tables.iter_mut().flat_map(|t| &mut t.head) {
+        if h == "CS 23.341(c) n" {
+            *h = "CS 23.341(c) n, AMC 23.341(b) Kg".into();
+        }
+    }
     a
 }
 

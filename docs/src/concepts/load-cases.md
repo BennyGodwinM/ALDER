@@ -1138,7 +1138,7 @@ Off-centre point masses (an engine, a tip tank) relieve only the wing that carri
 difference appears as a net rolling moment at the root (`net_root_roll_moment_nm` in the JSON), which the fuselage reacts by
 inertia. Spanwise `spanwise` items are shared equally by both wings. The critical root loads, the envelopes, `alder box`,
 `alder fea` (extra `(left wing)` load sets), the report and the Load cases and Spanwise screens take the left wing too when it
-differs. The root breakdown printed by `alder loads` is that of the side that governs. `alder roll`,
+differs. The case table of `alder loads` has a `(left wing)` row for such a case, and its root breakdown is that of the side that governs. `alder roll`,
 `alder highlift` and `alder fuel` list the right wing only; mirror the items and run again to see the other side.
 
 ## Part 25 tail loads
@@ -1540,7 +1540,8 @@ symmetrical landing, from the drop test), `--hook-n` (upper boundary of the arre
 (vertical 2 W, drag 0.8 of the vertical but not more than W in total), 3.11.3.9.1 side load 1.0 W when the hook force exceeds 2 W,
 3.12.6 steering, 3.14.1.1(e) 20 g on each unsprung mass, the 60/40 dual-wheel inflation and the flat-tire landing (60 %, or 45 % with
 `--carrier`) and taxiing (50 %, for both the 2 W and the 3 W taxi cases) loads on a single wheel (legs with `wheels = 2`; the
-inflation and flat-tire landing rows also cover the 3.11.3.4 and 3.11.3.9.2 loads), and the catapult formulas
+inflation and flat-tire landing rows also cover the 3.11.3.4 and 3.11.3.9.2 loads; 3.14.3 covers dual wheels only, so a unit
+with more wheels has no rows and a warning), and the catapult formulas
 `H = 1.65 (T + 5500 + 0.2 W)/cos(theta) + 0.06 R` and `R = 1.35 (T + 5500 + 0.2 W)/cos(theta)` (pounds in the specification;
 ALDER takes and returns newtons). Further cases, each needing data the specification leaves to your program (all flagged user-supplied):
 
@@ -1567,6 +1568,9 @@ take-off, 3.11.3.8 roll-out, at skew angles from the square crossing, default 0 
 (2 ft up to speed times `--stroke-time-s`), the steps and holes of 3.11.3.7.2 (2 in semi-prepared, 4 in unprepared) and the carrier
 deck obstructions of 3.11.3.7.3 (1-5/8 in cable, 1-1/4 in plate; steps, conservative). It reports the worst peak tire force per leg and
 case, the ratio to the static load, the strut compression and whether the tire lifts off or the stroke is exceeded.
+Each run starts at rest where the contour leaves level ground; the legs are independent, so their positions on the airplane
+do not enter. The strut compression is measured from the static position, so compare it with the stroke left there (the
+"exceeds stroke" note compares it with the whole stroke and can miss a bottomed strut).
 Limits: no pitch, heave or roll coupling between the legs, no bottoming stops, soil strength (CBR) not modelled, the printed
 "45 degrees to the lateral axis" is read as skew from the square crossing. The values are not a compliance method.
 

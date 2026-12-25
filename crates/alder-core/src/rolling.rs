@@ -397,6 +397,22 @@ pub struct RollAccelCase {
     pub outboard_dn: Vec<(String, f64, f64)>,
 }
 
+/// The largest vertical load-factor increment of each engine and off-centre mass over the
+/// 25.349(a)(1) cases, `(name, y m, |dn|)`, as `alder roll` lists it.
+pub fn worst_outboard(cases: &[RollAccelCase]) -> Vec<(&str, f64, f64)> {
+    let mut worst: Vec<(&str, f64, f64)> = Vec::new();
+    for k in cases {
+        for (name, y, dn) in &k.outboard_dn {
+            match worst.iter_mut().find(|x| x.0 == name) {
+                Some(x) if dn.abs() > x.2 => x.2 = dn.abs(),
+                Some(_) => {}
+                None => worst.push((name, *y, dn.abs())),
+            }
+        }
+    }
+    worst
+}
+
 /// 25.349(a)(1): the sudden aileron deflections of (a)(2) to (a)(4) with the roll rate still zero,
 /// the unbalanced rolling moment reacted by the roll inertia of the principal masses (25.349).
 /// The aileron loads are those of the steady-roll strip model of [`manoeuvres`] without damping.

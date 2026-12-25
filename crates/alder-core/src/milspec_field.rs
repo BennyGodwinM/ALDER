@@ -377,8 +377,6 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
             inp.skews_deg.clone()
         };
         let speeds: Vec<f64> = (1..=8).map(|i| vmax * i as f64 / 8.0).collect();
-        let cond = full_load_first(c).into_iter().next().expect("checked");
-        let cgx = cond.cg_m[0];
         let lengths_ft = [20.0, 40.0, 70.0, 100.0, 150.0, 250.0, 400.0, 700.0, 1000.0];
         for s in &sh {
             let mu = s.leg.unsprung_mass_kg.unwrap_or_else(|| {
@@ -411,7 +409,6 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                 }]);
             }
             let stroke = s.leg.stroke_m;
-            let (xi_off, y) = (s.leg.position_m[0] - cgx, s.leg.position_m[1]);
             let mut worst: std::collections::BTreeMap<(String, i64), Response> = Default::default();
             let mut record = |clause: &str, case: &str, key: i64, r: Response| {
                 let k = (format!("{clause}|{case}"), key);
@@ -430,10 +427,9 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                     for &v in &speeds {
                         for &psi_deg in &skews {
                             let psi = psi_deg.to_radians();
-                            // Contour coordinate of this leg at time t: the airplane moves in -x, so legs further aft
-                            // meet a crest later.
-                            let shift = xi_off * psi.cos() - y * psi.sin();
-                            let road = |t: f64| cosine(h, l, v * t * psi.cos() - shift);
+                            // The run starts at rest where the contour leaves the level ground. The legs are independent,
+                            // so where each one sits on the airplane only delays its response and does not enter.
+                            let road = |t: f64| cosine(h, l, v * t * psi.cos());
                             let dur = (4.0 * l / (v * psi.cos())).min(30.0);
                             let p = qc.simulate(&road, dur);
                             let r = Response {

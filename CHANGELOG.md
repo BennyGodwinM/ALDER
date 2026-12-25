@@ -7,11 +7,16 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- EASA bases for `alder highlift`, `alder fuel` (`cs23` commuter and `cs25`), `alder special` and `alder appendix-a` (`cs23`), which refused them before. CS clauses are cited. Where CS-23 differs, the CS rule is computed: Kg = 1.2 for canard and tandem-wing gusts (AMC 23.341(b)), the CS-23 drawing of Appendix A Figures A1 and A2, two engine torque conditions (A23.9(d)(2)) and the fin aspect ratio h²/2S (AMC A23.1, also used by `alder controls` to judge whether Appendix A applies). `alder residual` on `cs25` now includes the CS 25.345 flap cases of 25.571(b).
+
 ### Changed
 - Contracts and requirements file refreshed for releases 0.2.1 to 0.4.0 and contract 0.47 (docs only).
 
 ### Fixed
 - **Rerun `alder mil-spectrum --type flared` and `mil-test` with `landing_type = "flared"`:** flared field landings took the non-flared column of MIL-A-8866C Table I with the MIL-A-8863C flared mean and sigma (-0.52 to 7.72 ft/s). They now take the printed flared column, 10 to 1 ft/s, so the fastest sinking speeds were too low.
+- **Rerun `alder mil-field`:** the continuous undulations of 3.9 (3.10.2, 3.11.3.8) started each leg at a phase set by its distance from the CG, so a leg away from the CG got a road step at the first instant. Too high on the example transport at 60 m/s, unprepared field: nose leg 660 kN (15.5 x static), now 297 kN (7.0 x). Every run now starts where the contour leaves level ground.
+- `alder mil-gear` listed the 3.14.3 dual-wheel inflation and flat-tire wheel loads for units with more than two wheels (60 % of a four-wheel unit's load on one wheel). 3.14.3 covers dual wheels only: such a unit now has no rows and a warning that names it.
 - `mil-spectrum`: the catapult release rows now say the off-centre spotting eccentricity is half that of MIL-L-22589 (MIL-A-8866C 3.7.1); the half was missing.
 - `alder mil-supplement` listed the 3.11.3.3 free-flight engagement at the mean touchdown speed only. 3.11.3.3(d) requires all speeds from V_PA to V_TD + 12 kn: the rows are now given at V_PA, V_TD and V_TD + 12 kn (at V_PA 120 kn and 1.3 W the largest pitching velocity is 0.0476 rad/s, not 0.0454), and the roll attitudes 0 and 2.0 degrees of 3.11.3.3(f) are stated.
 - `alder ui`, point masses that differ between the wings: the left wing now has its own rows on Load
@@ -20,8 +25,21 @@ under **Unreleased**.
   plots showed the right wing only (light twin with an 80 kg store on the right wing: plotted right
   wing bending 50.1 kN m at no fuel / C+ against a critical 65.7 kN m). The traceability screen lists
   both roots.
+- `cert_basis = "cs23"`: the flap-down tail gust (23.425(a)(2)) and the combined empennage gust used the US-unit divisor 498, not the CS-23 SI formula; their increments are 0.11 % smaller.
 - `alder loads` and `alder report`: the root breakdown of the critical bending case, and the plotted
   line of `--svg`, take the left wing when it governs. The report has a left-wing breakdown table.
+- `alder loads`: the case table now has the left wing's own row where point masses differ between
+  the wings. It listed the right wing only, under critical root loads that name a left-wing case
+  (light twin with an 80 kg store on the right wing: 52.4 kN m listed at full load / A, the left wing
+  has 61.1).
+- **`alder report` and `alder ui` left out rolling loads that `alder roll` prints:** the root loads
+  balanced by roll inertia (23.347(a), 25.349), the wing torsion increment of the aileron
+  deflections, and on Part 25 the maximum angular acceleration cases of 25.349(a)(1) with the load
+  factor increments of outboard masses. The Rolling view said the last were not modelled.
+- `alder report` and `alder ui` left out results of `alder mil-test`: the load steps and test loads
+  of 3.3.4.4, the Table XI repeated-landing drop counts, sinking speed steps and wheel pre-rotation,
+  fatigue inspections and rig load, release dates, inapplicable tests and the matrix remarks.
+- `alder report --fea` with `--results` holding V-n results wrote no FEA files without saying so.
 - `alder fea` used the default ultimate factor of 1.5 for `cert_basis = "plugin"`, not the plugin's
   own factor as `alder loads` and `alder report` do.
 - `alder fea` Nastran and OptiStruct decks: a case with no wing load (n = 0 on the transport example)

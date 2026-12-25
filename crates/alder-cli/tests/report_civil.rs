@@ -98,6 +98,18 @@ fn part25_commands_are_in_the_report() {
         "roll",
         &["25.349(a)(2)", "25.349(a)(4)", "ESTIMATE"],
     );
+    check(
+        &md,
+        "Rolling maximum angular acceleration",
+        "roll",
+        &[
+            "25.349(a)(1), (a)(2)",
+            "Roll accel rad/s2",
+            "off the centreline",
+        ],
+    );
+    assert!(md.contains("reacted by the roll inertia of the principal masses (23.347(a), 25.349)"));
+    assert!(md.contains("Wing torsion of the aileron deflections not computed"));
     check(&md, "Discrete gust, symmetric", "gust", &["25.341(a)"]);
     check(
         &md,

@@ -61,6 +61,7 @@ set's comment. It is a reaction check, not a structural model.
 
 `alder report contract.toml --out dir --fea all [--fea-level limit|ultimate]` writes the files
 next to the report and lists them, with SHA-256, in section 12. Each file is a record in the run manifest.
+With a `--results` file that already holds V-n results, `--fea` writes nothing and says so: run `alder fea`.
 
 ## Verification status
 
