@@ -1,7 +1,7 @@
 # Landing gear and water loads
 
 Four comparisons with NACA measurements. The tests are in
-`crates/alder-core/tests/validation_ground_water.rs`. No ALDER result changed.
+`crates/alder-core/tests/validation_ground_water.rs`. No ALDER result changed: the optional gear terms are off unless given.
 
 ## Dynamic landing: oleo gear drop tests
 
@@ -36,11 +36,40 @@ At 11.63 ft/s the two readings of the report differ by 2,000 lb. The bottomed ti
 higher one**: do not read this as ALDER being conservative on a bottoming tire.
 
 Differences from the report's own analysis: ALDER cancels gravity and lift on every mass (the report keeps the
-unsprung weight; about 1 % on the peak here) and has no tire hysteresis, which the report's loop shows.
+unsprung weight; about 1 % on the peak here). The table above has no tire hysteresis, which the report's loop shows.
 
-The strut stroke is not compared. The measured records stop while the strut is still closing (0.44 ft at 0.158 s and
-0.51 ft at 0.15 s); ALDER's largest stroke, reached later, is 0.52 ft and 0.56 ft. At the instants of those
-readings the model is about 0.05 ft high, as the report's calculation is.
+The largest strut stroke is not compared: the measured records stop while the strut is still closing (0.44 ft at
+0.158 s and 0.51 ft at 0.15 s), and ALDER's largest stroke, reached later, is 0.52 ft and 0.56 ft. At the instants
+of those readings the model is 0.06 ft and 0.05 ft high, as the report's calculation is.
+
+### With the report's tire loop (optional inputs)
+
+`tire_unload_curve_m_n` and `tire_unload_exponent` add the hysteresis of figure 3. The inputs are its printed
+constants: the loading curve with regime 2 (which the table above leaves out at 8.86 ft/s), the rebound leaving the
+largest deflection with exponent 9.70 (regime 3), then regimes 4 and 5. Nothing is fitted.
+
+| Sink speed | Quantity | Measured | Table above | With regime 2 on loading | Whole loop |
+| --- | --- | --- | --- | --- | --- |
+| 8.86 ft/s | Peak ground reaction | 6,690 / 6,830 lb | 7,135 lb (+6.7 / +4.5 %) | 6,932 lb (+3.6 / +1.5 %) | 6,932 lb |
+| | Tire deflection at 0.14 s | 0.273 ft | 0.275 ft | 0.279 ft | 0.284 ft |
+| | Tire deflection at 0.158 s | 0.225 ft | 0.220 ft | 0.223 ft | 0.235 ft |
+| | Strut stroke at 0.158 s | 0.44 ft | 0.502 ft | 0.503 ft | 0.496 ft |
+| 11.63 ft/s | Peak ground reaction | 12,800 / 10,790 lb | 11,233 lb (−12 / +4.1 %) | 11,233 lb | 11,233 lb |
+| | Tire deflection at 0.14 s | 0.362 ft | 0.329 ft | 0.329 ft | 0.360 ft |
+| | Tire deflection at 0.15 s | 0.330 ft | 0.298 ft | 0.298 ft | 0.330 ft |
+| | Strut stroke at 0.15 s | 0.51 ft | 0.563 ft | 0.563 ft | 0.554 ft |
+
+- **Hysteresis cannot change the peak load** of a single landing: the peak is at the largest tire deflection, before
+  any rebound. The 8.86 ft/s improvement comes from the report's loading curve (regime 2), which needs no new input.
+- The rebound deflection improves clearly at 11.63 ft/s and gets slightly worse at 8.86 ft/s.
+- The stroke excess stays (0.06 ft and 0.04 ft): hysteresis is not what the model misses.
+- The printed constants of regime 3 of figure 3(a) do not reproduce its drawn loop: ALDER takes regime 3 from the
+  turning point (which the printed constant of figure 3(b) matches). The printed regime 4 of figure 3(a) also lies
+  above its drawn line (by about 13 %, digitised); the printed value is used.
+- **Strut friction and inclination cannot be checked on these tests.** The strut was vertical and there was no drag
+  load, so equation (4) gives no friction (the report neglects it for that reason, p. 14), and the report prints no
+  friction coefficient. ALDER's `strut_inclination_deg` and `strut_friction` follow equations (4), (6) and (7) and
+  are checked against closed-form spring results only.
 
 ## Wheel spin-up: friction and cap
 
@@ -119,8 +148,8 @@ them exceeded. The report's total water loads were about half its design values.
 - Rough water, bow and stern landings (figure 2 factors `K1`), unsymmetrical cases, take-off (`23.531`),
   afterbody and flared-bottom pressures and auxiliary floats (`23.535`): no published measurement was compared.
 - Structural (area-averaged) pressures on plating and stringers: the comparison above is with point gauges.
-- Gear drag and side loads, inclined or metered-pin struts, strut friction, tire hysteresis, pitch coupling between
-  legs, spring-back, and the structural-mode amplification.
+- Gear drag and side loads, inclined or metered-pin struts, strut friction, pitch coupling between legs,
+  spring-back, and the structural-mode amplification. Tire hysteresis only against the two drops above, of one tire.
 - Rough-runway and taxi loads (`25.491`): no comparison.
 - The static ground load cases are the regulation's equations; they are checked against the printed pages, not
   against measurements.

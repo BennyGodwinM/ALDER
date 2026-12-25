@@ -1,7 +1,9 @@
 //! 14 CFR 25.471(b) critical CG search, 25.473(c) dynamic landing with the gear curves, 25.305(c)
 //! transient response and 25.511(b)(5)-(6), (c)(2), with hand-worked values.
 
-use alder_core::contract::{validate, Contract, Envelope, LegDynamics, Severity, StructuralMode};
+use alder_core::contract::{
+    validate, Contract, Envelope, LegDynamics, Severity, StructuralMode, StrutFriction,
+};
 use alder_core::gear_drop::{load_amplification, simulate, DropLeg};
 use alder_core::gear_dyn::wheel_pair_loads;
 use alder_core::ground::{compute, GroundCase, GroundLoads};
@@ -166,6 +168,7 @@ fn drop_of_a_mass_on_one_spring() {
         tire: vec![[0.0, 0.0], [0.1, 20_000.0]],
         c1: 0.0,
         c2: 0.0,
+        ..Default::default()
     };
     let d = simulate(1000.0, 1000.0, 3.048, &[leg]);
     let k = 1.0 / (1.0 / 2.0e5 + 1.0 / 1.0e8);
@@ -242,4 +245,126 @@ fn dynamic_landing_cases_and_structural_modes_25_473_c() {
     let b = &g.balance[i];
     let up: f64 = k.legs.iter().map(|l| l.vertical_n).sum();
     close(b.load_factor[2], (b.lift_n + up) / b.weight_n, 1e-9);
+}
+
+/// A light wheel under an inclined strut: stiff tire `kt`, linear strut `ks`, 1000 kg.
+fn inclined(deg: f64, friction: Option<StrutFriction>) -> alder_core::gear_drop::Drop {
+    let leg = DropLeg {
+        name: "one".into(),
+        unsprung_kg: 0.01,
+        strut: vec![[0.0, 0.0], [0.5, 1.0e5]],
+        tire: vec![[0.0, 0.0], [0.1, 40_000.0]],
+        // Damps the wheel's own vibration, which would flip the friction; under 1 % on the load.
+        c1: 100.0,
+        incline_rad: deg.to_radians(),
+        friction,
+        ..Default::default()
+    };
+    simulate(1000.0, 1000.0, 3.048, &[leg])
+}
+
+#[test]
+fn inclined_strut_and_friction_on_springs_naca_1154() {
+    // Equations (6) and (7) with a massless wheel: vertical strut stiffness ks / cos^2, in series with kt.
+    // With friction on a long bearing spacing (K = mu2), equation (4): ks / (cos (cos - mu sin)).
+    let (ks, kt, v, m) = (2.0e5, 4.0e5, 3.048, 1000.0_f64);
+    let (sin, cos) = 30f64.to_radians().sin_cos();
+    let mu = 0.3;
+    let friction = StrutFriction {
+        upper_coefficient: 0.0,
+        lower_coefficient: mu,
+        bearing_spacing_m: 1.0e9,
+        axle_to_lower_bearing_m: 1.0,
+    };
+    for (f, strut) in [
+        (None, ks / (cos * cos)),
+        (Some(friction), ks / (cos * (cos - mu * sin))),
+    ] {
+        let k = 1.0 / (1.0 / strut + 1.0 / kt);
+        let d = inclined(30.0, f);
+        close(d.peaks[0].load_n, v * (k * m).sqrt(), 0.01);
+        // The stroke is along the strut.
+        close(d.peaks[0].stroke_m, d.peaks[0].load_n / strut / cos, 0.01);
+    }
+    // A vertical strut has no normal force, so no friction (no drag load in the motion).
+    assert_eq!(inclined(0.0, Some(friction)), inclined(0.0, None));
+}
+
+#[test]
+fn optional_gear_terms_are_validated_and_reported() {
+    let mut c = transport();
+    curves(&mut c);
+    let base = compute(&c, Some(2.0)).unwrap();
+    let assumed = |g: &GroundLoads, what: &str| g.assumptions.iter().any(|a| a.contains(what));
+    assert!(!assumed(&base, "NACA Report 1154"));
+    let set = |c: &mut Contract, f: &dyn Fn(&mut LegDynamics)| {
+        for l in &mut c.gear.as_mut().unwrap().legs {
+            f(l.dynamics.as_mut().unwrap());
+        }
+    };
+    let good = |d: &mut LegDynamics| {
+        let top = d.tire_curve_m_n[1];
+        d.tire_unload_curve_m_n = vec![[0.0, 0.0], [top[0], 0.7 * top[1]]];
+        d.tire_unload_exponent = Some(9.7);
+        d.strut_inclination_deg = Some(8.0);
+        d.strut_friction = Some(StrutFriction {
+            upper_coefficient: 0.1,
+            lower_coefficient: 0.1,
+            bearing_spacing_m: 0.3,
+            axle_to_lower_bearing_m: 0.8,
+        });
+    };
+    set(&mut c, &good);
+    assert!(validate(&c).iter().all(|i| i.severity != Severity::Error));
+    let g = compute(&c, Some(2.0)).unwrap();
+    for what in [
+        "Tire hysteresis",
+        "Inclined shock struts",
+        "bearing friction",
+    ] {
+        assert!(assumed(&g, what), "{what}");
+    }
+    assert!(g.dynamics.drop.rows.iter().all(|r| r.peak_n > 0.0));
+    assert_ne!(g.dynamics.drop.rows, base.dynamics.drop.rows);
+
+    type Spoil = fn(&mut LegDynamics);
+    let bad: [(&str, Spoil); 8] = [
+        ("tire_unload_exponent", |d| d.tire_unload_exponent = None),
+        ("tire_unload_exponent", |d| {
+            d.tire_unload_exponent = Some(0.5)
+        }),
+        ("tire_unload_curve_m_n", |d| {
+            d.tire_unload_curve_m_n[1][1] *= 2.0
+        }),
+        ("strut_inclination_deg", |d| {
+            d.strut_inclination_deg = Some(60.0)
+        }),
+        ("strut_inclination_deg", |d| {
+            d.strut_inclination_deg = Some(f64::NAN)
+        }),
+        ("upper_coefficient", |d| {
+            d.strut_friction.as_mut().unwrap().upper_coefficient = -0.1
+        }),
+        ("axle_to_lower_bearing_m", |d| {
+            d.strut_friction.as_mut().unwrap().axle_to_lower_bearing_m = 0.01
+        }),
+        ("strut_friction", |d| {
+            d.strut_inclination_deg = Some(40.0);
+            d.strut_friction.as_mut().unwrap().upper_coefficient = 0.9;
+        }),
+    ];
+    for (path, spoil) in bad {
+        let mut c = c.clone();
+        set(&mut c, &spoil);
+        assert!(
+            validate(&c)
+                .iter()
+                .any(|i| i.severity == Severity::Error && i.path.contains(path)),
+            "{path}"
+        );
+    }
+    set(&mut c, &|d| d.strut_inclination_deg = None);
+    assert!(validate(&c)
+        .iter()
+        .any(|i| i.severity == Severity::Warning && i.path.contains("strut_friction")));
 }

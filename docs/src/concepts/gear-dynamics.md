@@ -95,6 +95,25 @@ ground case (`dynamic landing, ...`) with 25 % aft drag (25.479(d)(1)), so it en
 airframe loads. A load factor above the one the other landing cases use is flagged; so is a stroke past
 `stroke_m`.
 
+Four optional inputs on `dynamics` add terms of Milwitzky and Cook, *Analysis of Landing-Gear Behavior*, NACA
+Report 1154 ([NTRS 19930092181](https://ntrs.nasa.gov/citations/19930092181)). Without them the results are as
+before.
+
+- `tire_unload_curve_m_n` with `tire_unload_exponent` (both or neither): tire hysteresis. From the largest
+  deflection `z_turn` the force falls as `F_turn (z/z_turn)^r` until it meets the rebound curve, and is never above
+  the loading curve (figure 3; the report's tire has r = 9.70). Reloading retraces the rebound up to `z_turn`
+  (ALDER's choice; the report does not treat reloading); leaving the ground resets it. It does not change the first
+  peak load of a leg.
+- `strut_inclination_deg` (0 to below 45): the strut curve and damping act along the axis, and the normal force at the
+  axle enters the vertical equations (6) and (7). Only the size of the angle matters, as the motion has no drag.
+- `strut_friction` (`upper_coefficient`, `lower_coefficient`, `bearing_spacing_m`, `axle_to_lower_bearing_m`):
+  equation (4). The normal force is that of the inclination alone, so **a vertical strut gets no friction**; a real
+  one does, from the spin-up drag, which the motion leaves out. No static breakout friction. Inputs that would lock
+  the strut are refused.
+
+See [the comparison with drop tests](../validation/ground_water.md): the tire loop helps the rebound at one sink
+speed, not the peak load or the stroke; inclination and friction are not validated against measurements.
+
 Check: a strut much stiffer than the tire, without damping, gives the one-spring result `V sqrt(k m)` at
 `(pi/2) sqrt(m/k)`. The regulation requires the gear characteristics to be validated by test (25.473(d),
 25.723(a)); that is not something ALDER computes.

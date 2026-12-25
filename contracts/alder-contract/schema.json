@@ -2536,6 +2536,25 @@
             "null"
           ]
         },
+        "strut_friction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StrutFriction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Bearing friction of the shock strut in the dynamic landing (NACA Report 1154, equation 4). It has\nno effect on a vertical strut, because the simulated motion has no drag load. Absent: none."
+        },
+        "strut_inclination_deg": {
+          "description": "Angle between the shock strut axis and the vertical (degrees, 0 to below 45), for the dynamic\nlanding: `strut_curve_m_n` and the damping then act along the axis (NACA Report 1154, equations 6\nand 7). Absent: vertical.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "strut_stiffness_npm": {
           "description": "Vertical stiffness of the shock strut at its static position (N/m), for 25.491.",
           "format": "double",
@@ -2575,6 +2594,27 @@
         },
         "tire_stiffness_npm": {
           "description": "Vertical stiffness of all the tires of the leg together (N/m), for the rough-ground roll of\n25.491.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tire_unload_curve_m_n": {
+          "description": "Tire hysteresis in the dynamic landing (NACA Report 1154, figure 3): load-deflection curve of all\nthe tires of the leg on rebound, points [deflection m, force N] from zero deflection, never above\n`tire_curve_m_n`. Needs `tire_unload_exponent`. Absent: the tire unloads along `tire_curve_m_n`.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "tire_unload_exponent": {
+          "description": "Exponent r of the first part of the rebound, F = F_turn (z / z_turn)^r from the largest deflection\nz_turn until it meets `tire_unload_curve_m_n` (NACA Report 1154 prints 9.70 for its tire). 1 to 30.",
           "format": "double",
           "type": [
             "number",
@@ -4298,6 +4338,39 @@
       },
       "type": "object"
     },
+    "StrutFriction": {
+      "additionalProperties": false,
+      "description": "Friction of the two bearings of a telescoping shock strut, NACA Report 1154, equation 4: the axial\nfriction is `|F_N| ((mu1 + mu2) (l2 - s) / (l1 + s) + mu2)`, with `F_N` the force normal to the strut at\nthe axle and `s` the stroke, opposing the stroking.",
+      "properties": {
+        "axle_to_lower_bearing_m": {
+          "description": "Axial distance l2 from the axle to the lower bearing with the strut fully extended (m); not less\nthan the leg's `stroke_m`.",
+          "format": "double",
+          "type": "number"
+        },
+        "bearing_spacing_m": {
+          "description": "Axial distance l1 between the two bearings with the strut fully extended (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "lower_coefficient": {
+          "description": "Friction coefficient mu2 of the lower bearing (attached to the outer cylinder), 0 to below 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper_coefficient": {
+          "description": "Friction coefficient mu1 of the upper bearing (attached to the inner cylinder), 0 to below 1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "upper_coefficient",
+        "lower_coefficient",
+        "bearing_spacing_m",
+        "axle_to_lower_bearing_m"
+      ],
+      "type": "object"
+    },
     "Surface": {
       "additionalProperties": false,
       "properties": {
@@ -5511,5 +5584,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.46"
+  "x-schema-version": "0.47"
 }

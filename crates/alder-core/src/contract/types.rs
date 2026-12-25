@@ -1897,6 +1897,41 @@ pub struct LegDynamics {
     /// dynamic landing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strut_damping_quadratic_ns2pm2: Option<f64>,
+    /// Tire hysteresis in the dynamic landing (NACA Report 1154, figure 3): load-deflection curve of all
+    /// the tires of the leg on rebound, points [deflection m, force N] from zero deflection, never above
+    /// `tire_curve_m_n`. Needs `tire_unload_exponent`. Absent: the tire unloads along `tire_curve_m_n`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tire_unload_curve_m_n: Vec<[f64; 2]>,
+    /// Exponent r of the first part of the rebound, F = F_turn (z / z_turn)^r from the largest deflection
+    /// z_turn until it meets `tire_unload_curve_m_n` (NACA Report 1154 prints 9.70 for its tire). 1 to 30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tire_unload_exponent: Option<f64>,
+    /// Angle between the shock strut axis and the vertical (degrees, 0 to below 45), for the dynamic
+    /// landing: `strut_curve_m_n` and the damping then act along the axis (NACA Report 1154, equations 6
+    /// and 7). Absent: vertical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strut_inclination_deg: Option<f64>,
+    /// Bearing friction of the shock strut in the dynamic landing (NACA Report 1154, equation 4). It has
+    /// no effect on a vertical strut, because the simulated motion has no drag load. Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strut_friction: Option<StrutFriction>,
+}
+
+/// Friction of the two bearings of a telescoping shock strut, NACA Report 1154, equation 4: the axial
+/// friction is `|F_N| ((mu1 + mu2) (l2 - s) / (l1 + s) + mu2)`, with `F_N` the force normal to the strut at
+/// the axle and `s` the stroke, opposing the stroking.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StrutFriction {
+    /// Friction coefficient mu1 of the upper bearing (attached to the inner cylinder), 0 to below 1.
+    pub upper_coefficient: f64,
+    /// Friction coefficient mu2 of the lower bearing (attached to the outer cylinder), 0 to below 1.
+    pub lower_coefficient: f64,
+    /// Axial distance l1 between the two bearings with the strut fully extended (m).
+    pub bearing_spacing_m: f64,
+    /// Axial distance l2 from the axle to the lower bearing with the strut fully extended (m); not less
+    /// than the leg's `stroke_m`.
+    pub axle_to_lower_bearing_m: f64,
 }
 
 /// A mode of the airframe for the transient response to the rate of load application, 25.305(c) and

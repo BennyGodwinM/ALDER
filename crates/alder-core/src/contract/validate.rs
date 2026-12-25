@@ -1,6 +1,7 @@
 //! Validator. Every issue names the field path and the next action.
 
 use super::types::*;
+use crate::gear_drop::curve_load;
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -1070,6 +1071,7 @@ fn validate_gear_dynamics(c: &Contract, v: &mut V) {
         for (field, curve) in [
             ("strut_curve_m_n", &d.strut_curve_m_n),
             ("tire_curve_m_n", &d.tire_curve_m_n),
+            ("tire_unload_curve_m_n", &d.tire_unload_curve_m_n),
         ] {
             let ok = curve.len() >= 2
                 && curve[0][0] == 0.0
@@ -1092,14 +1094,102 @@ fn validate_gear_dynamics(c: &Contract, v: &mut V) {
             at("tire_diameter_differential_m"),
             d.tire_diameter_differential_m,
         );
-        if d.truck_pair_fraction
-            .is_some_and(|f| !(f > 0.0 && f <= 1.0))
+        let unload = &d.tire_unload_curve_m_n;
+        if unload.is_empty() != d.tire_unload_exponent.is_none() {
+            v.err(
+                at("tire_unload_exponent"),
+                "tire hysteresis needs both tire_unload_curve_m_n and tire_unload_exponent",
+                "Give both, or neither.",
+            );
+        }
+        if d.tire_unload_exponent
+            .is_some_and(|r| !(1.0..=30.0).contains(&r))
         {
             v.err(
-                at("truck_pair_fraction"),
-                "must be above 0 and not above 1",
-                "Give the largest share of the unit load on one axle pair.",
+                at("tire_unload_exponent"),
+                "must be from 1 to 30",
+                "Give the exponent of the first part of the rebound.",
             );
+        }
+        if !unload.is_empty() {
+            let load = &d.tire_curve_m_n;
+            if load.len() < 2 {
+                v.err(
+                    at("tire_unload_curve_m_n"),
+                    "needs the loading curve tire_curve_m_n",
+                    "Give tire_curve_m_n too.",
+                );
+            } else if unload.len() >= 2
+                && unload.iter().chain(load).any(|p| {
+                    let (up, down) = (curve_load(load, p[0]), curve_load(unload, p[0]));
+                    down > up * (1.0 + 1e-6) + 1e-6
+                })
+            {
+                v.err(
+                    at("tire_unload_curve_m_n"),
+                    "is above tire_curve_m_n: the tire would give back more energy than it took",
+                    "Give the rebound curve, at or below the loading curve at every deflection.",
+                );
+            }
+        }
+        if d.strut_inclination_deg
+            .is_some_and(|x| !(0.0..45.0).contains(&x))
+        {
+            v.err(
+                at("strut_inclination_deg"),
+                "must be from 0 to below 45 degrees",
+                "Give the angle between the strut axis and the vertical.",
+            );
+        }
+        if let Some(f) = &d.strut_friction {
+            for (field, mu) in [
+                ("upper_coefficient", f.upper_coefficient),
+                ("lower_coefficient", f.lower_coefficient),
+            ] {
+                if !(0.0..1.0).contains(&mu) {
+                    v.err(
+                        at(&format!("strut_friction.{field}")),
+                        "must be from 0 to below 1",
+                        "Give the friction coefficient of the bearing.",
+                    );
+                }
+            }
+            v.pos(
+                &at("strut_friction.bearing_spacing_m"),
+                f.bearing_spacing_m,
+                "m",
+            );
+            v.pos(
+                &at("strut_friction.axle_to_lower_bearing_m"),
+                f.axle_to_lower_bearing_m,
+                "m",
+            );
+            if f.axle_to_lower_bearing_m < l.stroke_m {
+                v.err(
+                    at("strut_friction.axle_to_lower_bearing_m"),
+                    "is less than stroke_m: the axle would pass the lower bearing",
+                    "Give the distance from the axle to the lower bearing with the strut extended.",
+                );
+            }
+            let most = (f.upper_coefficient + f.lower_coefficient) * f.axle_to_lower_bearing_m
+                / f.bearing_spacing_m
+                + f.lower_coefficient;
+            if d.strut_inclination_deg
+                .is_some_and(|x| x.to_radians().tan() * most >= 1.0)
+            {
+                v.err(
+                    at("strut_friction"),
+                    "with this inclination the friction would lock the strut (friction per normal force times tan of the angle is 1 or more)",
+                    "Check the coefficients, bearing distances and angle.",
+                );
+            }
+            if d.strut_inclination_deg.unwrap_or(0.0) == 0.0 {
+                v.warn(
+                    at("strut_friction"),
+                    "has no effect on a vertical strut: the simulated landing has no drag load",
+                    "Give strut_inclination_deg if the strut is inclined.",
+                );
+            }
         }
     }
     for (i, l) in g.legs.iter().enumerate() {
