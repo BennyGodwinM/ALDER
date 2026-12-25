@@ -1138,7 +1138,7 @@ Off-centre point masses (an engine, a tip tank) relieve only the wing that carri
 difference appears as a net rolling moment at the root (`net_root_roll_moment_nm` in the JSON), which the fuselage reacts by
 inertia. Spanwise `spanwise` items are shared equally by both wings. The critical root loads, the envelopes, `alder box`,
 `alder fea` (extra `(left wing)` load sets), the report and the Load cases and Spanwise screens take the left wing too when it
-differs. The root breakdown printed by `alder loads` is that of the side that governs. `alder roll`,
+differs. The case table of `alder loads` has a `(left wing)` row for such a case, and its root breakdown is that of the side that governs. `alder roll`,
 `alder highlift` and `alder fuel` list the right wing only; mirror the items and run again to see the other side.
 
 ## Part 25 tail loads

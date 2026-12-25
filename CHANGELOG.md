@@ -28,6 +28,18 @@ under **Unreleased**.
 - `cert_basis = "cs23"`: the flap-down tail gust (23.425(a)(2)) and the combined empennage gust used the US-unit divisor 498, not the CS-23 SI formula; their increments are 0.11 % smaller.
 - `alder loads` and `alder report`: the root breakdown of the critical bending case, and the plotted
   line of `--svg`, take the left wing when it governs. The report has a left-wing breakdown table.
+- `alder loads`: the case table now has the left wing's own row where point masses differ between
+  the wings. It listed the right wing only, under critical root loads that name a left-wing case
+  (light twin with an 80 kg store on the right wing: 52.4 kN m listed at full load / A, the left wing
+  has 61.1).
+- **`alder report` and `alder ui` left out rolling loads that `alder roll` prints:** the root loads
+  balanced by roll inertia (23.347(a), 25.349), the wing torsion increment of the aileron
+  deflections, and on Part 25 the maximum angular acceleration cases of 25.349(a)(1) with the load
+  factor increments of outboard masses. The Rolling view said the last were not modelled.
+- `alder report` and `alder ui` left out results of `alder mil-test`: the load steps and test loads
+  of 3.3.4.4, the Table XI repeated-landing drop counts, sinking speed steps and wheel pre-rotation,
+  fatigue inspections and rig load, release dates, inapplicable tests and the matrix remarks.
+- `alder report --fea` with `--results` holding V-n results wrote no FEA files without saying so.
 - `alder fea` used the default ultimate factor of 1.5 for `cert_basis = "plugin"`, not the plugin's
   own factor as `alder loads` and `alder report` do.
 - `alder fea` Nastran and OptiStruct decks: a case with no wing load (n = 0 on the transport example)

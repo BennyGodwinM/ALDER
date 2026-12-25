@@ -70,6 +70,8 @@ Under **Manoeuvres** the same list has one view per manoeuvre command (`#/cases/
 | Engine out | Aircraft class, basic mass (optional) | `alder oei --mil-class --mil-basic-kg` |
 | Spin | Aircraft class, engine position (from the project, wing or fuselage) | `alder spin --mil-class --engines` |
 
+The Rolling view also shows the root loads balanced by roll inertia (23.347(a), 25.349) and the aileron torsion increment; on Part 25 it adds the 25.349(a)(1) maximum angular acceleration cases and the load factor increments of outboard masses.
+
 Yaw, pitch, engine out and spin are MIL-A-8861B(AS) only. The aircraft class has no default: choose it, then **Compute**. The inputs are kept for the browser session. The MIL rolling cases need `cert_basis = "none"`; on a project with a certification basis the view says so.
 
 Below the tables are the warnings (those of the contract check are folded together), what is not modelled, and the assumptions. A missing section (`[rudder]`, `[aileron]`, `[pitch_control]`, VF, `cl_max_landing` and so on) is shown as an error with what to add.

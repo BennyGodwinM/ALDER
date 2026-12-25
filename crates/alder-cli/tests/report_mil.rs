@@ -364,3 +364,28 @@ command = "mil-flight"
     assert_eq!(written.len(), 4, "{written:?}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn ground_test_load_steps_and_drop_plan_are_in_the_report() {
+    let dir = temp("steps");
+    let program = format!("{EXAMPLES}mil/ground_tests_SYNTHETIC.toml");
+    let file = dir.join("a.toml");
+    std::fs::write(
+        &file,
+        format!("[[analysis]]\ncommand = \"mil-test\"\nargs = ['{program}']\n"),
+    )
+    .unwrap();
+    let (md, _) = report(&dir, &file);
+    for wanted in [
+        // the 3.3.4.4 test load and one of its steps
+        "| II.a | symmetric pull-up, wing root bending | 850000 | 1275000.0 | N m |",
+        "115%=977500.0",
+        "repeated landings, 3.7.1.14",
+        "pre-rotation main 1734 rpm",
+        "at least 600000 N (150 % of limit)",
+        "complete 30 days before release",
+    ] {
+        assert!(md.contains(wanted), "{wanted}");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
