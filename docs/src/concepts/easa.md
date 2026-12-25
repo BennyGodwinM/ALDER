@@ -1,8 +1,9 @@
 # EASA CS-23 and CS-25
 
 Set `cert_basis = "cs25"` or `"cs23"` and name the amendment. Every command that computes loads for
-`far25` or `far23` then computes them for the CS basis, and the clauses in the output, the reports
-and the app are CS paragraph numbers. CS and 14 CFR share their paragraph numbers, so the method
+`far25` or `far23` then computes them for the CS basis (except the four listed under
+[what is not computed](#what-cs-asks-for-that-alder-does-not-compute)), and the clauses in the
+output, the reports and the app are CS paragraph numbers. CS and 14 CFR share their paragraph numbers, so the method
 is the same unless the table below says otherwise.
 
 ```toml
@@ -48,6 +49,11 @@ An amendment that is not a CS-23 one (for example `"Amdt 23-64"`, which is 14 CF
 ## What CS asks for that ALDER does not compute
 
 Water loads: CS-25 has no water load requirements, so `alder water` computes nothing on `cs25`.
+
+`alder highlift`, `alder fuel`, `alder special` and `alder appendix-a` accept `far23` and `far25`
+only and refuse a CS basis. So a CS project gets no flap-position or speed-device conditions
+(23.345, 25.345, 25.373) and no zero-wing-fuel conditions (23.343(c), 25.343) from them, although
+the load factors and gust speeds of those paragraphs are the same in CS.
 
 These are stated as warnings in the results they affect:
 
