@@ -108,3 +108,18 @@ fn a_mass_list_loses_no_row_silently() {
     let e = import::mass::parse("name,group,mass_kg,x_m,y_m,z_m,x_m\n").unwrap_err();
     assert!(e.contains("given twice"), "{e}");
 }
+
+#[test]
+fn a_lift_slope_per_degree_is_warned_about() {
+    // per degree in the per-radian field made the gust load factors about 1, with no warning
+    let warned = |slope: &str| {
+        let text = TWIN.replacen("cl_alpha_per_rad = 5.0", slope, 1);
+        validate(&Contract::from_toml_str(&text).unwrap())
+            .iter()
+            .any(|i| i.path == "aero.cl_alpha_per_rad" && i.severity == Severity::Warning)
+    };
+    assert!(warned("cl_alpha_per_rad = 0.087"));
+    assert!(warned("cl_alpha_per_rad = 57.0"));
+    assert!(!warned("cl_alpha_per_rad = 5.0"));
+    assert!(!warned("cl_alpha_per_rad = 1.6"));
+}
