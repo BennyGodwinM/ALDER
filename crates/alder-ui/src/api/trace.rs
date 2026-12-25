@@ -99,16 +99,17 @@ pub fn trace(ctx: &crate::service::Ctx) -> Value {
                 Ok(w) => {
                     for c in &w.cases {
                         let id = format!("vn.{}.{}.root", c.condition.replace(' ', "-"), c.point);
-                        values.insert(
-                            id.clone(),
-                            (
-                                format!(
-                                    "shear {:.0} N, bending {:.0} N·m, torsion {:.0} N·m",
-                                    c.root.shear_n, c.root.bending_nm, c.root.torsion_nm
-                                ),
-                                "Wing root".into(),
-                            ),
-                        );
+                        let text = |r: &alder_core::wing::Resultant| {
+                            format!(
+                                "shear {:.0} N, bending {:.0} N·m, torsion {:.0} N·m",
+                                r.shear_n, r.bending_nm, r.torsion_nm
+                            )
+                        };
+                        let mut value = text(&c.root);
+                        if c.stations_left != c.stations {
+                            value = format!("right wing {value}; left wing {}", text(&c.root_left));
+                        }
+                        values.insert(id.clone(), (value, "Wing root".into()));
                         groups.insert(id, "Wing root");
                     }
                     manifest

@@ -107,6 +107,26 @@ pub fn write(m: &NodalLoadModel, o: &NastranOptions) -> String {
             card("MOMENT", l.mx_nm, ["1.0", "0.0", "0.0"]);
             card("MOMENT", l.my_nm, ["0.0", "1.0", "0.0"]);
         }
+        // A case with no load (n = 0, no section moment) still needs its set: a zero force, or the
+        // `LOAD =` that selects it names nothing and the run stops.
+        if s.loads
+            .iter()
+            .all(|l| l.fz_n == 0.0 && l.mx_nm == 0.0 && l.my_nm == 0.0)
+        {
+            if let Some(n) = m.nodes.last() {
+                t.push_str(&format!(
+                    "{:<8}{}{}{}{}\n*       {}{}{}\n",
+                    "FORCE*",
+                    field(&s.id.to_string()),
+                    field(&n.id.to_string()),
+                    field("0"),
+                    field("0.0"),
+                    field("0.0"),
+                    field("0.0"),
+                    field("1.0")
+                ));
+            }
+        }
     }
     if o.check_model {
         t.push_str("$\n$ Check model: beams with arbitrary properties, root fully fixed\n");

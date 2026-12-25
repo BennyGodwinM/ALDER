@@ -218,3 +218,25 @@ fn a_left_wing_that_differs_gets_its_own_load_sets() {
     }
     assert!(m.sets.windows(2).all(|p| p[1].id == p[0].id + 1));
 }
+
+/// The transport's n = 0 cases load the wing with nothing at all: their `LOAD =` must still name a
+/// set that is in the deck.
+#[test]
+fn a_case_without_load_still_has_its_nastran_set() {
+    let text = include_str!("../../../examples/transport_far25.toml");
+    let c = Contract::from_toml_str(text).unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let m = from_wing(&w, &Options::default()).unwrap();
+    assert!(m.sets.iter().any(|s| s
+        .loads
+        .iter()
+        .all(|l| l.fz_n == 0.0 && l.mx_nm == 0.0 && l.my_nm == 0.0)));
+    for f in [
+        alder_fea::Format::NastranBdf,
+        alder_fea::Format::OptiStructFem,
+    ] {
+        let problems = alder_fea::check::verify(&m, f, true);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+}

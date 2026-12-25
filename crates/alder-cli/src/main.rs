@@ -6006,42 +6006,44 @@ fn loads_cmd(args: &[String]) -> i32 {
     for e in &w.extremes {
         println!("  {:<30} {:>12.1}  {}", e.quantity, e.value, e.case);
     }
-    if let Some(top) = w
+    // The critical bending case and side: the left wing governs it when the point masses say so.
+    let (top_label, top_stations, top_components, top_side) = w
         .cases
         .iter()
-        .max_by(|a, b| a.root.bending_nm.partial_cmp(&b.root.bending_nm).unwrap())
-    {
+        .flat_map(|c| {
+            let asymmetric = c.stations_left != c.stations;
+            c.sides().zip(c.side_components()).enumerate().map(
+                move |(i, ((_, stations), components))| {
+                    let side = match (asymmetric, i) {
+                        (false, _) => "",
+                        (true, 0) => ", right wing",
+                        (true, _) => ", left wing",
+                    };
+                    (c.label.as_str(), stations, components, side)
+                },
+            )
+        })
+        .max_by(|a, b| a.1[0].bending_nm.total_cmp(&b.1[0].bending_nm))
+        .expect("at least one case");
+    println!(
+        "\nComponent breakdown at the root for the critical bending case [{top_label}]{top_side}:"
+    );
+    for k in top_components {
         println!(
-            "\nComponent breakdown at the root for the critical bending case [{}]{}:",
-            top.label,
-            if top.stations_left == top.stations {
-                ""
-            } else {
-                ", right wing"
-            }
+            "  {:<34} shear {:>9.1} N  bending {:>10.1} N m  torsion {:>9.1} N m",
+            k.name, k.root.shear_n, k.root.bending_nm, k.root.torsion_nm
         );
-        for k in &top.components {
-            println!(
-                "  {:<34} shear {:>9.1} N  bending {:>10.1} N m  torsion {:>9.1} N m",
-                k.name, k.root.shear_n, k.root.bending_nm, k.root.torsion_nm
-            );
-        }
     }
     if let Some(dir) = svg_dir {
         if let Err(e) = std::fs::create_dir_all(&dir) {
             error_line!("Error: cannot create '{dir}': {e}. Choose a writable directory.");
             return 1;
         }
-        let top_b = w
-            .cases
-            .iter()
-            .max_by(|a, b| a.root.bending_nm.partial_cmp(&b.root.bending_nm).unwrap())
-            .unwrap();
+        let line_label = format!("{top_label}{top_side}");
         let sub = format!(
-            "{}: envelope of {} critical limit cases; line = {}",
+            "{}: envelope of {} critical limit cases; line = {line_label}",
             contract.aircraft.name,
             w.cases.len(),
-            top_b.label
         );
         type Pick = fn(&alder_core::wing::Resultant) -> f64;
         let plots: [(&str, &str, Pick, f64); 3] = [
@@ -6067,7 +6069,7 @@ fn loads_cmd(args: &[String]) -> i32 {
         for (name, label, f, k) in plots {
             let lo: Vec<f64> = w.envelope_min.iter().map(|r| f(r) / k).collect();
             let hi: Vec<f64> = w.envelope_max.iter().map(|r| f(r) / k).collect();
-            let line: Vec<f64> = top_b.stations.iter().map(|r| f(r) / k).collect();
+            let line: Vec<f64> = top_stations.iter().map(|r| f(r) / k).collect();
             let svg = alder_core::plot::span_loads_svg(
                 label,
                 &sub,
@@ -6075,7 +6077,7 @@ fn loads_cmd(args: &[String]) -> i32 {
                 &w.y_m,
                 &lo,
                 &hi,
-                &[(top_b.label.as_str(), line)],
+                &[(line_label.as_str(), line)],
             );
             let file = format!("{dir}/{name}.svg");
             if let Err(e) = std::fs::write(&file, svg) {
@@ -6650,6 +6652,12 @@ fn fea_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
+    // A plugin's ultimate factor, as `alder loads` and `alder report` take it.
+    let mut contract = contract;
+    print_issues_to_stderr(&alder_plugin::runtime::apply_factors(
+        &mut contract,
+        std::path::Path::new(path),
+    ));
     let vn = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {

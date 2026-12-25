@@ -243,15 +243,21 @@ pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
                 stations: wing_stations(w, stations),
             });
         }
-        for k in &c.components {
-            out.root_breakdown.push(RootBreakdown {
-                component: w.surface.clone(),
-                case_id: id.clone(),
-                contributor: k.name.clone(),
-                shear_n: k.root.shear_n,
-                bending_nm: k.root.bending_nm,
-                torque_nm: k.root.torsion_nm,
-            });
+        for (i, parts) in c.side_components().enumerate() {
+            for k in parts {
+                out.root_breakdown.push(RootBreakdown {
+                    component: if i == 0 {
+                        w.surface.clone()
+                    } else {
+                        format!("{} (left wing)", w.surface)
+                    },
+                    case_id: id.clone(),
+                    contributor: k.name.clone(),
+                    shear_n: k.root.shear_n,
+                    bending_nm: k.root.bending_nm,
+                    torque_nm: k.root.torsion_nm,
+                });
+            }
         }
     }
     let mut limitations = vec![format!(
