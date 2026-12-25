@@ -586,9 +586,7 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
         .iter()
         .any(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Vtail));
     let directional = c.directional.is_some();
-    // highlift, fuel, appendix-a and special are written for the 14 CFR bases only.
-    let far23 = c.aircraft.cert_basis == CertBasis::Far23;
-    let far = far23 || c.aircraft.cert_basis == CertBasis::Far25;
+    let part23 = c.aircraft.cert_basis.is_part23();
     let flexible = !c.flexible.is_empty();
     vec![
         (
@@ -677,29 +675,29 @@ fn automatic(c: &Contract) -> Vec<(&'static str, Vec<&'static str>, Result<(), &
             "highlift",
             vec![],
             need(
-                far && c.high_lift.is_some(),
-                "needs [high_lift] and cert_basis far23 or far25",
+                part && c.high_lift.is_some(),
+                "needs [high_lift] and cert_basis far23, far25, cs23 or cs25",
             ),
         ),
         (
             "fuel",
             vec![],
             need(
-                far && c.structural_reserve_fuel.is_some(),
-                "needs [structural_reserve_fuel] and cert_basis far23 (commuter) or far25",
+                part && c.structural_reserve_fuel.is_some(),
+                "needs [structural_reserve_fuel] and cert_basis far23 or cs23 (commuter), far25 or cs25",
             ),
         ),
         (
             "appendix-a",
             vec![],
-            need(far23, "Appendix A belongs to cert_basis far23"),
+            need(part23, "Appendix A belongs to cert_basis far23 or cs23"),
         ),
         (
             "special",
             vec![],
             need(
-                far23 && (c.forward_surface.is_some() || !c.flick_manoeuvres.is_empty()),
-                "needs [forward_surface] or [[flick_manoeuvres]] and cert_basis far23",
+                part23 && (c.forward_surface.is_some() || !c.flick_manoeuvres.is_empty()),
+                "needs [forward_surface] or [[flick_manoeuvres]] and cert_basis far23 or cs23",
             ),
         ),
         (

@@ -4,6 +4,11 @@
 //! Read from the rendered printed pages of the 1 Jan 2017 edition: Part 23 pp. 219-223, Part 25
 //! pp. 427, 430-431, 434, 437.
 //!
+//! EASA: CS 23.345 and 23.373 (CS-23 Amendment 4, PDF pp. 34 and 37, AMC 23.345(d) p. 177) and
+//! CS 25.335(e)-(f), 25.345, 25.373 and 25.457 (CS-25 Amendment 28, pp. 200-202, 227-228, 241 and
+//! 248) state the same numbers and conditions. CS-23 takes the SI gust formula of 23.341
+//! ([`gust_divisor`]).
+//!
 //! What is computed. For every flap position and every speed-control device setting: the design
 //! speed checks, the symmetric manoeuvre and gust points, and for each point and loading condition
 //! the balancing tail load and the wing root loads (and the fuselage maxima when the contract has a
@@ -26,8 +31,8 @@
 
 use crate::atmosphere::{isa, RHO0};
 use crate::contract::{
-    CertBasis, Contract, FlapPhase, FlapSetting, Issue, PropulsorKind, SectionalDistribution,
-    Severity, SurfaceKind,
+    Contract, FlapPhase, FlapSetting, Issue, PropulsorKind, SectionalDistribution, Severity,
+    SurfaceKind,
 };
 use crate::flaps::ASSUMED_PROP_EFFICIENCY;
 use crate::gustdyn::{self, DynInputs, Planform};
@@ -35,7 +40,8 @@ use crate::loading::{conditions, Condition};
 use crate::tail::TailCase;
 use crate::units::*;
 use crate::vn::{
-    err, gust_altitudes, gust_load_factor_us, lerp, warn, PointKind, VnDiagram, VnPoint, VnResult,
+    err, gust_altitudes, gust_divisor, gust_load_factor, lerp, warn, PointKind, VnDiagram, VnPoint,
+    VnResult,
 };
 use std::f64::consts::PI;
 
@@ -623,7 +629,8 @@ fn flap_points(cx: &Ctx, f: &FlapSetting, k: usize, heaviest: usize) -> Vec<Poin
                 };
                 let rho = isa(h).density_kgm3 / KGM3_PER_SLUGFT3;
                 let a = a * crate::flight_effects::wing_slope_ratio(c, vf, h);
-                gust_load_factor_us(ws_psf, rho, cbar, a, ms_to_kt(vf), ude).0
+                let div = gust_divisor(c.aircraft.cert_basis);
+                gust_load_factor(div, ws_psf, rho, cbar, a, ms_to_kt(vf), ude).0
             })
             .fold(1.0, f64::max)
     };
@@ -1174,12 +1181,47 @@ pub(crate) fn level_flight_trim(
 
 /// Compute the high-lift and speed-control device conditions.
 pub fn compute(c: &Contract) -> Result<HighLiftResult, Vec<Issue>> {
-    let part25 = c.aircraft.cert_basis == CertBasis::Far25;
-    if c.aircraft.cert_basis != CertBasis::Far23 && !part25 {
+    crate::basis::finish(c, compute_rules(c))
+}
+
+/// What the CS text and its AMC add to the conditions of the US rule.
+fn cs_notes(c: &Contract, part25: bool, out: &mut HighLiftResult) {
+    let h = c.high_lift.as_ref().expect("checked");
+    if part25 {
+        out.assumptions.push("AMC 25.333(b): VS0 and VS1 of 25.335(e) are 1 g stalling speeds; they are computed from each position's cl_max, so give the 1 g value.".into());
+        if h.flap_settings
+            .iter()
+            .any(|f| f.phase == FlapPhase::EnRoute)
+        {
+            out.assumptions.push("AMC 25.345(c): the 25.341(a) gusts of an en-route position belong to the speeds VFC and VFD. One flap design speed is given and Uref is applied there in full: give VFD as v_design_eas_ms, which also covers VFC.".into());
+            out.not_computed.push("CS 25.353 rudder control reversal with the en-route flap positions extended (`alder yaw` computes the clean airplane).".into());
+        }
+        return;
+    }
+    if h.flap_settings
+        .iter()
+        .any(|f| f.phase == FlapPhase::Landing)
+    {
+        out.assumptions.push("AMC 23.345(d): the slipstream effect may be limited to the flap area behind the propeller disc; give that area as flap_area_in_slipstream_m2.".into());
+    }
+    let fin = c.surfaces.iter().any(|s| s.kind == SurfaceKind::Vtail);
+    if !h.speed_devices.is_empty() && fin {
+        out.issues.extend(crate::basis::cs23_warning(
+            c,
+            "high_lift.speed_devices",
+            "for a T-tail, the induced rolling moment of AMC 23.441 and 23.443 is not computed for the fin cases with a device extended",
+            "Add it to the fin and tailplane attachment loads of a T-tail.",
+        ));
+    }
+}
+
+fn compute_rules(c: &Contract) -> Result<HighLiftResult, Vec<Issue>> {
+    let part25 = c.aircraft.cert_basis.is_part25();
+    if !c.aircraft.cert_basis.is_part23() && !part25 {
         return Err(vec![err(
             "aircraft.cert_basis",
-            "high-lift and speed-control conditions are implemented for far23 and far25 only",
-            "Use cert_basis = \"far23\" or \"far25\".",
+            "high-lift and speed-control conditions are implemented for far23, cs23, far25 and cs25 only",
+            "Use cert_basis = \"far23\", \"cs23\", \"far25\" or \"cs25\".",
         )]);
     }
     let Some(h) = &c.high_lift else {
@@ -1299,6 +1341,9 @@ pub fn compute(c: &Contract) -> Result<HighLiftResult, Vec<Issue>> {
     }
     flap_loads(&cx, heaviest, &mut out);
     device_cases(&cx, &mut out)?;
+    if c.aircraft.cert_basis.is_easa() {
+        cs_notes(c, part25, &mut out);
+    }
     if out.cases.iter().any(|k| !k.root_bending_nm.is_finite()) {
         return Err(vec![err(
             "high_lift",
@@ -1320,6 +1365,14 @@ pub fn governing<'a>(
         .filter(|k| k.item == item)
         .max_by(|a, b| f(a).abs().total_cmp(&f(b).abs()))
 }
+
+crate::cite_fields! {
+    AirplaneCase { point, clause }
+    FlapLoad { case, clause }
+    SpeedCheck { clause, requirement }
+    HighLiftResult { speed_checks, cases, flap_loads, fin_cases, not_computed, assumptions, issues }
+}
+crate::cs_result!(HighLiftResult);
 
 pub fn to_json(r: &HighLiftResult) -> String {
     use serde_json::json;

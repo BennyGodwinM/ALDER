@@ -2727,6 +2727,24 @@ fn flaps_cmd(args: &[String]) -> i32 {
     }
 }
 
+/// "CS " before a paragraph number on an EASA basis.
+fn cs_prefix(c: &alder_core::contract::Contract) -> &'static str {
+    if c.aircraft.cert_basis.is_easa() {
+        "CS "
+    } else {
+        ""
+    }
+}
+
+/// "14 CFR Part 23" or "CS-23".
+fn part_name(c: &alder_core::contract::Contract, part: &str) -> String {
+    if c.aircraft.cert_basis.is_easa() {
+        format!("CS-{part}")
+    } else {
+        format!("14 CFR Part {part}")
+    }
+}
+
 fn highlift_cmd(args: &[String]) -> i32 {
     let (contract, json_out) = match contract_and_json("highlift", args) {
         Ok(x) => x,
@@ -2745,8 +2763,8 @@ fn highlift_cmd(args: &[String]) -> i32 {
     }
     let errors = print_issues(&r.issues);
     println!(
-        "High-lift and speed-control devices, 14 CFR Part {} (limit loads)",
-        r.part
+        "High-lift and speed-control devices, {} (limit loads)",
+        part_name(&contract, r.part)
     );
     if !r.speed_checks.is_empty() {
         println!("\nDesign speeds (EAS, m/s):");
@@ -2843,8 +2861,9 @@ fn fuel_cmd(args: &[String]) -> i32 {
         return 0;
     }
     let errors = print_issues(&r.issues);
+    let cs = cs_prefix(&contract);
     println!(
-        "Zero fuel in the wing, {} (limit loads)",
+        "Zero fuel in the wing, {cs}{} (limit loads)",
         if r.part == "25" {
             "25.343(b)(1)"
         } else {
@@ -2876,7 +2895,7 @@ fn fuel_cmd(args: &[String]) -> i32 {
     }
     if !r.increments.is_empty() {
         println!(
-            "\n25.341 increments over 1 g with zero wing fuel, at 85 % (25.343(b)(1)(ii)), limit"
+            "\n{cs}25.341 increments over 1 g with zero wing fuel, at 85 % ({cs}25.343(b)(1)(ii)), limit"
         );
         println!("  method                          condition            point  V_EAS  quantity                       increment  unit");
         for k in &r.increments {
@@ -4745,7 +4764,8 @@ fn appendix_a_cmd(args: &[String]) -> i32 {
     }
     let errors = print_issues(&r.issues);
     println!(
-        "Appendix A to Part 23, simplified design load criteria (limit; ultimate = limit x 1.5)"
+        "Appendix A to {}, simplified design load criteria (limit; ultimate = limit x 1.5)",
+        part_name(&contract, "23")
     );
     println!(
         "Table 1: n1 = {:.2}, n2 = {:.2}, flaps down {:.2} and {:.2}; CNA {:+.2} / {:+.2}",
@@ -4895,7 +4915,17 @@ fn special_cmd(args: &[String]) -> i32 {
         return 0;
     }
     let errors = print_issues(&r.issues);
-    println!("Special configurations, 14 CFR Part 23 (limit; ultimate = limit x 1.5)");
+    println!(
+        "Special configurations, {} (limit; ultimate = limit x 1.5)",
+        part_name(&contract, "23")
+    );
+    let cs = cs_prefix(&contract);
+    // AMC 23.341(b) replaces the alleviation factor of 23.341(c) on CS-23.
+    let formula_c = if cs.is_empty() {
+        "23.341(c) n"
+    } else {
+        "CS 23.341(c) with AMC 23.341(b) Kg, n"
+    };
     if let Some(f) = &r.forward {
         println!(
             "\nForward surface '{}' with aft wing '{}': largest up {:.0} N, down {:.0} N (mean-chord station {:.2} m)",
@@ -4919,7 +4949,7 @@ fn special_cmd(args: &[String]) -> i32 {
         f.manoeuvres.iter().for_each(row);
         for g in f.gusts.iter().filter(|g| g.pair.n > 1.0) {
             println!(
-                "  {} / {}: rational n {:.2}, 23.341(c) n {:.2}, {:.0} ft; forward surface alone {:.2} rad/s2",
+                "  {} / {}: rational n {:.2}, {formula_c} {:.2}, {:.0} ft; forward surface alone {:.2} rad/s2",
                 g.pair.condition,
                 g.pair.case,
                 g.n_rational,
@@ -4930,13 +4960,13 @@ fn special_cmd(args: &[String]) -> i32 {
         }
         for u in &f.unsymmetrical {
             println!(
-                "  {} / unsymmetrical at {} (23.302(a), 23.349(a)): {:.0} N on one half, {:.0} N on the other",
+                "  {} / unsymmetrical at {} ({cs}23.302(a), {cs}23.349(a)): {:.0} N on one half, {:.0} N on the other",
                 u.condition, u.point, u.loaded_side_n, u.other_side_n
             );
         }
     }
     if !r.flick.is_empty() {
-        println!("\nFlick manoeuvre loads (23.347(b))");
+        println!("\nFlick manoeuvre loads ({cs}23.347(b))");
         for k in &r.flick {
             println!(
                 "  {}: n {:.2} at {:.1} m/s; wing {:.0} N, tail {:.0} N, rolling moment {:.0} N m, roll acceleration {:.2} rad/s2, unbalanced force {:.0} N ({})",
@@ -5627,8 +5657,10 @@ fn limit_load_cmd(args: &[String], run: fn(&[String]) -> i32) -> i32 {
         .filter(|_| MIL_CLASS.get().is_none() && !args.iter().any(|a| a == "--mil-class"))
         .and_then(|p| load_contract(p).ok())
         .and_then(|c| match c.aircraft.cert_basis {
-            CertBasis::Far23 | CertBasis::Cs23 => Some((c, "Part 23", "23.303")),
-            CertBasis::Far25 | CertBasis::Cs25 => Some((c, "Part 25", "25.303")),
+            CertBasis::Far23 => Some((c, "Part 23", "23.303")),
+            CertBasis::Cs23 => Some((c, "CS-23", "CS 23.303")),
+            CertBasis::Far25 => Some((c, "Part 25", "25.303")),
+            CertBasis::Cs25 => Some((c, "CS-25", "CS 25.303")),
             _ => None,
         });
     let Some((contract, basis, rule)) = civil else {

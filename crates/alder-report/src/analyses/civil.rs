@@ -421,6 +421,38 @@ fn notes(issues: &[Issue]) -> Vec<String> {
         .collect()
 }
 
+/// On an EASA basis, cite CS paragraphs and name the CS pages compared, for an analysis whose
+/// wording above is that of the US rule. `alder ui` shows the record without the report's rewrite.
+fn cite_cs(a: &mut Analysis, cs23_pages: &str, cs25_pages: &str) {
+    use alder_core::basis::Cite;
+    let is = |doc: &str| {
+        let start = format!("Certification basis {doc}");
+        a.assumptions.iter().any(|x| x.starts_with(&start))
+    };
+    let source = if is("CS-23") {
+        format!("CS-23 Amendment 4 (PDF {cs23_pages})")
+    } else if is("CS-25") {
+        format!("CS-25 Amendment 28 ({cs25_pages})")
+    } else {
+        return;
+    };
+    a.verification = format!(
+        "Conditions and numbers compared with EASA {source} on 2026-12-25; not an independent validation of the results"
+    );
+    a.basis.cite();
+    a.notes.cite();
+    a.limitations.cite();
+    for t in &mut a.tables {
+        t.caption.cite();
+        t.head.cite();
+        for x in t.rows.iter_mut().flatten() {
+            if x.trim().parse::<f64>().is_err() {
+                x.cite();
+            }
+        }
+    }
+}
+
 fn load(title: &str, basis: &str) -> Analysis {
     Analysis::new(AnalysisGroup::Load, title, basis)
 }
@@ -2773,6 +2805,11 @@ pub fn highlift(r: &HighLiftResult) -> Analysis {
     );
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_computed.clone();
+    cite_cs(
+        &mut a,
+        "pp. 33-34, 37 and 177",
+        "pp. 200-202, 227-228, 241 and 248",
+    );
     a
 }
 
@@ -2841,7 +2878,7 @@ pub fn reserve_fuel(r: &ReserveResult) -> Analysis {
                 .iter()
                 .map(|k| {
                     vec![
-                        k.method.into(),
+                        k.method.clone(),
                         k.condition.clone(),
                         k.point.clone(),
                         num(k.v_eas_ms, 1),
@@ -2920,6 +2957,7 @@ pub fn reserve_fuel(r: &ReserveResult) -> Analysis {
     }
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_computed.clone();
+    cite_cs(&mut a, "pp. 34 and 177", "pp. 226-227");
     a
 }
 
@@ -2997,7 +3035,7 @@ pub fn appendix_a(r: &AppendixALoads, cylinders: Option<u32>) -> Analysis {
             .map(|k| {
                 vec![
                     k.label.into(),
-                    k.clause.into(),
+                    k.clause.clone(),
                     num(k.v_eas_ms, 1),
                     num(k.n, 2),
                     num(k.wing_airload_n, 0),
@@ -3162,6 +3200,7 @@ pub fn appendix_a(r: &AppendixALoads, cylinders: Option<u32>) -> Analysis {
     );
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_computed.clone();
+    cite_cs(&mut a, "pp. 140-149 and 198", "");
     a
 }
 
@@ -3291,6 +3330,13 @@ pub fn special(r: &SpecialLoads) -> Analysis {
     );
     a.assumptions = r.assumptions.clone();
     a.limitations = r.not_computed.clone();
+    cite_cs(&mut a, "pp. 30, 33-40, 177 and 178", "");
+    // AMC 23.341(b) gives the two surfaces of a canard or tandem wing airplane Kg = 1.2.
+    for h in a.tables.iter_mut().flat_map(|t| &mut t.head) {
+        if h == "CS 23.341(c) n" {
+            *h = "CS 23.341(c) n, AMC 23.341(b) Kg".into();
+        }
+    }
     a
 }
 
