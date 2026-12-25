@@ -92,8 +92,10 @@ fn round_trip(m: &NodalLoadModel, format: Format, p: &mut Parsed) {
     for (i, s) in m.sets.iter().enumerate() {
         let key = set_key(format, i, s);
         let want = expected(m, s);
-        let empty = BTreeMap::new();
-        let got = p.loads.get(&key).unwrap_or(&empty);
+        // A written zero is no load: the Nastran deck carries one so that an unloaded set exists.
+        let mut got = p.loads.get(&key).cloned().unwrap_or_default();
+        got.retain(|_, v| *v != 0.0);
+        let got = &got;
         if want.len() != got.len() || want.keys().ne(got.keys()) {
             msgs.push(format!(
                 "round trip: set {} ({}) has {} loads in the file, {} in the model, or different nodes or dofs",

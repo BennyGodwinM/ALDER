@@ -6,7 +6,7 @@ Open it from the **Load cases** tab of `alder ui <contract.toml>`. It lists the 
 
 ## What you see
 
-- **Cases table.** One row per case: label (mass condition / V-n point), load factor n, equivalent airspeed, mass condition, the root quantities the case governs, and the regulation clause. By default only the governing cases show (marked with an orange bar); *Show all* lists every case. Select a row, or press Enter on it, to see its shear, bending moment and torsion in the detail panel.
+- **Cases table.** One row per case: label (mass condition / V-n point), load factor n, equivalent airspeed, mass condition, the root quantities the case governs, and the regulation clause. By default only the governing cases show (marked with an orange bar); *Show all* lists every case. Select a row, or press Enter on it, to see its shear, bending moment and torsion in the detail panel. Where point masses differ between the wings, a case has a second row marked `(left wing)` with the left wing's loads; the case count counts it once.
 - **Critical-case table.** The largest and smallest limit shear, bending moment and torsion at the wing root, each with the case that produces it. Ultimate loads are the limit values times the ultimate factor shown below the table.
 - **Other cases.** Ground, tail, engine mount, control surface, fuselage (and, for Part 25, dynamic gust) cases are computed by their own commands. The screen names each command. They are not part of the wing root run.
 - **Warnings.** Input warnings (for example an estimated `cm_ac`, or a cert amendment that defers to a consensus standard) appear above the table.

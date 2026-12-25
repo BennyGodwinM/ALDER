@@ -179,14 +179,16 @@ function draw(body, side, d, reload, scope) {
   let sel = 0, all = false;
   const tbody = el("tbody"), crit = el("tbody"), detail = el("div");
   const governing = new Set(d.critical.map(c => c.case));
+  // a left-wing row is the other side of a case, not another case
+  const count = d.cases.filter(k => !k.label.endsWith(" (left wing)")).length;
   const shown = () => d.cases.map((k, i) => [k, i]).filter(([k]) => all || governing.has(k.label));
   const pick = i => { sel = i; paint(); };
   const toggle = el("button", {"aria-pressed": "false", onclick: () => {
     all = !all; toggle.setAttribute("aria-pressed", String(all));
-    toggle.textContent = all ? "Show governing only" : `Show all ${d.cases.length} cases`;
+    toggle.textContent = all ? "Show governing only" : `Show all ${count} cases`;
     if (!all && !governing.has(d.cases[sel].label)) sel = d.cases.findIndex(k => governing.has(k.label));
     paint();
-  }}, `Show all ${d.cases.length} cases`);
+  }}, `Show all ${count} cases`);
   function paint() {
     tbody.replaceChildren(...shown().map(([k, i]) => el("tr", {
       tabindex: "0", "aria-selected": String(i === sel), class: (i === sel ? "sel " : "") + (governing.has(k.label) ? "cases-gov" : ""),
@@ -209,7 +211,7 @@ function draw(body, side, d, reload, scope) {
   sel = d.cases.findIndex(k => governing.has(k.label)); if (sel < 0) sel = 0;
   paint();
   const cases = el("div", {class: "card grow", style: "flex:1 1 420px;overflow-x:auto"}, el("h3", {}, "Cases",
-    el("span", {class: "pill"}, `${d.cases.length} computed · ${governing.size} governing · ${d.staged.length} in other commands`)),
+    el("span", {class: "pill"}, `${count} computed · ${governing.size} governing · ${d.staged.length} in other commands`)),
     el("div", {style: "margin-bottom:8px;display:flex;gap:8px"}, toggle),
     el("table", {class: "cases-tbl"}, el("caption", {class: "sub", style: "text-align:left;margin-bottom:6px"}, "Wing root limit loads per case. Select a row for details."),
       el("thead", {}, el("tr", {}, el("th", {}, "Case"), el("th", {class: "num"}, "n (g)"), el("th", {class: "num"}, "V (m/s EAS)"),

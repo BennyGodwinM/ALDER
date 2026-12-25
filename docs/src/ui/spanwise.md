@@ -11,7 +11,7 @@ The **Spanwise** tab of [`alder ui`](../ui.md) plots shear, bending moment and t
 - **Component breakdown.** The side panel lists the root shear and bending contribution of each source (wing aerodynamic lift, section pitching moment, wing structure, engines, fuel and so on). The rows add up to the net root load.
 - **Critical cases.** The table under the charts gives the maximum and minimum root shear, bending and torsion, each with the case it comes from.
 
-Loads are **limit loads** on the right wing; ultimate is the stated factor times limit. Bending is the moment about the axis across the elastic axis, torque is about the elastic axis, positive nose-up.
+Loads are **limit loads** on the right wing; ultimate is the stated factor times limit. Where point masses differ between the wings, the left wing has its own entries in the case list, marked `(left wing)`, and the governing case is chosen from both sides. Bending is the moment about the axis across the elastic axis, torque is about the elastic axis, positive nose-up.
 
 The aero distribution is labelled on the screen: *Schrenk estimate, not CFD* (or *Weissinger lifting-surface estimate, not CFD* with `aero.span_loading = "weissinger"`) unless the project carries imported sectional loads (from ORION or AVL), which are then scaled to the wing lift. See [the span loading method](../concepts/load-cases.md#swept-or-twisted-wings-the-span-loading-method). Warnings from the V-n and wing-load calculation and the assumptions are listed in the side panel.
 
