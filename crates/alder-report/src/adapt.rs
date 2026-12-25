@@ -835,7 +835,14 @@ pub fn wing_box_manifest_records(uses_estimated_inputs: bool) -> Vec<ResultRecor
 
 /// Add the dynamic gust response (modal strip model) to the report results.
 pub fn add_gust_dynamic(out: &mut LoadsResults, g: &alder_core::gust25::GustResult) {
-    if g.dynamic.is_empty() {
+    // speed points left out because the twisting wing is unstable there
+    let missing: Vec<String> = g
+        .issues
+        .iter()
+        .filter(|i| i.path == "flexible" && i.severity == alder_core::contract::Severity::Error)
+        .map(|i| format!("NOT COMPUTED: {}", i.message))
+        .collect();
+    if g.dynamic.is_empty() && missing.is_empty() {
         return;
     }
     out.gust_dynamic = Some(GustDynamic {
@@ -871,7 +878,8 @@ pub fn add_gust_dynamic(out: &mut LoadsResults, g: &alder_core::gust25::GustResu
             })
             .collect(),
         assumptions: {
-            let mut a = g.assumptions.clone();
+            let mut a = missing;
+            a.extend(g.assumptions.iter().cloned());
             if !g.devices.is_empty() {
                 a.push("The loads with speed-control devices extended (25.373(a)) are not in the tables of this section; they are in the gust and turbulence analyses of this report, or run `alder gust`.".into());
             }

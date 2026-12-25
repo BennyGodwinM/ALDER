@@ -836,6 +836,37 @@ pub(crate) fn torque_data_issues(
             issues.push(w);
         }
     };
+    // every item off the centreline is taken as wing-mounted, as in `alder loads`; one that is far from
+    // the wing (a rear fuselage engine) would dominate the torque
+    let pf = Planform {
+        area_m2: wing.area_m2,
+        span_m: wing.span_m,
+        taper: wing.taper,
+    };
+    let semi = 0.5 * wing.span_m;
+    let far: Vec<&str> = items
+        .iter()
+        .map(|&(i, _)| &c.mass.items[i])
+        .filter(|it| {
+            let y = it.position_m[1];
+            it.spanwise.is_none()
+                && it.lengthwise.is_none()
+                && y > 1e-9
+                && y <= semi
+                && aft_of_elastic_axis(wing, &pf, it.position_m).abs() > pf.chord(y / semi)
+        })
+        .map(|it| it.name.as_str())
+        .collect();
+    if !far.is_empty() {
+        add(warn(
+            "mass.items",
+            format!(
+                "the wing root torque takes {} as mounted on the wing, although further than the local chord from its elastic axis",
+                far.join(", ")
+            ),
+            "If an item is carried by the fuselage, put it on the centreline (y = 0) with its whole mass; otherwise check its position_m and the wing geometry.",
+        ));
+    }
     let missing = without_gyradius(c, items, wing);
     if t.mass_moments.is_none() {
         add(warn(

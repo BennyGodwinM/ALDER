@@ -1872,6 +1872,17 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                     "Give span fractions with 0 at the root and 1 at the tip.",
                 );
             }
+            if sw.pitch_radius_of_gyration_frac.is_some()
+                && c.surfaces
+                    .iter()
+                    .any(|s| s.name == sw.surface && s.kind != SurfaceKind::Wing)
+            {
+                v.warn(
+                    format!("{p}.spanwise.pitch_radius_of_gyration_frac"),
+                    format!("not used: '{}' is not a wing", sw.surface),
+                    "Only the wing root torque uses it; remove it here.",
+                );
+            }
             if let Some(r) = sw.pitch_radius_of_gyration_frac {
                 if !(r > 0.0 && r < 1.0) {
                     v.err(

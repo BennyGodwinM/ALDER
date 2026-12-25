@@ -218,7 +218,9 @@ Assumptions, also printed with the results:
   root, nose up positive, resolved along that axis as in `alder loads`. It holds the air loads, the inertia of
   the `spanwise` wing items at the chord position of their centre of gravity (`position_m`) with their pitch
   inertia, and the point masses that the mass items put on the right wing (off the centreline, with their
-  `inertia_kgm2` Iyy when given). So give each wing engine as its own mass item. Root shear and bending do not
+  `inertia_kgm2` Iyy when given). So give each wing engine as its own mass item. Every item off the centreline and
+  inside the span counts as wing-mounted, as in `alder loads`; a warning names those further than a chord from the
+  elastic axis. Root shear and bending do not
   include point masses; the torque does.
 - The torque needs the **pitch inertia of the wing**: give every `spanwise` wing item
   `pitch_radius_of_gyration_frac`, its radius of gyration in pitch about its own centre of gravity as a
