@@ -669,6 +669,7 @@ pub fn flexible_table(
     let mut notes = Vec::new();
     let mut out = Vec::new();
     let mut ignored_rotations = false;
+    let mut any_twist = false;
     for m in modes {
         if m.frequency_hz < o.fmin_hz {
             notes.push(format!(
@@ -752,16 +753,10 @@ pub fn flexible_table(
                 1.0
             };
             let wanted = if o.antisymmetric { -mirrored } else { mirrored };
-            // a rotation is an axial vector: about the x-z plane its parity is the opposite of the
-            // translation's (a symmetric mode has equal R2 and opposite R1 and R3)
-            let twist_parity = o
-                .twist
-                .map_or(1.0, |t| if t.axis == 1 { 1.0 } else { -1.0 });
-            let twist_wanted = if o.antisymmetric {
-                -twist_parity
-            } else {
-                twist_parity
-            };
+            // The twist is the rotation about the span axis, which is normal to the plane of symmetry
+            // whatever it is called (R2, or R1 in a model with the span along x): a symmetric mode has
+            // equal values on the two sides.
+            let twist_wanted = if o.antisymmetric { -1.0 } else { 1.0 };
             let mismatch = |p: f64, q: f64| -> f64 {
                 let bending: f64 = phi
                     .iter()
@@ -836,6 +831,7 @@ pub fn flexible_table(
             Value::Array(phi.into_iter().map(Value::Float).collect()),
         );
         if !psi.is_empty() {
+            any_twist |= psi.iter().any(|x| *x != 0.0);
             t.insert(
                 "twist_rad_per_m".into(),
                 Value::Array(psi.into_iter().map(Value::Float).collect()),
@@ -877,6 +873,12 @@ pub fn flexible_table(
             t.axis + 1,
             t.length_unit_m
         ));
+        if !any_twist {
+            notes.push(format!(
+                "WARNING: the twist of every imported mode is zero: no grid of the node map rotates about R{}. Solid elements have no rotations; check that the grids are those of a beam or are tied to the sections (RBE3), and the axis given to --twist.",
+                t.axis + 1
+            ));
+        }
     } else if ignored_rotations {
         notes.push("the grids also rotate, but wing twist is not imported (bending only). For wing modes add --twist R2 (model with x aft, y right, z up; -R2 when x points forward) and --length-unit to include torsion.".into());
     }

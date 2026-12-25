@@ -393,6 +393,36 @@ fn twist_is_imported_in_radians_per_metre_with_its_sign_and_symmetry() {
         .unwrap()
         .starts_with("mode 2 "));
     assert_eq!(psi(&anti), vec![0.0, -4.0, -10.0]);
+    // a model with the span along x: R1 is then the rotation about the span axis, with the same parity
+    let along_x: Vec<F06Mode> = torsion_modes()
+        .into_iter()
+        .map(|mut m| {
+            for v in &mut m.vectors {
+                v.1.swap(3, 4);
+            }
+            m
+        })
+        .collect();
+    o.antisymmetric = false;
+    o.twist = Some(Twist {
+        axis: 0,
+        ..twist(1.0)
+    });
+    let (sym, _) = flexible_table(&along_x, &map, &o).unwrap();
+    assert!(sym["modes"].as_array().unwrap()[0]["name"]
+        .as_str()
+        .unwrap()
+        .starts_with("mode 1 "));
+    assert_eq!(psi(&sym), vec![0.0, 4.0, 10.0]);
+    // an axis about which nothing rotates is pointed out (here the modes move nothing else either)
+    let mut bending = torsion_modes();
+    for v in &mut bending[0].vectors {
+        v.1[2] = v.1[4];
+        v.1[4] = 0.0;
+    }
+    o.twist = Some(twist(1.0));
+    let (_, notes) = flexible_table(&bending[..1], &map, &o).unwrap();
+    assert!(notes.iter().any(|n| n.starts_with("WARNING: the twist")));
     // without --twist the modes move nothing on the elastic axis and are left out, as before
     o.twist = None;
     o.antisymmetric = false;
