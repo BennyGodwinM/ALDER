@@ -610,11 +610,19 @@ pub fn build_general(inp: &GenInputs) -> Model {
         let mut wv = vec![None; n];
         let mut wp = vec![None; n];
         for l in 0..n {
-            if g.strips.iter().any(|s| s.wash_at(l) != 0.0) {
+            let wash = g.strips.iter().any(|s| s.wash_at(l) != 0.0);
+            let angle = g.strips.iter().any(|s| s.angle_at(l) != 0.0);
+            // The lag of a twisting coordinate's rate follows from the lag of the coordinate itself
+            // (`wv = -beta (wp / V + q)`, both zero at the start), so it needs no states of its own.
+            let twists = g
+                .strips
+                .iter()
+                .any(|s| s.torsion.as_ref().is_some_and(|t| t.psi(l) != 0.0));
+            if wash && !(angle && twists) {
                 wv[l] = Some([nx, nx + 1]);
                 nx += 2;
             }
-            if g.strips.iter().any(|s| s.angle_at(l) != 0.0) {
+            if angle {
                 wp[l] = Some([nx, nx + 1]);
                 nx += 2;
             }
@@ -715,6 +723,13 @@ pub fn build_general(inp: &GenInputs) -> Model {
                     if let Some(js) = lg.wv[i] {
                         for (j, (aw, _)) in WAGNER.iter().enumerate() {
                             l.c[js[j]] += kappa * s.chord_m * aw * s.wash_at(i);
+                        }
+                    } else if let Some(js) = lg.wp[i] {
+                        // no states of its own (or no wash at all, and then this adds nothing)
+                        for (j, (aw, _)) in WAGNER.iter().enumerate() {
+                            let w = -kappa * s.chord_m * aw * s.wash_at(i) * lg.beta[j];
+                            l.c[js[j]] += w / v;
+                            l.c[i] += w;
                         }
                     }
                     if let Some(js) = lg.wp[i] {
