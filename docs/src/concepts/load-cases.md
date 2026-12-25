@@ -147,7 +147,7 @@ When the contract has one or more `[[flexible]]` entries, `alder gust` adds a se
 dynamic response of a **modal strip model**, with the gradient distance of 25.341(a)(3) tuned
 separately for each load quantity. You supply the symmetric free-free elastic modes of a finite
 element normal-modes run for each loading condition (or one set without `condition` for all); the
-rigid heave mode is added by ALDER.
+rigid heave mode is added by ALDER. A mode may also give the wing twist (see Wing torsion below).
 
 ```toml
 [[flexible]]
@@ -161,6 +161,7 @@ damping_ratio = 0.02             # optional; 0.015 assumed (AC 25.341-1 para 7.3
 generalised_mass_kg = 650.0      # integral of phi^2 dm, with phi dimensionless
 eta = [0.0, 0.25, 0.5, 0.75, 1.0]   # span fraction, 0 root to 1 tip
 phi = [0.0, 0.06, 0.25, 0.56, 1.0]  # vertical shape, same on both wings
+twist_rad_per_m = [0.0, -0.01, -0.03, -0.05, -0.06]  # optional: nose-up twist, rad per unit of phi's coordinate
 ```
 
 `examples/transport_far25_flexible.toml` is a synthetic example (the mode data are placeholders).
@@ -193,6 +194,64 @@ image, and the rebound after the gust is included), the same result without the 
 ratio of the two. Add the increment to the 1 g load (`P_L = P_L-1g +/- increment`). Without a `spanwise`
 wing item the shear and bending are skipped with a warning.
 
+#### Wing torsion
+
+Without `twist_rad_per_m` a mode only bends the wing. On a swept or slender wing that leaves out bend-twist
+coupling (a swept-back wing that bends up twists nose down and sheds load; a swept-forward one does the
+opposite). `twist_rad_per_m` gives the **streamwise** twist of the sections of each wing mode at the `eta`
+stations, nose up positive, in radians per unit of the same modal coordinate as `phi` (metres). A finite
+element model already holds it: it is the rotation of the elastic-axis grids about the spanwise body axis,
+which includes the twist that comes from bending about a swept axis (`alder import modes --twist`, see
+[Importers](../importers.md)).
+
+Assumptions, also printed with the results:
+
+- The **elastic axis** is the line at `surfaces[].elastic_axis_frac` of the chord (default 0.40, estimated).
+  `phi` is the displacement of that line and each section rotates about it.
+- The **aerodynamic centre** is at 0.25 chord, or `compressibility.ac_frac` at the Mach number of each speed
+  and altitude. The circulatory and gust lift act there; the downwash of the twist is taken at 0.75 chord and
+  lags like the rest (Wagner); the apparent mass of the midchord, its inertia `pi rho b^4/8` and the lift
+  `pi rho b^2 V theta'` of thin airfoil theory (Theodorsen, NACA Report 496) are added. The last is also in
+  `--quasi-steady` runs, which would otherwise have negatively damped torsion. Rigid heave and pitch keep
+  their quarter-chord treatment.
+- A new quantity, **`root_torsion`**, is the increment of the torque of one wing about the elastic axis at the
+  root, nose up positive, resolved along that axis as in `alder loads`. It holds the air loads, the inertia of
+  the `spanwise` wing items at the chord position of their centre of gravity (`position_m`) with their pitch
+  inertia, and the point masses that the mass items put on the right wing (off the centreline, with their
+  `inertia_kgm2` Iyy when given). So give each wing engine as its own mass item. Root shear and bending do not
+  include point masses; the torque does.
+- The torque needs the **pitch inertia of the wing**: give every `spanwise` wing item
+  `pitch_radius_of_gyration_frac`, its radius of gyration in pitch about its own centre of gravity as a
+  fraction of the local chord (from the mass properties model; a wing section is about 0.2 to 0.3). Near a
+  torsion mode this inertia is as large as the air load, so without it on every item `root_torsion` is not
+  given and a warning says why.
+
+  ```toml
+  [mass.items.spanwise]
+  surface = "wing"
+  eta_start = 0.0
+  eta_end = 1.0
+  pitch_radius_of_gyration_frac = 0.25
+  ```
+
+  Keep it consistent with the mass model of the modes. If in some mode the pitch inertia of the wing mass
+  items is more than 1.5 times the mode's whole generalised mass, the two cannot describe the same wing, and
+  no torque is given.
+- `root_bending` stays the moment about the fore-and-aft axis. With the elastic axis swept by `L`, the bending
+  moment across the axis is `root_bending / cos L - root_torsion tan L`.
+- The twist is not fed into the downwash at the tail, and there is no chordwise bending (camber) of the
+  sections, no control surface and no finite-span effect on the twist lift.
+- **Divergence and flutter.** Twist gives the wing an aerodynamic stiffness. If the model is unstable at a
+  speed point, at any altitude, `alder` reports an error and gives no dynamic loads for that point (the
+  others are still given). Stability is checked at the same altitudes as the loads, including any where the
+  speed is beyond MC at that altitude, so an instability there drops the whole speed point. This strip model is **not** a flutter or divergence clearance (25.629): a stable
+  result shows no margin.
+
+`alder gust --lateral` takes the twist of the antisymmetric wing modes in the same way (`wing_root_torsion`);
+fin modes cannot twist. With `--nacelle` the engine follows the section it hangs on.
+
+Checks (`crates/alder-core/tests/validation_torsion.rs`, see [validation](../validation/gust.md)).
+
 **Time-correlated loads.** The gradient that maximises the root shear is not the one that maximises the root
 bending moment, so a design load set needs the other quantities at the same instant. `alder gust --correlated`
 prints, for each critical quantity, every quantity of the model at the moment it peaks (up gust, increments
@@ -222,7 +281,7 @@ of the lateral response) and `Mz` (from the pitch rate of the vertical response)
 gravity); without it `Mx`, `My` and `Mz` are reported as not computed. `examples/transport_far25_nacelle.toml`
 (SYNTHETIC values) shows all of it.
 
-Limits: rigid nacelle and pylon; the wing modes give bending and its slope but no torsion or in-plane motion;
+Limits: rigid nacelle and pylon; the wing modes give bending, its slope and (with `twist_rad_per_m`) torsion, but no in-plane motion;
 the gyroscopic moments do not act back on the airplane; no aerodynamic loads on the nacelle or propeller, no
 thrust or torque (take those from `alder engine`); clean airplane only; without `[longitudinal]` the vertical
 gust has no pitch, so its pitch terms are missing.

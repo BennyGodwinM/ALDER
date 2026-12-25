@@ -1872,6 +1872,15 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                     "Give span fractions with 0 at the root and 1 at the tip.",
                 );
             }
+            if let Some(r) = sw.pitch_radius_of_gyration_frac {
+                if !(r > 0.0 && r < 1.0) {
+                    v.err(
+                        format!("{p}.spanwise.pitch_radius_of_gyration_frac"),
+                        format!("{r} is not between 0 and 1"),
+                        "Give the radius of gyration in pitch as a fraction of the local chord, about 0.2 to 0.3 for a wing section.",
+                    );
+                }
+            }
         }
         if !(m.mass_kg.is_finite() && m.mass_kg >= 0.0) {
             v.err(
@@ -2646,6 +2655,15 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                 "List at least one elastic mode, or remove the [[flexible]] entry to analyse a rigid airplane.",
             );
         }
+        if m.modes.iter().any(|k| !k.twist_rad_per_m.is_empty())
+            && surf.is_some_and(|s| s.kind == SurfaceKind::Wing && s.elastic_axis_frac.is_none())
+        {
+            v.warn(
+                format!("{p}.modes"),
+                "the wing has no elastic_axis_frac; the mode twist is taken about 0.40 chord (estimated)",
+                "Give the chord fraction of the line on which the mode shapes are tabulated.",
+            );
+        }
         for (j, k) in m.modes.iter().enumerate() {
             let q = format!("{p}.modes[{j}]");
             v.pos(&format!("{q}.frequency_hz"), k.frequency_hz, "Hz");
@@ -2666,6 +2684,23 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                     "Give the measured or analysed critical damping ratio; the assumed value is flagged estimated in results.",
                 ),
                 _ => {}
+            }
+            if !k.twist_rad_per_m.is_empty() {
+                if surf.is_some_and(|s| s.kind != SurfaceKind::Wing) {
+                    v.err(
+                        format!("{q}.twist_rad_per_m"),
+                        "twist is only used in wing modes; the fin model does not take it",
+                        "Remove the twist from the vertical tail modes.",
+                    );
+                } else if k.twist_rad_per_m.len() != k.eta.len()
+                    || k.twist_rad_per_m.iter().any(|x| !x.is_finite())
+                {
+                    v.err(
+                        format!("{q}.twist_rad_per_m"),
+                        "must have one finite value for each eta station",
+                        "Give the nose-up twist in radians at the same stations as phi.",
+                    );
+                }
             }
             let ok_len = k.eta.len() == k.phi.len() && k.eta.len() >= 2;
             if !ok_len {

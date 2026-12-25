@@ -39,6 +39,7 @@ fn heave(k: f64) -> DynInputs {
         strip_x_m: None,
         downwash_lag: false,
         nacelle: None,
+        torsion: None,
     }
 }
 

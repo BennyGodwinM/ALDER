@@ -294,6 +294,7 @@ fn zero_wing_fuel_gust_and_turbulence_at_85_percent() {
         surface: c.surfaces[0].name.clone(),
         eta_start: 0.1,
         eta_end: 0.6,
+        pitch_radius_of_gyration_frac: None,
     });
     c.mass.items[i].position_m[1] = 0.0;
     let mut reserve = c.mass.items[i].clone();

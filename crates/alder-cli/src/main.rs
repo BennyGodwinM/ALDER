@@ -104,7 +104,7 @@ const USAGE: &str = "Usage:
   alder water <contract.toml|.json> [--json <out.json>]   (seaplane and amphibian water loads, 23.521-23.537 / 25.521-25.537, needs [water])
   alder ui [contract.toml] [--port N] [--open]   local web interface: plugin manager
   alder import avides <export.toml|.json> -o <contract.toml> [options]
-  alder import modes <run.f06|.pch|.op2> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--mass-scale F] [--generalised-mass M (punch; OP2 without LAMA)] [--max-modes N] [--fmin HZ] [--fmax HZ] [--damping Z]
+  alder import modes <run.f06|.pch|.op2> --nodes <nodes.txt> --into <contract.toml> -o <out.toml> [--condition N] [--surface S] [--antisymmetric] [--component T1|T2|T3] [--twist [-]R1|R2|R3 --length-unit m|cm|mm|in|ft (wing torsion)] [--mass-scale F] [--generalised-mass M (punch; OP2 without LAMA)] [--max-modes N] [--fmin HZ] [--fmax HZ] [--damping Z]
                  (Nastran normal modes -> [[flexible]] for alder gust/turbulence)
   alder import orion <export.toml|.json> --into <contract.toml> -o <out.toml>
                  (alder import stokesfoam is a deprecated alias: ORION was called StokesFOAM)
@@ -2478,6 +2478,7 @@ fn import_modes(args: &[String]) -> i32 {
     use alder_core::import::modes;
     let (mut file, mut nodes, mut into, mut out) = (None, None, None, None);
     let mut gen_mass: Option<f64> = None;
+    let (mut twist, mut length_unit) = (None, None);
     let mut o = modes::Options::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -2501,6 +2502,18 @@ fn import_modes(args: &[String]) -> i32 {
                 o.component = modes::Component::parse(&val("--component"))
                     .unwrap_or_else(|| usage_error("--component is T1, T2 or T3"))
             }
+            "--twist" => {
+                twist = Some(
+                    modes::Twist::parse_axis(&val("--twist"))
+                        .unwrap_or_else(|| usage_error("--twist is R1, R2, R3, -R1, -R2 or -R3")),
+                )
+            }
+            "--length-unit" => {
+                length_unit = Some(
+                    modes::Twist::parse_length_unit(&val("--length-unit"))
+                        .unwrap_or_else(|| usage_error("--length-unit is m, cm, mm, in or ft")),
+                )
+            }
             "--generalised-mass" => {
                 gen_mass = Some(num("--generalised-mass", val("--generalised-mass")))
             }
@@ -2513,6 +2526,17 @@ fn import_modes(args: &[String]) -> i32 {
             _ => file = Some(a.clone()),
         }
     }
+    o.twist = match (twist, length_unit) {
+        (Some((axis, sign)), Some(length_unit_m)) => Some(modes::Twist {
+            axis,
+            sign,
+            length_unit_m,
+        }),
+        (None, None) => None,
+        _ => usage_error(
+            "--twist and --length-unit go together: the twist in rad per model length must be converted to rad per metre",
+        ),
+    };
     let (Some(file), Some(nodes), Some(into), Some(out)) = (file, nodes, into, out) else {
         usage_error(
             "import modes needs <run.f06> --nodes <nodes.txt> --into <contract.toml> -o <out.toml>",

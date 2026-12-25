@@ -232,6 +232,7 @@ impl Airplane {
                 wash_shape: None,
                 angle: Vec::new(),
                 mass_kg: mass[k],
+                torsion: None,
             })
             .collect();
         let mut coords = vec![GenCoord {
@@ -692,11 +693,13 @@ fn build_general_station_moment_is_the_root_bending_of_build() {
             damping_ratio: 0.0,
             generalised_mass_kg: p.modal_mass_kg,
             phi: w.phi.clone(),
+            twist: Vec::new(),
         }],
         unsteady: true,
         strip_x_m: None,
         downwash_lag: false,
         nacelle: None,
+        torsion: None,
     });
     let general = p.model(&A_FUSELAGE, 0.0, true);
     let grid = (0.001, 0.2);

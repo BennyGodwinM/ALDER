@@ -107,6 +107,9 @@ pub struct WingLat {
     pub mass_per_strip_kg: Option<Vec<f64>>,
     /// Antisymmetric elastic modes, shape at the wing strips.
     pub modes: Vec<gustdyn::ModeData>,
+    /// Wing torsion, as in the symmetric model: the twist of the modes acts on the lift and the wing root
+    /// torque is an output.
+    pub torsion: Option<gustdyn::TorsionGeometry>,
 }
 
 /// Ratio of the lift-curve slope of an antisymmetric (rolling) load to that of the symmetric load on the
@@ -248,6 +251,7 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
                 wash_shape: None,
                 angle,
                 mass_kg: f.mass_per_strip_kg.as_ref().map_or(0.0, |m| m[k]),
+                torsion: None,
             }
         })
         .collect();
@@ -311,6 +315,7 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
                 wash_shape: None,
                 angle,
                 mass_kg: 0.0,
+                torsion: None,
             }],
             extra_wash: None,
         });
@@ -340,6 +345,25 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
                     shape[i_wm(j)] = m.phi[k];
                     wash[i_wm(j)] = m.phi[k];
                 }
+                let torsion = wg.torsion.as_ref().map(|t| {
+                    let mut twist = vec![0.0; nc];
+                    for (j, m) in wg.modes.iter().enumerate() {
+                        twist[i_wm(j)] = m.twist.get(k).copied().unwrap_or(0.0);
+                    }
+                    let (s1, s2) = t
+                        .mass_moments
+                        .as_ref()
+                        .map_or((0.0, 0.0), |m| (m.0[k], m.1[k]));
+                    let own = t.own_inertia.as_ref().map_or(0.0, |v| v[k]);
+                    gustdyn::StripTorsion {
+                        twist,
+                        pitch: Vec::new(),
+                        ea_frac: t.ea_frac,
+                        ac_frac: t.ac_frac,
+                        mass_moment_kgm: s1,
+                        mass_inertia_kgm2: s2 + own,
+                    }
+                });
                 GenStrip {
                     width_m: pf.span_m / gustdyn::STRIPS as f64,
                     chord_m: c,
@@ -347,6 +371,7 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
                     wash_shape: Some(wash),
                     angle,
                     mass_kg: wg.mass_per_strip_kg.as_ref().map_or(0.0, |m| m[k]),
+                    torsion,
                 }
             })
             .collect();
@@ -463,6 +488,45 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
                 mass_w: wing_y,
             },
         });
+        let torque = ap.wing.as_ref().and_then(|w| {
+            let t = w.torsion.as_ref()?;
+            (w.mass_per_strip_kg.is_some() && t.own_inertia.is_some()).then_some((w, t))
+        });
+        if let Some((w, t)) = torque {
+            let points = t
+                .points
+                .iter()
+                .map(|p| {
+                    let k = ((p.eta * ns as f64) as usize).min(ns - 1);
+                    let (mut z, mut twist) = (vec![0.0; nc], vec![0.0; nc]);
+                    // the right wing, where an upward displacement is a negative roll angle
+                    z[i_phi] = -p.eta * 0.5 * w.planform.span_m;
+                    for (j, m) in w.modes.iter().enumerate() {
+                        let psi = m.twist.get(k).copied().unwrap_or(0.0);
+                        z[i_wm(j)] = m.phi[k] - psi * p.aft_of_ea_m;
+                        twist[i_wm(j)] = psi;
+                    }
+                    gustdyn::TorquePoint {
+                        mass_kg: p.mass_kg,
+                        aft_of_ea_m: p.aft_of_ea_m,
+                        z,
+                        twist,
+                        twist_inertia_kgm2: p.pitch_inertia_kgm2 + p.mass_kg * p.above_ea_m.powi(2),
+                        pitch: Vec::new(),
+                        pitch_inertia_kgm2: 0.0,
+                    }
+                })
+                .collect();
+            outputs.push(GenOutput {
+                name: "wing_root_torsion",
+                unit: "N m",
+                kind: GenOutKind::Torsion {
+                    groups: vec![wi],
+                    cos_sweep: t.cos_sweep_ea,
+                    points,
+                },
+            });
+        }
     }
     gustdyn::build_general(&GenInputs {
         rho_kgm3: rho,
@@ -514,12 +578,19 @@ pub struct MultiAxisRow {
 
 /// Continuous lateral turbulence of one load quantity at one speed point (25.341(b)): the governing altitude.
 /// Vertical and lateral wing-root outputs combined by [`compute_round_clock`]: (vertical output, lateral output, name, unit).
-const ROUND_QUANTITIES: [(&str, &str, &str, &str); 2] = [
+const ROUND_QUANTITIES: [(&str, &str, &str, &str); 3] = [
     ("root_shear", "wing_root_shear", "wing_root_shear", "N"),
     (
         "root_bending",
         "wing_root_bending",
         "wing_root_bending",
+        "N m",
+    ),
+    // only with mode twist
+    (
+        "root_torsion",
+        "wing_root_torsion",
+        "wing_root_torsion",
         "N m",
     ),
 ];
@@ -631,8 +702,45 @@ pub(crate) fn at_mach(c: &Contract, ap: &LatAirplane, v_eas_ms: f64, h_m: f64) -
     ap.fin.a_per_rad *= crate::flight_effects::tail_ratio_at(c, v_eas_ms, h_m);
     if let Some(w) = ap.wing.as_mut() {
         w.a_per_rad *= crate::flight_effects::wing_slope_ratio(c, v_eas_ms, h_m);
+        if let Some(t) = w.torsion.as_mut() {
+            t.ac_frac = crate::gust25::wing_ac_frac_at(c, v_eas_ms, h_m);
+        }
     }
     ap
+}
+
+/// The altitude, if any, at which the twisting antisymmetric modes make the lateral model unstable
+/// (see [`gustdyn::unstable`]).
+fn unstable_altitude(
+    c: &Contract,
+    ap: &LatAirplane,
+    alts: &[f64],
+    v_eas: f64,
+    unsteady: &[bool],
+) -> Option<f64> {
+    let twisting = ap
+        .wing
+        .as_ref()
+        .is_some_and(|w| w.modes.iter().any(|m| m.twist.iter().any(|x| *x != 0.0)));
+    if !twisting {
+        return None;
+    }
+    alts.iter().copied().find(|&h| {
+        let iso = isa(h);
+        let v_tas = v_eas / (iso.density_kgm3 / crate::atmosphere::RHO0).sqrt();
+        let flex = at_mach(c, ap, v_eas, h);
+        let mut rigid = flex.clone();
+        rigid.fin_modes.clear();
+        if let Some(w) = rigid.wing.as_mut() {
+            w.modes.clear();
+        }
+        unsteady.iter().any(|&u| {
+            gustdyn::unstable(
+                &build_model(&flex, iso.density_kgm3, v_tas, u),
+                &build_model(&rigid, iso.density_kgm3, v_tas, u),
+            )
+        })
+    })
 }
 
 /// The altitudes and the alleviation data shared by every evaluation.
@@ -1065,17 +1173,17 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
             m.map(|f| {
                 f.modes
                     .iter()
-                    .map(|k| ModeData {
-                        name: k.name.clone(),
-                        frequency_hz: k.frequency_hz,
-                        damping_ratio: k.damping_ratio.unwrap_or(crate::gust25::DEFAULT_DAMPING),
-                        generalised_mass_kg: k.generalised_mass_kg,
-                        phi: gustdyn::shape_at(&k.eta, &k.phi, n),
-                    })
+                    .map(|k| crate::gust25::mode_data(k, n))
                     .collect()
             })
             .unwrap_or_default()
         };
+        let mut torsion = crate::gust25::has_wing_twist(c)
+            .then(|| crate::gust25::torsion_geometry(c, &cond.items, wing, &pf, x_cg));
+        if let Some(t) = &mut torsion {
+            crate::gust25::torque_data_issues(c, &cond.items, wing, t, &mut issues);
+            crate::gust25::check_mode_inertia(t, &to_modes(wm, gustdyn::STRIPS), &mut issues);
+        }
         let ap = LatAirplane {
             mass_kg: cond.mass_kg,
             izz_kgm2: izz,
@@ -1094,6 +1202,7 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                 dihedral_eff_rad: gamma_eff,
                 mass_per_strip_kg: wing_mass,
                 modes: to_modes(wm, gustdyn::STRIPS),
+                torsion,
             }),
             nacelle: crate::gust25::wing_engine(c).map(|e| {
                 (
@@ -1124,6 +1233,10 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                 }) else {
                     continue;
                 };
+                if let Some(h) = unstable_altitude(c, &ap, &alts, p.v_eas_ms, &[unsteady]) {
+                    errors.push(crate::gust25::unstable_issue(&cond.name, p.v_eas_ms, h));
+                    continue;
+                }
                 let mut best: Vec<Option<RoundClockRow>> = vec![None; ROUND_QUANTITIES.len()];
                 for &h in &alts {
                     let iso = isa(h);
@@ -1243,6 +1356,13 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                 .iter()
                 .flat_map(|g| g.cases.iter())
                 .filter(|k| k.condition == cond.name)
+                .filter(|k| {
+                    let bad = unstable_altitude(c, &ap, &alts, k.v_eas_ms, &[unsteady]);
+                    if let Some(h) = bad {
+                        errors.push(crate::gust25::unstable_issue(&cond.name, k.v_eas_ms, h));
+                    }
+                    bad.is_none()
+                })
                 .collect();
             nacelle_rows.extend(crate::gustnacelle::condition_rows(
                 c,
@@ -1274,6 +1394,10 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                 ("D", vd.map(|p| p.v_eas_ms)),
             ] {
                 let Some(v_eas) = v_eas else { continue };
+                if let Some(h) = unstable_altitude(c, &ap, &alts, v_eas, &[unsteady]) {
+                    errors.push(crate::gust25::unstable_issue(&cond.name, v_eas, h));
+                    continue;
+                }
                 turb_rows.push(LatTurbRow {
                     condition: cond.name.clone(),
                     mass_kg: cond.mass_kg,
@@ -1290,6 +1414,10 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
             }
         } else {
             for (label, v_eas, factor) in speed_points(diag, None, false) {
+                if let Some(h) = unstable_altitude(c, &ap, &alts, v_eas, &[unsteady, false]) {
+                    errors.push(crate::gust25::unstable_issue(&cond.name, v_eas, h));
+                    continue;
+                }
                 rows.push(LatRow {
                     condition: cond.name.clone(),
                     mass_kg: cond.mass_kg,
@@ -1309,6 +1437,15 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
         for d in c.high_lift.iter().flat_map(|h| &h.speed_devices) {
             let dev = with_device(&ap, d, eta_v * sidewash);
             for (label, v_eas, factor) in speed_points(diag, Some(d.v_design_eas_ms), turb) {
+                let checked: &[bool] = if turb {
+                    &[unsteady]
+                } else {
+                    &[unsteady, false]
+                };
+                if let Some(h) = unstable_altitude(c, &dev, &alts, v_eas, checked) {
+                    errors.push(crate::gust25::unstable_issue(&cond.name, v_eas, h));
+                    continue;
+                }
                 let t = crate::highlift::level_flight_trim(c, d, k, v_eas)?;
                 let one_g = Trim1g {
                     root_shear_n: t.root_shear_n,
@@ -1347,6 +1484,19 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
             }
         }
     }
+    // the speed points that the symmetric model could not give (the nacelle path takes all its issues)
+    if round {
+        if let Some(g) = &vert {
+            errors.extend(
+                g.issues
+                    .iter()
+                    .filter(|i| {
+                        i.path == "flexible" && i.severity == crate::contract::Severity::Error
+                    })
+                    .cloned(),
+            );
+        }
+    }
     if rows.is_empty() && turb_rows.is_empty() && round_rows.is_empty() && nacelle_rows.is_empty() {
         return Err(errors);
     }
@@ -1368,12 +1518,21 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
         "Model: sway, yaw and roll of the airplane (Ixz neglected) with the antisymmetric wing and fin modes of `[[flexible]]` (`symmetry = \"antisymmetric\"`) when given, the vertical tail in {FIN_STRIPS} strips over its height and the wing in 40 strips with the dihedral effect (a lateral relative flow gives the wing a vertical one of the effective dihedral times it), each surface's lift-curve slope spread in proportion to chord (the wing's reduced by (A + 2 cos L)/(A + 4 cos L) for its antisymmetric loading, lifting-line theory of NACA TN 1581), constant speed. Unsteady lift (default) is the indicial Wagner and Kuessner lag of AC 25.341-1 para 7.4.2 as Jones' approximations ({:.3}/{:.4} and {:.3}/{:.4}, {:.2}/{:.2} and {:.2}/{:.2}) with the lag rates at the fin semi mean aerodynamic chord and the apparent mass, and the gust arrives at the fin, measured between the leading edges of the mean chords, after it passes the most forward lifting surface (AC 25.341-1 para 7.4.3).",
         WAGNER[0].0, WAGNER[0].1, WAGNER[1].0, WAGNER[1].1, KUESSNER[0].0, KUESSNER[0].1, KUESSNER[1].0, KUESSNER[1].1
     ));
+    if crate::gust25::has_wing_twist(c) {
+        assumptions.push(format!("{} In the lateral model the same applies to the antisymmetric wing modes, and `wing_root_torsion` is that of the right wing; fin modes do not twist.", crate::gust25::TORSION_NOTE));
+    }
     assumptions.push("Fin loads: net side force and bending moment about the fin root of the lift and the inertia of the `spanwise` fin items; torque is the aerodynamic side force of each strip about the elastic axis, summed (no sweep coupling and no apparent-mass or centre-of-pressure shift of unsteady lift). The yaw inertia and the fin and body aerodynamic factors come from `directional` where given.".into());
     assumptions.push("NOT modelled: the products of inertia and the drag and sweep yaw-roll couplings, fuselage flexibility, rudder motion and stability augmentation (25.341(a)(7)), three-dimensional unsteady aerodynamics, sidewash lag. 25.341 requires all significant degrees of freedom, so this is a preliminary analysis, not a means of compliance.".into());
     let mut multi = Vec::new();
     if multi_axis {
         let g = crate::gust25::compute_with_cases(c, unsteady)?;
         let vrows = crate::gust25::dynamic_rows_for(c, &g.cases);
+        issues.extend(
+            g.issues
+                .iter()
+                .filter(|i| i.path == "flexible" && i.severity == crate::contract::Severity::Error)
+                .cloned(),
+        );
         for lr in &rows {
             let Some(vr) = vrows
                 .iter()
@@ -1387,6 +1546,12 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                     "root_bending",
                     "wing_root_bending",
                     "wing_root_bending",
+                    "N m",
+                ),
+                (
+                    "root_torsion",
+                    "wing_root_torsion",
+                    "wing_root_torsion",
                     "N m",
                 ),
             ] {
@@ -1752,6 +1917,7 @@ mod tests {
             dihedral_eff_rad: 4.0_f64.to_radians(),
             mass_per_strip_kg: None,
             modes,
+            torsion: None,
         });
         ap
     }
@@ -1868,6 +2034,7 @@ mod tests {
             damping_ratio: 0.02,
             generalised_mass_kg: 600.0,
             phi: phi.clone(),
+            twist: Vec::new(),
         };
         let run = |ap: &LatAirplane| {
             let m = build_model(ap, 1.225, 150.0, false);

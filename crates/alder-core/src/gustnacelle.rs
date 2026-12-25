@@ -118,9 +118,36 @@ fn inertial(m: f64, acc: &[(usize, f64)]) -> Terms {
     }
 }
 
+/// Where a station is from the elastic axis of the wing at its span station: behind it, and above it (m).
+fn from_elastic_axis(c: &Contract, s: &Station) -> (f64, f64) {
+    let Some(w) = c
+        .surfaces
+        .iter()
+        .find(|w| w.kind == crate::contract::SurfaceKind::Wing)
+    else {
+        return (0.0, 0.0);
+    };
+    let pf = gustdyn::Planform {
+        area_m2: w.area_m2,
+        span_m: w.span_m,
+        taper: w.taper,
+    };
+    let z_wing = w.root_le_m[2] + s.position_m[1] * w.dihedral_deg.to_radians().tan();
+    (
+        crate::gust25::aft_of_elastic_axis(w, &pf, s.position_m),
+        s.position_m[2] - z_wing,
+    )
+}
+
 /// The six components of one station on the symmetric model: heave (0), pitch (1) when there is one,
-/// then the symmetric modes.
-fn symmetric_terms(s: &Station, inp: &gustdyn::DynInputs, x_cg: f64, z_cg: f64) -> [Terms; 6] {
+/// then the symmetric modes. `ea` is the station behind and above the elastic axis, used with mode twist.
+fn symmetric_terms(
+    s: &Station,
+    inp: &gustdyn::DynInputs,
+    x_cg: f64,
+    z_cg: f64,
+    ea: (f64, f64),
+) -> [Terms; 6] {
     let semi = 0.5 * inp.planform.span_m;
     let eta = (s.position_m[1] / semi).min(1.0);
     let (dx, dz) = (s.position_m[0] - x_cg, s.position_m[2] - z_cg);
@@ -136,10 +163,22 @@ fn symmetric_terms(s: &Station, inp: &gustdyn::DynInputs, x_cg: f64, z_cg: f64) 
         az.push((1, -dx));
         alpha_y.push((1, 1.0));
     }
+    let mut twist_rates = Vec::new();
     for (j, m) in inp.modes.iter().enumerate() {
         let (phi, slope) = mode_at(&m.phi, eta, semi);
-        az.push((1 + off + j, phi));
+        let psi = if m.twist.is_empty() {
+            0.0
+        } else {
+            mode_at(&m.twist, eta, semi).0
+        };
+        // the rigid nacelle turns nose up about the elastic axis with the wing section
+        az.push((1 + off + j, phi - psi * ea.0));
         alpha_x.push((1 + off + j, slope));
+        if psi != 0.0 {
+            ax.push((1 + off + j, psi * ea.1));
+            alpha_y.push((1 + off + j, psi));
+            twist_rates.push((1 + off + j, psi));
+        }
     }
     let i = s.inertia_kgm2.unwrap_or([0.0; 3]);
     let mut mz = Terms::default();
@@ -148,6 +187,10 @@ fn symmetric_terms(s: &Station, inp: &gustdyn::DynInputs, x_cg: f64, z_cg: f64) 
         if let Some(h) = s.angular_momentum {
             mz.rate.push((1, h));
         }
+    }
+    if let Some(h) = s.angular_momentum {
+        mz.rate
+            .extend(twist_rates.iter().map(|&(i, psi)| (i, h * psi)));
     }
     [
         inertial(s.mass_kg, &ax),
@@ -161,7 +204,7 @@ fn symmetric_terms(s: &Station, inp: &gustdyn::DynInputs, x_cg: f64, z_cg: f64) 
 
 /// The six components of one station on the lateral model: sway (0), yaw (1), roll (2), then the
 /// antisymmetric wing modes.
-fn lateral_terms(s: &Station, ap: &LatAirplane) -> [Terms; 6] {
+fn lateral_terms(s: &Station, ap: &LatAirplane, ea: (f64, f64)) -> [Terms; 6] {
     let (dx, y, dz) = (
         s.position_m[0] - ap.x_cg_m,
         s.position_m[1],
@@ -169,10 +212,12 @@ fn lateral_terms(s: &Station, ap: &LatAirplane) -> [Terms; 6] {
     );
     // nose-right yaw moves the right side aft and the tail left; right-wing-down roll moves a high
     // point right and the right wing down
-    let ax = vec![(1, y)];
+    let mut ax = vec![(1, y)];
     let mut ay = vec![(0, 1.0), (1, -dx)];
     let mut az = Vec::new();
     let mut alpha_x = Vec::new();
+    let mut alpha_y = Vec::new();
+    let mut twist_rates = Vec::new();
     if let Some(w) = &ap.wing {
         let semi = 0.5 * w.planform.span_m;
         let eta = (y / semi).min(1.0);
@@ -181,8 +226,18 @@ fn lateral_terms(s: &Station, ap: &LatAirplane) -> [Terms; 6] {
         alpha_x.push((2, -1.0));
         for (j, m) in w.modes.iter().enumerate() {
             let (phi, slope) = mode_at(&m.phi, eta, semi);
-            az.push((3 + j, phi));
+            let psi = if m.twist.is_empty() || w.torsion.is_none() {
+                0.0
+            } else {
+                mode_at(&m.twist, eta, semi).0
+            };
+            az.push((3 + j, phi - psi * ea.0));
             alpha_x.push((3 + j, slope));
+            if psi != 0.0 {
+                ax.push((3 + j, psi * ea.1));
+                alpha_y.push((3 + j, psi));
+                twist_rates.push((3 + j, psi));
+            }
         }
     }
     let i = s.inertia_kgm2.unwrap_or([0.0; 3]);
@@ -190,13 +245,21 @@ fn lateral_terms(s: &Station, ap: &LatAirplane) -> [Terms; 6] {
     if let Some(h) = s.angular_momentum {
         my.rate.push((1, -h));
     }
+    let mut mz = inertial(i[2], &[(1, -1.0)]);
+    if let Some(h) = s.angular_momentum {
+        mz.rate
+            .extend(twist_rates.iter().map(|&(i, psi)| (i, h * psi)));
+    }
+    if !alpha_y.is_empty() {
+        my.acc = inertial(i[1], &alpha_y).acc;
+    }
     [
         inertial(s.mass_kg, &ax),
         inertial(s.mass_kg, &ay),
         inertial(s.mass_kg, &az),
         inertial(i[0], &alpha_x),
         my,
-        inertial(i[2], &[(1, -1.0)]),
+        mz,
     ]
 }
 
@@ -398,7 +461,10 @@ pub(crate) fn condition_rows(
                 })
         })
         .collect();
-    let lat: Vec<[Terms; 6]> = stations.iter().map(|s| lateral_terms(s, ap)).collect();
+    let lat: Vec<[Terms; 6]> = stations
+        .iter()
+        .map(|s| lateral_terms(s, ap, from_elastic_axis(c, s)))
+        .collect();
     for case in cases {
         let turbulence_only = case.label == "CD";
         // the largest tuned increments of this speed point, for the pair of (c)(2)
@@ -407,7 +473,7 @@ pub(crate) fn condition_rows(
         for alt in &case.altitudes {
             let sym: Vec<[Terms; 6]> = stations
                 .iter()
-                .map(|s| symmetric_terms(s, &alt.inputs, ap.x_cg_m, z_cg))
+                .map(|s| symmetric_terms(s, &alt.inputs, ap.x_cg_m, z_cg, from_elastic_axis(c, s)))
                 .collect();
             let mut vm = gustdyn::build(&alt.inputs);
             let ap = crate::gustlat::at_mach(c, ap, case.v_eas_ms, alt.altitude_m);
@@ -513,9 +579,9 @@ pub(crate) fn data_warnings(stations: &[Station], issues: &mut Vec<Issue>) {
 /// The assumptions of the nacelle rows.
 pub(crate) fn notes(pitch: bool) -> Vec<String> {
     let mut v = vec![
-        "Nacelle loads, 25.341(c): forces and moments that the nacelle puts into its mount at the nacelle CG, body axes x aft, y right, z up: -m a and -I alpha from the accelerations of the airplane and of the wing modes at the engine span station (rigid nacelle and pylon, mode shape and its spanwise slope for bending and roll, no wing torsion, no in-plane modes, inertia products neglected). The engines are not fed back into the equations of motion beyond what the airplane mass, inertias and generalised modal masses already hold. Aerodynamic loads on the nacelle and propeller, thrust and torque are not included: add thrust and torque from `alder engine`.".to_string(),
+        "Nacelle loads, 25.341(c): forces and moments that the nacelle puts into its mount at the nacelle CG, body axes x aft, y right, z up: -m a and -I alpha from the accelerations of the airplane and of the wing modes at the engine span station (rigid nacelle and pylon, mode shape and its spanwise slope for bending and roll, the mode twist about the elastic axis when `twist_rad_per_m` is given and no wing torsion otherwise, no in-plane modes, inertia products neglected). The engines are not fed back into the equations of motion beyond what the airplane mass, inertias and generalised modal masses already hold. Aerodynamic loads on the nacelle and propeller, thrust and torque are not included: add thrust and torque from `alder engine`.".to_string(),
         "Gust criteria: 25.341(a) vertical and lateral discrete gusts tuned separately (H 30 to 350 ft, 5 ft steps then 1 ft around each maximum); (c)(1) one gust at any angle, the combined load max over time of sqrt(V^2 + L^2) with a common gradient distance and start; (c)(2) 0.85 sqrt(L_V^2 + L_L^2) with each gust at its own governing altitude and gradient at the same speed; 25.341(b) vertical and lateral continuous turbulence, U_sigma A_bar. Points VB, VC and VD (and halfway from VC to VD for turbulence) at sea level, the design altitude and Zmo. P_L = P_1g +/- the governing increment; the 1 g load here is the weight. Clean airplane only.".to_string(),
-        "25.371 gyroscopic moments (AC 25.341-1 para 7.5): angular momentum at maximum rotating speed times the pitch rate (My is lateral-gust yaw rate, Mz vertical-gust pitch rate), superimposed on the solution and not fed back into the equations of motion; the sense of rotation does not change the peak values. Wing torsion and bending rotation rates of the engine are not included.".to_string(),
+        "25.371 gyroscopic moments (AC 25.341-1 para 7.5): angular momentum at maximum rotating speed times the pitch rate (My is lateral-gust yaw rate, Mz vertical-gust pitch rate), superimposed on the solution and not fed back into the equations of motion; the sense of rotation does not change the peak values. The pitch rate of the engine includes the wing twist rate when the modes give it; bending rotation rates are not included.".to_string(),
     ];
     if !pitch {
         v.push("No [longitudinal]: the vertical gust model has no rigid pitch, so the pitch terms in Fx, Fz and My and the vertical-gust gyroscopic moment Mz are missing.".to_string());

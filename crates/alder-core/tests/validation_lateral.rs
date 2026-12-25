@@ -404,6 +404,7 @@ fn alder(a: &Aircraft, fc: &Fc, o: Opt) -> (LatAirplane, f64, f64) {
             dihedral_eff_rad: gamma,
             mass_per_strip_kg: None,
             modes: Vec::new(),
+            torsion: None,
         }),
         nacelle: None,
     };

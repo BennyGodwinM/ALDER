@@ -576,6 +576,50 @@ const SYMMETRY_TOLERANCE: f64 = 0.01;
 /// Displacement on the mapped grids below this fraction of the mode's largest translation is solver noise.
 const NOISE: f64 = 1e-6;
 
+/// Which rotation of the grids is the wing twist, and the unit of the model's lengths.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Twist {
+    /// 0, 1, 2 for R1, R2, R3.
+    pub axis: usize,
+    /// +1, or -1 when a positive rotation is nose down.
+    pub sign: f64,
+    /// Metres in one length unit of the finite element model (0.001 for a model in mm).
+    pub length_unit_m: f64,
+}
+
+impl Twist {
+    /// `R1`, `R2`, `R3`, or one of them with a minus sign.
+    pub fn parse_axis(s: &str) -> Option<(usize, f64)> {
+        let (sign, name) = match s.strip_prefix('-') {
+            Some(n) => (-1.0, n),
+            None => (1.0, s),
+        };
+        let axis = match name.to_ascii_uppercase().as_str() {
+            "R1" => 0,
+            "R2" => 1,
+            "R3" => 2,
+            _ => return None,
+        };
+        Some((axis, sign))
+    }
+    /// Metres in one `m`, `cm`, `mm`, `in` or `ft`.
+    pub fn parse_length_unit(s: &str) -> Option<f64> {
+        match s {
+            "m" => Some(1.0),
+            "cm" => Some(0.01),
+            "mm" => Some(0.001),
+            "in" => Some(0.0254),
+            "ft" => Some(0.3048),
+            _ => None,
+        }
+    }
+    /// Twist in radians per metre of the modal coordinate as ALDER takes it, whose displacements are the
+    /// printed numbers read as metres.
+    fn of(&self, v: &[f64; 6]) -> f64 {
+        self.sign * v[3 + self.axis] / self.length_unit_m
+    }
+}
+
 pub struct Options {
     pub source: String,
     pub condition: Option<String>,
@@ -592,6 +636,8 @@ pub struct Options {
     pub fmin_hz: f64,
     pub fmax_hz: Option<f64>,
     pub damping: Option<f64>,
+    /// Import the wing twist of each mode as `twist_rad_per_m`; `None`: bending only.
+    pub twist: Option<Twist>,
 }
 
 impl Default for Options {
@@ -608,6 +654,7 @@ impl Default for Options {
             fmin_hz: 0.5,
             fmax_hz: None,
             damping: None,
+            twist: None,
         }
     }
 }
@@ -621,6 +668,7 @@ pub fn flexible_table(
 ) -> Result<(Table, Vec<String>), ImportError> {
     let mut notes = Vec::new();
     let mut out = Vec::new();
+    let mut ignored_rotations = false;
     for m in modes {
         if m.frequency_hz < o.fmin_hz {
             notes.push(format!(
@@ -632,11 +680,11 @@ pub fn flexible_table(
         if o.fmax_hz.is_some_and(|f| m.frequency_hz > f) {
             continue;
         }
-        let at = |g: i64| -> Result<f64, ImportError> {
+        let vector = |g: i64| -> Result<&[f64; 6], ImportError> {
             m.vectors
                 .iter()
                 .find(|v| v.0 == g)
-                .map(|v| v.1[o.component.index()])
+                .map(|v| &v.1)
                 .ok_or_else(|| {
                     ImportError::Invalid(format!(
                         "grid {g} of the node map has no displacement in mode {}. Print DISPLACEMENT for all grids of the elastic axis.",
@@ -644,14 +692,25 @@ pub fn flexible_table(
                     ))
                 })
         };
+        let at = |g: i64| -> Result<f64, ImportError> { Ok(vector(g)?[o.component.index()]) };
         let mut phi = Vec::new();
+        let mut psi = Vec::new();
         for (g, _) in map {
             phi.push(at(*g)?);
+            let v = vector(*g)?;
+            match &o.twist {
+                Some(t) => psi.push(t.of(v)),
+                None => ignored_rotations |= v[3..].iter().any(|x| *x != 0.0),
+            }
         }
         let mut left = Vec::new();
+        let mut left_psi = Vec::new();
         for (g, _) in map {
             if let Some((_, l)) = o.mirror.iter().find(|x| x.0 == *g) {
                 left.push(at(*l)?);
+                if let Some(t) = &o.twist {
+                    left_psi.push(t.of(vector(*l)?));
+                }
             }
         }
         if !left.is_empty() && left.len() != phi.len() {
@@ -664,10 +723,20 @@ pub fn flexible_table(
             .iter()
             .flat_map(|v| v.1[..3].iter())
             .fold(0.0f64, |a, x| a.max(x.abs()));
+        // a torsion mode can have no displacement on the elastic axis
+        let largest_twist = o.twist.map_or(0.0, |t| {
+            m.vectors
+                .iter()
+                .fold(0.0f64, |a, v| a.max(t.of(&v.1).abs()))
+        });
         if phi
             .iter()
             .chain(left.iter())
             .all(|x| x.abs() <= NOISE * largest)
+            && psi
+                .iter()
+                .chain(left_psi.iter())
+                .all(|x| x.abs() <= NOISE * largest.max(largest_twist))
         {
             notes.push(format!(
                 "mode {} ({:.3} Hz) skipped: no displacement in the chosen component on the mapped grids (another surface or direction).",
@@ -683,13 +752,33 @@ pub fn flexible_table(
                 1.0
             };
             let wanted = if o.antisymmetric { -mirrored } else { mirrored };
-            let mismatch = |p: f64| -> f64 {
-                phi.iter()
+            // a rotation is an axial vector: about the x-z plane its parity is the opposite of the
+            // translation's (a symmetric mode has equal R2 and opposite R1 and R3)
+            let twist_parity = o
+                .twist
+                .map_or(1.0, |t| if t.axis == 1 { 1.0 } else { -1.0 });
+            let twist_wanted = if o.antisymmetric {
+                -twist_parity
+            } else {
+                twist_parity
+            };
+            let mismatch = |p: f64, q: f64| -> f64 {
+                let bending: f64 = phi
+                    .iter()
                     .zip(&left)
                     .map(|(r, l)| (l - p * r).powi(2))
-                    .sum()
+                    .sum();
+                let torsion: f64 = psi
+                    .iter()
+                    .zip(&left_psi)
+                    .map(|(r, l)| (l - q * r).powi(2))
+                    .sum();
+                bending + torsion
             };
-            let (own, other) = (mismatch(wanted), mismatch(-wanted));
+            let (own, other) = (
+                mismatch(wanted, twist_wanted),
+                mismatch(-wanted, -twist_wanted),
+            );
             let (kind, opposite) = if o.antisymmetric {
                 ("antisymmetric", "symmetric")
             } else {
@@ -711,6 +800,9 @@ pub fn flexible_table(
             }
             for (r, l) in phi.iter_mut().zip(&left) {
                 *r = 0.5 * (*r + wanted * l);
+            }
+            for (r, l) in psi.iter_mut().zip(&left_psi) {
+                *r = 0.5 * (*r + twist_wanted * l);
             }
         }
         if out.len() >= o.max_modes {
@@ -743,6 +835,12 @@ pub fn flexible_table(
             "phi".into(),
             Value::Array(phi.into_iter().map(Value::Float).collect()),
         );
+        if !psi.is_empty() {
+            t.insert(
+                "twist_rad_per_m".into(),
+                Value::Array(psi.into_iter().map(Value::Float).collect()),
+            );
+        }
         out.push(Value::Table(t));
     }
     if out.is_empty() {
@@ -771,6 +869,16 @@ pub fn flexible_table(
         notes.push(format!(
             "the node map has no left-side grids, so every mode is taken as {kind}. That is right for a half model with that boundary condition and for a fin; for a full-airplane model add the left-side grid as a third column."
         ));
+    }
+    if let Some(t) = &o.twist {
+        notes.push(format!(
+            "wing twist is {}R{} of the node-map grids, divided by {} m per model length unit: it must be positive nose up (R2 in a model with x aft, y right, z up), in the grids' displacement frame, and the grids must lie on the elastic axis (surfaces.elastic_axis_frac).",
+            if t.sign < 0.0 { "-" } else { "" },
+            t.axis + 1,
+            t.length_unit_m
+        ));
+    } else if ignored_rotations {
+        notes.push("the grids also rotate, but wing twist is not imported (bending only). For wing modes add --twist R2 (model with x aft, y right, z up; -R2 when x points forward) and --length-unit to include torsion.".into());
     }
     notes.push(format!(
         "generalised mass is the value of the file times {}. ALDER needs that of the whole airplane (both wings): keep 1 for a full-airplane model and use --mass-scale 2 for a half model.",

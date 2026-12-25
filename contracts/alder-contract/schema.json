@@ -1084,6 +1084,14 @@
             "type": "number"
           },
           "type": "array"
+        },
+        "twist_rad_per_m": {
+          "description": "Wing modes only: streamwise twist of the section at each `eta` station, radians per unit modal\ncoordinate (the same coordinate as `phi`, in metres), nose up positive, about the elastic axis\n(`surfaces[].elastic_axis_frac`, default 0.40), where `phi` is the displacement. Absent: the mode\ndoes not twist the wing.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -3933,6 +3941,14 @@
           "format": "double",
           "type": "number"
         },
+        "pitch_radius_of_gyration_frac": {
+          "description": "Wing items only: the item's own radius of gyration in pitch, about its centre of gravity at each\nsection, as a fraction of the local chord. Used by the wing root torque of the dynamic gust analyses\nwith mode twist (`flexible[].modes[].twist_rad_per_m`); the torque is not computed while a wing item\nlacks it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "surface": {
           "type": "string"
         }
@@ -5495,5 +5511,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.45"
+  "x-schema-version": "0.46"
 }

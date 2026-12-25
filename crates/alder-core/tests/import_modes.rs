@@ -308,3 +308,96 @@ fn node_map_third_column_is_all_or_none() {
     assert!(parse_node_map("1 0.0 x\n2 1.0 12\n").is_err());
     assert!(parse_mirror_pairs("1 0.0\n2 1.0\n").unwrap().is_empty());
 }
+
+// ---- wing twist -----------------------------------------------------------------------------------
+
+/// The real MYSTRAN cantilever lies along x, so its R2 is the rotation of the sections about y: it must be
+/// `-dT3/dx`, the right-hand rule that makes `R2` nose up in a wing model with x aft, y right and z up.
+#[test]
+fn a_real_mystran_rotation_follows_the_right_hand_rule() {
+    let m = parse_f06(&data("mystran_cantilever.f06")).unwrap();
+    let mut checked = 0;
+    for mode in m.iter().filter(|m| m.vectors.iter().any(|v| v.1[4] != 0.0)) {
+        // grids 101 to 111 are 0.1 m apart
+        let largest = mode.vectors.iter().fold(0.0f64, |a, v| a.max(v.1[4].abs()));
+        for i in 1..mode.vectors.len() - 1 {
+            let slope = (mode.vectors[i + 1].1[2] - mode.vectors[i - 1].1[2]) / 0.2;
+            assert!(
+                (mode.vectors[i].1[4] + slope).abs() < 0.1 * largest,
+                "mode {} grid {i}: R2 {} slope {slope}",
+                mode.number,
+                mode.vectors[i].1[4]
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked >= 9, "no mode with vertical bending");
+}
+
+/// Two hand-written modes in a model in mm with both wings: a symmetric and an antisymmetric torsion mode
+/// that do not move the elastic axis.
+fn torsion_modes() -> Vec<F06Mode> {
+    let mode = |number, left_sign: f64| {
+        let at = |id: i64, t: f64| (id, [0.0, 0.0, 0.0, 0.0, t, 0.0]);
+        F06Mode {
+            number,
+            frequency_hz: 6.0 + number as f64,
+            generalised_mass: 2.0,
+            vectors: vec![
+                at(1, 0.0),
+                at(2, 0.004),
+                at(12, 0.004 * left_sign),
+                (3, [0.0, 0.0, 0.0, 0.0, 0.01, 0.0]),
+                (13, [0.0, 0.0, 0.0, 0.0, 0.01 * left_sign, 0.0]),
+            ],
+        }
+    };
+    vec![mode(1, 1.0), mode(2, -1.0)]
+}
+
+#[test]
+fn twist_is_imported_in_radians_per_metre_with_its_sign_and_symmetry() {
+    let map = [(1, 0.0), (2, 0.5), (3, 1.0)];
+    let twist = |sign| Twist {
+        axis: 1,
+        sign,
+        length_unit_m: 0.001,
+    };
+    let mut o = Options {
+        source: "t".into(),
+        mirror: vec![(1, 1), (2, 12), (3, 13)],
+        twist: Some(twist(1.0)),
+        ..Default::default()
+    };
+    let psi = |t: &toml::Table| -> Vec<f64> {
+        t["modes"].as_array().unwrap()[0]["twist_rad_per_m"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_float().unwrap())
+            .collect()
+    };
+    // R2 in rad per mm of modal coordinate: 0.01 is 10 rad per m
+    let (sym, _) = flexible_table(&torsion_modes(), &map, &o).unwrap();
+    assert_eq!(sym["modes"].as_array().unwrap().len(), 1);
+    assert_eq!(psi(&sym), vec![0.0, 4.0, 10.0]);
+    assert!(sym["modes"].as_array().unwrap()[0]["name"]
+        .as_str()
+        .unwrap()
+        .starts_with("mode 1 "));
+    o.antisymmetric = true;
+    o.twist = Some(twist(-1.0));
+    let (anti, _) = flexible_table(&torsion_modes(), &map, &o).unwrap();
+    assert!(anti["modes"].as_array().unwrap()[0]["name"]
+        .as_str()
+        .unwrap()
+        .starts_with("mode 2 "));
+    assert_eq!(psi(&anti), vec![0.0, -4.0, -10.0]);
+    // without --twist the modes move nothing on the elastic axis and are left out, as before
+    o.twist = None;
+    o.antisymmetric = false;
+    assert!(flexible_table(&torsion_modes(), &map, &o).is_err());
+    assert_eq!(Twist::parse_axis("-r2"), Some((1, -1.0)));
+    assert_eq!(Twist::parse_axis("T3"), None);
+    assert_eq!(Twist::parse_length_unit("in"), Some(0.0254));
+}

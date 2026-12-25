@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- **Wing torsion in the dynamic gust and turbulence analyses** (contract 0.46, additive: `flexible[].modes[].twist_rad_per_m` and `mass.items[].spanwise.pitch_radius_of_gyration_frac`). Modes may give the streamwise twist of the wing about its elastic axis; lift, unsteady lag terms and the loads then include bend-twist coupling, `alder gust` and `alder turbulence` (also `--lateral`) give the wing root torque (when the wing items give their pitch radius of gyration), the nacelle loads follow the twisted section, and speeds at which the model diverges or flutters are reported as errors instead of loads. `alder import modes --twist R2 --length-unit m` reads it from Nastran F06, punch and OP2 rotations. Checked against Theodorsen's equations, the closed-form divergence and lift effectiveness of a cantilever wing and the Goland wing's flutter speed; not against measured gust data. **Modes without twist give the same results as before.**
+
 ## [0.3.0] - 2026-12-24
 
 ### Highlights

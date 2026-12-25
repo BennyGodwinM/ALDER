@@ -2063,6 +2063,7 @@ pub fn gust(r: &GustResult, quasi_steady: bool, correlated: bool) -> Analysis {
         a.assumptions.retain(|x| {
             ![
                 "Dynamic analysis",
+                "Wing torsion",
                 "Pitch and tail",
                 "Gradient distance scanned from 30 to 350 ft for each",
                 "Mode damping",

@@ -105,10 +105,29 @@ A 10 ft/s sharp-edged gust at 210 mph. The chord (figure 4) and mode shape (figu
 
 **ALDER is higher.** Here the report uses the lift function of a wing of aspect ratio 6, which grows faster than the two-dimensional one and so damps the wing's motion more. The report's equations, solved in the test, give 5.43 ksi at the fuselage station (3 % under the solid curve). Changing one assumption after another raises that by: apparent mass 0.4 %, two-dimensional Wagner function 8 %, ALDER's shorter semichord 4 %. So on this airplane ALDER's flexible gust loads are on the high side of a finite-aspect-ratio calculation. ALDER's calculation is unchanged.
 
+## Flexible wing: torsion
+
+`crates/alder-core/tests/validation_torsion.rs`, for modes with `twist_rad_per_m`:
+
+| Check | Reference | Result |
+| --- | --- | --- |
+| Pitching and plunging section with gust: accelerations, shear and torque against frequency | Theodorsen's equations (NACA Report 496) with R. T. Jones' Wagner and Kuessner functions, written out again in the test | agree to 1e-9 |
+| Uniform cantilever wing, divergence speed | `q = pi^2 GJ / (4 l^2 c e a)` (Bisplinghoff, Ashley and Halfman, ch. 8) | stable 2 % below, unstable 2 % above |
+| Same wing, lift, root bending and torque of the twisted wing | `tan(kl)/(kl)` lift effectiveness, `k^2 = q c a e / GJ` | within 0.2 % |
+| Uniform wing near its first torsion resonance, root torque summed from air and inertia loads | the structural torque `GJ d(theta)/dy` of the modal deflection | within 2 % (without the wing pitch inertia it is wrong by more than 50 %) |
+| Wing pitch inertia and a wing point mass in heave and pitch | Newton's law | 1e-6 |
+| Goland wing (J. Applied Mechanics 12, 1945), flutter | published 137 m/s and about 70 rad/s with strip aerodynamics | within 2 % |
+
+The Goland check feeds the wing's coupled natural modes (Rayleigh-Ritz) to the model as `phi` and twist, as a
+finite element run would. Signs are checked too: sweep-back (nose-down twist with upward bending) lowers the
+root bending, sweep-forward raises it, and a real MYSTRAN run confirms that a grid rotation about the spanwise
+axis follows the right-hand rule the importer assumes. No gust response of a twisting wing is compared with
+flight or wind-tunnel data.
+
 ## Not validated
 
 - The **von Karman** `A_bar` that `alder turbulence` prints has no published chart here. NASA TR R-199 (Houbolt, Steiner and Pratt, 1964) has such charts, but no public copy was found. The frequency response behind it is the one compared above.
-- **Flexible airplanes in flight.** NACA TN 2897 (Kordes and Houbolt, 1953, [NTRS 19930083841](https://ntrs.nasa.gov/citations/19930083841)) and NACA Report 1181 (Houbolt and Kordes, [NTRS 19930092204](https://ntrs.nasa.gov/citations/19930092204)) have flight results. Using them needs the mode shapes and mass distributions rebuilt from their figures; this has not been done. More than one bending mode, torsion and engines that are not rigid on the wing are not compared.
+- **Flexible airplanes in flight.** NACA TN 2897 (Kordes and Houbolt, 1953, [NTRS 19930083841](https://ntrs.nasa.gov/citations/19930083841)) and NACA Report 1181 (Houbolt and Kordes, [NTRS 19930092204](https://ntrs.nasa.gov/citations/19930092204)) have flight results. Using them needs the mode shapes and mass distributions rebuilt from their figures; this has not been done. More than one bending mode, torsion in a gust (see the checks above) and engines that are not rigid on the wing are not compared.
 - **The fuselage normal force** of `[longitudinal]`. It is your input (slope and position), flown as one quasi-steady force. A limited search of NTRS found no published gust calculation or measurement that gives these inputs together with a result.
 - **Pitch and the tail** against a whole airplane, flight test data, lateral gusts ([their own page](lateral.md)), gust penetration along a swept wing, root shear, finite aspect ratio (see above) and Mach number effects.
 
