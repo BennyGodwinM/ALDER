@@ -387,67 +387,43 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
     // 3.14.5.3 tail bumper tipback and 3.14.5 combined load.
     if let Some([xb, zb]) = inp.bumper_pos_m {
         let mu_b = if inp.bumper_skid { 0.4 } else { 0.0 };
-        let mu_m = 0.95;
         let xmz = mains.iter().map(|l| l.position_m[2]).sum::<f64>() / nm;
-        // With bumper and mains both on the deck the airplane's attitude to the deck is that of the line joining them.
-        let contact = (zb - xmz).atan2(xb - xm);
-        let ground = match (gear.kind, aux.first()) {
-            (GearType::Tricycle, Some(f)) => {
-                crate::milspec_drop::ground_attitude_rad(f.position_m, xm, xmz)
-            }
-            _ => 0.0,
-        };
-        if xb <= xm || contact <= ground {
-            issues.push(warn(
-                "--bumper-x-m / --bumper-z-m",
-                "3.14.5.3: the bumper is not aft of the main wheels and clear of the ground in the static attitude, so no tipback load is listed",
-                "Check the bumper contact point and the gear positions.",
-            ));
-        } else {
-            // Contract axes to deck axes (x aft along the deck, z normal to it).
-            let rot = |x: f64, z: f64| {
-                (
-                    x * contact.cos() + z * contact.sin(),
-                    -x * contact.sin() + z * contact.cos(),
-                )
-            };
+        for (tag, deg) in [("5 deg nose up", 5.0_f64), ("5 deg nose down", -5.0_f64)] {
+            let th = deg.to_radians();
+            let rot = |x: f64, z: f64| (x * th.cos() + z * th.sin(), -x * th.sin() + z * th.cos());
             let (xc, zc) = rot(cgx, cond.cg_m[2]);
             let (xm_r, zm_r) = rot(xm, xmz);
             let (xb_r, zb_r) = rot(xb, zb);
-            // Moments about the CG with friction acting forward at the contact points; gravity, inclined or not,
-            // acts at the CG and has none.
+            let mu_m = 0.95;
+            // N_m + N_b = W; sum of moments about the CG with friction acting forward at the contact points.
             let am = (xm_r - xc) + mu_m * (zm_r - zc);
             let ab = (xb_r - xc) + mu_b * (zb_r - zc);
-            for (tag, deg) in [("5 deg nose up", 5.0_f64), ("5 deg nose down", -5.0_f64)] {
-                if (am - ab).abs() < 1e-9 {
-                    continue;
-                }
-                // N_m + N_b = W cos(5 deg); N_m am + N_b ab = 0  =>  N_b = W cos(5 deg) am / (am - ab)
-                let normal = w * deg.to_radians().cos();
-                let nb = normal * am / (am - ab);
-                let nmn = normal - nb;
-                if nb < 0.0 || nmn < 0.0 {
-                    assumptions.push(format!(
-                        "3.14.5.3 ({tag}): the braking moment does not press the bumper onto the deck (bumper load {nb:.0} N), so no tipback load is listed."
-                    ));
-                    continue;
-                }
-                // Nose up, the along-deck gravity component pulls aft, with the backward roll.
-                let decel = (mu_m * nmn + mu_b * nb) / w - deg.to_radians().sin();
-                handling.push(HandlingLoad {
-                    label: format!("tipback, brakes on, {tag}"),
-                    clause: "3.14.5.3".into(),
-                    point: "tail bumper".into(),
-                    forward_n: mu_b * nb,
-                    lateral_n: 0.2 * nb,
-                    vertical_n: nb,
-                    note: format!(
-                        "mains {nmn:.0} N with friction 0.95, deceleration {decel:.2} g; drag mu {mu_b}; 0.2 side load per 3.14.5; vertical and drag normal to and along the deck"
-                    ),
-                });
+            if (am - ab).abs() < 1e-9 {
+                continue;
             }
+            // N_m am + N_b ab = 0, N_m = W - N_b  =>  N_b = W am / (am - ab)
+            let nb = w * am / (am - ab);
+            let nmn = w - nb;
+            if nb < 0.0 || nmn < 0.0 {
+                assumptions.push(format!(
+                    "3.14.5.3 ({tag}): the braking moment does not press the bumper onto the deck (bumper load {nb:.0} N), so no tipback load is listed."
+                ));
+                continue;
+            }
+            handling.push(HandlingLoad {
+                label: format!("tipback, brakes on, {tag}"),
+                clause: "3.14.5.3".into(),
+                point: "tail bumper".into(),
+                forward_n: mu_b * nb,
+                lateral_n: 0.2 * nb,
+                vertical_n: nb,
+                note: format!(
+                    "mains {nmn:.0} N with friction 0.95, deceleration {:.2} g; drag mu {mu_b}; 0.2 side load per 3.14.5",
+                    (0.95 * nmn + mu_b * nb) / w
+                ),
+            });
         }
-        assumptions.push("3.14.5.3: quasi-static equilibrium at the full loading only, with the bumper and the (braked) main wheels on the deck (which fixes the attitude to the deck; struts and tires rigid), friction 0.95 at the mains, the deck inclined 5 degrees either way (deck normal load W cos 5), nose gear unloaded, thrust and pitch inertia neglected. The 5 kn speed only sets the sign of the friction; the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered. Check your other critical weights and CGs. Bumper drag is 0.4 for a skid or pad (`--bumper-skid`), none for a wheel. 3.14.5.1 (landing) is `alder mil-supplement`, 3.14.5.2 over-rotation is `alder mil-bumper`.".into());
+        assumptions.push("3.14.5.3: quasi-static equilibrium with the bumper and the (braked) main wheels on the deck, friction 0.95 at the mains, the airplane inclined 5 degrees either way, nose gear unloaded, thrust and pitch inertia neglected. The 5 kn speed only sets the sign of the friction; the rotation onto the bumper and its impact are not modelled, so a dynamic overshoot is not covered. Bumper drag is 0.4 for a skid or pad (`--bumper-skid`), none for a wheel. 3.14.5.1 (landing) is `alder mil-supplement`, 3.14.5.2 over-rotation is `alder mil-bumper`.".into());
     }
     if inp.bumper_pos_m.is_none() {
         assumptions.push("3.14.5.3 tail bumper tipback needs --bumper-x-m and --bumper-z-m (contact point); not computed.".into());
