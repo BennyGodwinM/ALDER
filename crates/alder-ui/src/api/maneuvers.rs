@@ -269,6 +269,7 @@ const MANOEUVRE_COLS: &[Col] = &[
     ("down_mx", "Down-aileron wing root Mx", "kNm"),
     ("other_shear", "Other wing shear", "kN"),
     ("other_mx", "Other wing root Mx", "kNm"),
+    ("torsion", "Down-aileron wing torsion increment", "Nm"),
 ];
 
 fn manoeuvre_rows(m: &[rolling::RollManoeuvre]) -> Value {
@@ -279,9 +280,60 @@ fn manoeuvre_rows(m: &[rolling::RollManoeuvre]) -> Value {
                 "shear_incr": k.root_shear_increment_n,
                 "bend_incr": k.bending_increment_at_aileron_nm,
                 "down_shear": k.down_aileron_wing.0, "down_mx": k.down_aileron_wing.1,
-                "other_shear": k.other_wing.0, "other_mx": k.other_wing.1})
+                "other_shear": k.other_wing.0, "other_mx": k.other_wing.1,
+                "torsion": k.torsion_increment_nm})
         })
         .collect()
+}
+
+/// The 25.349(a)(1) tables: maximum angular acceleration with the roll rate still zero.
+fn acceleration_tables(a: &[rolling::RollAccelCase]) -> Vec<Value> {
+    if a.is_empty() {
+        return Vec::new();
+    }
+    let rows: Vec<Value> = a
+        .iter()
+        .map(|k| {
+            json!({"label": k.label, "clause": k.clause, "aileron": k.aileron_deg,
+                "accel": k.roll_accel_rad_s2,
+                "down_shear": k.down_aileron_wing.0, "down_mx": k.down_aileron_wing.1,
+                "other_shear": k.other_wing.0, "other_mx": k.other_wing.1,
+                "torsion": k.torsion_increment_nm})
+        })
+        .collect();
+    let mut tables = vec![table(
+        "Maximum angular acceleration, 25.349(a)(1)",
+        "Roll rate zero. ESTIMATE: strip-theory aileron load.",
+        &[
+            ("label", "Case", "text"),
+            ("clause", "Clause", "text"),
+            ("aileron", "Aileron (deg)", "g"),
+            ("accel", "Roll accel (rad/s2)", "g"),
+            ("down_shear", "Down-aileron wing shear", "kN"),
+            ("down_mx", "Down-aileron wing root Mx", "kNm"),
+            ("other_shear", "Other wing shear", "kN"),
+            ("other_mx", "Other wing root Mx", "kNm"),
+            ("torsion", "Down-aileron wing torsion increment", "Nm"),
+        ],
+        Value::Array(rows),
+    )];
+    let worst: Vec<Value> = rolling::worst_outboard(a)
+        .iter()
+        .map(|(name, y, dn)| json!({"mass": name, "y": y, "dn": dn}))
+        .collect();
+    if !worst.is_empty() {
+        tables.push(not_loads(table(
+            "Outboard masses, 25.349(a)(1)",
+            "Vertical load factor increment, either sign.",
+            &[
+                ("mass", "Mass", "text"),
+                ("y", "y (m)", "g"),
+                ("dn", "Increment (g)", "g"),
+            ],
+            Value::Array(worst),
+        )));
+    }
+    tables
 }
 
 fn roll_view(c: &Contract, path: &Path, query: &str) -> Result<View, Stop> {
@@ -330,7 +382,7 @@ fn roll_view(c: &Contract, path: &Path, query: &str) -> Result<View, Stop> {
         )],
         assumptions: r.assumptions,
         not_modelled: vec![if far25 {
-            "25.349(a) angular acceleration of outboard masses at zero roll rate."
+            "Wing torsional flexibility beyond what your cl_delta_per_rad includes."
         } else {
             "Rolling accelerations of the acrobatic category beyond the 60 % rule."
         }
@@ -346,14 +398,46 @@ fn roll_view(c: &Contract, path: &Path, query: &str) -> Result<View, Stop> {
     {
         i.action = "Fill in the three aileron fields above (command line: --aileron).".into();
     }
+    let balanced: Vec<Value> = r
+        .cases
+        .iter()
+        .filter_map(|k| {
+            let (l, o) = (k.balanced_loaded_side?, k.balanced_other_side?);
+            Some(json!({"label": k.label, "accel": k.roll_accel_rad_s2?,
+                "loaded_shear": l.0, "loaded_mx": l.1, "other_shear": o.0, "other_mx": o.1}))
+        })
+        .collect();
+    if !balanced.is_empty() {
+        v.tables.push(table(
+            "Balanced by roll inertia, 23.347(a) and 25.349",
+            "The unbalanced rolling moment reacted by the roll inertia of the principal masses.",
+            &[
+                ("label", "Case", "text"),
+                ("accel", "Roll accel (rad/s2)", "g"),
+                ("loaded_shear", "Loaded root shear", "kN"),
+                ("loaded_mx", "Loaded root Mx", "kNm"),
+                ("other_shear", "Other root shear", "kN"),
+                ("other_mx", "Other root Mx", "kNm"),
+            ],
+            Value::Array(balanced),
+        ));
+    }
     // As the CLI, a failure in a later part keeps the tables above it and shows the error.
     match rolling::steady_roll_cases(c, &w, None) {
-        Some(Ok(m)) => v.tables.push(table(
-            "Rolling manoeuvre, 25.349(a)",
-            "Steady roll. ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A.",
-            MANOEUVRE_COLS,
-            manoeuvre_rows(&m),
-        )),
+        Some(Ok(m)) => {
+            v.tables.push(table(
+                "Rolling manoeuvre, 25.349(a)",
+                "Steady roll. ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A.",
+                MANOEUVRE_COLS,
+                manoeuvre_rows(&m),
+            ));
+            if far25 {
+                match rolling::roll_accelerations(c, &w) {
+                    Ok(a) => v.tables.extend(acceleration_tables(&a)),
+                    Err(i) => v.issues.extend(i),
+                }
+            }
+        }
         Some(Err(i)) => v.issues.extend(i),
         None => {}
     }

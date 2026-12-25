@@ -2255,6 +2255,12 @@ fn report_cmd(args: &[String]) -> i32 {
             "Note: the results file already holds V-n results; the limit flags are not used."
         );
     }
+    // The FEA files are made from the run's own wing loads, which a results file replaces.
+    if fea.is_some() && !(loads.vn.is_empty() && loads.cases.is_empty()) {
+        eprintln!(
+            "Note: the results file already holds V-n results; --fea is not used and no FEA files are written. Run 'alder fea' for them."
+        );
+    }
     // Without V-n results of its own, the report computes the V-n envelope (alder vn).
     if loads.vn.is_empty() && loads.cases.is_empty() {
         let vn = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Plugin {
@@ -3703,6 +3709,16 @@ fn roll_cmd(args: &[String]) -> i32 {
             }
             None => {}
         }
+        if far25_roll && matches!(manoeuvres, Some(Ok(_))) {
+            match alder_core::rolling::roll_accelerations(&contract, &w) {
+                Ok(a) if a.is_empty() => {}
+                Ok(a) => found.push(alder_report::analyses::roll_accelerations(&a, &r.issues)),
+                Err(issues) => {
+                    print_issues(&issues);
+                    return 1;
+                }
+            }
+        }
         match (&torsion, aileron) {
             (Some(Ok(a)), Some((e0, e1, d))) => {
                 found.push(alder_report::analyses::aileron_torsion(a, e0, e1, d))
@@ -3845,16 +3861,7 @@ fn roll_cmd(args: &[String]) -> i32 {
                                 .map_or("not computed".into(), |t| format!("{t:.0}"))
                         );
                     }
-                    let mut worst: Vec<(&str, f64, f64)> = Vec::new();
-                    for k in &a {
-                        for (name, y, dn) in &k.outboard_dn {
-                            match worst.iter_mut().find(|x| x.0 == name) {
-                                Some(x) if dn.abs() > x.2 => x.2 = dn.abs(),
-                                Some(_) => {}
-                                None => worst.push((name, *y, dn.abs())),
-                            }
-                        }
-                    }
+                    let worst = alder_core::rolling::worst_outboard(&a);
                     if worst.is_empty() {
                         println!("  no engine or point mass off the centreline: (a)(1) applies to airplanes with outboard concentrations");
                     }
@@ -5991,16 +5998,20 @@ fn loads_cmd(args: &[String]) -> i32 {
     println!(
         "\n  case                              V m/s      n   shear kN  bending kNm  torsion kNm"
     );
+    // The left wing has its own row where the point masses make its loads differ.
     for c in &w.cases {
-        println!(
-            "  {:<32} {:>6.1} {:>6.2} {:>9.2} {:>12.2} {:>12.2}",
-            c.label,
-            c.v_eas_ms,
-            c.n,
-            c.root.shear_n / 1e3,
-            c.root.bending_nm / 1e3,
-            c.root.torsion_nm / 1e3
-        );
+        for (label, stations) in c.sides() {
+            let root = &stations[0];
+            println!(
+                "  {:<32} {:>6.1} {:>6.2} {:>9.2} {:>12.2} {:>12.2}",
+                label,
+                c.v_eas_ms,
+                c.n,
+                root.shear_n / 1e3,
+                root.bending_nm / 1e3,
+                root.torsion_nm / 1e3
+            );
+        }
     }
     println!("\nCritical root loads (limit):");
     for e in &w.extremes {

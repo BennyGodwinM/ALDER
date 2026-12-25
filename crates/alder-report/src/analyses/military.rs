@@ -1784,11 +1784,54 @@ pub fn mil_test(r: &alder_core::milspec_test::Report) -> Analysis {
                     x.magnitude.words().into(),
                     num(x.pct_limit, 0),
                     x.component.clone(),
-                    x.condition.clone(),
+                    if x.special.is_empty() {
+                        x.condition.clone()
+                    } else {
+                        format!("{} [{}]", x.condition, x.special)
+                    },
                 ]
             })
             .collect(),
     );
+    if !r.omitted.is_empty() {
+        a.table(
+            "tests not applicable (feature not declared)",
+            &["Test"],
+            r.omitted.iter().map(|o| vec![o.clone()]).collect(),
+        );
+    }
+    if !r.schedules.is_empty() {
+        a.table(
+            "3.3.4.4 load steps (up to 20 % of limit to limit load, 10 % to ultimate)",
+            &[
+                "Test",
+                "Item",
+                "Limit (or max design) load",
+                "Test load",
+                "Unit",
+                "Steps, % of limit = load",
+            ],
+            r.schedules
+                .iter()
+                .map(|x| {
+                    let steps = x
+                        .steps
+                        .iter()
+                        .map(|p| format!("{:.0}%={:.1}", p.pct_limit, p.load))
+                        .collect::<Vec<_>>()
+                        .join("  ");
+                    vec![
+                        x.test.clone(),
+                        x.label.clone(),
+                        x.limit_load.to_string(),
+                        num(x.test_load, 1),
+                        x.unit.to_string(),
+                        steps,
+                    ]
+                })
+                .collect(),
+        );
+    }
     if !r.levels.is_empty() {
         a.table(
             "proof, pressure and other test levels",
@@ -1830,12 +1873,55 @@ pub fn mil_test(r: &alder_core::milspec_test::Report) -> Analysis {
             num(d.design_sink_fps, 2),
             d.sink_source
         ));
+        a.notes.extend(d.repeats.iter().cloned());
+        let steps: Vec<String> = d.sink_steps_fps.iter().map(|v| num(*v, 2)).collect();
+        a.notes.push(format!(
+            "3.3.4.7 sinking speeds from 80 % of maximum design, steps not above 0.5 ft/s: {} ft/s.",
+            steps.join(", ")
+        ));
+        for (v, main, nose) in &d.wheel_rpm {
+            let f = |x: &Option<f64>| x.map_or_else(|| "-".into(), |x| num(x, 0));
+            a.notes.push(format!(
+                "3.5 touchdown {v} kn: pre-rotation main {} rpm, nose {} rpm (static rolling radius).",
+                f(main),
+                f(nose)
+            ));
+        }
     }
     if let Some(p) = &r.landing {
         a.notes.push(format!(
             "{}: scatter factor {}, {} repeated drops, {} fixture landings, {} gear retraction cycles.",
             p.clause, p.scatter_factor, p.drops, p.fixture, p.retraction_cycles
         ));
+        let split = |x: &[u64; 4]| format!("{}/{}/{}/{}", x[0], x[1], x[2], x[3]);
+        a.table(
+            "repeated landings, 3.7.1.14 (attitudes of Table XI: tail low 0 deg / tail low 3 deg / mean 0 deg / mean 3 deg)",
+            &[
+                "Sinking speed ft/s",
+                "Per life",
+                "Required",
+                "Drops",
+                "From 3.5",
+                "Fixture",
+                "Drops by attitude",
+                "Fixture by attitude",
+            ],
+            p.rows
+                .iter()
+                .map(|x| {
+                    vec![
+                        num(x.sink_fps, 2),
+                        num(x.per_life, 1),
+                        x.required.to_string(),
+                        x.drops.to_string(),
+                        x.credited.to_string(),
+                        x.fixture.to_string(),
+                        split(&x.drop_attitudes),
+                        split(&x.fixture_attitudes),
+                    ]
+                })
+                .collect(),
+        );
     }
     if let Some(t) = &r.fatigue {
         a.notes.push(format!(
@@ -1843,6 +1929,36 @@ pub fn mil_test(r: &alder_core::milspec_test::Report) -> Analysis {
             num(t.hours_demonstrate, 0),
             num(t.hours_terminate, 0)
         ));
+        a.notes.push(format!(
+            "Inspections (general, major): {}, {} to demonstrate; {}, {} to terminate.",
+            t.inspections_demonstrate.0,
+            t.inspections_demonstrate.1,
+            t.inspections_terminate.0,
+            t.inspections_terminate.1
+        ));
+        a.notes.extend(t.gear_sequence.iter().cloned());
+        if let Some(c) = t.rig_capacity_n {
+            a.notes.push(format!(
+                "3.7.1.1 rig capability for maximum wing deflection: at least {} N (150 % of limit).",
+                num(c, 0)
+            ));
+        }
+    }
+    if !r.releases.is_empty() {
+        a.table(
+            "3.3.1 tests to the required loads and sinking speeds complete 30 days before release",
+            &["Item", "Release", "Complete by"],
+            r.releases
+                .iter()
+                .map(|x| {
+                    vec![
+                        x.name.clone(),
+                        x.release.clone(),
+                        x.tests_complete_by.clone(),
+                    ]
+                })
+                .collect(),
+        );
     }
     if !r.checks.is_empty() {
         a.table(

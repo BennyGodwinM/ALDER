@@ -17,7 +17,7 @@ use alder_core::gustlat::LatResult;
 use alder_core::highlift::HighLiftResult;
 use alder_core::pitch::PitchLoads;
 use alder_core::residual::ResidualLoads;
-use alder_core::rolling::{AileronCase, RollManoeuvre, RollingLoads};
+use alder_core::rolling::{AileronCase, RollAccelCase, RollManoeuvre, RollingLoads};
 use alder_core::special::SpecialLoads;
 use alder_core::tail::TailLoads;
 use alder_core::tail25::BodySideForce;
@@ -1832,6 +1832,39 @@ pub fn rolling(r: &RollingLoads, part25: bool) -> Analysis {
             })
             .collect(),
     );
+    let balanced: Vec<Vec<String>> = r
+        .cases
+        .iter()
+        .filter_map(|k| {
+            let (p, l, o) = (
+                k.roll_accel_rad_s2?,
+                k.balanced_loaded_side?,
+                k.balanced_other_side?,
+            );
+            Some(vec![
+                k.label.clone(),
+                num(p, 2),
+                num(l.0 / 1000.0, 1),
+                num(l.1 / 1000.0, 1),
+                num(o.0 / 1000.0, 1),
+                num(o.1 / 1000.0, 1),
+            ])
+        })
+        .collect();
+    if !balanced.is_empty() {
+        a.table(
+            "root loads with the unbalanced moment reacted by the roll inertia of the principal masses (23.347(a), 25.349)",
+            &[
+                "Case",
+                "Roll accel rad/s2",
+                "Loaded root shear kN",
+                "Loaded root Mx kN.m",
+                "Other root shear kN",
+                "Other root Mx kN.m",
+            ],
+            balanced,
+        );
+    }
     a.assumptions = r.assumptions.clone();
     a
 }
@@ -1905,6 +1938,28 @@ pub fn roll_manoeuvres(m: &[RollManoeuvre], mil: bool) -> Analysis {
             })
             .collect(),
     );
+    let torsion: Vec<Vec<String>> = m
+        .iter()
+        .filter_map(|k| {
+            Some(vec![
+                k.label.clone(),
+                k.clause.clone(),
+                num(k.torsion_increment_nm?, 0),
+            ])
+        })
+        .collect();
+    if torsion.is_empty() {
+        a.notes.push(
+            "Wing torsion of the aileron deflections not computed: give aileron.section_cm_delta_per_rad."
+                .into(),
+        );
+    } else {
+        a.table(
+            "wing root torsion increment of the down-going aileron's wing (the other wing takes the opposite)",
+            &["Case", "Clause", "Torsion increment N.m"],
+            torsion,
+        );
+    }
     a.assumptions = lines(&[
         "Aileron lift on the aileron span from the contract's roll control derivative; roll-damping lift over the semi-span set so the rolling moments cancel.",
         "Bending increment is at the aileron's inboard station; the steady roll is moment-balanced at the root.",
@@ -1915,8 +1970,69 @@ pub fn roll_manoeuvres(m: &[RollManoeuvre], mil: bool) -> Analysis {
             "Flap airloads in the 3.3.2 landing approach: the clean wing is used.",
         ])
     } else {
-        lines(&["The 25.349(a)(1) angular acceleration at zero roll rate is printed by `alder roll` and not included in this report."])
+        Vec::new()
     };
+    a
+}
+
+/// `alder roll`: the maximum angular acceleration of 25.349(a)(1), roll rate zero.
+pub fn roll_accelerations(cases: &[RollAccelCase], issues: &[Issue]) -> Analysis {
+    let mut a = load(
+        "Rolling maximum angular acceleration",
+        "14 CFR 25.349(a)(1)",
+    );
+    a.estimated = true;
+    a.verification = "25.349(a) read from printed page 431 of the 1 Jan 2017 edition; the load distribution is ALDER's strip-theory reading (the rule states none) and is not validated".into();
+    // the roll inertia divides these loads, so its warning goes with them
+    let inertia: Vec<Issue> = issues
+        .iter()
+        .filter(|i| i.path == "directional.ixx_kgm2")
+        .cloned()
+        .collect();
+    a.notes = notes(&inertia);
+    a.notes.push("Limit loads, ESTIMATE: strip-theory aileron load with no roll damping, the rolling moment reacted by the roll inertia. Root loads are (shear, Mx) of each wing.".into());
+    a.table(
+        "total root loads",
+        &[
+            "Case",
+            "Clause",
+            "Aileron deg",
+            "Roll accel rad/s2",
+            "Down-aileron wing shear kN",
+            "Down-aileron wing Mx kN.m",
+            "Other wing shear kN",
+            "Other wing Mx kN.m",
+            "Torsion increment N.m",
+        ],
+        cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.label.clone(),
+                    k.clause.clone(),
+                    num(k.aileron_deg, 2),
+                    num(k.roll_accel_rad_s2, 3),
+                    num(k.down_aileron_wing.0 / 1000.0, 1),
+                    num(k.down_aileron_wing.1 / 1000.0, 1),
+                    num(k.other_wing.0 / 1000.0, 1),
+                    num(k.other_wing.1 / 1000.0, 1),
+                    k.torsion_increment_nm
+                        .map_or_else(|| "not computed".into(), |t| num(t, 0)),
+                ]
+            })
+            .collect(),
+    );
+    let worst = alder_core::rolling::worst_outboard(cases);
+    if !worst.is_empty() {
+        a.table(
+            "vertical load factor increment of the engines and point masses off the centreline",
+            &["Mass", "y m", "Increment +/-"],
+            worst
+                .iter()
+                .map(|(name, y, dn)| vec![name.to_string(), num(*y, 2), num(*dn, 3)])
+                .collect(),
+        );
+    }
     a
 }
 

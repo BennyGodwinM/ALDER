@@ -290,17 +290,30 @@ fn roll_scope_matches_core_with_and_without_aileron_override() {
     let w = alder_core::wing::compute(&c, &vn).unwrap();
     let r = alder_core::rolling::compute(&c, &w).unwrap();
     let m = alder_core::rolling::manoeuvres(&c, &w).unwrap();
-    assert_eq!(d["tables"].as_array().unwrap().len(), 2);
-    assert_eq!((rows_of(&d, 0), rows_of(&d, 1)), (r.cases.len(), m.len()));
+    // unsymmetrical, balanced, steady roll, (a)(1) and the outboard masses
+    assert_eq!(d["tables"].as_array().unwrap().len(), 5);
+    assert_eq!((rows_of(&d, 0), rows_of(&d, 2)), (r.cases.len(), m.len()));
     close(col(&d, 0, 0, "net_roll"), r.cases[0].net_rolling_moment_nm);
-    close(col(&d, 1, 0, "down_mx"), m[0].down_aileron_wing.1);
-    assert_eq!(d["tables"][1]["rows"][0]["clause"], m[0].clause.as_str());
+    close(
+        col(&d, 1, 0, "loaded_mx"),
+        r.cases[0].balanced_loaded_side.unwrap().1,
+    );
+    close(col(&d, 2, 0, "down_mx"), m[0].down_aileron_wing.1);
+    assert_eq!(d["tables"][2]["rows"][0]["clause"], m[0].clause.as_str());
+    let a = alder_core::rolling::roll_accelerations(&c, &w).unwrap();
+    assert_eq!(rows_of(&d, 3), a.len());
+    close(col(&d, 3, 1, "down_mx"), a[1].down_aileron_wing.1);
+    close(col(&d, 3, 1, "accel"), a[1].roll_accel_rad_s2);
+    assert_eq!(
+        rows_of(&d, 4),
+        alder_core::rolling::worst_outboard(&a).len()
+    );
 
     let q = "?scope=roll&rules=cert&eta0=0.6&eta1=0.95&delta=10";
     let d = api_q(Some(example("transport_far25.toml")), q);
     let a = alder_core::rolling::aileron_increment(&c, &w, 0.6, 0.95, 10.0).unwrap();
-    assert_eq!(rows_of(&d, 2), a.len());
-    close(col(&d, 2, 0, "increment"), a[0].torsion_increment_nm);
+    assert_eq!(rows_of(&d, 5), a.len());
+    close(col(&d, 5, 0, "increment"), a[0].torsion_increment_nm);
 
     // A bad override is explained; a partial one marks the empty fields.
     let d = api_q(
