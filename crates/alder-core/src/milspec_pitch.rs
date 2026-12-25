@@ -195,6 +195,15 @@ impl ShortPeriod {
         }
     }
 
+    /// Whether [`STEP_S`] resolves the response. Faster than this (no airplane is) the integration
+    /// diverges into meaningless numbers: a mass, inertia or derivative is in the wrong unit.
+    pub(crate) fn resolvable(&self) -> bool {
+        let (a11, a21) = self.deriv(1.0, 0.0, 0.0);
+        let (a12, a22) = self.deriv(0.0, 1.0, 0.0);
+        let det = a11 * a22 - a12 * a21;
+        (a11 + a22).abs() + det.abs().sqrt() <= 0.5 / STEP_S
+    }
+
     fn deriv(&self, a: f64, q: f64, d: f64) -> (f64, f64) {
         let l = self.cla * a + self.cld * d;
         let adot = q - self.qs_mv * l;
@@ -249,6 +258,11 @@ impl ShortPeriod {
         out
     }
 }
+
+pub(crate) const TOO_FAST: &str =
+    "the short-period response is too fast to integrate, so no pitch manoeuvre is computed";
+pub(crate) const TOO_FAST_ACTION: &str =
+    "Check iyy_kgm2 (kg m2), the mass item positions and the pitch derivatives (per radian).";
 
 /// Horizontal tail load increment (N, up) of a manoeuvre: moment equilibrium about the CG with the wing-body lift
 /// increment at its aerodynamic centre. `cg_aft_ac_m` is the CG behind that centre, `tail_arm_ac_m` the tail
@@ -564,6 +578,9 @@ pub fn compute_with(
         for (v, n_t) in list {
             let qbar = 0.5 * crate::atmosphere::RHO0 * v * v;
             let m = ShortPeriod::new(&frame(v, cond.mass_kg, iyy), qbar, v);
+            if !m.resolvable() {
+                return Err(err("longitudinal.iyy_kgm2", TOO_FAST, TOO_FAST_ACTION));
+            }
             let sign = (n_t - 1.0).signum();
             // Total tail load over the samples: the histories are computed for a nose-up command and mirrored by `sign`.
             let tail_total = |r: &[Sample]| -> Option<(f64, f64)> {
