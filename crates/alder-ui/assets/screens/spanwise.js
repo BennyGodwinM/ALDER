@@ -129,7 +129,7 @@ ALDER.register("spanwise", {
       side.replaceChildren(
         el("div", {class: "sec-t", style: "margin-top:0"}, "Component breakdown at root"),
         el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Source"), el("th", {class: "sw-r"}, "Vz kN"), el("th", {class: "sw-r"}, "Bending kN·m"))), el("tbody", {}, comps)),
-        el("p", {class: "sw-note"}, `Case ${c.label}: n = ${fmt(c.n, 2)}, ${fmt(c.v_eas_ms, 1)} m/s EAS, ${fmt(c.mass_kg, 0)} kg. Limit loads, right wing; ultimate = ${d.ultimate_factor} × limit.`),
+        el("p", {class: "sw-note"}, `Case ${c.label}: n = ${fmt(c.n, 2)}, ${fmt(c.v_eas_ms, 1)} m/s EAS, ${fmt(c.mass_kg, 0)} kg. Limit loads, ${c.side} wing; ultimate = ${d.ultimate_factor} × limit.`),
         el("p", {class: "sw-note"}, d.source === "sectional" ? "Aero distribution from imported sectional loads. Source is labelled on every plot." : `Aero distribution is ${d.source === "weissinger" ? "Weissinger's lifting-surface method" : "the Schrenk approximation"}. Source is labelled on every plot.`),
         d.source === "sectional" ? null : el("span", {class: "pill w"}, est),
         ...d.issues.map(i => el("div", {class: "banner " + (i.severity === "error" ? "e" : "w"), role: i.severity === "error" ? "alert" : "note"}, `${i.message} ${i.action}`)),

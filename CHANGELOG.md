@@ -10,6 +10,24 @@ under **Unreleased**.
 ### Changed
 - Contracts and requirements file refreshed for releases 0.2.1 to 0.4.0 and contract 0.47 (docs only).
 
+### Fixed
+- **Rerun `alder mil-spectrum --type flared` and `mil-test` with `landing_type = "flared"`:** flared field landings took the non-flared column of MIL-A-8866C Table I with the MIL-A-8863C flared mean and sigma (-0.52 to 7.72 ft/s). They now take the printed flared column, 10 to 1 ft/s, so the fastest sinking speeds were too low.
+- `mil-spectrum`: the catapult release rows now say the off-centre spotting eccentricity is half that of MIL-L-22589 (MIL-A-8866C 3.7.1); the half was missing.
+- `alder mil-supplement` listed the 3.11.3.3 free-flight engagement at the mean touchdown speed only. 3.11.3.3(d) requires all speeds from V_PA to V_TD + 12 kn: the rows are now given at V_PA, V_TD and V_TD + 12 kn (at V_PA 120 kn and 1.3 W the largest pitching velocity is 0.0476 rad/s, not 0.0454), and the roll attitudes 0 and 2.0 degrees of 3.11.3.3(f) are stated.
+- `alder ui`, point masses that differ between the wings: the left wing now has its own rows on Load
+  cases and its own curves and breakdown on Spanwise. Before, a critical value set by the left wing
+  had no row and no component breakdown, Load cases could show no governing case at all, and the
+  plots showed the right wing only (light twin with an 80 kg store on the right wing: plotted right
+  wing bending 50.1 kN m at no fuel / C+ against a critical 65.7 kN m). The traceability screen lists
+  both roots.
+- `alder loads` and `alder report`: the root breakdown of the critical bending case, and the plotted
+  line of `--svg`, take the left wing when it governs. The report has a left-wing breakdown table.
+- `alder fea` used the default ultimate factor of 1.5 for `cert_basis = "plugin"`, not the plugin's
+  own factor as `alder loads` and `alder report` do.
+- `alder fea` Nastran and OptiStruct decks: a case with no wing load (n = 0 on the transport example)
+  wrote no card, so `--check-model` selected a load set that did not exist. It now holds a zero force.
+- `alder ui` project overview: the V-n diagram of a plugin project showed as not computed.
+
 ## [0.4.0] - 2026-12-25
 
 ### Highlights

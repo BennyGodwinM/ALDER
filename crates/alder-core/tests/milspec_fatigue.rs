@@ -117,3 +117,33 @@ fn exceedances_become_band_occurrences_and_a_seeded_sequence() {
 fn gust_usage_needs_four_percent() {
     assert!(gust_check(0.04).0 && !gust_check(0.03).0);
 }
+
+#[test]
+fn a_flared_landing_type_uses_the_flared_column_of_table_i() {
+    use alder_core::milspec_landing::LandingType;
+    // Table I, 8866C p. 7: flared field landings are 10 to 1 ft/s, 0.5 per 1000 at 10 ft/s.
+    let s = spectrum(&SpectrumInput {
+        usage: Usage {
+            landings: 2000.0,
+            ..Default::default()
+        },
+        landing_type: Some(LandingType::Flared),
+        ..Default::default()
+    })
+    .unwrap();
+    let r = s.rows.iter().find(|r| r.level == "10 ft/s").unwrap();
+    assert_eq!((r.event.as_str(), r.cycles), ("landing, flared field", 1.0));
+    assert!(!s.rows.iter().any(|r| r.event == "landing, non-flared"));
+    assert!(s.notes.iter().any(|n| n == FLARED_TYPE_NOTE));
+}
+
+#[test]
+fn catapult_release_is_at_half_the_spotting_eccentricity() {
+    // 8866C 3.7.1, p. 5.
+    let (rows, _) = ground_spectrum(&usage()).unwrap();
+    let r: Vec<&Row> = rows.iter().filter(|r| r.clause == "3.7.1c").collect();
+    assert_eq!(r.len(), 2);
+    assert!(r.iter().all(|r| r
+        .level
+        .contains("half the MIL-L-22589 spotting eccentricity")));
+}

@@ -1119,7 +1119,14 @@ fn landing_plan(
     if !(SCATTER_DEMONSTRATE..=10.0).contains(&sf) {
         return Err("scatter_factor must be from 2 (3.7.1) to 10.".into());
     }
-    let (vv, sigma) = if r.flared {
+    // A flared field landing has its own Table I column, whatever `flared` says.
+    let flared_type =
+        r.landing_type.as_deref().and_then(LandingType::parse) == Some(LandingType::Flared);
+    if flared_type {
+        notes.push(crate::milspec_fatigue::FLARED_TYPE_NOTE.into());
+    }
+    let flared = r.flared || flared_type;
+    let (vv, sigma) = if flared {
         (0.0, 0.0)
     } else {
         match (r.vv_fps, r.sigma_fps, &r.landing_type, r.vpa_kn) {
@@ -1131,7 +1138,7 @@ fn landing_plan(
             _ => return Err("[repeated_landing] non-flared needs vv_fps with sigma_fps, or landing_type with vpa_kn.".into()),
         }
     };
-    let levels = sinking_speed_levels(r.flared, vv, sigma);
+    let levels = sinking_speed_levels(flared, vv, sigma);
     let per_life: Vec<f64> = levels.iter().map(|l| l.1 * landings / 1000.0).collect();
     let mut credited = vec![0_u64; levels.len()];
     for c in &r.credit {
@@ -1669,6 +1676,15 @@ mod tests {
         land.program.carrier_based = false;
         let p = compute(&land).unwrap().landing.unwrap();
         assert_eq!((p.drops, p.fixture), (0, 4000));
+    }
+
+    #[test]
+    fn a_flared_landing_type_uses_the_flared_column() {
+        // 8866C Table I: flared field landings run from 10 ft/s (0.5 per 1000) down to 1 ft/s.
+        let text = "[repeated_landing]\nlanding_type = \"flared\"\nlandings_per_life = 2000.0\n";
+        let p = compute(&input(text)).unwrap().landing.unwrap();
+        assert_eq!(p.rows.len(), 10);
+        assert_eq!((p.rows[0].sink_fps, p.rows[0].per_life), (10.0, 1.0));
     }
 
     #[test]

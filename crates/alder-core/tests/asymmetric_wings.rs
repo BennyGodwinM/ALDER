@@ -65,3 +65,32 @@ fn symmetric_airplanes_have_one_side() {
     c.mass.items.push(other);
     assert!(loads(&c).cases.iter().all(|k| k.sides().count() == 1));
 }
+
+#[test]
+fn each_side_has_the_breakdown_of_its_own_root_loads() {
+    let w = loads(&with_pod(3.5));
+    for k in &w.cases {
+        for ((label, stations), parts) in k.sides().zip(k.side_components()) {
+            let sum =
+                |f: fn(&wing::Resultant) -> f64| -> f64 { parts.iter().map(|p| f(&p.root)).sum() };
+            let root = &stations[0];
+            for (a, b) in [
+                (sum(|r| r.shear_n), root.shear_n),
+                (sum(|r| r.mx_nm), root.mx_nm),
+                (sum(|r| r.my_nm), root.my_nm),
+            ] {
+                assert!((a - b).abs() < 1e-6 * b.abs().max(1.0), "{label}: {a} {b}");
+            }
+        }
+    }
+    // The pod is on the right wing, so only that side lists it.
+    let k = w.cases.iter().find(|k| k.sides().count() == 2).unwrap();
+    let has_pod = |i: usize| {
+        k.side_components()
+            .nth(i)
+            .unwrap()
+            .iter()
+            .any(|p| p.name == "inertia: pod")
+    };
+    assert!(has_pod(0) && !has_pod(1));
+}

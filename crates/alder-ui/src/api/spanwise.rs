@@ -86,22 +86,30 @@ fn payload(c: &Contract, project: &str, w: &WingLoads, vn_issues: &[Value]) -> V
             .iter()
             .any(|d| c.surfaces.iter().any(|s| s.name == d.surface))
     });
+    // One entry per case and side; the left wing has its own where its loads differ.
     let cases: Vec<Value> = w
         .cases
         .iter()
-        .map(|k| {
+        .flat_map(|k| {
+            k.sides()
+                .zip(k.side_components())
+                .enumerate()
+                .map(move |(i, ((label, stations), parts))| (k, i, label, stations, parts))
+        })
+        .map(|(k, i, label, stations, parts)| {
             json!({
-                "label": k.label, "condition": k.condition, "point": k.point, "clause": k.clause,
+                "label": label, "condition": k.condition, "point": k.point, "clause": k.clause,
                 "v_eas_ms": k.v_eas_ms, "n": k.n, "mass_kg": k.mass_kg,
-                "root": root_json(&k.root),
-                "components": k.components.iter().map(|m| {
+                "side": if i == 0 { "right" } else { "left" },
+                "root": root_json(&stations[0]),
+                "components": parts.iter().map(|m| {
                     let mut v = root_json(&m.root);
                     v["name"] = json!(m.name);
                     v
                 }).collect::<Vec<_>>(),
-                "shear_kn": series(&k.stations, |r| r.shear_n),
-                "bending_knm": series(&k.stations, |r| r.bending_nm),
-                "torsion_knm": series(&k.stations, |r| r.torsion_nm),
+                "shear_kn": series(stations, |r| r.shear_n),
+                "bending_knm": series(stations, |r| r.bending_nm),
+                "torsion_knm": series(stations, |r| r.torsion_nm),
             })
         })
         .collect();

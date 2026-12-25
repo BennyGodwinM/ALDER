@@ -85,6 +85,8 @@ pub struct WingCase {
     pub root_left: Resultant,
     /// Root contribution of each aerodynamic and inertia component (sums to `root`).
     pub components: Vec<Component>,
+    /// The same for the left wing (sums to `root_left`): equal to `components` unless point masses differ between the sides.
+    pub components_left: Vec<Component>,
     /// Limit loads at every station, from root to tip (right wing).
     pub stations: Vec<Resultant>,
     /// The same on the left wing: equal to `stations` unless point masses differ between the sides.
@@ -102,6 +104,13 @@ impl WingCase {
             )
         });
         std::iter::once((self.label.clone(), self.stations.as_slice())).chain(left)
+    }
+
+    /// The root components of each entry of [`Self::sides`], in the same order.
+    pub fn side_components(&self) -> impl Iterator<Item = &[Component]> {
+        std::iter::once(self.components.as_slice())
+            .chain(std::iter::once(self.components_left.as_slice()))
+            .take(self.sides().count())
     }
 }
 
@@ -1079,6 +1088,24 @@ fn compute_rules(
                 for (_, cum) in &comps {
                     total_left.add(cum);
                 }
+                // The left wing's own breakdown: the shared air loads, then its inertia parts in item order.
+                let mut comps_left = comps.clone();
+                let mut left_items: Vec<&(usize, String, Cum)> = inertia
+                    .iter()
+                    .filter(|(i, _, _)| c.mass.items[*i].spanwise.is_some())
+                    .chain(&inertia_left)
+                    .collect();
+                left_items.sort_by_key(|k| k.0);
+                comps_left.extend(left_items.iter().filter_map(|(i, name, cum)| {
+                    let share = cond.fraction(c, *i);
+                    (share > 0.0).then(|| (format!("inertia: {name}"), cum.scaled(p.n * share)))
+                }));
+                if !couples_left.is_empty() {
+                    comps_left.push((
+                        "thrust and fore-and-aft inertia twist".into(),
+                        couple_cum(&couples_left),
+                    ));
+                }
                 total_left.add(&couple_cum(&couples_left));
                 for (i, _, cum) in &inertia_left {
                     total_left.add(&cum.scaled(p.n * cond.fraction(c, *i)));
@@ -1105,13 +1132,20 @@ fn compute_rules(
                 } else {
                     stations.clone()
                 };
-                let components = comps
-                    .iter()
-                    .map(|(name, cum)| Component {
-                        name: name.clone(),
-                        root: fr.resultant(cum, 0),
-                    })
-                    .collect();
+                let root_parts = |list: &[(String, Cum)]| -> Vec<Component> {
+                    list.iter()
+                        .map(|(name, cum)| Component {
+                            name: name.clone(),
+                            root: fr.resultant(cum, 0),
+                        })
+                        .collect()
+                };
+                let components = root_parts(&comps);
+                let components_left = if asymmetric {
+                    root_parts(&comps_left)
+                } else {
+                    components.clone()
+                };
                 let thrust_n = if thrust_on {
                     crate::flight_effects::max_continuous_thrust_n(c)
                 } else {
@@ -1142,6 +1176,7 @@ fn compute_rules(
                     root: stations[0].clone(),
                     root_left,
                     components,
+                    components_left,
                     stations,
                     stations_left,
                 });

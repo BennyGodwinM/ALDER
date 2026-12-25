@@ -46,7 +46,7 @@ transfer the loads to your nodes with your solver's load-mapping tools.
 
 | Format | File | Content |
 | --- | --- | --- |
-| Nastran bulk data (`nastran`) | `alder_fea_nastran.bdf` | Large-field `GRID*`, `FORCE*`, `MOMENT*`, one `SID` per case, case and clause in comments. MYSTRAN-compatible cards. |
+| Nastran bulk data (`nastran`) | `alder_fea_nastran.bdf` | Large-field `GRID*`, `FORCE*`, `MOMENT*`, one `SID` per case, case and clause in comments. A case with no load on the wing holds one zero `FORCE`, so that its set exists. MYSTRAN-compatible cards. |
 | OptiStruct (`optistruct`) | `alder_fea_optistruct.fem` | The same large-field `GRID*`, `FORCE*`, `MOMENT*` cards as the Nastran file (OptiStruct reads Nastran bulk data). With `--check-model` the output request is OptiStruct's `SPCFORCES`. Not run in OptiStruct (see below). |
 | CSV (`csv`) | `alder_fea_loads.csv` | A table: `set_id,case,condition,clause,level,node_id,x_m,y_m,z_m,fz_n,mx_nm,my_nm`, one row per node per load set (the root with zero loads), RFC 4180 quoting, numbers to 10 digits. Ignores `--check-model`. For spreadsheets and scripts. |
 | CalculiX (`calculix`) | `alder_fea_calculix.inp` | One `*STEP` per case with `*CLOAD, OP=NEW`; dof 3 = Fz, 4 = Mx, 5 = My. Include it after your model. |

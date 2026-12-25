@@ -2,7 +2,7 @@
 //! contract file through alder-core: the validator, the loading conditions and the V-n result.
 //! Nothing here is a placeholder; when no contract is open the answer says so.
 
-use alder_core::contract::{validate, Contract, Severity};
+use alder_core::contract::{validate, CertBasis, Contract, Severity};
 use alder_core::{loading, vn};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -110,7 +110,13 @@ pub fn overview(ctx: &crate::service::Ctx) -> Value {
     let vn_json = if errors > 0 {
         json!({"state": "blocked", "message": format!("{errors} contract error{} must be fixed first.", if errors == 1 { "" } else { "s" })})
     } else {
-        match vn::compute(&c) {
+        // a plugin contract takes its envelope from the plugin, as the other screens do
+        let r = if c.aircraft.cert_basis == CertBasis::Plugin {
+            alder_plugin::runtime::compute_vn(&c, path)
+        } else {
+            vn::compute(&c)
+        };
+        match r {
             Ok(r) => {
                 let n_issues = r
                     .issues
@@ -144,7 +150,16 @@ pub fn overview(ctx: &crate::service::Ctx) -> Value {
 
     let loads = match super::cases_api::cases(ctx, "") {
         Ok(v) if v["state"] == "ok" => {
-            let computed = v["cases"].as_array().map_or(0, |a| a.len());
+            // a left-wing row is the other side of a case, not another case
+            let computed = v["cases"].as_array().map_or(0, |a| {
+                a.iter()
+                    .filter(|r| {
+                        !r["label"]
+                            .as_str()
+                            .is_some_and(|l| l.ends_with(" (left wing)"))
+                    })
+                    .count()
+            });
             let staged = v["staged"].as_array().map_or(0, |a| a.len());
             json!({"state": "ok", "computed": computed, "staged": staged})
         }

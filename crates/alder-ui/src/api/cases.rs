@@ -106,22 +106,26 @@ pub fn cases(ctx: &Ctx, query: &str) -> Result<Value, String> {
         add_limits(&mut v, &c, chosen);
         return Ok(v);
     }
+    // One row per case and side: the left wing has its own row where its loads differ, so that
+    // every critical case (`… (left wing)`) is in the table with its own root loads.
     let rows: Vec<Value> = w
         .cases
         .iter()
-        .map(|k| {
+        .flat_map(|k| k.sides().map(move |side| (k, side)))
+        .map(|(k, (label, stations))| {
             let governs: Vec<&str> = w
                 .extremes
                 .iter()
-                .filter(|e| e.case == k.label)
+                .filter(|e| e.case == label)
                 .map(|e| e.quantity.as_str())
                 .collect();
+            let root = &stations[0];
             json!({
-                "label": k.label, "condition": k.condition, "point": k.point,
+                "label": label, "condition": k.condition, "point": k.point,
                 "clause": k.clause, "n": k.n, "v_eas_ms": k.v_eas_ms, "mass_kg": k.mass_kg,
                 "governs": governs,
-                "root": {"shear_n": k.root.shear_n, "bending_nm": k.root.bending_nm,
-                         "torsion_nm": k.root.torsion_nm},
+                "root": {"shear_n": root.shear_n, "bending_nm": root.bending_nm,
+                         "torsion_nm": root.torsion_nm},
             })
         })
         .collect();
@@ -404,13 +408,18 @@ fn scope_tables(
             let gov: std::collections::BTreeSet<&str> =
                 w.extremes.iter().map(|e| e.case.as_str()).collect();
             let mut rows = Vec::new();
-            for k in w.cases.iter().filter(|k| gov.contains(k.label.as_str())) {
-                for p in &k.components {
-                    rows.push(
-                        json!({"label": k.label, "clause": k.clause, "component": p.name,
-                        "shear_n": p.root.shear_n, "bending_nm": p.root.bending_nm,
-                        "torsion_nm": p.root.torsion_nm}),
-                    );
+            for k in &w.cases {
+                for ((label, _), parts) in k.sides().zip(k.side_components()) {
+                    if !gov.contains(label.as_str()) {
+                        continue;
+                    }
+                    for p in parts {
+                        rows.push(
+                            json!({"label": label, "clause": k.clause, "component": p.name,
+                            "shear_n": p.root.shear_n, "bending_nm": p.root.bending_nm,
+                            "torsion_nm": p.root.torsion_nm}),
+                        );
+                    }
                 }
             }
             done(
