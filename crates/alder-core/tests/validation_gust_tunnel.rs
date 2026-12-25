@@ -101,6 +101,7 @@ impl Craft {
     }
     fn inputs(&self, pitch: Option<PitchTail>, strip_x_m: Option<Vec<f64>>) -> DynInputs {
         DynInputs {
+            torsion: None,
             nacelle: None,
             strip_x_m,
             downwash_lag: pitch.is_some(),

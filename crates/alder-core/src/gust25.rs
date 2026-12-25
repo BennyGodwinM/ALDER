@@ -487,12 +487,20 @@ pub(crate) fn torsion_geometry(
             .filter(|&k| eta[k] >= sp.eta_start && eta[k] <= sp.eta_end)
             .collect();
         let tot: f64 = ks.iter().map(|&k| pf.chord(eta[k])).sum();
-        // the chord fraction of the item's centre of gravity, held along the span as in the wing loads
+        // A line of constant chord fraction, moved fore or aft so that the item's centre of gravity is
+        // at its x, as in the wing loads.
+        let x_le = |e: f64| wing.root_le_m[0] + e * semi * tan_le;
         let mid = 0.5 * (sp.eta_start + sp.eta_end);
-        let frac = (it.position_m[0] - wing.root_le_m[0] - mid * semi * tan_le) / pf.chord(mid);
+        let frac = (it.position_m[0] - x_le(mid)) / pf.chord(mid);
+        let mean: f64 = ks
+            .iter()
+            .map(|&k| pf.chord(eta[k]) * (x_le(eta[k]) + frac * pf.chord(eta[k])))
+            .sum::<f64>()
+            / tot;
+        let shift = it.position_m[0] - mean;
         for &k in &ks {
             let m = 0.5 * mass * pf.chord(eta[k]) / tot;
-            let d = (frac - ea) * pf.chord(eta[k]);
+            let d = (frac - ea) * pf.chord(eta[k]) + shift;
             first[k] += m * d;
             second[k] += m * d * d;
             own[k] += m * (gyradius * pf.chord(eta[k])).powi(2);
@@ -1581,6 +1589,48 @@ mod tests {
 
     fn close(a: f64, b: f64, tol: f64) {
         assert!((a - b).abs() <= tol, "{a} vs {b} (tol {tol})");
+    }
+
+    #[test]
+    fn torsion_takes_a_spanwise_item_at_its_x_on_a_swept_tapered_wing() {
+        let c =
+            Contract::from_toml_str(include_str!("../../../examples/transport_far25_pitch.toml"))
+                .unwrap();
+        let wing = &c.surfaces[0];
+        let pf = Planform {
+            area_m2: wing.area_m2,
+            span_m: wing.span_m,
+            taper: wing.taper,
+        };
+        let (i, item) = c
+            .mass
+            .items
+            .iter()
+            .enumerate()
+            .find(|(_, it)| it.spanwise.is_some())
+            .unwrap();
+        let t = torsion_geometry(&c, &[(i, item.mass_kg)], wing, &pf, 0.0);
+        let (first, _) = t.mass_moments.unwrap();
+        // the strips' mass (one wing) and its moment about the y axis through the root leading edge
+        let sp = item.spanwise.as_ref().unwrap();
+        let eta: Vec<f64> = pf
+            .eta()
+            .into_iter()
+            .filter(|&e| e >= sp.eta_start && e <= sp.eta_end)
+            .collect();
+        let tot: f64 = eta.iter().map(|&e| pf.chord(e)).sum();
+        let mass = 0.5 * item.mass_kg;
+        let at_axis: f64 = eta
+            .iter()
+            .map(|&e| {
+                let x_ea = wing.root_le_m[0]
+                    + e * 0.5 * wing.span_m * wing.sweep_le_deg.to_radians().tan()
+                    + t.ea_frac * pf.chord(e);
+                mass * pf.chord(e) / tot * x_ea
+            })
+            .sum();
+        let x = (at_axis + first.iter().sum::<f64>()) / mass;
+        close(x, item.position_m[0], 1e-9);
     }
 
     #[test]

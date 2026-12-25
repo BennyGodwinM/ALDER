@@ -22,6 +22,7 @@ fn a_spanwise_item_keeps_its_centre_of_gravity_on_a_swept_tapered_wing() {
         surface: w.name.clone(),
         eta_start: 0.0,
         eta_end: 0.95,
+        pitch_radius_of_gyration_frac: None,
     });
     let name = item.name.clone();
     let loads = wing::compute(&c, &vn::compute(&c).unwrap()).unwrap();
