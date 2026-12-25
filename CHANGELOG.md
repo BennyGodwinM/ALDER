@@ -7,6 +7,10 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- Validation of the discrete gust against gust-tunnel tests (NACA TN 1528 and 1976, [gust-tunnel tests](docs/src/validation/gust_tunnel.md)). **The dynamic gust can be low for short gusts:** 12 % below the measurement on an aspect-ratio-6 wing in a sharp-edged gust, because the lift-growth functions are two-dimensional. No result changes.
+- Validation of the pitch manoeuvre and tail load on a swept-wing jet at Mach 0.59 to 1.0 against flight measurements (NACA RM A53G10, [swept-wing tail loads](docs/src/validation/swept_tail.md)). At Mach 0.59 the first tail-load peak and the peak load factor are within 1 %; **the second peak, on the way back, is mostly high** (+37 to +98 % at Mach 0.59 and 0.85) and was once 43 % low at Mach 1.0. No result changes.
+
 ### Fixed
 - **Rerun projects with `spanwise` mass items on a swept or tapered wing:** the wing loads spread such an item with its centre of gravity away from the item's x (which the balancing tail load uses), so root torsion was off and the fuselage free body did not close (on the example transport with a 35 degree sweep, an item spread over the wing sat 0.4 m from its x). The spread is now moved to keep it at the item's x, as the ground loads already did.
 - **Rerun projects whose point masses differ between the wings:** the critical root loads, the envelopes, `alder box`, `alder fea` and the report looked at the right wing only, so a heavier load on the left was missed and box margins could be positive when the left wing fails (on the wing box example with a 60 kg pod on the right wing: left wing root bending 14 % above the reported maximum, root margin +0.11 reported against -0.03).
