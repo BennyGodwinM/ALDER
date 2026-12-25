@@ -5987,8 +5987,13 @@ fn loads_cmd(args: &[String]) -> i32 {
         .max_by(|a, b| a.root.bending_nm.partial_cmp(&b.root.bending_nm).unwrap())
     {
         println!(
-            "\nComponent breakdown at the root for the critical bending case [{}]:",
-            top.label
+            "\nComponent breakdown at the root for the critical bending case [{}]{}:",
+            top.label,
+            if top.stations_left == top.stations {
+                ""
+            } else {
+                ", right wing"
+            }
         );
         for k in &top.components {
             println!(

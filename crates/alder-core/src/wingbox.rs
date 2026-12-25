@@ -572,7 +572,8 @@ fn compute_rules(c: &Contract, w: &WingLoads) -> Result<BoxResult, Vec<Issue>> {
         |eta| {
             w.cases
                 .iter()
-                .map(|case| (case.label.clone(), interp(w, &case.stations, eta)))
+                .flat_map(|case| case.sides())
+                .map(|(label, stations)| (label, interp(w, stations, eta)))
                 .collect()
         },
     )

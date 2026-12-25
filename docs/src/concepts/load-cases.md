@@ -1075,7 +1075,9 @@ the `cl_delta_per_rad` you supply.
 Off-centre point masses (an engine, a tip tank) relieve only the wing that carries them. `alder loads` reports the right wing as
 `root` and the left wing as `root_left`; with symmetric items they are equal. The aerodynamic loads stay symmetric, so a
 difference appears as a net rolling moment at the root (`net_root_roll_moment_nm` in the JSON), which the fuselage reacts by
-inertia. Spanwise `spanwise` items are shared equally by both wings.
+inertia. Spanwise `spanwise` items are shared equally by both wings. The critical root loads, the envelopes, `alder box`,
+`alder fea` (extra `(left wing)` load sets) and the report take the left wing too when it differs. `alder roll`,
+`alder highlift` and `alder fuel` list the right wing only; mirror the items and run again to see the other side.
 
 ## Part 25 tail loads
 

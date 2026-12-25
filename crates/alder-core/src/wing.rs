@@ -85,8 +85,24 @@ pub struct WingCase {
     pub root_left: Resultant,
     /// Root contribution of each aerodynamic and inertia component (sums to `root`).
     pub components: Vec<Component>,
-    /// Limit loads at every station, from root to tip.
+    /// Limit loads at every station, from root to tip (right wing).
     pub stations: Vec<Resultant>,
+    /// The same on the left wing: equal to `stations` unless point masses differ between the sides.
+    pub stations_left: Vec<Resultant>,
+}
+
+impl WingCase {
+    /// The station loads to size the structure with, with their labels: the right wing, and the left
+    /// wing when it differs.
+    pub fn sides(&self) -> impl Iterator<Item = (String, &[Resultant])> {
+        let left = (self.stations_left != self.stations).then(|| {
+            (
+                format!("{} (left wing)", self.label),
+                self.stations_left.as_slice(),
+            )
+        });
+        std::iter::once((self.label.clone(), self.stations.as_slice())).chain(left)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -801,12 +817,25 @@ fn compute_rules(
             }
         }
     }
+    let mut sides = [Cum::zero(), Cum::zero()];
+    for (i, _, cum) in &inertia {
+        if c.mass.items[*i].spanwise.is_none() {
+            sides[0].add(cum);
+        }
+    }
+    for (_, _, cum) in &inertia_left {
+        sides[1].add(cum);
+    }
+    let differ = |a: &[f64], b: &[f64]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > 1e-6);
+    let asymmetric = differ(&sides[0].f, &sides[1].f)
+        || differ(&sides[0].fy, &sides[1].fy)
+        || differ(&sides[0].fx, &sides[1].fx);
     if (asym.0 - asym.1).abs() > 0.01 * asym.0.max(asym.1).max(1.0) {
         issues.push(issue(
             Severity::Warning,
             "mass.items",
             "point masses on the right and left wing differ; `root` is the right wing and `root_left` the left, with the net rolling moment at the root reported",
-            "Aerodynamic loads are symmetric, so the mass difference shows up as an unbalanced rolling moment that the fuselage reacts by inertia; check the asymmetric case against the requirement.",
+            "Aerodynamic loads are symmetric, so the mass difference shows up as an unbalanced rolling moment that the fuselage reacts by inertia; check the asymmetric case against the requirement. The critical loads, `alder box` and `alder fea` take the worse wing; `alder roll`, `highlift` and `fuel` list the right wing only.",
         ));
     }
 
@@ -1070,6 +1099,12 @@ fn compute_rules(
                 }
                 let root_left = fr.resultant(&total_left, 0);
                 let stations: Vec<Resultant> = (0..=N).map(|k| fr.resultant(&total, k)).collect();
+                // Only unpaired point masses make the sides differ; keep rounding out of it.
+                let stations_left: Vec<Resultant> = if asymmetric {
+                    (0..=N).map(|k| fr.resultant(&total_left, k)).collect()
+                } else {
+                    stations.clone()
+                };
                 let components = comps
                     .iter()
                     .map(|(name, cum)| Component {
@@ -1108,6 +1143,7 @@ fn compute_rules(
                     root_left,
                     components,
                     stations,
+                    stations_left,
                 });
             }
         }
@@ -1131,10 +1167,11 @@ fn compute_rules(
 
     let mut extremes = Vec::new();
     let q = |name: &str, f: &dyn Fn(&Resultant) -> f64, hi: bool| {
-        let best = cases
+        let (case, root) = cases
             .iter()
+            .flat_map(|k| k.sides().map(|(label, s)| (label, &s[0])))
             .max_by(|a, b| {
-                let (x, y) = (f(&a.root), f(&b.root));
+                let (x, y) = (f(a.1), f(b.1));
                 if hi {
                     x.partial_cmp(&y)
                 } else {
@@ -1145,8 +1182,8 @@ fn compute_rules(
             .expect("at least one case");
         Extreme {
             quantity: name.to_string(),
-            value: f(&best.root),
-            case: best.label.clone(),
+            value: f(root),
+            case,
         }
     };
     extremes.push(q("max shear (N)", &|r| r.shear_n, true));
@@ -1160,7 +1197,9 @@ fn compute_rules(
         (0..=N)
             .map(|k| {
                 let f = |g: &dyn Fn(&Resultant) -> f64| {
-                    let it = cases.iter().map(|cs| g(&cs.stations[k]));
+                    let it = cases
+                        .iter()
+                        .flat_map(|cs| [g(&cs.stations[k]), g(&cs.stations_left[k])]);
                     if hi {
                         it.fold(f64::MIN, f64::max)
                     } else {

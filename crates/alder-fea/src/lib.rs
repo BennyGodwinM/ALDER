@@ -163,19 +163,29 @@ pub fn from_wing(w: &WingLoads, o: &Options) -> Result<NodalLoadModel, String> {
         .collect();
     let m = idx.len() - 1;
     let mut sets = Vec::new();
-    for (ci, c) in w.cases.iter().enumerate() {
-        if c.stations.len() != n_st {
+    // Right wing first, in case order; then the left wing where it differs, mirrored onto the model.
+    let sides = w
+        .cases
+        .iter()
+        .flat_map(|c| c.sides().take(1).map(move |s| (c, s)))
+        .chain(
+            w.cases
+                .iter()
+                .flat_map(|c| c.sides().skip(1).map(move |s| (c, s))),
+        );
+    for (si, (c, (label, stations))) in sides.enumerate() {
+        if stations.len() != n_st {
             return Err(format!(
                 "case '{}' has {} stations, expected {n_st}. Re-run 'alder loads'.",
-                c.label,
-                c.stations.len()
+                label,
+                stations.len()
             ));
         }
         let res = |k: usize| -> (f64, f64, f64) {
             if k == m {
                 (0.0, 0.0, 0.0)
             } else {
-                let r = &c.stations[idx[k]];
+                let r = &stations[idx[k]];
                 (r.shear_n * factor, r.mx_nm * factor, r.my_nm * factor)
             }
         };
@@ -194,8 +204,8 @@ pub fn from_wing(w: &WingLoads, o: &Options) -> Result<NodalLoadModel, String> {
         }
         let (rs, rmx, rmy) = res(0);
         sets.push(LoadSet {
-            id: o.first_set_id + ci as u32,
-            label: c.label.clone(),
+            id: o.first_set_id + si as u32,
+            label,
             condition: c.condition.clone(),
             clause: c.clause.clone(),
             loads,
@@ -204,7 +214,8 @@ pub fn from_wing(w: &WingLoads, o: &Options) -> Result<NodalLoadModel, String> {
             root_my_nm: rmy,
         });
     }
-    let notes = vec![
+    let asymmetric = sets.len() > w.cases.len();
+    let mut notes = vec![
         format!(
             "Loads are {} loads{}.",
             o.level.name(),
@@ -219,6 +230,10 @@ pub fn from_wing(w: &WingLoads, o: &Options) -> Result<NodalLoadModel, String> {
         "Dihedral is ignored (z is constant). Drag and axial loads are not computed, so none are applied.".into(),
         "Symmetric manoeuvre cases only: the other semi-span carries the mirror load.".into(),
     ];
+    if asymmetric {
+        notes.pop();
+        notes.push("Symmetric manoeuvre cases only. Point masses differ between the wings: each '(left wing)' set is the left wing's loads mirrored onto this right semi-span.".into());
+    }
     Ok(NodalLoadModel {
         surface: w.surface.clone(),
         level: o.level,
