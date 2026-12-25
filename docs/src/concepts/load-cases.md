@@ -1576,8 +1576,9 @@ Limits: no pitch, heave or roll coupling between the legs, no bottoming stops, s
 Small clauses that need only numbers from your program: **3.8** the eight combinations of strut pressure and oil volume
 (each +-15 %) and tire pressure (+-20 %) around your recommended values (the test matrix for your drop-test and load runs);
 **3.11.3.3** free-flight engagement for type (a) carrier landings: the mean sinking speed, V_TD = 1.05 V_PA, V_E = V_TD - 20 kn,
-lift 1.0 W and 1.3 W (no obstruction run-over at 1.3 W) and the Table I note (c) pitching velocity
-`g/(1.69 V_TD) (L/W - 1)` (V_TD in knots, read from the page image); **3.11.3.10** barricade, the yaw moment of your drag
+lift 1.0 W and 1.3 W (no obstruction run-over at 1.3 W) and the 3.11.3.3(i) pitching velocity
+`g/(1.69 V_TD) (L/W - 1)` (V_TD in knots, read from the page image) at touchdown speeds V_PA, V_TD and V_TD + 12 kn (the
+range of 3.11.3.3(d)), with roll 0 and 2.0 degrees (3.11.3.3(f)); **3.11.3.10** barricade, the yaw moment of your drag
 component at 0, 5 and 10 ft off-centre (gear position and strap slipping are not modelled; the Figure 9 strap loads are
 `alder mil-barricade`); **3.14.5.1** tail bumper
 landing load (your 3.11 vertical load, drag 0.4 for a skid, side 0.2); and **3.14.6** a check of your seat load factor

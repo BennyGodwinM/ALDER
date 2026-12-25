@@ -686,9 +686,10 @@ fn run_supplement(f: &Form) -> Result<Value, Stop> {
             "3.11.3.3 free-flight engagement",
             &[
                 ("lift_over_weight", "L/W", "f1"),
+                ("touchdown_kn", "Touchdown speed kn", "f1"),
                 (
                     "pitch_rate_rad_s",
-                    "Pitching velocity rad/s (Table I note (c))",
+                    "Pitching velocity rad/s (3.11.3.3(i))",
                     "f4",
                 ),
                 ("obstruction", "Obstruction run-over", "text"),
@@ -697,6 +698,7 @@ fn run_supplement(f: &Form) -> Result<Value, Stop> {
                 .iter()
                 .map(|c| {
                     json!({"lift_over_weight": c.lift_over_weight,
+                        "touchdown_kn": c.touchdown_kn,
                         "pitch_rate_rad_s": c.pitch_rate_rad_s,
                         "obstruction": if c.obstruction_applies { "applies" } else { "need not apply" }})
                 })
