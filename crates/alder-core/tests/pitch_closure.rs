@@ -1,8 +1,8 @@
 //! The wing loads, the balancing tail load and the fuselage free body must describe one airplane:
 //! the lift and the masses act where the pitch balance took them.
 
-use alder_core::contract::{Contract, Spanwise, SurfaceKind};
-use alder_core::{vn, wing};
+use alder_core::contract::{Contract, SpanLoading, Spanwise, SurfaceKind};
+use alder_core::{fuselage, vn, wing};
 
 fn swept() -> Contract {
     let mut c =
@@ -35,4 +35,24 @@ fn a_spanwise_item_keeps_its_centre_of_gravity_on_a_swept_tapered_wing() {
     // My about the root elastic axis of a vertical force at x is -F (x - x_ref).
     let x_cg = x_ref - part.root.my_nm / part.root.shear_n;
     assert!((x_cg - x).abs() < 1e-6, "{x_cg} and {x}");
+}
+
+fn worst_end_moment(c: &Contract) -> f64 {
+    let v = vn::compute(c).unwrap();
+    let w = wing::compute(c, &v).unwrap();
+    let t = alder_core::tail::compute(c, &v, &w).ok();
+    let f = fuselage::compute(c, &w, t.as_ref()).unwrap();
+    f.cases
+        .iter()
+        .filter(|k| k.plane == "vertical" && !k.label.contains("pitching inertia"))
+        .map(|k| k.sections.last().unwrap().bending_nm.abs())
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn the_fuselage_free_body_closes_with_weissinger_loading() {
+    let mut c = swept();
+    c.aero.as_mut().unwrap().span_loading = Some(SpanLoading::Weissinger);
+    let m = worst_end_moment(&c);
+    assert!(m < 1.0, "{m} N m left at the tail end");
 }

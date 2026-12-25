@@ -9,6 +9,7 @@ under **Unreleased**.
 
 ### Fixed
 - **Rerun projects with `spanwise` mass items on a swept or tapered wing:** the wing loads spread such an item with its centre of gravity away from the item's x (which the balancing tail load uses), so root torsion was off and the fuselage free body did not close (on the example transport with a 35 degree sweep the item's centre of gravity was 0.4 m out). The spread is now moved to keep it at the item's x, as the ground loads already did.
+- **Rerun swept-wing projects that use `aero.span_loading = "weissinger"`:** the wing lift was spread by Weissinger's method but the balancing tail load still took it at the planform's quarter mean aerodynamic chord, so the fuselage free body did not close. The aerodynamic centre now follows the method's spanwise centre of pressure (aft on a swept-back wing). **Tail loads change**, and with them the wing lift and fuselage loads: on the example transport with a 35 degree sweep the balancing tail load of point A goes from 124.2 to 119.0 kN. Schrenk results do not change.
 
 ## [0.3.0] - 2026-12-24
 

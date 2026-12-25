@@ -1135,7 +1135,7 @@ The rule asks for it without giving a method. Where ALDER takes it into account:
 
 | Influence | Where | Data |
 | --- | --- | --- |
-| Wing and body on the balancing tail load | the tail load is the moment balance about the CG with the wing lift at its aerodynamic centre and the wing `cm_ac`. The fuselage and nacelle pitching moment is included only if you give it; without it the manoeuvre tail load can be [much too low](../validation/tail_loads.md) | wing `cm_ac`, `aero.body_cm0`, `aero.body_dcm_dcl` |
+| Wing and body on the balancing tail load | the tail load is the moment balance about the CG with the wing lift at its aerodynamic centre and the wing `cm_ac`. With Weissinger's method that centre is at the spanwise centre of pressure of its additional load (NACA Report 921), so it moves aft with sweep-back; with Schrenk or `aero.sectional` it is the planform's point on the mean aerodynamic chord. The fuselage and nacelle pitching moment is included only if you give it; without it the manoeuvre tail load can be [much too low](../validation/tail_loads.md) | wing `cm_ac`, `aero.body_cm0`, `aero.body_dcm_dcl` |
 | Wing downwash on the horizontal tail | tail gusts, combined empennage gust | `[longitudinal] downwash_gradient`, else an estimate |
 | Downwash and Cm in the pitch manoeuvres | your airplane derivatives | `[pitch_control]` |
 | Sidewash on the fin | the sideslip part of the fin load in 23.441, 25.351, 25.353 and engine failure, and the lateral gust of 25.341 | `[directional] fin_sidewash_factor` (1 without it) |

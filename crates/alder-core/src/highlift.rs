@@ -337,7 +337,7 @@ fn airplane_case(cx: &Ctx, k: usize, cfg: &Config, p: &Point) -> Result<Airplane
         assumptions: Vec::new(),
         issues: Vec::new(),
     };
-    let wing = crate::wing::compute_shaped(&c2, &vn, twist_cm)?;
+    let wing = crate::wing::compute_shaped(&c2, &vn, twist_cm, cx.c)?;
     let w = &wing.cases[0];
     let fus = c2
         .fuselage
