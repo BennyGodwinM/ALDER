@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Changed
+- Contracts and requirements file refreshed for releases 0.2.1 to 0.4.0 and contract 0.47 (docs only).
+
 ## [0.4.0] - 2026-12-25
 
 ### Highlights
