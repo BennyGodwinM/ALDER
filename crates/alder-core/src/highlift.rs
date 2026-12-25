@@ -63,6 +63,9 @@ pub struct AirplaneCase {
     pub root_shear_n: f64,
     pub root_bending_nm: f64,
     pub root_torsion_nm: f64,
+    /// The root moment about the fore-and-aft axis, the one the dynamic gust increments are
+    /// (`root_bending_nm` is taken across the elastic axis).
+    pub root_mx_nm: f64,
     /// Largest fuselage shear and bending of the case (with their signs), when there is a fuselage.
     pub fuselage_shear_n: Option<f64>,
     pub fuselage_bending_nm: Option<f64>,
@@ -357,6 +360,7 @@ fn airplane_case(cx: &Ctx, k: usize, cfg: &Config, p: &Point) -> Result<Airplane
         root_shear_n: w.root.shear_n,
         root_bending_nm: w.root.bending_nm,
         root_torsion_nm: w.root.torsion_nm,
+        root_mx_nm: w.root.mx_nm,
         fuselage_shear_n: fus.as_ref().map(|f| f.max_shear_n),
         fuselage_bending_nm: fus.as_ref().map(|f| f.max_bending_nm),
     })

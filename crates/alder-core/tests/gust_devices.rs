@@ -1,6 +1,6 @@
 //! Dynamic gust and continuous turbulence with a speed-control device extended (25.373(a)).
 
-use alder_core::contract::{Contract, DeviceDirectional, HighLift, SpeedDevice};
+use alder_core::contract::{Contract, DeviceDirectional, HighLift, SpeedDevice, SurfaceKind};
 use alder_core::{gust25, gustlat, turbulence};
 
 fn base() -> Contract {
@@ -206,4 +206,30 @@ fn lateral_gust_and_turbulence_with_a_device_use_its_fin_slope() {
         .map(|x| x.row.label.as_str())
         .collect();
     assert_eq!(labels, ["B", "C", "CDD", "DD"]);
+}
+
+#[test]
+fn the_one_g_bending_of_a_swept_wing_is_about_the_same_axis_as_the_increments() {
+    // Moving the elastic axis turns the axis the 1 g bending of `alder highlift` is taken across,
+    // but not the moment about the fore-and-aft axis, which the gust increments are.
+    let mut c = rigid();
+    for s in c.surfaces.iter_mut() {
+        if s.kind == SurfaceKind::Wing {
+            s.sweep_le_deg = 30.0;
+            s.elastic_axis_frac = Some(0.2);
+        }
+    }
+    let run = |c: &Contract| {
+        gust25::compute(&with(c.clone(), device(c)))
+            .unwrap()
+            .devices[1]
+            .one_g
+    };
+    let a = run(&c);
+    for s in c.surfaces.iter_mut() {
+        s.elastic_axis_frac = s.elastic_axis_frac.map(|_| 0.6);
+    }
+    let b = run(&c);
+    close(a.root_bending_nm, b.root_bending_nm);
+    assert!((a.root_torsion_nm - b.root_torsion_nm).abs() > 0.01 * a.root_bending_nm.abs());
 }
