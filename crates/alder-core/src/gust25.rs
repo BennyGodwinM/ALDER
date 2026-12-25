@@ -242,6 +242,7 @@ pub struct DynRow {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trim1g {
     pub root_shear_n: f64,
+    /// About the fore-and-aft axis, as the increments are (not across a swept elastic axis).
     pub root_bending_nm: f64,
     pub root_torsion_nm: f64,
     /// Balancing tail load, N, up.
@@ -1135,7 +1136,7 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
             let t = crate::highlift::level_flight_trim(c, device, k, case.v_eas_ms)?;
             let trim = Trim1g {
                 root_shear_n: t.root_shear_n,
-                root_bending_nm: t.root_bending_nm,
+                root_bending_nm: t.root_mx_nm,
                 root_torsion_nm: t.root_torsion_nm,
                 tail_load_n: t.tail_load_n,
             };

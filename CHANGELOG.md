@@ -7,6 +7,18 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- Validation of the discrete gust against gust-tunnel tests (NACA TN 1528 and 1976, [gust-tunnel tests](docs/src/validation/gust_tunnel.md)). **The dynamic gust can be low for short gusts:** 12 % below the measurement on an aspect-ratio-6 wing in a sharp-edged gust, because the lift-growth functions are two-dimensional. No result changes.
+- Validation of the pitch manoeuvre and tail load on a swept-wing jet at Mach 0.59 to 1.0 against flight measurements (NACA RM A53G10, [swept-wing tail loads](docs/src/validation/swept_tail.md)). At Mach 0.59 the first tail-load peak and the peak load factor are within 1 %; **the second peak, on the way back, is mostly high** (+37 to +98 % at Mach 0.59 and 0.85) and was once 43 % low at Mach 1.0. No result changes.
+
+### Fixed
+- **Rerun projects with `spanwise` mass items on a swept or tapered wing:** the wing loads spread such an item with its centre of gravity away from the item's x (which the balancing tail load uses), so root torsion was off and the fuselage free body did not close (on the example transport with a 35 degree sweep, an item spread over the wing sat 0.4 m from its x). The spread is now moved to keep it at the item's x, as the ground loads already did.
+- **Rerun projects whose point masses differ between the wings:** the critical root loads, the envelopes, `alder box`, `alder fea` and the report looked at the right wing only, so a heavier load on the left was missed and box margins could be positive when the left wing fails (on the wing box example with a 60 kg pod on the right wing: left wing root bending 14 % above the reported maximum, root margin +0.11 reported against -0.03).
+- **Rerun swept-wing projects that use `aero.span_loading = "weissinger"`:** the wing lift was spread by Weissinger's method but the balancing tail load still took it at the planform's quarter mean aerodynamic chord, so the fuselage free body did not close. The aerodynamic centre now follows the method's spanwise centre of pressure (aft on a swept-back wing). **Tail loads change**, and with them the wing lift and fuselage loads: on the example transport with a 35 degree sweep the balancing tail load of point A goes from 124.2 to 119.0 kN. Schrenk results do not change.
+- A pitch inertia or derivative far out of range (for example `iyy_kgm2` in the wrong unit) crashed `alder tail` and `fuselage`, or put overflowed pitch manoeuvre loads in the results. `alder pitch` and the MIL 3.2.2 pitch cases now refuse a short period too fast to integrate and name `longitudinal.iyy_kgm2`.
+- **Rerun swept-wing projects with speed brakes or spoilers in `alder gust` or `turbulence`:** the 1 g root bending added to the device gust increments was taken across the swept elastic axis, but the increments are about the fore-and-aft axis. The limit totals of the device rows were too low on a swept-back wing. Both are now about the fore-and-aft axis.
+- `aero.cl_alpha_per_rad` below 0.5 now warns that it looks like a value per degree, which makes the gust loads far too small; before, only a high value warned (and called it a per-degree value). No load changes.
+
 ## [0.3.0] - 2026-12-24
 
 ### Highlights

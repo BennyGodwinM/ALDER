@@ -191,3 +191,30 @@ fn tail_stick_carries_the_semi_span_load_with_the_chord_weighted_moment() {
     }
     assert!(nastran::write(&m, &nastran::NastranOptions::default()).contains("FORCE*"));
 }
+
+#[test]
+fn a_left_wing_that_differs_gets_its_own_load_sets() {
+    let text = include_str!("../../../examples/light_twin_far23.toml");
+    let mut c = Contract::from_toml_str(text).unwrap();
+    let mut pod = c.mass.items[0].clone();
+    pod.name = "pod".into();
+    pod.spanwise = None;
+    pod.mass_kg = 60.0;
+    pod.position_m = [0.4, 3.5, 0.0];
+    c.mass.items.push(pod);
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let m = from_wing(&w, &Options::default()).unwrap();
+    let n = w.cases.len();
+    // At n = 0 the point masses load neither wing, so those cases have one set only.
+    let left: Vec<_> = w.cases.iter().filter(|k| k.sides().count() == 2).collect();
+    assert!(!left.is_empty());
+    assert_eq!(m.sets.len(), n + left.len());
+    for (s, k) in m.sets[n..].iter().zip(left) {
+        assert_eq!(s.label, format!("{} (left wing)", k.label));
+        let (f, mx, _) = s.sum_about_root(&m.nodes);
+        assert!((f - k.root_left.shear_n).abs() < 1e-6 * f.abs().max(1.0));
+        assert!((mx - k.root_left.mx_nm).abs() < 1e-6 * mx.abs().max(1.0));
+    }
+    assert!(m.sets.windows(2).all(|p| p[1].id == p[0].id + 1));
+}

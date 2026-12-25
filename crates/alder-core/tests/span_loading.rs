@@ -219,15 +219,19 @@ fn weissinger_moves_the_load_of_a_swept_wing_outboard_and_drops_the_warning() {
         .to_degrees();
     let cp = weissinger(&input(aspect, wing_s.taper, sweep)).eta_cp();
     for (a, b) in s.cases.iter().zip(&w.cases) {
-        // The same balance, so the same lift and tail load; only its place along the span differs.
-        close(b.wing_lift_n, a.wing_lift_n, 1e-9);
-        close(b.tail_load_n, a.tail_load_n, 1e-9);
+        // The same total; the aerodynamic centre moves with the centre of pressure, and the split
+        // between wing and tail with it.
+        close(
+            b.wing_lift_n + b.tail_load_n,
+            a.wing_lift_n + a.tail_load_n,
+            1e-9,
+        );
         let (la, lb) = (airload(a), airload(b));
         // A zero-g point has no airload to place.
         if a.wing_lift_n.abs() < 1.0 {
             continue;
         }
-        close(lb.shear_n, la.shear_n, 1e-9);
+        close(lb.shear_n / b.wing_lift_n, la.shear_n / a.wing_lift_n, 1e-9);
         assert!(lb.mx_nm / lb.shear_n > la.mx_nm / la.shear_n);
         close(lb.mx_nm / lb.shear_n / (0.5 * wing_s.span_m), cp, 2e-3);
     }
@@ -393,8 +397,13 @@ fn flap_cases_use_the_method_and_the_twist() {
     );
     let (s, a, b) = (run(&schrenk), run(&flat), run(&twisted));
     for ((s, a), b) in s.iter().zip(&a).zip(&b) {
-        // The method moves the lift along the span; the twist also changes the balance.
-        close(a.wing_lift_n, s.wing_lift_n, 1e-9);
+        // The method moves the lift along the span, and so the aerodynamic centre of a swept wing;
+        // the twist also changes the balance.
+        close(
+            a.wing_lift_n + a.tail_load_n,
+            s.wing_lift_n + s.tail_load_n,
+            1e-9,
+        );
         assert!(a.root_bending_nm != s.root_bending_nm);
         close(
             b.wing_lift_n + b.tail_load_n,

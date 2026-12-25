@@ -35,7 +35,7 @@ use crate::contract::{
     CertBasis, Contract, Issue, Mistrim, PitchControl, PitchSystemInput, Severity, SurfaceKind,
 };
 use crate::flight_effects::{load_altitudes_m, section_at, tail_ratio_at, wing_slope_ratio};
-use crate::milspec_pitch::{Airframe, Sample, ShortPeriod, STEP_S};
+use crate::milspec_pitch::{Airframe, Sample, ShortPeriod, STEP_S, TOO_FAST, TOO_FAST_ACTION};
 use crate::vn::VnResult;
 use crate::wing::{balancing_tail_load, WingLoads};
 use std::f64::consts::PI;
@@ -478,23 +478,27 @@ fn compute_rules(c: &Contract, vn: &VnResult, wing: &WingLoads) -> Result<PitchL
                 let ac_shift_m = sec.ac_shift * mac;
                 let cm_alpha = rw * (pc.cm_alpha_per_rad - cla * ac_shift_m / cbar);
                 for &offset in &trims {
+                    let model = ShortPeriod::new(
+                        &Airframe {
+                            area_m2: s,
+                            chord_m: cbar,
+                            mass_kg: cond.mass_kg,
+                            iyy_kgm2: iyy,
+                            cl_alpha: rw * cla,
+                            cl_delta: rt * cld,
+                            cm_alpha,
+                            cm_q: rt * pc.cm_q_per_rad,
+                            cm_alpha_dot: 0.0,
+                            cm_delta: rt * pc.cm_delta_per_rad,
+                        },
+                        qbar,
+                        v_tas,
+                    );
+                    if !model.resolvable() {
+                        return Err(err("longitudinal.iyy_kgm2", TOO_FAST, TOO_FAST_ACTION));
+                    }
                     let case = Case {
-                        model: ShortPeriod::new(
-                            &Airframe {
-                                area_m2: s,
-                                chord_m: cbar,
-                                mass_kg: cond.mass_kg,
-                                iyy_kgm2: iyy,
-                                cl_alpha: rw * cla,
-                                cl_delta: rt * cld,
-                                cm_alpha,
-                                cm_q: rt * pc.cm_q_per_rad,
-                                cm_alpha_dot: 0.0,
-                                cm_delta: rt * pc.cm_delta_per_rad,
-                            },
-                            qbar,
-                            v_tas,
-                        ),
+                        model,
                         cond: &cond.name,
                         mass_kg: cond.mass_kg,
                         cg_x: cond.cg_m[0],

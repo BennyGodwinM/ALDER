@@ -23,7 +23,7 @@
 //! axis `bending` and `torsion` resolve the moment along and across it.
 
 use crate::atmosphere::RHO0;
-use crate::contract::{Contract, Issue, Severity, SpanLoading, SurfaceKind};
+use crate::contract::{Contract, Issue, Severity, SpanLoading, Surface, SurfaceKind};
 use crate::loading::{conditions, Condition};
 use crate::span_load::{self, SpanLoad};
 use crate::units::G0;
@@ -85,8 +85,24 @@ pub struct WingCase {
     pub root_left: Resultant,
     /// Root contribution of each aerodynamic and inertia component (sums to `root`).
     pub components: Vec<Component>,
-    /// Limit loads at every station, from root to tip.
+    /// Limit loads at every station, from root to tip (right wing).
     pub stations: Vec<Resultant>,
+    /// The same on the left wing: equal to `stations` unless point masses differ between the sides.
+    pub stations_left: Vec<Resultant>,
+}
+
+impl WingCase {
+    /// The station loads to size the structure with, with their labels: the right wing, and the left
+    /// wing when it differs.
+    pub fn sides(&self) -> impl Iterator<Item = (String, &[Resultant])> {
+        let left = (self.stations_left != self.stations).then(|| {
+            (
+                format!("{} (left wing)", self.label),
+                self.stations_left.as_slice(),
+            )
+        });
+        std::iter::once((self.label.clone(), self.stations.as_slice())).chain(left)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -434,8 +450,26 @@ impl Frame<'_> {
     }
 }
 
-/// Streamwise position of the mean aerodynamic chord's quarter point of the wing and of the horizontal tail
-/// (or canard), the points `balancing_tail_load` uses.
+/// Where the wing lift acts in the pitch balance, with the section aerodynamic centre at the chord
+/// fraction `ac_frac`. Weissinger's method: the centroid of its additional load, which is what the
+/// wing loads apply, so that the free body closes (NACA Report 921 takes the aerodynamic centre
+/// there). Otherwise the planform's point on the mean aerodynamic chord.
+fn wing_ac_x(c: &Contract, wing: &Surface, pf: &Planform, mach: f64, ac_frac: f64) -> f64 {
+    if !uses_weissinger(c, wing) {
+        return pf.x_ac_mac() + (ac_frac - 0.25) * pf.mac;
+    }
+    let y: Vec<f64> = eta_nodes().iter().map(|e| e * pf.s).collect();
+    let lift = lift_density(c, wing, pf, &y, mach);
+    let moment: Vec<f64> = y
+        .iter()
+        .zip(&lift)
+        .map(|(&yy, l)| l * (pf.x_le(yy) + ac_frac * pf.chord(yy)))
+        .collect();
+    span_integral(&y, &moment) / span_integral(&y, &lift)
+}
+
+/// Streamwise position of the wing aerodynamic centre (low speed) and of the horizontal tail's (or
+/// canard's) mean aerodynamic chord quarter point, the points `balancing_tail_load` uses.
 pub(crate) fn wing_tail_ac_x(c: &Contract) -> Option<(f64, f64)> {
     let wing = c.surfaces.iter().find(|s| s.kind == SurfaceKind::Wing)?;
     let tail = c
@@ -444,7 +478,7 @@ pub(crate) fn wing_tail_ac_x(c: &Contract) -> Option<(f64, f64)> {
         .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard))?;
     let pf = Planform::new(wing, 0.40);
     Some((
-        pf.x_ac_mac() - body_moment(c).map_or(0.0, |b| b.1 * pf.mac),
+        wing_ac_x(c, wing, &pf, 0.0, 0.25) - body_moment(c).map_or(0.0, |b| b.1 * pf.mac),
         Planform::new(tail, 0.4).x_ac_mac(),
     ))
 }
@@ -494,7 +528,7 @@ pub(crate) fn wing_body_tail_load(
     let cm = cm_ac + twist_load(c, wing, mach, 0.25).map_or(0.0, |t| t.cm);
     let m0 = cm * q * pf.area * pf.mac;
     // The fuselage moment that grows with the wing-body lift moves the aerodynamic centre forward.
-    let x_ac = pf.x_ac_mac() - body_moment(c).map_or(0.0, |b| b.1 * pf.mac);
+    let x_ac = wing_ac_x(c, wing, &pf, mach, 0.25) - body_moment(c).map_or(0.0, |b| b.1 * pf.mac);
     let dw = x_ac - cg_x_m;
     Some((m0 - dw * n * mass_kg * G0) / (xt - x_ac))
 }
@@ -521,7 +555,7 @@ pub(crate) fn balancing_arm_m(c: &Contract) -> Option<f64> {
         .find(|s| matches!(s.kind, SurfaceKind::Htail | SurfaceKind::Canard))?;
     let pf = Planform::new(wing, 0.40);
     let body = body_moment(c).map_or(0.0, |b| b.1 * pf.mac);
-    Some(Planform::new(tail, 0.4).x_ac_mac() - pf.x_ac_mac() + body)
+    Some(Planform::new(tail, 0.4).x_ac_mac() - wing_ac_x(c, wing, &pf, 0.0, 0.25) + body)
 }
 
 /// The positive manoeuvre point at VC, on the stall line where that limits it.
@@ -554,20 +588,27 @@ fn vc_maneuver_point(
 
 /// Compute wing loads for every point of every V-n diagram and the manoeuvre point at VC.
 pub fn compute(c: &Contract, vn: &VnResult) -> Result<WingLoads, Vec<Issue>> {
-    crate::basis::finish(c, compute_rules(c, vn, 0.0))
+    crate::basis::finish(c, compute_rules(c, vn, 0.0, c))
 }
 
 /// [`compute`] for a contract whose `aero.sectional` already holds a lift shape with a twist load in
 /// it: `twist_cm` is that load's couple ([`TwistLoad::cm`]), which the balancing tail load holds.
+/// The aerodynamic centre of the balance stays that of `clean`: the shape's `cm_ac` is about it.
 pub(crate) fn compute_shaped(
     c: &Contract,
     vn: &VnResult,
     twist_cm: f64,
+    clean: &Contract,
 ) -> Result<WingLoads, Vec<Issue>> {
-    crate::basis::finish(c, compute_rules(c, vn, twist_cm))
+    crate::basis::finish(c, compute_rules(c, vn, twist_cm, clean))
 }
 
-fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads, Vec<Issue>> {
+fn compute_rules(
+    c: &Contract,
+    vn: &VnResult,
+    shape_cm: f64,
+    clean: &Contract,
+) -> Result<WingLoads, Vec<Issue>> {
     if !(c.aircraft.cert_basis.is_part23() || c.aircraft.cert_basis.is_part25())
         && vn.part != "user"
     {
@@ -751,7 +792,12 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
                 .iter()
                 .map(|d| -0.5 * it.mass_kg * G0 * d / tot)
                 .collect();
-            let xs: Vec<f64> = (0..=N).map(|k| x_le[k] + frac * chord[k]).collect();
+            let mut xs: Vec<f64> = (0..=N).map(|k| x_le[k] + frac * chord[k]).collect();
+            // Taper and sweep put the mean of that line away from the item's x: move it there, so
+            // the distributed mass keeps the centre of gravity the pitch balance takes.
+            let fx: Vec<f64> = f.iter().zip(&xs).map(|(f, x)| f * x).collect();
+            let shift = it.position_m[0] - span_integral(&y, &fx) / span_integral(&y, &f);
+            xs.iter_mut().for_each(|x| *x += shift);
             inertia.push((i, it.name.clone(), Cum::from_density(&y, &f, &xs, &zeros)));
         } else if it.position_m[1].abs() > 1e-9 && it.position_m[1].abs() <= pf.s {
             if it.position_m[1] > 0.0 {
@@ -771,12 +817,25 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
             }
         }
     }
+    let mut sides = [Cum::zero(), Cum::zero()];
+    for (i, _, cum) in &inertia {
+        if c.mass.items[*i].spanwise.is_none() {
+            sides[0].add(cum);
+        }
+    }
+    for (_, _, cum) in &inertia_left {
+        sides[1].add(cum);
+    }
+    let differ = |a: &[f64], b: &[f64]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > 1e-6);
+    let asymmetric = differ(&sides[0].f, &sides[1].f)
+        || differ(&sides[0].fy, &sides[1].fy)
+        || differ(&sides[0].fx, &sides[1].fx);
     if (asym.0 - asym.1).abs() > 0.01 * asym.0.max(asym.1).max(1.0) {
         issues.push(issue(
             Severity::Warning,
             "mass.items",
             "point masses on the right and left wing differ; `root` is the right wing and `root_left` the left, with the net rolling moment at the root reported",
-            "Aerodynamic loads are symmetric, so the mass difference shows up as an unbalanced rolling moment that the fuselage reacts by inertia; check the asymmetric case against the requirement.",
+            "Aerodynamic loads are symmetric, so the mass difference shows up as an unbalanced rolling moment that the fuselage reacts by inertia; check the asymmetric case against the requirement. The critical loads, `alder box` and `alder fea` take the worse wing; `alder roll`, `highlift` and `fuel` list the right wing only.",
         ));
     }
 
@@ -837,7 +896,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
             let m0 = (p.cm_ac + twist_cm) * q * pf.area * pf.mac;
             // The wing lift acts at the aerodynamic centre of each section.
             let x_lift: Vec<f64> = (0..=N).map(|k| x_le[k] + p.ac_frac * chord[k]).collect();
-            let x_ac = pf.x_ac_mac() + (p.ac_frac - 0.25) * pf.mac;
+            let x_ac = wing_ac_x(clean, wing, &pf, mach, p.ac_frac);
             let lift_unit = Cum::from_density(&y, &unit_density, &x_lift, &zeros);
             let pitch = pitch_unit.scaled(p.cm_ac * q);
             let basic = twist.map(|t| {
@@ -1040,6 +1099,12 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
                 }
                 let root_left = fr.resultant(&total_left, 0);
                 let stations: Vec<Resultant> = (0..=N).map(|k| fr.resultant(&total, k)).collect();
+                // Only unpaired point masses make the sides differ; keep rounding out of it.
+                let stations_left: Vec<Resultant> = if asymmetric {
+                    (0..=N).map(|k| fr.resultant(&total_left, k)).collect()
+                } else {
+                    stations.clone()
+                };
                 let components = comps
                     .iter()
                     .map(|(name, cum)| Component {
@@ -1078,6 +1143,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
                     root_left,
                     components,
                     stations,
+                    stations_left,
                 });
             }
         }
@@ -1101,10 +1167,11 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
 
     let mut extremes = Vec::new();
     let q = |name: &str, f: &dyn Fn(&Resultant) -> f64, hi: bool| {
-        let best = cases
+        let (case, root) = cases
             .iter()
+            .flat_map(|k| k.sides().map(|(label, s)| (label, &s[0])))
             .max_by(|a, b| {
-                let (x, y) = (f(&a.root), f(&b.root));
+                let (x, y) = (f(a.1), f(b.1));
                 if hi {
                     x.partial_cmp(&y)
                 } else {
@@ -1115,8 +1182,8 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
             .expect("at least one case");
         Extreme {
             quantity: name.to_string(),
-            value: f(&best.root),
-            case: best.label.clone(),
+            value: f(root),
+            case,
         }
     };
     extremes.push(q("max shear (N)", &|r| r.shear_n, true));
@@ -1130,7 +1197,9 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
         (0..=N)
             .map(|k| {
                 let f = |g: &dyn Fn(&Resultant) -> f64| {
-                    let it = cases.iter().map(|cs| g(&cs.stations[k]));
+                    let it = cases
+                        .iter()
+                        .flat_map(|cs| [g(&cs.stations[k]), g(&cs.stations_left[k])]);
                     if hi {
                         it.fold(f64::MIN, f64::max)
                     } else {
@@ -1150,7 +1219,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
     let (env_max, env_min) = (pick(true), pick(false));
     let mut assumptions = vec![
         "Quasi-static symmetric flight; pitch acceleration and its inertia relief are not modelled.".to_string(),
-        "Tail load from moment balance about the CG with the wing lift at its aerodynamic centre (quarter chord unless compressibility data move it) and the tail lift at its MAC quarter chord.".to_string(),
+        "Tail load from moment balance about the CG with the wing lift at its aerodynamic centre (quarter chord unless compressibility data move it; with Weissinger's method, at the spanwise centre of pressure of its additional load) and the tail lift at its MAC quarter chord.".to_string(),
         body_moment_note(c),
         if user.is_some() {
             "Wing lift distribution supplied by the user (aero.sectional), scaled to the wing lift.".to_string()
@@ -1159,7 +1228,7 @@ fn compute_rules(c: &Contract, vn: &VnResult, shape_cm: f64) -> Result<WingLoads
         } else {
             "Wing lift distribution by Schrenk's approximation (NACA TM 948); no built-in twist or flap effects.".to_string()
         },
-        "Spanwise mass is distributed in proportion to local chord over its span range; its chordwise position is the item's x relative to the local chord.".to_string(),
+        "Spanwise mass is distributed in proportion to local chord over its span range; it lies along a line of constant chord fraction, moved fore or aft so that its centre of gravity is at the item's x.".to_string(),
         "Items at the centreline without a spanwise entry are carried by the fuselage and give no wing relief.".to_string(),
         "Loads are limit loads; ultimate is limit times the ultimate factor (x.303 of the certification part).".to_string(),
     ];

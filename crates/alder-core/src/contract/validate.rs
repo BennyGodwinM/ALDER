@@ -1805,7 +1805,13 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
         v.pos("aero.cl_max_clean", a.cl_max_clean, "(dimensionless)");
         v.pos("aero.cl_alpha_per_rad", a.cl_alpha_per_rad, "per rad");
         if a.cl_alpha_per_rad > 12.6 {
-            v.warn("aero.cl_alpha_per_rad", "exceeds the 2 pi (about 6.3) 2-D limit by a wide margin; looks like per degree mistaken for per rad", "Check units: this field is per radian.");
+            v.warn(
+                "aero.cl_alpha_per_rad",
+                "exceeds the 2 pi (about 6.3) 2-D limit by a wide margin",
+                "Check units: this field is per radian.",
+            );
+        } else if a.cl_alpha_per_rad > 0.0 && a.cl_alpha_per_rad < 0.5 {
+            v.warn("aero.cl_alpha_per_rad", "is very low: looks like a value per degree, which would make the gust loads far too small", "Check units: this field is per radian (a value per degree times 57.3).");
         }
         for (i, d) in a.sectional.iter().enumerate() {
             let p = format!("aero.sectional[{i}]");

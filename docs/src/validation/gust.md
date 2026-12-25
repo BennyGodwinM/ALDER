@@ -1,6 +1,6 @@
 # Validation: gust and turbulence response
 
-These are comparisons of ALDER's vertical gust model with published **calculations** (not flight tests) for an airplane that can only move up and down, rigid or with one wing bending mode. They say nothing about pitch or the tail. The downwash lag has [its own page](downwash.md). ALDER's results are not a compliance showing.
+These are comparisons of ALDER's vertical gust model with published **calculations** (not flight tests) for an airplane that can only move up and down, rigid or with one wing bending mode. They say nothing about pitch or the tail. Measurements on models are on the [gust-tunnel page](gust_tunnel.md): there ALDER is up to 12 % **low** for short gusts. The downwash lag has [its own page](downwash.md). ALDER's results are not a compliance showing.
 
 ## Discrete gust: alleviation factor against mass ratio
 
@@ -109,7 +109,7 @@ A 10 ft/s sharp-edged gust at 210 mph. The chord (figure 4) and mode shape (figu
 
 - The **von Karman** `A_bar` that `alder turbulence` prints has no published chart here. NASA TR R-199 (Houbolt, Steiner and Pratt, 1964) has such charts, but no public copy was found. The frequency response behind it is the one compared above.
 - **Flexible airplanes in flight.** NACA TN 2897 (Kordes and Houbolt, 1953, [NTRS 19930083841](https://ntrs.nasa.gov/citations/19930083841)) and NACA Report 1181 (Houbolt and Kordes, [NTRS 19930092204](https://ntrs.nasa.gov/citations/19930092204)) have flight results. Using them needs the mode shapes and mass distributions rebuilt from their figures; this has not been done. More than one bending mode, torsion and engines that are not rigid on the wing are not compared.
-- **The fuselage normal force** of `[longitudinal]`. It is your input (slope and position), flown as one quasi-steady force. A limited search of NTRS found no published gust calculation or measurement that gives these inputs together with a result.
+- **The fuselage normal force** of `[longitudinal]`. It is your input (slope and position), flown as one quasi-steady force. A limited search of NTRS found no published gust calculation or measurement that gives these inputs together with a result. The effect of static margin, which this force changes, is compared on the [gust-tunnel page](gust_tunnel.md).
 - **Pitch and the tail** against a whole airplane, flight test data, lateral gusts ([their own page](lateral.md)), gust penetration along a swept wing, root shear, finite aspect ratio (see above) and Mach number effects.
 
 Tests: `crates/alder-core/tests/validation_gust.rs` and `validation_turbulence.rs`.

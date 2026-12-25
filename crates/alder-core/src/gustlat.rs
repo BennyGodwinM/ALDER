@@ -1312,7 +1312,7 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                 let t = crate::highlift::level_flight_trim(c, d, k, v_eas)?;
                 let one_g = Trim1g {
                     root_shear_n: t.root_shear_n,
-                    root_bending_nm: t.root_bending_nm,
+                    root_bending_nm: t.root_mx_nm,
                     root_torsion_nm: t.root_torsion_nm,
                     tail_load_n: t.tail_load_n,
                 };

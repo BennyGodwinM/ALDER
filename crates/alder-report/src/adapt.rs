@@ -201,6 +201,19 @@ fn case_id(condition: &str, point: &str) -> String {
     format!("vn.{}.{}", condition.replace(' ', "-"), point)
 }
 
+fn wing_stations(w: &WingLoads, s: &[alder_core::wing::Resultant]) -> Vec<Station> {
+    s.iter()
+        .enumerate()
+        .map(|(i, s)| Station {
+            eta: w.eta[i],
+            y_m: w.y_m[i],
+            shear_n: s.shear_n,
+            bending_nm: s.bending_nm,
+            torque_nm: s.torsion_nm,
+        })
+        .collect()
+}
+
 /// Add the wing spanwise loads (`alder loads`) to `out`. The governing V-n points are already load
 /// cases (same ids); a case is added for every other point the wing loads are computed for.
 pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
@@ -220,19 +233,16 @@ pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
         out.components.push(ComponentLoads {
             component: w.surface.clone(),
             case_id: id.clone(),
-            stations: c
-                .stations
-                .iter()
-                .enumerate()
-                .map(|(i, s)| Station {
-                    eta: w.eta[i],
-                    y_m: w.y_m[i],
-                    shear_n: s.shear_n,
-                    bending_nm: s.bending_nm,
-                    torque_nm: s.torsion_nm,
-                })
-                .collect(),
+            stations: wing_stations(w, &c.stations),
         });
+        // Unpaired point masses: the left wing gets its own section, so it reaches the peaks.
+        for (_, stations) in c.sides().skip(1) {
+            out.components.push(ComponentLoads {
+                component: format!("{} (left wing)", w.surface),
+                case_id: id.clone(),
+                stations: wing_stations(w, stations),
+            });
+        }
         for k in &c.components {
             out.root_breakdown.push(RootBreakdown {
                 component: w.surface.clone(),

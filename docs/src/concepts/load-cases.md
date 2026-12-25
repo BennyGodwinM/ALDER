@@ -231,7 +231,7 @@ The dynamic tables of `alder gust` and `alder gust --lateral` also list `nacelle
 for the outermost engine alone.
 
 **Still not a 25.341 compliance method.** The unsteady lift is two-dimensional (no aspect ratio, sweep or
-Mach number effect on the lag; the slopes follow Mach number with `[compressibility]`; AC 25.341-1 prefers a three-dimensional panel method), the model is
+Mach number effect on the lag, which can make short gusts [low by about 10 %](../validation/gust_tunnel.md); the slopes follow Mach number with `[compressibility]`; AC 25.341-1 prefers a three-dimensional panel method), the model is
 wing-only (no tail, rigid pitch, fuselage flexibility or antisymmetric modes) and has no stability
 augmentation (25.341(a)(7)). The unsteady run does include the gust penetration delay: when sweep or
 taper put the strip leading edges more than 2 ms of flight apart, the strips are split into four spanwise groups,
@@ -422,7 +422,7 @@ outboard loading is upward; torsion is positive nose-up, about the elastic axis.
 elastic axis the moment is resolved along and across it.
 
 **Wing mass and fuel** are given with `spanwise = { surface = "wing", eta_start = 0.0, eta_end = 1.0 }`
-on a mass item (total for both sides, spread by chord). Point masses off the centreline, such as
+on a mass item (total for both sides, spread by chord, its centre of gravity at the item's x). Point masses off the centreline, such as
 engines, are carried by the wing at their position. Items on the centreline without `spanwise` are
 carried by the fuselage.
 
@@ -1075,7 +1075,9 @@ the `cl_delta_per_rad` you supply.
 Off-centre point masses (an engine, a tip tank) relieve only the wing that carries them. `alder loads` reports the right wing as
 `root` and the left wing as `root_left`; with symmetric items they are equal. The aerodynamic loads stay symmetric, so a
 difference appears as a net rolling moment at the root (`net_root_roll_moment_nm` in the JSON), which the fuselage reacts by
-inertia. Spanwise `spanwise` items are shared equally by both wings.
+inertia. Spanwise `spanwise` items are shared equally by both wings. The critical root loads, the envelopes, `alder box`,
+`alder fea` (extra `(left wing)` load sets) and the report take the left wing too when it differs. `alder roll`,
+`alder highlift` and `alder fuel` list the right wing only; mirror the items and run again to see the other side.
 
 ## Part 25 tail loads
 
@@ -1135,7 +1137,7 @@ The rule asks for it without giving a method. Where ALDER takes it into account:
 
 | Influence | Where | Data |
 | --- | --- | --- |
-| Wing and body on the balancing tail load | the tail load is the moment balance about the CG with the wing lift at its aerodynamic centre and the wing `cm_ac`. The fuselage and nacelle pitching moment is included only if you give it; without it the manoeuvre tail load can be [much too low](../validation/tail_loads.md) | wing `cm_ac`, `aero.body_cm0`, `aero.body_dcm_dcl` |
+| Wing and body on the balancing tail load | the tail load is the moment balance about the CG with the wing lift at its aerodynamic centre and the wing `cm_ac`. With Weissinger's method that centre is at the spanwise centre of pressure of its additional load (NACA Report 921), so it moves aft with sweep-back; with Schrenk or `aero.sectional` it is the planform's point on the mean aerodynamic chord. The fuselage and nacelle pitching moment is included only if you give it; without it the manoeuvre tail load can be [much too low](../validation/tail_loads.md) | wing `cm_ac`, `aero.body_cm0`, `aero.body_dcm_dcl` |
 | Wing downwash on the horizontal tail | tail gusts, combined empennage gust | `[longitudinal] downwash_gradient`, else an estimate |
 | Downwash and Cm in the pitch manoeuvres | your airplane derivatives | `[pitch_control]` |
 | Sidewash on the fin | the sideslip part of the fin load in 23.441, 25.351, 25.353 and engine failure, and the lateral gust of 25.341 | `[directional] fin_sidewash_factor` (1 without it) |

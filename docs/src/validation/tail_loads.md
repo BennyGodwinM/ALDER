@@ -109,5 +109,6 @@ load) the two differ by at most 45 lb on every flight.
 
 * The tail load in trimmed 1 g flight (these are increments, so `cm_ac` is not tested).
 * How the load divides over the tail's span and chord, and the elevator hinge moment.
-* Swept wings, Mach number effects, flexibility, propeller power changes.
+* Swept wings and Mach number effects (see [swept-wing tail loads](swept_tail.md) for one airplane),
+  flexibility, propeller power changes.
 * The control shapes of 23.423, 25.331 and MIL-A-8861B: only the response to a given elevator history.
