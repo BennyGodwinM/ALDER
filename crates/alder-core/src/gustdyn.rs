@@ -23,6 +23,13 @@
 //! (`mass.items[].spanwise`). Point masses on the wing (engines, tip tanks) are not included, so the
 //! inertia relief is that of the distributed items only.
 //!
+//! Wing torsion ([`TorsionGeometry`]): a mode may carry the streamwise twist `psi` of the sections about the
+//! elastic axis next to the displacement `phi` of that axis. Thin airfoil theory places the circulatory and
+//! gust lift at the aerodynamic centre, takes the downwash of the twist at the three-quarter chord (with the
+//! same indicial lag), and adds the apparent mass of the midchord, its inertia `pi rho b^4/8` and the lift
+//! `pi rho b^2 V theta'` at the three-quarter chord (Theodorsen, NACA Report 496). Rigid heave and pitch keep
+//! their quarter-chord treatment, so modes without twist give the same numbers with or without it.
+//!
 //! NOT modelled: unsteady aerodynamics (lift lag, the Kuessner and Wagner functions), the gust
 //! penetration delay along the wing, rigid pitch and the tail, fuselage flexibility, antisymmetric
 //! modes and stability augmentation. 25.341(a)(1) asks for unsteady aerodynamics and all significant
@@ -43,8 +50,88 @@ pub struct ModeData {
     pub frequency_hz: f64,
     pub damping_ratio: f64,
     pub generalised_mass_kg: f64,
-    /// Dimensionless shape at the strip mid-points.
+    /// Dimensionless shape at the strip mid-points (vertical displacement of the elastic axis).
     pub phi: Vec<f64>,
+    /// Streamwise twist at the strip mid-points (rad per metre of modal coordinate, nose up positive);
+    /// empty: the mode has no twist.
+    pub twist: Vec<f64>,
+}
+
+/// What the wing torsion needs besides the planform: where the elastic axis and the aerodynamic centre are.
+/// The elastic axis is a constant chord fraction; the mode shapes are the displacement of that line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TorsionGeometry {
+    /// Elastic axis, fraction of the local chord aft of the leading edge.
+    pub ea_frac: f64,
+    /// Aerodynamic centre, fraction of the local chord aft of the leading edge.
+    pub ac_frac: f64,
+    /// Cosine of the sweep of the elastic axis: the root torque is resolved along that axis.
+    pub cos_sweep_ea: f64,
+    /// First and second moment of the `spanwise` wing mass of each strip about the elastic axis, one wing
+    /// (kg m and kg m2 of the mass at its chord position, positive aft); `None`: none.
+    pub mass_moments: Option<(Vec<f64>, Vec<f64>)>,
+    /// Pitch inertia of each strip's `spanwise` mass about its own centre of gravity, one wing (kg m2).
+    /// `None`: unknown, and the root torque is not computed.
+    pub own_inertia: Option<Vec<f64>>,
+    /// Point masses of the right wing, which enter the root torque.
+    pub points: Vec<PointMass>,
+}
+
+/// A point mass on the wing (an engine given as a mass item) as the root torque sees it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PointMass {
+    pub mass_kg: f64,
+    /// Span fraction.
+    pub eta: f64,
+    /// Behind the elastic axis of its span station (m).
+    pub aft_of_ea_m: f64,
+    /// Above the elastic axis (m).
+    pub above_ea_m: f64,
+    /// Distance aft of the CG (m), for rigid pitch.
+    pub arm_m: f64,
+    /// Own pitch inertia about its centre of gravity (kg m2).
+    pub pitch_inertia_kgm2: f64,
+}
+
+/// A point mass in the generalised coordinates of a model, see [`GenOutKind::Torsion`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct TorquePoint {
+    pub mass_kg: f64,
+    /// Behind the elastic axis (m).
+    pub aft_of_ea_m: f64,
+    /// Upward displacement of its centre of gravity per unit of each coordinate.
+    pub z: Vec<f64>,
+    /// Elastic nose-up twist at its station per unit of each coordinate, and the inertia that resists it about
+    /// the elastic axis beyond what `z` holds (own inertia plus mass times height squared, kg m2).
+    pub twist: Vec<f64>,
+    pub twist_inertia_kgm2: f64,
+    /// Rigid nose-up rotation per unit of each coordinate, and the own pitch inertia (kg m2).
+    pub pitch: Vec<f64>,
+    pub pitch_inertia_kgm2: f64,
+}
+
+/// Twist of one strip and the chordwise points it acts through, see [`GenStrip::torsion`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct StripTorsion {
+    /// Streamwise twist (rad, nose up) of the strip per unit of each generalised coordinate. It rotates the
+    /// section about the elastic axis, where `GenStrip::shape` is the displacement. Rigid-body coordinates
+    /// keep their rotation in `GenStrip::angle` and have 0 here.
+    pub twist: Vec<f64>,
+    /// Geometric nose-up rotation of the section per unit of each rigid-body coordinate (rigid pitch); used by
+    /// the inertia in the root torque only. Empty: none.
+    pub pitch: Vec<f64>,
+    pub ea_frac: f64,
+    pub ac_frac: f64,
+    /// First moment of the strip's `mass_kg` about the elastic axis (kg m, positive aft).
+    pub mass_moment_kgm: f64,
+    /// Pitch inertia of that mass about the elastic axis (kg m2): at its chord position and about itself.
+    pub mass_inertia_kgm2: f64,
+}
+
+impl StripTorsion {
+    fn psi(&self, i: usize) -> f64 {
+        self.twist.get(i).copied().unwrap_or(0.0)
+    }
 }
 
 /// Wing planform and the strip stations.
@@ -152,6 +239,9 @@ pub struct DynInputs {
     pub downwash_lag: bool,
     /// A wing-mounted engine for the nacelle load of 25.341(c); `None`: no nacelle output.
     pub nacelle: Option<Nacelle>,
+    /// Wing torsion: the twist of the modes acts on the lift, and the root torque is an output; `None`: the
+    /// wing does not twist and no torque is computed.
+    pub torsion: Option<TorsionGeometry>,
 }
 
 /// A wing-mounted engine: its mass, span fraction on the wing and distance behind the CG, for the inertia load at
@@ -161,6 +251,9 @@ pub struct Nacelle {
     pub mass_kg: f64,
     pub eta: f64,
     pub arm_m: f64,
+    /// Distance of the centre of gravity behind the elastic axis of the wing at its span station (m), used
+    /// with the twist of the modes.
+    pub aft_of_ea_m: f64,
 }
 
 /// Jones' exponential approximations of the indicial functions, `1 - sum A_j exp(-eps_j s)` with `s`
@@ -243,6 +336,35 @@ impl Model {
     #[cfg(test)]
     pub(crate) fn set_delay_for_test(&mut self, m: usize, tau: f64) {
         self.delays[m] = tau;
+    }
+    /// Largest exponential growth rate of the free motion (1/s): the largest real part of the eigenvalues of
+    /// `A`, from the norm of `exp(A T)^(2^20)`. A neutral rigid-body mode gives a value near 0 (below 1e-3).
+    pub fn growth_rate(&self) -> f64 {
+        const T: f64 = 0.05;
+        const SQUARINGS: i32 = 20;
+        let nx = self.nx;
+        let at: Vec<f64> = self.a.iter().map(|x| x * T).collect();
+        let mut m = expm(&at, nx);
+        let mut log = 0.0;
+        for k in 0..=SQUARINGS {
+            if k > 0 {
+                crate::cancel::checkpoint();
+                m = matmul(&m, &m, nx);
+                log *= 2.0;
+            }
+            let norm = m.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+            if !norm.is_finite() {
+                return f64::INFINITY;
+            }
+            if norm == 0.0 {
+                return f64::NEG_INFINITY;
+            }
+            for x in m.iter_mut() {
+                *x /= norm;
+            }
+            log += norm.ln();
+        }
+        log / (T * 2.0f64.powi(SQUARINGS))
     }
     /// Longest gust delay (s).
     pub fn max_delay(&self) -> f64 {
@@ -338,11 +460,30 @@ pub struct GenStrip {
     pub angle: Vec<f64>,
     /// Structural mass carried by the strip (kg) for inertia relief; 0 for none.
     pub mass_kg: f64,
+    /// Torsion of the strip; `None`: a section that does not twist (lift, mass and moments as if at `shape`).
+    pub torsion: Option<StripTorsion>,
 }
 
 impl GenStrip {
     fn wash(&self) -> &[f64] {
         self.wash_shape.as_deref().unwrap_or(&self.shape)
+    }
+    /// Displacement per unit of coordinate `i` whose rate is the velocity in the downwash: at the elastic
+    /// axis for a rigid strip, at the three-quarter chord for its twist (thin airfoil theory).
+    fn wash_at(&self, i: usize) -> f64 {
+        let w = self.wash()[i];
+        match &self.torsion {
+            Some(t) => w - t.psi(i) * (0.75 - t.ea_frac) * self.chord_m,
+            None => w,
+        }
+    }
+    /// The angle of attack entry (`angle`, the negative of the incidence) with the elastic twist.
+    fn angle_at(&self, i: usize) -> f64 {
+        let a = self.angle.get(i).copied().unwrap_or(0.0);
+        match &self.torsion {
+            Some(t) => a - t.psi(i),
+            None => a,
+        }
     }
 }
 
@@ -390,6 +531,15 @@ pub enum GenOutKind {
     },
     /// As `Strips`, summed over several groups: `(group, lift_w, mass_w)` for each.
     StripsMulti(Vec<(usize, Vec<f64>, Vec<f64>)>),
+    /// Torque of one wing about the elastic axis at the root (N m, nose up), from the strips of `groups`
+    /// (which hold both sides together) that have [`StripTorsion`]: the chordwise offsets of the air loads and
+    /// of the `spanwise` masses from the axis, the pitch inertia of those masses, and the `points` of one wing,
+    /// times the cosine of the axis sweep.
+    Torsion {
+        groups: Vec<usize>,
+        cos_sweep: f64,
+        points: Vec<TorquePoint>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -460,14 +610,19 @@ pub fn build_general(inp: &GenInputs) -> Model {
         let mut wv = vec![None; n];
         let mut wp = vec![None; n];
         for l in 0..n {
-            if g.strips.iter().any(|s| s.wash()[l] != 0.0) {
+            let wash = g.strips.iter().any(|s| s.wash_at(l) != 0.0);
+            let angle = g.strips.iter().any(|s| s.angle_at(l) != 0.0);
+            // The lag of a twisting coordinate's rate follows from the lag of the coordinate itself
+            // (`wv = -beta (wp / V + q)`, both zero at the start), so it needs no states of its own.
+            let twists = g
+                .strips
+                .iter()
+                .any(|s| s.torsion.as_ref().is_some_and(|t| t.psi(l) != 0.0));
+            if wash && !(angle && twists) {
                 wv[l] = Some([nx, nx + 1]);
                 nx += 2;
             }
-            if g.strips
-                .iter()
-                .any(|s| s.angle.get(l).is_some_and(|x| *x != 0.0))
-            {
+            if angle {
                 wp[l] = Some([nx, nx + 1]);
                 nx += 2;
             }
@@ -538,24 +693,48 @@ pub fn build_general(inp: &GenInputs) -> Model {
     // mass term of the angle rate.
     let lin = || Lin::zero(nx, nin);
     let mut lift_circ: Vec<Vec<Lin>> = Vec::new();
+    // Apparent mass lift of the angle rate (not in the circulation): the part of the rigid rotations, which
+    // is inside `lift_circ` and acts at `shape`, and the part of the elastic twist, which acts at the
+    // three-quarter chord and is kept apart. The second is also used by the quasi-steady model, which
+    // would otherwise have a negatively damped torsion.
+    let mut nc_rigid: Vec<Vec<Lin>> = Vec::new();
+    let mut nc_twist: Vec<Vec<Lin>> = Vec::new();
     for (gi, g) in inp.groups.iter().enumerate() {
         let kappa = 0.5 * rho * v * g.a_per_rad;
         let mut per = Vec::new();
+        let (mut per_rigid, mut per_twist) = (Vec::new(), Vec::new());
         for s in &g.strips {
             let mut l = lin();
+            let (mut rigid, mut tw) = (lin(), lin());
             let ang = |i: usize| s.angle.get(i).copied().unwrap_or(0.0);
+            if let Some(t) = &s.torsion {
+                let b = 0.5 * s.chord_m;
+                for i in 0..n {
+                    tw.c[n + i] += PI * rho * b * b * v * t.psi(i);
+                    if lags[gi].is_some() {
+                        rigid.c[n + i] += -PI * rho * b * b * v * ang(i);
+                    }
+                }
+            }
             if let Some(lg) = &lags[gi] {
                 for i in 0..n {
-                    l.c[n + i] += -kappa * s.chord_m * (1.0 - a_w_sum) * s.wash()[i];
-                    l.c[i] += -kappa * s.chord_m * (1.0 - a_w_sum) * v * ang(i);
+                    l.c[n + i] += -kappa * s.chord_m * (1.0 - a_w_sum) * s.wash_at(i);
+                    l.c[i] += -kappa * s.chord_m * (1.0 - a_w_sum) * v * s.angle_at(i);
                     if let Some(js) = lg.wv[i] {
                         for (j, (aw, _)) in WAGNER.iter().enumerate() {
-                            l.c[js[j]] += kappa * s.chord_m * aw * s.wash()[i];
+                            l.c[js[j]] += kappa * s.chord_m * aw * s.wash_at(i);
+                        }
+                    } else if let Some(js) = lg.wp[i] {
+                        // no states of its own (or no wash at all, and then this adds nothing)
+                        for (j, (aw, _)) in WAGNER.iter().enumerate() {
+                            let w = -kappa * s.chord_m * aw * s.wash_at(i) * lg.beta[j];
+                            l.c[js[j]] += w / v;
+                            l.c[i] += w;
                         }
                     }
                     if let Some(js) = lg.wp[i] {
                         for (j, (aw, _)) in WAGNER.iter().enumerate() {
-                            l.c[js[j]] += kappa * s.chord_m * aw * ang(i);
+                            l.c[js[j]] += kappa * s.chord_m * aw * s.angle_at(i);
                         }
                     }
                     // apparent mass of the angle rate, -pi rho b^2 V alpha'
@@ -575,8 +754,8 @@ pub fn build_general(inp: &GenInputs) -> Model {
                 }
             } else {
                 for i in 0..n {
-                    l.c[n + i] += -kappa * s.chord_m * s.wash()[i];
-                    l.c[i] += -kappa * s.chord_m * v * ang(i);
+                    l.c[n + i] += -kappa * s.chord_m * s.wash_at(i);
+                    l.c[i] += -kappa * s.chord_m * v * s.angle_at(i);
                 }
                 l.d[input_of[gi]] = kappa * s.chord_m * g.gust_gain;
                 if let (Some(u), Some(ew)) = (&ud[gi], &g.extra_wash) {
@@ -584,8 +763,12 @@ pub fn build_general(inp: &GenInputs) -> Model {
                 }
             }
             per.push(l);
+            per_rigid.push(rigid);
+            per_twist.push(tw);
         }
         lift_circ.push(per);
+        nc_rigid.push(per_rigid);
+        nc_twist.push(per_twist);
     }
     // Mass matrix (with the apparent mass of the unsteady surfaces).
     let mut mf = vec![0.0; n * n];
@@ -601,6 +784,17 @@ pub fn build_general(inp: &GenInputs) -> Model {
                     mf[i * n + j] += m_add * s.shape[i] * s.shape[j];
                 }
             }
+            if let Some(t) = &s.torsion {
+                // the apparent mass moves with the midchord, and has the inertia pi rho b^4 / 8 about it
+                let mid = |i: usize| s.shape[i] - t.psi(i) * (0.5 - t.ea_frac) * s.chord_m;
+                for i in 0..n {
+                    for j in 0..n {
+                        mf[i * n + j] += m_add
+                            * (mid(i) * mid(j) - s.shape[i] * s.shape[j]
+                                + b * b / 8.0 * t.psi(i) * t.psi(j));
+                    }
+                }
+            }
         }
     }
     let mfi = invert(&mf, n);
@@ -610,9 +804,18 @@ pub fn build_general(inp: &GenInputs) -> Model {
         let om = 2.0 * PI * c.freq_hz;
         r.c[i] += -c.mass * om * om;
         r.c[n + i] += -2.0 * c.zeta * om * c.mass;
-        for (g, per) in inp.groups.iter().zip(lift_circ.iter()) {
-            for (s, l) in g.strips.iter().zip(per.iter()) {
+        for (gi, (g, per)) in inp.groups.iter().zip(lift_circ.iter()).enumerate() {
+            for (k, (s, l)) in g.strips.iter().zip(per.iter()).enumerate() {
                 r.add_scaled(l, s.width_m * s.shape[i]);
+                if let Some(t) = &s.torsion {
+                    let psi = t.psi(i);
+                    // circulatory (and gust) lift at the aerodynamic centre
+                    let d_ac = (t.ac_frac - t.ea_frac) * s.chord_m;
+                    let d_34 = (0.75 - t.ea_frac) * s.chord_m;
+                    r.add_scaled(l, -s.width_m * psi * d_ac);
+                    r.add_scaled(&nc_rigid[gi][k], s.width_m * psi * (d_ac - d_34));
+                    r.add_scaled(&nc_twist[gi][k], s.width_m * (s.shape[i] - psi * d_34));
+                }
             }
         }
     }
@@ -691,6 +894,14 @@ pub fn build_general(inp: &GenInputs) -> Model {
         }
         l
     };
+    // Angular acceleration of the elastic twist of a strip.
+    let strip_twist_acc = |t: &StripTorsion| -> Lin {
+        let mut l = lin();
+        for (j, aj) in acc.iter().enumerate() {
+            l.add_scaled(aj, t.psi(j));
+        }
+        l
+    };
     let strip_force = |gi: usize, k: usize| -> Lin {
         let g = &inp.groups[gi];
         let s = &g.strips[k];
@@ -698,6 +909,14 @@ pub fn build_general(inp: &GenInputs) -> Model {
         if g.unsteady {
             let bk = 0.5 * s.chord_m;
             l.add_scaled(&strip_acc(s), -PI * rho * bk * bk);
+        }
+        if let Some(t) = &s.torsion {
+            l.add_scaled(&nc_twist[gi][k], 1.0);
+            if g.unsteady {
+                let bk = 0.5 * s.chord_m;
+                let d_mid = (0.5 - t.ea_frac) * s.chord_m;
+                l.add_scaled(&strip_twist_acc(t), PI * rho * bk * bk * d_mid);
+            }
         }
         for x in l.c.iter_mut() {
             *x *= s.width_m;
@@ -728,6 +947,62 @@ pub fn build_general(inp: &GenInputs) -> Model {
                     }
                     if mass_w[k] != 0.0 && s.mass_kg != 0.0 {
                         tot.add_scaled(&strip_acc(s), -s.mass_kg * mass_w[k]);
+                        if let Some(t) = &s.torsion {
+                            tot.add_scaled(&strip_twist_acc(t), t.mass_moment_kgm * mass_w[k]);
+                        }
+                    }
+                }
+            }
+            GenOutKind::Torsion {
+                groups,
+                cos_sweep,
+                points,
+            } => {
+                let along = |coef: &[f64]| -> Lin {
+                    let mut l = lin();
+                    for (aj, k) in acc.iter().zip(coef) {
+                        l.add_scaled(aj, *k);
+                    }
+                    l
+                };
+                for p in points {
+                    tot.add_scaled(&along(&p.z), p.mass_kg * p.aft_of_ea_m * cos_sweep);
+                    tot.add_scaled(&along(&p.twist), -p.twist_inertia_kgm2 * cos_sweep);
+                    tot.add_scaled(&along(&p.pitch), -p.pitch_inertia_kgm2 * cos_sweep);
+                }
+                for &gi in groups {
+                    let g = &inp.groups[gi];
+                    for (k, s) in g.strips.iter().enumerate() {
+                        let Some(t) = &s.torsion else { continue };
+                        let c = s.chord_m;
+                        let half = 0.5 * s.width_m * cos_sweep;
+                        let d = |frac: f64| (frac - t.ea_frac) * c;
+                        // nose-up moment of an upward force behind the axis is negative
+                        let mut circ = lift_circ[gi][k].clone();
+                        circ.add_scaled(&nc_rigid[gi][k], -1.0);
+                        tot.add_scaled(&circ, -half * d(t.ac_frac));
+                        tot.add_scaled(&nc_rigid[gi][k], -half * d(0.75));
+                        tot.add_scaled(&nc_twist[gi][k], -half * d(0.75));
+                        if g.unsteady {
+                            let b = 0.5 * c;
+                            let m_a = PI * rho * b * b;
+                            let mut force = lin();
+                            force.add_scaled(&strip_acc(s), -m_a);
+                            force.add_scaled(&strip_twist_acc(t), m_a * d(0.5));
+                            tot.add_scaled(&force, -half * d(0.5));
+                            tot.add_scaled(&strip_twist_acc(t), -half * m_a * b * b / 8.0);
+                        }
+                        if s.mass_kg != 0.0 {
+                            tot.add_scaled(&strip_acc(s), t.mass_moment_kgm * cos_sweep);
+                            tot.add_scaled(&strip_twist_acc(t), -t.mass_inertia_kgm2 * cos_sweep);
+                            // rigid pitch: the section rotates, and its mass is not at the quarter chord
+                            // where `shape` takes the displacement
+                            let lever = t.mass_moment_kgm * (t.ea_frac - 0.25) * c;
+                            tot.add_scaled(
+                                &along(&t.pitch),
+                                -(t.mass_inertia_kgm2 + lever) * cos_sweep,
+                            );
+                        }
                     }
                 }
             }
@@ -739,6 +1014,9 @@ pub fn build_general(inp: &GenInputs) -> Model {
                         }
                         if mass_w[k] != 0.0 && s.mass_kg != 0.0 {
                             tot.add_scaled(&strip_acc(s), -s.mass_kg * mass_w[k]);
+                            if let Some(t) = &s.torsion {
+                                tot.add_scaled(&strip_twist_acc(t), t.mass_moment_kgm * mass_w[k]);
+                            }
                         }
                     }
                 }
@@ -800,7 +1078,31 @@ pub fn build(inp: &DynInputs) -> Model {
             for (j, m) in inp.modes.iter().enumerate() {
                 shape[1 + off + j] = m.phi[k];
             }
+            let torsion = inp.torsion.as_ref().map(|t| {
+                let mut twist = vec![0.0; nc];
+                for (j, m) in inp.modes.iter().enumerate() {
+                    twist[1 + off + j] = m.twist.get(k).copied().unwrap_or(0.0);
+                }
+                let (s1, s2) = t
+                    .mass_moments
+                    .as_ref()
+                    .map_or((0.0, 0.0), |m| (m.0[k], m.1[k]));
+                let mut rotation = vec![0.0; nc];
+                if inp.pitch.is_some() {
+                    rotation[1] = 1.0;
+                }
+                let own = t.own_inertia.as_ref().map_or(0.0, |v| v[k]);
+                StripTorsion {
+                    twist,
+                    pitch: rotation,
+                    ea_frac: t.ea_frac,
+                    ac_frac: t.ac_frac,
+                    mass_moment_kgm: s1,
+                    mass_inertia_kgm2: s2 + own,
+                }
+            });
             GenStrip {
+                torsion,
                 width_m: w,
                 chord_m: chord[k],
                 shape,
@@ -882,7 +1184,14 @@ pub fn build(inp: &DynInputs) -> Model {
             terms.push((1, -nc_.mass_kg * nc_.arm_m));
         }
         for (j, m) in inp.modes.iter().enumerate() {
-            terms.push((1 + off + j, nc_.mass_kg * m.phi[k]));
+            let psi = match &inp.torsion {
+                Some(_) => m.twist.get(k).copied().unwrap_or(0.0),
+                None => 0.0,
+            };
+            terms.push((
+                1 + off + j,
+                nc_.mass_kg * (m.phi[k] - psi * nc_.aft_of_ea_m),
+            ));
         }
         outputs.push(GenOutput {
             name: "nacelle_force_z",
@@ -932,6 +1241,49 @@ pub fn build(inp: &DynInputs) -> Model {
     }
     groups.reverse();
     let wing_groups = groups.len();
+    // the torque needs the inertia of the wing, as the shear does, and its distribution in pitch
+    if let Some(t) = inp
+        .torsion
+        .as_ref()
+        .filter(|t| inp.wing_mass_per_strip_kg.is_some() && t.own_inertia.is_some())
+    {
+        let points = t
+            .points
+            .iter()
+            .map(|p| {
+                let k = ((p.eta * STRIPS as f64) as usize).min(STRIPS - 1);
+                let (mut z, mut twist, mut pitch) = (vec![0.0; nc], vec![0.0; nc], vec![0.0; nc]);
+                z[0] = 1.0;
+                if inp.pitch.is_some() {
+                    z[1] = -p.arm_m;
+                    pitch[1] = 1.0;
+                }
+                for (j, m) in inp.modes.iter().enumerate() {
+                    let psi = m.twist.get(k).copied().unwrap_or(0.0);
+                    z[1 + off + j] = m.phi[k] - psi * p.aft_of_ea_m;
+                    twist[1 + off + j] = psi;
+                }
+                TorquePoint {
+                    mass_kg: p.mass_kg,
+                    aft_of_ea_m: p.aft_of_ea_m,
+                    z,
+                    twist,
+                    twist_inertia_kgm2: p.pitch_inertia_kgm2 + p.mass_kg * p.above_ea_m.powi(2),
+                    pitch,
+                    pitch_inertia_kgm2: p.pitch_inertia_kgm2,
+                }
+            })
+            .collect();
+        outputs.push(GenOutput {
+            name: "root_torsion",
+            unit: "N m",
+            kind: GenOutKind::Torsion {
+                groups: (0..wing_groups).collect(),
+                cos_sweep: t.cos_sweep_ea,
+                points,
+            },
+        });
+    }
     if let Some(pt) = &inp.pitch {
         let tp = &pt.tail;
         let e = pt.downwash_gradient;
@@ -968,6 +1320,7 @@ pub fn build(inp: &DynInputs) -> Model {
                     wash_shape: Some(wash),
                     angle,
                     mass_kg: 0.0,
+                    torsion: None,
                 }
             })
             .collect();
@@ -1016,6 +1369,7 @@ pub fn build(inp: &DynInputs) -> Model {
                     wash_shape: None,
                     angle,
                     mass_kg: 0.0,
+                    torsion: None,
                 }],
                 extra_wash: None,
             });
@@ -1108,6 +1462,17 @@ fn expm(m: &[f64], d: usize) -> Vec<f64> {
         result = matmul(&result, &result, d);
     }
     result
+}
+
+/// Growth rate (1/s) above that of the rigid airplane at which a flexible model counts as unstable.
+pub const UNSTABLE_GROWTH: f64 = 2e-3;
+
+/// True when the free motion of `flexible` grows faster than that of the same airplane without the modes:
+/// torsional divergence, flutter or a coupled instability brought in by the elastic modes.
+pub fn unstable(flexible: &Model, rigid: &Model) -> bool {
+    let g = flexible.growth_rate();
+    // the rigid airplane is only worked out when it matters
+    g > UNSTABLE_GROWTH && g > rigid.growth_rate().max(0.0) + UNSTABLE_GROWTH
 }
 
 /// Peak response of every output of `model` to the 1-cosine gust.
@@ -1482,6 +1847,7 @@ mod tests {
             strip_x_m: None,
             downwash_lag: false,
             nacelle: None,
+            torsion: None,
         }
     }
 
@@ -1492,6 +1858,7 @@ mod tests {
             damping_ratio: 0.02,
             generalised_mass_kg: m,
             phi,
+            twist: Vec::new(),
         }
     }
 
@@ -1635,6 +2002,7 @@ mod tests {
             mass_kg: 2000.0,
             eta: 0.4,
             arm_m: 0.0,
+            aft_of_ea_m: 0.0,
         });
         let model = build(&inp);
         // the same model, with the mode acceleration read out through a second output of coordinate sums

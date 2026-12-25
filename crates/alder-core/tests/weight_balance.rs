@@ -122,6 +122,7 @@ fn a_spread_item_has_the_inertia_of_its_spread() {
         surface: "wing".into(),
         eta_start: 0.0,
         eta_end: 1.0,
+        pitch_radius_of_gyration_frac: None,
     });
     let [ixx, ..] = massprops::inertia(&c, &conditions(&c)[0]);
     assert!((ixx - 100.0 * 144.0 / 12.0).abs() < 0.1, "{ixx}");

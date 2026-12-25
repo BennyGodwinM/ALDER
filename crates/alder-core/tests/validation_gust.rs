@@ -40,6 +40,7 @@ fn heave(mu: f64, a: f64) -> DynInputs {
         strip_x_m: None,
         downwash_lag: false,
         nacelle: None,
+        torsion: None,
     }
 }
 
@@ -114,6 +115,7 @@ fn downwash_transfer(x: f64, tau: f64) -> (f64, f64) {
         wash_shape: None,
         angle: Vec::new(),
         mass_kg: 0.0,
+        torsion: None,
     };
     let group = |shape: f64, gust_gain: f64, extra_wash: Option<ExtraWash>| GenGroup {
         a_per_rad: a_t,

@@ -335,6 +335,10 @@ rotation_sense = "counterclockwise"
 # strut_curve_m_n = [[0.0, 4000.0], [0.15, 12000.0], [0.22, 40000.0]]  # dynamic landing, 25.473(c): [stroke, force]
 # tire_curve_m_n = [[0.0, 0.0], [0.06, 20000.0]]                       # all tires of the leg: [deflection, force]
 # strut_damping_quadratic_ns2pm2 = 3000.0
+# tire_unload_curve_m_n = [[0.0, 0.0], [0.06, 14000.0]]   # tire hysteresis (NACA R-1154, contract 0.47), with:
+# tire_unload_exponent = 9.7        # exponent of the first part of the rebound (the report's tire)
+# strut_inclination_deg = 8.0       # strut axis from the vertical
+# strut_friction = { upper_coefficient = 0.1, lower_coefficient = 0.1, bearing_spacing_m = 0.20, axle_to_lower_bearing_m = 0.35 }
 # [gear.dynamics]
 # friction_coefficient = 0.8        # 25.473(e); Part 23 fixes 0.8
 # landing_altitudes_m = [0.0, 1600.0]   # airports, hot-day VL2 of 25.479(a)
