@@ -11,7 +11,7 @@ under **Unreleased**.
 - EASA bases for `alder highlift`, `alder fuel` (`cs23` commuter and `cs25`), `alder special` and `alder appendix-a` (`cs23`), which refused them before. CS clauses are cited. Where CS-23 differs, the CS rule is computed: Kg = 1.2 for canard and tandem-wing gusts (AMC 23.341(b)), the CS-23 drawing of Appendix A Figures A1 and A2, two engine torque conditions (A23.9(d)(2)) and the fin aspect ratio h²/2S (AMC A23.1, also used by `alder controls` to judge whether Appendix A applies). `alder residual` on `cs25` now includes the CS 25.345 flap cases of 25.571(b).
 
 ### Changed
-- Contracts and requirements file refreshed for releases 0.2.1 to 0.4.0 and contract 0.47 (docs only).
+- Contracts and requirements file refreshed for releases 0.2.1 to 0.4.0 and contract 0.47 and PRs up to 336 (docs only).
 
 ### Fixed
 - **Rerun `alder mil-spectrum --type flared` and `mil-test` with `landing_type = "flared"`:** flared field landings took the non-flared column of MIL-A-8866C Table I with the MIL-A-8863C flared mean and sigma (-0.52 to 7.72 ft/s). They now take the printed flared column, 10 to 1 ft/s, so the fastest sinking speeds were too low.
