@@ -178,9 +178,11 @@ pub fn run(i: &CheckInput) -> Result<Vec<Check>, String> {
     if let Some((g, p)) = pair(("--gain-db", i.gain_db), ("--phase-deg", i.phase_deg))? {
         checks.extend(servo_margins(g, p));
     }
-    if let Some(kind) = i.surface {
-        let d = i.freeplay_deg.ok_or("--surface needs --freeplay-deg")?;
-        checks.push(freeplay(kind, d));
+    match (i.surface, i.freeplay_deg) {
+        (Some(kind), Some(d)) => checks.push(freeplay(kind, d)),
+        (Some(_), None) => return Err("--surface needs --freeplay-deg".into()),
+        (None, Some(_)) => return Err("--freeplay-deg needs --surface".into()),
+        (None, None) => {}
     }
     match (i.service_life, i.analysis_life, i.test_life) {
         (Some(l), Some(a), Some(t)) => {
@@ -192,7 +194,8 @@ pub fn run(i: &CheckInput) -> Result<Vec<Check>, String> {
         (Some(_), _, _) => {
             return Err("--service-life needs --analysis-life and --test-life".into())
         }
-        _ => {}
+        (None, None, None) => {}
+        _ => return Err("--analysis-life and --test-life need --service-life".into()),
     }
     if checks.is_empty() {
         return Err("give at least one item to check".into());

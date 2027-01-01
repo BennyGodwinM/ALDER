@@ -151,7 +151,8 @@ pub fn import_mass(args: &[String]) -> i32 {
             "-o" | "--out" => out = it.next().cloned(),
             "--append" => append = true,
             x if x.starts_with('-') => usage_error(&format!("unknown argument '{x}'")),
-            _ => file = Some(a.clone()),
+            _ if file.is_none() => file = Some(a.clone()),
+            x => usage_error(&format!("unknown argument '{x}'")),
         }
     }
     let (Some(file), Some(into), Some(out)) = (file, into, out) else {

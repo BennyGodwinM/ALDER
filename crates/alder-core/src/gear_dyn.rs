@@ -23,7 +23,7 @@ use crate::contract::{
 };
 use crate::ground::{Computed, GroundCase, Layout, LegLoad};
 use crate::loading::Condition;
-use crate::milspec_field::QuarterCar;
+use crate::milspec_field::{static_stroke_m, QuarterCar};
 use crate::units::{kt_to_ms, G0};
 
 /// Temperature above standard of the hot day of 25.479(a)(2): 41 degrees F.
@@ -220,7 +220,13 @@ pub struct RollPeak {
     pub speed_ms: f64,
     pub static_n: f64,
     pub peak_n: f64,
+    /// Strut compression already used in the static position, from full extension.
+    pub static_stroke_m: f64,
+    /// Largest strut compression beyond the static position over all speeds; it need not come from the
+    /// speed of the peak tire force. With several loading conditions, `static_stroke_m` and
+    /// `peak_stroke_m` are those of the condition with the largest sum.
     pub peak_stroke_m: f64,
+    /// `static_stroke_m + peak_stroke_m` is more than the leg's stroke.
     pub over_stroke: bool,
     pub liftoff: bool,
 }
@@ -656,10 +662,23 @@ pub(crate) fn roll_cases(
             ks,
             cs: cs.unwrap_or(0.0),
         };
+        let (static_stroke, from_leg) = static_stroke_m(l, *static_n, qc.ms, kt, ks);
+        if l.static_deflection_m.is_some() && !from_leg {
+            issues.push(warn(
+                "gear.legs.static_deflection_m",
+                format!(
+                    "25.491: static_deflection_m of leg '{}' is not above the tire's static deflection (static load over tire_stiffness_npm), so the static strut compression is taken from strut_stiffness_npm",
+                    l.name
+                ),
+                "Check static_deflection_m (shock absorber plus tire) and tire_stiffness_npm.",
+            ));
+        }
         let mut worst: Option<RollPeak> = None;
+        let mut beyond_static = 0.0_f64;
         for &v in &gd.roll_speeds_ms {
             let road = |t: f64| interpolate(profile, x0 + v * t) - z0;
             let p = qc.simulate(&road, (x1 - x0) / v + 2.0);
+            beyond_static = beyond_static.max(p.stroke_m);
             if worst.as_ref().is_none_or(|w| p.tire_n > w.peak_n) {
                 worst = Some(RollPeak {
                     condition: cond.name.clone(),
@@ -667,21 +686,26 @@ pub(crate) fn roll_cases(
                     speed_ms: v,
                     static_n: *static_n,
                     peak_n: p.tire_n,
-                    peak_stroke_m: p.stroke_m,
-                    over_stroke: p.stroke_m > l.stroke_m,
+                    static_stroke_m: static_stroke,
+                    peak_stroke_m: 0.0,
+                    over_stroke: false,
                     liftoff: p.liftoff,
                 });
             }
         }
-        let worst = worst.expect("at least one speed");
+        let mut worst = worst.expect("at least one speed");
+        worst.peak_stroke_m = beyond_static;
+        worst.over_stroke = static_stroke + beyond_static > l.stroke_m;
         if worst.over_stroke {
             issues.push(warn(
                 "gear.legs.stroke_m",
                 format!(
-                    "25.491: leg '{}' strokes {:.3} m, past its {:.3} m, so the linear model is not valid there",
-                    l.name, worst.peak_stroke_m, l.stroke_m
+                    "25.491: leg '{}' strokes {:.3} m ({static_stroke:.3} m in the static position and {beyond_static:.3} m beyond it), past its {:.3} m, so the linear model is not valid there",
+                    l.name,
+                    static_stroke + beyond_static,
+                    l.stroke_m
                 ),
-                "Use measured loads (taxi_load_factor) or a bottoming analysis.",
+                "Use measured loads (taxi_load_factor) or a bottoming analysis, and check static_deflection_m or strut_stiffness_npm.",
             ));
         }
         legs.push(LegLoad {
@@ -691,8 +715,24 @@ pub(crate) fn roll_cases(
             side_n: 0.0,
         });
         match out.roll.iter_mut().find(|r| r.leg == worst.leg) {
-            Some(r) if r.peak_n >= worst.peak_n => {}
-            Some(r) => *r = worst,
+            Some(r) => {
+                // The row of the peak load keeps the deepest stroke of any condition.
+                let total = |x: &RollPeak| x.static_stroke_m + x.peak_stroke_m;
+                let deepest = if total(&worst) > total(r) {
+                    &worst
+                } else {
+                    &*r
+                };
+                let stroke = (
+                    deepest.static_stroke_m,
+                    deepest.peak_stroke_m,
+                    deepest.over_stroke,
+                );
+                if worst.peak_n > r.peak_n {
+                    *r = worst;
+                }
+                (r.static_stroke_m, r.peak_stroke_m, r.over_stroke) = stroke;
+            }
             None => out.roll.push(worst),
         }
     }
@@ -715,7 +755,7 @@ pub(crate) fn roll_notes(gear: &Gear, assumptions: &mut Vec<String>, issues: &mu
         ));
         return;
     }
-    assumptions.push("25.491 prescribes no method. ALDER's choices: the test load factor is shared as the static reactions; the profile is run with one linear quarter-car per leg (static share, unsprung mass, your stiffness and damping; no pitch or heave coupling, no bottoming stops, no wing lift, no drag), and the peaks of all legs are applied together although they need not be simultaneous. The case is of vertical loads at the ground; combine braking or turning as their own clauses require.".into());
+    assumptions.push("25.491 prescribes no method. ALDER's choices: the test load factor is shared as the static reactions; the profile is run with one linear quarter-car per leg (static share, unsprung mass, your stiffness and damping; no pitch or heave coupling, no bottoming stops, no wing lift, no drag), and the peaks of all legs are applied together although they need not be simultaneous. A stroke is past stroke_m when the static strut compression from full extension (static_deflection_m less static load over tire_stiffness_npm; without it the sprung weight over strut_stiffness_npm, a linear spring without preload) plus the largest compression beyond the static position over all speeds is more than stroke_m. static_deflection_m is one value per leg, used for every loading condition: give it for the heaviest. The case is of vertical loads at the ground; combine braking or turning as their own clauses require.".into());
 }
 
 /// 25.511(b): wheel loads of the multiple-wheel units in every case with all tires inflated.

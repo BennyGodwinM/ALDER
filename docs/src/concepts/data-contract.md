@@ -31,6 +31,20 @@ input files and CSVs refuse `nan` and `inf` too.
 Flags are checked the same way: a value such as `--n-inertia nan`, `--span-m 1e30` or
 `--azimuth-step-deg 1e-30` ends with a usage error (exit code 2) before anything is computed.
 
+A flag the command would not use is a usage error too, not silently dropped. For example:
+
+- an unknown flag, an extra argument, or a flag given twice (unless it is listed as repeatable, such as
+  `--load-n`);
+- a flag that belongs to another choice: `--correlated` or `--discrete` with `--lateral`, `--fea-level`
+  without `--fea`, `--seed` without a flight sequence;
+- the limit flags (`--mil-class`, `--mil-basic-kg`, `--n-pos`, `--n-neg`, ...) on `vn`, `loads`, `box`,
+  `roll` or `fea` of a contract whose certification basis sets the load factors (anything but
+  `cert_basis = "none"`), and your own limits on a command that takes `--mil-class` only;
+- data the contract cannot use: `--cylinders` without a piston engine.
+
+`alder report` is the exception for limit flags: it prints a note that they are not used and goes on.
+In an analyses file such a command is listed as not computed, with the reason.
+
 ## Importing from other tools (optional)
 
 See [Importing from AVIDES and ORION](../importers.md). Imports only produce a contract file;

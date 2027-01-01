@@ -1,13 +1,14 @@
 //! `alder mil-gust`: MIL-A-8861B(AS) 3.5 gust loads.
 
 use crate::{
-    compute_vn, extract_limits, load_contract, print_issues, usage_error, validate, MIL_BASIC_KG,
-    MIL_CLASS,
+    compute_vn, extract_limits, load_contract, print_issues, refuse_own_limits, usage_error,
+    validate, MIL_BASIC_KG, MIL_CLASS,
 };
 use alder_core::milspec_gust as g;
 use std::fmt::Write;
 
 pub fn run(all_args: &[String]) -> i32 {
+    refuse_own_limits("mil-gust", all_args);
     let (args, lim) = extract_limits(all_args);
     let mut inp = g::Input {
         altitudes_m: Vec::new(),

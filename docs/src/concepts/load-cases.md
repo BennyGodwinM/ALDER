@@ -255,7 +255,7 @@ fin modes cannot twist. With `--nacelle` the engine follows the section it hangs
 Checks (`crates/alder-core/tests/validation_torsion.rs`, see [validation](../validation/gust.md)).
 
 **Time-correlated loads.** The gradient that maximises the root shear is not the one that maximises the root
-bending moment, so a design load set needs the other quantities at the same instant. `alder gust --correlated`
+bending moment, so a design load set needs the other quantities at the same instant. `alder gust --correlated` (vertical gust only; refused with `--lateral`)
 prints, for each critical quantity, every quantity of the model at the moment it peaks (up gust, increments
 over 1 g; the down gust changes every sign), and the JSON carries it as `correlated_loads` (AC 25.341-1
 para 6.3.2.3). Each set is for the gradient that is critical for the named quantity only; ALDER does not search
@@ -394,7 +394,7 @@ of one wing, the same without the elastic modes and their ratio. With `--discret
 increment of the discrete gust (tuned gradient, same model) is shown next to it and the larger
 criterion is marked as governing. Add the increment to the 1 g load as for the discrete gust.
 
-With `--correlated` ALDER also prints the equiprobable load sets of AC 25.341-1 para 6.3.2.3: with the
+With `--correlated` (vertical turbulence only; refused with `--lateral`) ALDER also prints the equiprobable load sets of AC 25.341-1 para 6.3.2.3: with the
 correlation coefficient `rho_ij = integral Phi Re[h_i h_j*] dOmega / (A_i A_j)`, the loads that go with
 quantity `i` at its limit are `P_Lj = P_1g +/- U_sigma rho_ij A_j`. Use them for balanced load sets (for example the
 root shear and load factor that accompany the maximum bending moment); in the JSON they are
@@ -2029,6 +2029,7 @@ Amendment 1 deletes the structural dynamic (3.8) and dynamic fatigue (3.9) tests
 
     alder roll aircraft.toml --mil-class VF
 
+Needs `cert_basis = "none"` (on a Part 23 or 25 basis `alder roll` refuses `--mil-class`).
 Uses the same steady-roll strip model as 25.349(a) and needs `[aileron]` (the stop, or the pilot-limited value
 `max_deflection_va_deg`, is used as full lateral control at every speed, because ALDER has no 60 lb stick-force
 model). The cases are VA, VC and VD (the limit speed), roll rate capped at 270 degrees per second by lessening the

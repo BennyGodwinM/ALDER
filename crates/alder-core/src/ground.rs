@@ -924,7 +924,8 @@ fn dynamics_json(d: &DynamicsResults) -> serde_json::Value {
             "friction_limited": r.capped})).collect::<Vec<_>>(),
         "rough_ground": d.roll.iter().map(|r| json!({
             "condition": r.condition, "leg": r.leg, "speed_ms": r.speed_ms, "static_n": r.static_n,
-            "peak_n": r.peak_n, "peak_stroke_m": r.peak_stroke_m, "over_stroke": r.over_stroke,
+            "peak_n": r.peak_n, "static_stroke_m": r.static_stroke_m,
+            "peak_stroke_m": r.peak_stroke_m, "over_stroke": r.over_stroke,
             "liftoff": r.liftoff})).collect::<Vec<_>>(),
         "wheel_loads": d.wheel_loads.iter().map(|w| json!({
             "case": w.case, "leg": w.leg, "unit_vertical_n": w.unit_vertical_n,
