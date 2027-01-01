@@ -7,7 +7,11 @@
 //!
 //! Model (uses only the 25.351 `[rudder]` data and the propulsor positions and thrust):
 //! * Yawing moment of the failed engine `N = T |y|` (its lost thrust at its lateral position; windmilling drag, slipstream
-//!   and the inertia of the failed engine are left out). `T` is `thrust_n`, or `0.8 P / V` for a propulsor with `power_w` only.
+//!   and the inertia of the failed engine are left out). `T` is the larger of `thrust_n` (or `0.8 P / V` for a propulsor with
+//!   `power_w` only) and `max_continuous_thrust_n`.
+//! * Rating (3.3.3.6): the other engines give normal-rated power, and take-off power at speeds up to `V_SL` (landing
+//!   configuration stall speed, MIL-A-8860B 6.3.3.12). `thrust_n` / `power_w` is taken as the take-off rating and used at
+//!   every speed, which bounds both.
 //! * Fin arm `l` = the vertical tail's quarter of the mean chord aft of the CG, `a_d` the rudder side-force slope, `a` the fin
 //!   slope. The rudder moment per deflection is `q S_v a_d l`, so the equilibrium sideslip per unit yawing moment is
 //!   `k / (q S_v a_d l)` with `k = sideslip_per_deflection` (3.3.3.5: rudder holds the heading, `F = N / l`).
@@ -124,6 +128,18 @@ pub fn compute(c: &Contract, limits: &dyn Fn(f64) -> (f64, f64)) -> Result<OeiRe
             action: "Give speeds.vmc_eas_ms (the lowest one-engine-out speed), or thrust_n for each engine.".into(),
         });
     }
+    // 3.3.3.6: take-off power or thrust applies at speeds up to V_SL, the zero-thrust stall speed in the
+    // landing configuration (MIL-A-8860B 6.3.3.12).
+    if let (Some(v), Some(vsl)) = (vmc, c.speeds.vs0_eas_ms) {
+        if v <= vsl {
+            issues.push(Issue {
+                severity: Severity::Warning,
+                path: "propulsion".into(),
+                message: format!("3.3.3.6: VMC ({v:.1} m/s) is not above vs0 ({vsl:.1} m/s), where the other engines give take-off power or thrust; ALDER takes thrust_n or power_w as that rating"),
+                action: "Check that thrust_n (or power_w) is the take-off rating of each engine.".into(),
+            });
+        }
+    }
     for cond in crate::loading::conditions(c) {
         let (n_pos, _) = limits(cond.mass_kg);
         let n_oe = 2.25_f64.max(0.5 * n_pos);
@@ -139,13 +155,19 @@ pub fn compute(c: &Contract, limits: &dyn Fn(f64) -> (f64, f64)) -> Result<OeiRe
         }
         for e in &engines {
             for &(vname, v) in &speeds {
-                let t = match lost_thrust_n(e, v) {
+                // 3.3.3.6: the others give normal-rated (maximum continuous) thrust, and take-off thrust
+                // up to V_SL. The contract has one take-off-or-only rating; take the larger of the two.
+                let rated = match (lost_thrust_n(e, v), e.max_continuous_thrust_n) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
+                let t = match rated {
                     Some(t) => t,
                     None => {
                         issues.push(Issue {
                             severity: Severity::Warning,
                             path: format!("propulsion.{}", e.name),
-                            message: "no thrust_n or power_w: this engine is skipped".into(),
+                            message: "no thrust_n, max_continuous_thrust_n or power_w: this engine is skipped".into(),
                             action: "Give thrust_n (or power_w for a propeller).".into(),
                         });
                         continue;
@@ -191,7 +213,7 @@ pub fn compute(c: &Contract, limits: &dyn Fn(f64) -> (f64, f64)) -> Result<OeiRe
         }
     }
     let assumptions = vec![format!(
-        "MIL-A-8861B(AS) 3.3.3.5 and 3.3.3.6 (ESTIMATE): the failed engine's lost thrust at its lateral position is the yawing moment (windmilling drag, slipstream, automatic feathering and reverse thrust not modelled); fin arm = quarter of the fin mean chord aft of the CG; sideslip per unit yawing moment from your `sideslip_per_deflection` and rudder slope; overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad; 300 lb deflection = `deflection_va_deg`; the 3.3.3.6b restoring input is taken at the instant of maximum sideslip only. Thrust is `thrust_n`, or 0.8 P / V for power-only propulsion. The symmetric pull-out of 3.3.3.5 is n = max(2.25, 0.5 n_z); its wing loads lie inside the Table I envelope and are not repeated.",
+        "MIL-A-8861B(AS) 3.3.3.5 and 3.3.3.6 (ESTIMATE): the failed engine's lost thrust at its lateral position is the yawing moment (windmilling drag, slipstream, automatic feathering and reverse thrust not modelled); fin arm = quarter of the fin mean chord aft of the CG; sideslip per unit yawing moment from your `sideslip_per_deflection` and rudder slope; overswing factor {f_os:.2} ({}); fin slope {a_fin:.2} per rad; 300 lb deflection = `deflection_va_deg`; the 3.3.3.6b restoring input is taken at the instant of maximum sideslip only. Thrust is the larger of `thrust_n` (or 0.8 P / V for power-only propulsion) and `max_continuous_thrust_n`. 3.3.3.6 asks for normal-rated power from the other engines, and take-off power up to V_SL: ALDER takes `thrust_n` or `power_w` as the take-off rating and uses it at every speed, which is conservative above V_SL. The symmetric pull-out of 3.3.3.5 is n = max(2.25, 0.5 n_z); its wing loads lie inside the Table I envelope and are not repeated.",
         if r.yaw_damping_ratio.is_some() { "from the damping ratio" } else { "undamped, conservative" }
     )];
     Ok(OeiResult {

@@ -366,6 +366,16 @@ fn mil_roll_matches_core_and_needs_a_mil_project() {
     assert_eq!(rows_of(&d, 0), m.len());
     close(col(&d, 0, 0, "down_mx"), m[0].down_aileron_wing.1);
     close(col(&d, 0, 0, "p"), m[0].roll_rate_rad_s.to_degrees());
+    // 3.3.1 initiation and check of the roll
+    let t = alder_core::rolling::mil_roll_transients(
+        &c,
+        &w,
+        alder_core::rolling::MilRoll::for_class(MilClass::Vf),
+    )
+    .unwrap();
+    assert_eq!(rows_of(&d, 1), t.len());
+    close(col(&d, 1, 1, "down_mx"), t[1].down_aileron_wing.1);
+    close(col(&d, 1, 1, "p"), t[1].roll_rate_rad_s.to_degrees());
 }
 
 #[test]

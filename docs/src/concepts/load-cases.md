@@ -2082,14 +2082,36 @@ Amendment 1 deletes the structural dynamic (3.8) and dynamic fatigue (3.9) tests
     alder roll aircraft.toml --mil-class VF
 
 Needs `cert_basis = "none"` (on a Part 23 or 25 basis `alder roll` refuses `--mil-class`).
-Uses the same steady-roll strip model as 25.349(a) and needs `[aileron]` (the stop, or the pilot-limited value
-`max_deflection_va_deg`, is used as full lateral control at every speed, because ALDER has no 60 lb stick-force
-model). The cases are VA, VC and VD (the limit speed), roll rate capped at 270 degrees per second by lessening the
-aileron (3.3.1), load factors 0.8 and 1.0 times the positive limit factor (3.3.1.1), 1.0 (3.3.1.2) and, for classes VF,
-VA and VT, -1.0. The result is an estimate. The rolling acceleration phase (control applied in 0.1 s or 0.3 s), the
-yawing effects (zero sideslip is assumed held, 3.3.1b) are not modelled, and neither is the check of 3.3.1 (the lateral
-control applied again to stop the roll), in which the aileron and damping loads add instead of cancel. When `speeds.vf_eas_ms` is set the 3.3.2 landing-approach roll is added at VF with n = 1.0 and the same lateral control (the roll need not pass 90 degrees of bank); it uses the clean wing's strips and the point A loads scaled to VF, so flap airloads are not modelled (estimate). The
-symmetric part is the wing's point A case scaled linearly, as for 25.349(a).
+Uses the same strip model as 25.349(a) and needs `[aileron]`. The cases are at the speed of point A, VC and VD (the limit
+speed), load factors 0.8 and 1.0 times the positive limit factor (3.3.1.1), 1.0 (3.3.1.2) and, for classes VF, VA and VT,
+-1.0. Full lateral control is `max_deflection_va_deg`, when given, from `speeds.va_eas_ms` (the point A speed when not
+given) up, and the stop below that speed or everywhere without it: the contract has no deflection for the 60 lb force of
+3.3.1 at each speed. Automated flight control systems must use full authority, so leave `max_deflection_va_deg` out.
+
+For each speed and load factor three instants are listed:
+
+| Instant | Lateral control | Roll rate | Airloads on the wing |
+| --- | --- | --- | --- |
+| initiation | full | zero | aileron |
+| steady roll | full, or less to hold 270 deg/s | steady, at most 270 deg/s | aileron minus roll damping |
+| check of the roll | full, the other way | still the steady rate | aileron **plus** roll damping |
+
+The check is often the largest, well above the steady roll. ALDER reads "checked by application of the maximum available
+displacement" as full control the other way, taken as a step (the 0.1 s stick or 0.3 s wheel application is not stepped
+through, which bounds the loads of this model) while the airplane still rolls at its steady rate. At initiation and check
+the rolling moment is reacted by the roll inertia (`[directional] ixx_kgm2`, else the mass items), which relieves the wing
+root and gives the vertical load factor increment of engines and masses off the centreline. A roll inertia that is too
+small is warned: the accelerations are then far too large. The airload increments are also listed without inertia relief,
+with the bending at the aileron's inboard station. When the two wings carry different point masses, initiation and check
+are run with the aileron down on each side (the steady-roll table lists the right wing only).
+
+When `speeds.vf_eas_ms` is set the 3.3.2 landing-approach roll is added at VF with n = 1.0, with the same three instants
+(the roll need not pass 90 degrees of bank, but the steady rate is assumed reached). It uses the clean wing's strips and
+the point A loads scaled to VF, so flap airloads are not modelled.
+
+All of it is an estimate: rigid wing, no yawing effects (zero sideslip is assumed held, 3.3.1b), no pitch coupling, and no
+combined pitch and roll inputs (3.3.1.3) or demonstration manoeuvres (3.3.1.4). The symmetric part is the wing's point A
+case scaled linearly, as for 25.349(a).
 
 ### MIL-A-8861B(AS) sideslip and yawing (3.3.3)
 
@@ -2183,14 +2205,17 @@ wing and fuselage distribution of these loads.
 
     alder oei aircraft.toml --mil-class VP
 
-For each propulsor off the centreline (with `thrust_n`, or `power_w` for a propeller, taken as 0.8 P / V), the lost thrust
-times its lateral position is the yawing moment. The table gives the vertical-tail force: with the rudder holding the heading
+For each propulsor off the centreline the lost thrust times its lateral position is the yawing moment. The lost thrust is the
+larger of `thrust_n` (or 0.8 P / V from `power_w` for a propeller) and `max_continuous_thrust_n`. The table gives the vertical-tail force: with the rudder holding the heading
 at n = max(2.25, 0.5 n_z) (3.3.3.5); with the rudder neutral until the maximum sideslip (3.3.3.6a); and with the 300 lb
 restoring deflection (`deflection_va_deg`) added at that moment (3.3.3.6b). Sideslip per unit yawing moment follows from your
 `[rudder]` data (`sideslip_per_deflection`, rudder slope) and the fin arm. The cases are run at VA and VC, and at VMC when
 `speeds.vmc_eas_ms` is given below VA: the clauses start at the one-engine-out minimum take-off speed, and a propeller's
-lost thrust is largest at the lowest speed (without VMC, power-only engines give a warning). Take-off power (3.3.3.6, up to
-the take-off stalling speed) is not distinguished from the power you give. The result is an estimate: windmilling drag and
+lost thrust is largest at the lowest speed (without VMC, power-only engines give a warning). 3.3.3.6 gives the other engines
+normal-rated power, and take-off power at speeds up to V_SL, the stalling speed in the landing configuration
+(`vs0_eas_ms`; MIL-A-8860B 6.3.3.12). The contract has one rating, so `thrust_n` / `power_w` is taken as the take-off
+rating and used at every speed, which is conservative above V_SL; if it is the maximum continuous value, the loads up to
+V_SL are too low. A warning says when VMC is not above `vs0_eas_ms`. The result is an estimate: windmilling drag and
 slipstream, automatic feathering and reverse thrust, the rolling moment and the other restoring start times between the failure and the
 maximum sideslip are not modelled. The wing loads of the pull-out lie inside the Table I envelope and are not repeated.
 

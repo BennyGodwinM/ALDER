@@ -17,7 +17,9 @@ use alder_core::gustlat::LatResult;
 use alder_core::highlift::HighLiftResult;
 use alder_core::pitch::PitchLoads;
 use alder_core::residual::ResidualLoads;
-use alder_core::rolling::{AileronCase, RollAccelCase, RollManoeuvre, RollingLoads};
+use alder_core::rolling::{
+    AileronCase, MilRollTransient, RollAccelCase, RollManoeuvre, RollingLoads,
+};
 use alder_core::special::SpecialLoads;
 use alder_core::tail::TailLoads;
 use alder_core::tail25::BodySideForce;
@@ -1987,13 +1989,103 @@ pub fn roll_manoeuvres(m: &[RollManoeuvre], mil: bool) -> Analysis {
     ]);
     a.limitations = if mil {
         lines(&[
-            "The rolling acceleration phase and yawing effects (zero sideslip is assumed).",
-            "The check of 3.3.1 (lateral control applied to stop the roll): aileron and damping loads then add and are not given.",
+            "Yawing effects (zero sideslip is assumed). The rolling acceleration and the check of the roll of 3.3.1, which can be much larger, are in \"MIL rolling acceleration and check\".",
             "Flap airloads in the 3.3.2 landing approach: the clean wing is used.",
         ])
     } else {
         Vec::new()
     };
+    a
+}
+
+/// `alder roll --mil-class`: the rolling acceleration and the check of the roll of MIL-A-8861B(AS) 3.3.1.
+pub fn mil_roll_transients(
+    cases: &[MilRollTransient],
+    assumptions: &[String],
+    warnings: &[Issue],
+) -> Analysis {
+    let mut a = Analysis::new(
+        AnalysisGroup::Military,
+        "MIL rolling acceleration and check",
+        "MIL-A-8861B(AS) 3.3.1 and 3.3.2",
+    );
+    a.estimated = true;
+    a.verification = "3.3.1 and 3.3.2 compared with printed pages 15 and 16 of MIL-A-8861B(AS); the step-input strip model and the reading of the check are ALDER's, not validated".into();
+    // the roll inertia divides these loads, so its warning goes with them
+    a.notes = notes(warnings);
+    a.notes.push("Limit loads, ESTIMATE: lateral control taken as a step, rigid-wing strip loads, the rolling moment reacted by the roll inertia. Root loads are (shear, Mx) of each wing, \"down\" being the wing whose aileron is down at that instant.".into());
+    a.table(
+        "total root loads",
+        &[
+            "Case",
+            "Clause",
+            "V EAS m/s",
+            "n",
+            "Aileron deg",
+            "Roll rate deg/s",
+            "Roll accel rad/s2",
+            "Down-aileron wing shear kN",
+            "Down-aileron wing Mx kN.m",
+            "Other wing shear kN",
+            "Other wing Mx kN.m",
+        ],
+        cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.label.clone(),
+                    k.clause.clone(),
+                    num(k.v_eas_ms, 1),
+                    num(k.n, 2),
+                    num(k.aileron_deg, 2),
+                    num(k.roll_rate_rad_s.to_degrees(), 2),
+                    k.roll_accel_rad_s2
+                        .map_or_else(|| "no inertia".into(), |x| num(x, 3)),
+                    num(k.down_aileron_wing.0 / 1000.0, 1),
+                    num(k.down_aileron_wing.1 / 1000.0, 1),
+                    num(k.other_wing.0 / 1000.0, 1),
+                    num(k.other_wing.1 / 1000.0, 1),
+                ]
+            })
+            .collect(),
+    );
+    a.table(
+        "airload increments without inertia relief",
+        &[
+            "Case",
+            "Clause",
+            "Root shear kN",
+            "Root Mx kN.m",
+            "Bending at aileron station kN.m",
+            "Torsion increment N.m",
+        ],
+        cases
+            .iter()
+            .map(|k| {
+                vec![
+                    k.label.clone(),
+                    k.clause.clone(),
+                    num(k.root_shear_increment_n / 1000.0, 2),
+                    num(k.root_mx_increment_nm / 1000.0, 1),
+                    num(k.bending_airload_at_aileron_nm / 1000.0, 1),
+                    k.torsion_increment_nm
+                        .map_or_else(|| "not computed".into(), |t| num(t, 0)),
+                ]
+            })
+            .collect(),
+    );
+    let worst = alder_core::rolling::worst_outboard_mil(cases);
+    if !worst.is_empty() {
+        a.table(
+            "vertical load factor increment of the engines and point masses off the centreline",
+            &["Mass", "y m", "Increment +/-"],
+            worst
+                .iter()
+                .map(|(name, y, dn)| vec![name.to_string(), num(*y, 2), num(*dn, 3)])
+                .collect(),
+        );
+    }
+    a.assumptions = assumptions.to_vec();
     a
 }
 

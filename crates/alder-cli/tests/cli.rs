@@ -364,6 +364,11 @@ fn mil_roll_caps_the_roll_rate_at_270_deg_per_s() {
     );
     assert!(out.contains("n = -1 (3.3.1.1)"), "{out}");
     assert!(out.contains("n = 1 (3.3.2)"), "{out}");
+    assert!(
+        out.contains("initiation, full control") && out.contains("check, full opposite control"),
+        "{out}"
+    );
+    assert!(out.contains("note: 3.3.1 check of the roll"), "{out}");
 }
 
 #[test]
