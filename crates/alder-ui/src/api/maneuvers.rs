@@ -479,7 +479,7 @@ fn mil_roll_view(c: &Contract, query: &str) -> Result<View, Stop> {
     if c.aircraft.cert_basis != CertBasis::None {
         return Err(Stop::Failed(vec![error(
             "aircraft.cert_basis",
-            "the MIL-A-8861B(AS) rolling cases are computed only for cert_basis = \"none\"; on this project 'alder roll --mil-class' gives the certification-basis cases",
+            "the MIL-A-8861B(AS) rolling cases are computed only for cert_basis = \"none\"; 'alder roll' without --mil-class gives this project's certification-basis cases",
             "Choose the certification basis under Rules, or set cert_basis = \"none\" in the contract.",
         )]));
     }

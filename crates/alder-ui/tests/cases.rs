@@ -345,6 +345,11 @@ fn mil_roll_matches_core_and_needs_a_mil_project() {
         .as_str()
         .unwrap()
         .contains("cert_basis"));
+    // the command line refuses --mil-class here, so the message does not send the user to it
+    assert!(d["issues"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("without --mil-class"));
 
     let (p, c) = mil_contract();
     let d = api_q(Some(p.clone()), "?scope=roll&rules=mil");
