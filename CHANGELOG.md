@@ -7,6 +7,15 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+### Highlights
+- **Some 0.4.0 results were wrong: rerun projects** that use `alder mil-field` (peak tire forces were too low where wheel resonance was missed, or far too high for legs away from the CG), `alder mil-spectrum --type flared` or a flared `mil-test`, `alder mil-ground` with a tail wheel or an off-centre CG, `alder ui` with point masses that differ between the wings, or `alder fea` with a plugin basis (ultimate factor).
+- The report's fuselage load tables were all zeros, and left-wing, rolling and several `mil-test` results were missing from the report or the app.
+- EASA: `highlift`, `fuel`, `special` and `appendix-a` now run on CS bases, and CS projects no longer cite 14 CFR.
+
+The methods are preliminary and are not a means of compliance. The binaries are not code signed.
+
 ### Added
 - EASA bases for `alder highlift`, `alder fuel` (`cs23` commuter and `cs25`), `alder special` and `alder appendix-a` (`cs23`), which refused them before. CS clauses are cited. Where CS-23 differs, the CS rule is computed: Kg = 1.2 for canard and tandem-wing gusts (AMC 23.341(b)), the CS-23 drawing of Appendix A Figures A1 and A2, two engine torque conditions (A23.9(d)(2)) and the fin aspect ratio h²/2S (AMC A23.1, also used by `alder controls` to judge whether Appendix A applies). `alder residual` on `cs25` now includes the CS 25.345 flap cases of 25.571(b).
 - **Flexible nacelle and pylon in the gust nacelle loads** (contract 0.48, additive: `propulsion[].mount_modes`). Give the natural modes of each nacelle on its mount with the wing fitting fixed (frequency, damping, motion of its centre of gravity) and `alder gust --nacelle` lets it move, with its inertia acting back on the airplane; the wing modes and masses must be those with the nacelles rigidly attached. Checked against the analytic transmissibility, a two-mass closed form and the rigid limit; not against test or flight data. **Without `mount_modes` the results are the same as before.** The other gust commands keep the nacelle rigid and say so. The wing still has no in-plane motion.
