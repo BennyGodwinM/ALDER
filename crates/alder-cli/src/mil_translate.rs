@@ -1,11 +1,13 @@
 //! `alder mil-translate`: MIL-A-8861B(AS) 3.2.2.2 vertical translation manoeuvre (DLC, vertical TVC).
 
 use crate::{
-    extract_limits, load_contract, print_issues, usage_error, validate, MIL_BASIC_KG, MIL_CLASS,
+    extract_limits, load_contract, print_issues, refuse_own_limits, usage_error, validate,
+    MIL_BASIC_KG, MIL_CLASS,
 };
 use alder_core::milspec_translate as m;
 
 pub fn run(args: &[String]) -> i32 {
+    refuse_own_limits("mil-translate", args);
     let (args, _) = extract_limits(args);
     let mut ctl = m::Controls {
         ramp_s: m::T_APPLY_MAX_S,
@@ -39,6 +41,12 @@ pub fn run(args: &[String]) -> i32 {
     let Some(path) = path else {
         usage_error("mil-translate needs a contract file")
     };
+    if ctl.dlc_x_m.is_some() && ctl.dlc_dcl_up.is_none() && ctl.dlc_dcl_down.is_none() {
+        usage_error("--dlc-x-m applies with --dlc-dcl or --dlc-dcl-down only");
+    }
+    if ctl.tvc_x_m.is_some() && ctl.tvc_up_n.is_none() && ctl.tvc_down_n.is_none() {
+        usage_error("--tvc-x-m applies with --tvc-n or --tvc-down-n only");
+    }
     let Some(class) = MIL_CLASS.get() else {
         usage_error("mil-translate needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };

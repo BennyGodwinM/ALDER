@@ -35,6 +35,33 @@ const TEXT: &[&str] = &[
     "--vn",
 ];
 
+/// The flags that are given once per item. Every other flag given twice would drop a value.
+const REPEATABLE: [(&str, &str); 6] = [
+    ("mil-deck", "--load-n"),
+    ("mil-exposure", "--condition"),
+    ("mil-field", "--skew-deg"),
+    ("mil-ground", "--jack-point"),
+    ("mil-gust", "--altitude-m"),
+    ("mil-multivariate", "--pitch-deg"),
+];
+
+/// Refuse a flag of `command` that is given more than once and is not one of [`REPEATABLE`].
+pub(crate) fn repeated(command: &str, args: &[String]) -> Result<(), String> {
+    let mut seen: Vec<&str> = Vec::new();
+    for a in args {
+        let flag = match a.as_str() {
+            "-o" => "--out",
+            f if f.starts_with("--") => f,
+            _ => continue,
+        };
+        if seen.contains(&flag) && !REPEATABLE.contains(&(command, flag)) {
+            return Err(format!("{flag} is given more than once"));
+        }
+        seen.push(flag);
+    }
+    Ok(())
+}
+
 /// Check the value after every flag in `args`. Values written as `a:b:c`, `x,y,z` or `name=value`
 /// are checked number by number.
 pub(crate) fn check(args: &[String]) -> Result<(), String> {
