@@ -95,12 +95,13 @@ fn reinstalling_the_same_version_is_refused_and_bad_packages_fail() {
     // Not a zip.
     let e = service::inspect(
         &ctx,
-        "x",
+        "junk.alderplugin",
         b"not a zip",
         "11111111111111111111111111111111".into(),
     )
     .unwrap_err();
     assert!(e.contains("not a plugin package"), "{e}");
+    assert!(e.starts_with("'junk.alderplugin'"), "{e}");
     // Organisation folder not configured.
     assert!(service::install(&ctx, t2, Scope::Organisation).is_err());
     // Bad token shapes never touch the file system.

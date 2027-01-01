@@ -42,6 +42,18 @@ impl Choice {
     }
 }
 
+/// The range check of the `alder vn` flag, worded for a field: "Must be from 0 to 100, got 1e9".
+pub(crate) fn range(flag: &str, value: &str) -> Result<(), String> {
+    alder_core::input::flag(flag, value).map_err(|e| {
+        let rest = e.strip_prefix(flag).unwrap_or(&e);
+        let rest = rest.trim_start_matches([':', ' ']);
+        let mut c = rest.chars();
+        c.next()
+            .map(|f| f.to_uppercase().chain(c).collect())
+            .unwrap_or_default()
+    })
+}
+
 /// `Ok(None)`: nothing chosen. `Err`: a map of field name to the problem and the fix.
 pub fn parse(query: &str) -> Result<Option<Choice>, Map<String, Value>> {
     let m: std::collections::BTreeMap<&str, &str> = query
@@ -59,7 +71,12 @@ pub fn parse(query: &str) -> Result<Option<Choice>, Map<String, Value>> {
         let basic_kg = match m.get("mil_basic_kg").filter(|v| !v.is_empty()) {
             None => None,
             Some(v) => match v.parse::<f64>() {
-                Ok(x) if x.is_finite() && x > 0.0 => Some(x),
+                Ok(x) if x.is_finite() && x > 0.0 => {
+                    if let Err(why) = range("--mil-basic-kg", v) {
+                        errs.insert("mil_basic_kg".into(), json!(why));
+                    }
+                    Some(x)
+                }
                 _ => {
                     errs.insert(
                         "mil_basic_kg".into(),
@@ -89,7 +106,12 @@ pub fn parse(query: &str) -> Result<Option<Choice>, Map<String, Value>> {
                 None
             }
             Some(v) => match v.parse::<f64>() {
-                Ok(x) if x.is_finite() => Some(x),
+                Ok(x) if x.is_finite() => {
+                    if let Err(why) = range(&format!("--{}", k.replace('_', "-")), v) {
+                        errs.insert(k.into(), json!(why));
+                    }
+                    Some(x)
+                }
                 _ => {
                     errs.insert(k.into(), json!("Enter a number, for example 3.8."));
                     None

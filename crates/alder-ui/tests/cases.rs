@@ -509,6 +509,14 @@ fn a_missing_or_wrong_choice_is_reported_by_field() {
         ("?mil_class=", "mil_class", "Choose"),
         ("?mil_class=VU&mil_basic_kg=-4", "mil_basic_kg", "positive"),
         ("?n_pos=&n_neg=", "n_pos", "Enter a number"),
+        // The ranges of the `alder vn` flags.
+        ("?n_pos=1e9&n_neg=-1.5", "n_pos", "from 0 to 100"),
+        ("?n_pos=3.8&n_neg=-101", "n_neg", "from -100 to 100"),
+        (
+            "?mil_class=VU&mil_basic_kg=1e30",
+            "mil_basic_kg",
+            "too large",
+        ),
     ] {
         let d = api_q(Some(p.clone()), query);
         assert_eq!(d["state"], "needs_limits", "{query}: {d}");

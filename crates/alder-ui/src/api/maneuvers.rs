@@ -70,7 +70,11 @@ fn basic_of(query: &str) -> Result<Option<f64>, Stop> {
     match input(query, "basic_kg") {
         None => Ok(None),
         Some(v) => match v.parse::<f64>() {
-            Ok(x) if x > 0.0 && x.is_finite() => Ok(Some(x)),
+            Ok(x) if x > 0.0 && x.is_finite() => {
+                crate::api::limits::range("--mil-basic-kg", &v)
+                    .map_err(|why| field("basic_kg", &why))?;
+                Ok(Some(x))
+            }
             _ => Err(field("basic_kg", "Enter a positive number of kilograms.")),
         },
     }
