@@ -96,6 +96,14 @@ pub fn gust(contract_path: Option<&Path>, query: &str) -> Result<Value, String> 
     let mut v: Value = serde_json::from_str(&json_text).map_err(|e| {
         format!("The analysis result could not be read ({e}). Report this as a bug.")
     })?;
+    if kind == "nacelle" {
+        // the engines that move on `mount_modes`, so the screen can name each station's mounting
+        v["flexible_mounts"] = json!(alder_core::gustnacelle::wing_engines(&c)
+            .iter()
+            .filter(|e| !e.mount_modes.is_empty())
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>());
+    }
     v["kind"] = json!(kind);
     v["axis"] = json!(axis);
     v["project"] = json!(path
