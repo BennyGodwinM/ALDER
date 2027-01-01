@@ -233,6 +233,8 @@ pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
         out.components.push(ComponentLoads {
             component: w.surface.clone(),
             case_id: id.clone(),
+            case_name: None,
+            clause: None,
             stations: wing_stations(w, &c.stations),
         });
         // Unpaired point masses: the left wing gets its own section, so it reaches the peaks.
@@ -240,6 +242,8 @@ pub fn add_wing(out: &mut LoadsResults, w: &WingLoads) {
             out.components.push(ComponentLoads {
                 component: format!("{} (left wing)", w.surface),
                 case_id: id.clone(),
+                case_name: None,
+                clause: None,
                 stations: wing_stations(w, stations),
             });
         }
@@ -503,9 +507,14 @@ fn vn_equations_unchecked(part: &str) -> Vec<Equation> {
 }
 
 fn slug(label: &str) -> String {
+    // '+' stays, as in the V-n case ids: without it the B+ and B- gust cases share one id.
     label
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .map(|c| match c {
+            '+' => c,
+            c if c.is_ascii_alphanumeric() => c,
+            _ => '-',
+        })
         .collect()
 }
 
@@ -527,7 +536,9 @@ pub fn add_fuselage(out: &mut LoadsResults, f: &alder_core::fuselage::FuselageLo
         .flat_map(|k| k.sections.iter().map(|s| s.x_m))
         .collect();
     grid.sort_by(|a, b| a.total_cmp(b));
-    grid.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    // The sections sit 1e-9 m either side of each load: a wider tolerance drops one side of a step
+    // and the interpolation then draws it as a ramp to the next station.
+    grid.dedup_by(|a, b| (*a - *b).abs() < 1e-11);
     let at = |secs: &[alder_core::fuselage::Section], x: f64| -> (f64, f64, f64) {
         let i = secs.partition_point(|s| s.x_m <= x);
         if i == 0 {
@@ -552,6 +563,8 @@ pub fn add_fuselage(out: &mut LoadsResults, f: &alder_core::fuselage::FuselageLo
         out.components.push(ComponentLoads {
             component: "fuselage".into(),
             case_id: id.clone(),
+            case_name: Some(k.label.clone()),
+            clause: Some(k.clause.clone()),
             stations: grid
                 .iter()
                 .map(|&x| {

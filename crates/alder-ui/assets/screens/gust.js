@@ -121,7 +121,9 @@ function correlatedCard(rows) {
     el("table", {}, el("tbody", {}, rows.map(([a, b]) => el("tr", {}, el("td", {}, a), el("td", {class: "mono gu-corr"}, b))))));
 }
 function latGust(d) {
-  const cards = [], kpis = [[String(d.rows.length || (d.round_clock || []).length), "design points"]];
+  // Round-the-clock has no rows of its own: one entry per design point and quantity.
+  const points = d.rows.length || new Set((d.round_clock || []).map(m => m.condition + "|" + m.point)).size;
+  const cards = [], kpis = [[String(points), "design points"]];
   const best = maxBy(d.rows.flatMap(x => x.channels.map(c => ({...c, p: x}))), c => c.quasi_steady_limit_increment ? c.limit_increment / c.quasi_steady_limit_increment : null);
   if (best) kpis.push([(best.limit_increment / best.quasi_steady_limit_increment).toFixed(2) + "×", `largest unsteady / quasi-steady ratio (${best.quantity})`]);
   for (const g of group(d.rows)) cards.push(condCard("Lateral gust", g, ["Point", "V EAS m/s", "Quantity", "H ft", "Uds ft/s", "Limit increment", "Quasi-steady", "Ratio"],
@@ -233,6 +235,10 @@ ALDER.register("gust", {
       const opts = {...o};
       const run = document.getElementById("gu-run");
       run.disabled = true;
+      // The choices stay as run until the answer is in: changing one would redraw without the Stop
+      // button and then show these results under the other choice.
+      const choices = ctl.querySelectorAll("fieldset");
+      choices.forEach(f => { f.disabled = true; });
       ctrl = new AbortController();
       const t0 = performance.now();
       // The desktop app computes in the local server, which needs to be told to stop; a browser
@@ -272,6 +278,7 @@ ALDER.register("gust", {
       } finally {
         removeEventListener("pagehide", stopServer);
         clearInterval(tick); stop.remove(); run.disabled = false; ctrl = null;
+        choices.forEach(f => { f.disabled = false; });
       }
     }
     ctx.main.replaceChildren(el("div", {}, h1, el("div", {class: "sub"}, "25.341 (14 CFR or CS-25): discrete gust (a) and continuous turbulence (b) on the flexible modal model of this project. Increments over 1 g or level flight.")), ctl, out);

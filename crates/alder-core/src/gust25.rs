@@ -40,6 +40,8 @@ use crate::vn::{err, warn, PointKind};
 use crate::vn25::uref_fps;
 
 pub const CLAUSE_SET: &str = "14 CFR 25.341(a) (14 CFR edition of 1 Jan 2017): 1-cosine discrete gust on a rigid airplane in heave; flexibility not modelled, not a full 25.341 compliance method";
+/// The same, for a run that also has the modal response of the [[flexible]] modes.
+pub const CLAUSE_SET_MODES: &str = "14 CFR 25.341(a) (14 CFR edition of 1 Jan 2017): 1-cosine discrete gust, rigid-heave closed form and modal strip model with the [[flexible]] modes; not a full 25.341 compliance method";
 
 /// Gradient distance limits (ft), 25.341(a)(3).
 pub const H_MIN_FT: f64 = 30.0;
@@ -1510,8 +1512,25 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
     } else {
         dynamic_rows(c, &cases, unsteady, &mut assumptions)
     };
+    // The rigid-heave note then describes the closed-form rows only.
+    if !dynamic.is_empty() {
+        for a in assumptions
+            .iter_mut()
+            .filter(|a| a.starts_with("Response: "))
+        {
+            *a = a
+                .replacen("Response: ", "Closed-form (rigid-heave) response: ", 1)
+                .replacen("Not modelled:", "Not modelled in it:", 1);
+        }
+    }
     Ok(GustResult {
-        clause_set: CLAUSE_SET.to_string(),
+        // With [[flexible]] modes the run also has flexible loads: do not say there are none.
+        clause_set: if dynamic.is_empty() {
+            CLAUSE_SET
+        } else {
+            CLAUSE_SET_MODES
+        }
+        .to_string(),
         dynamic,
         cases,
         devices,

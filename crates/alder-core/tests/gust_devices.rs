@@ -233,3 +233,17 @@ fn the_one_g_bending_of_a_swept_wing_is_about_the_same_axis_as_the_increments() 
     close(a.root_bending_nm, b.root_bending_nm);
     assert!((a.root_torsion_nm - b.root_torsion_nm).abs() > 0.01 * a.root_bending_nm.abs());
 }
+
+#[test]
+fn the_gust_heading_does_not_deny_the_flexible_loads_of_a_run_that_has_them() {
+    let flexible = alder_core::gust25::compute(&base()).unwrap();
+    assert!(!flexible.dynamic.is_empty());
+    assert!(!flexible.clause_set.contains("flexibility not modelled"));
+    assert!(flexible
+        .assumptions
+        .iter()
+        .any(|a| a.starts_with("Closed-form (rigid-heave) response:")));
+    let r = alder_core::gust25::compute(&rigid()).unwrap();
+    assert!(r.dynamic.is_empty());
+    assert!(r.clause_set.contains("flexibility not modelled"));
+}

@@ -3486,6 +3486,9 @@ fn gust_cmd(args: &[String]) -> i32 {
     if round_clock && !lateral {
         usage_error("--round-clock goes with --lateral");
     }
+    if multi_axis && round_clock {
+        usage_error("give --multi-axis or --round-clock, not both: each is its own run");
+    }
     if nacelle {
         if lateral || correlated {
             usage_error("--nacelle runs on its own: it computes the vertical and lateral gusts");

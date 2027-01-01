@@ -324,6 +324,16 @@ fn kn(x: f64) -> String {
 
 type Getter = fn(&Station) -> f64;
 
+/// The component name `add_fuselage` gives the fuselage loads.
+const FUSELAGE: &str = "fuselage";
+
+/// The station with the largest magnitude of one quantity.
+fn largest(stations: &[Station], get: Getter) -> Option<&Station> {
+    stations
+        .iter()
+        .reduce(|a, b| if get(b).abs() > get(a).abs() { b } else { a })
+}
+
 /// More cases than this and the figures show the envelope instead of one curve per case.
 const MAX_CASE_CURVES: usize = 6;
 /// Station tables show at most this many rows.
@@ -1143,6 +1153,18 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                 .filter(|k| k.component == *name)
                 .collect();
             let many = comps.len() > MAX_CASE_CURVES;
+            // The fuselage's stations run from the nose, where every load is zero: it has no root.
+            let fus = *name == FUSELAGE;
+            let (along, x_label, x_head, y_head) = if fus {
+                (
+                    "length",
+                    "fraction of the fuselage length from the nose, x/L",
+                    "x/L",
+                    "x m",
+                )
+            } else {
+                ("span", "semi-span fraction eta", "eta", "y m")
+            };
             for (qi, (q, unit, get)) in QUANTITIES.into_iter().enumerate() {
                 let (series, how) = if many {
                     (envelope_series(&comps, get), "envelope over all cases")
@@ -1160,16 +1182,16 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                 };
                 b.0.push(Block::Figure {
                     id: format!("F8-{}", ci * 3 + qi + 1),
-                    caption: format!("{name}: {q} (limit) along the span, {how}"),
+                    caption: format!("{name}: {q} (limit) along the {along}, {how}"),
                     chart: Chart {
-                        x_label: "semi-span fraction eta".into(),
+                        x_label: x_label.into(),
                         y_label: format!("{q} ({unit})"),
                         series,
                         markers: Vec::new(),
                     },
                 });
             }
-            let head5 = ["eta", "y m", "Shear kN", "Bending kN.m", "Torque kN.m"];
+            let head5 = [x_head, y_head, "Shear kN", "Bending kN.m", "Torque kN.m"];
             let row5 = |st: &Station| {
                 vec![
                     num(st.eta, 3),
@@ -1181,36 +1203,79 @@ pub fn build(inp: &Input, o: &Options) -> Report {
             };
             if many {
                 b.p(format!(
-                    "There are {} cases, so the figures show the envelope. The table below gives the root load of every case; the complete distributions of every case are in alder_report_results.json.",
-                    comps.len()
+                    "There are {} cases, so the figures show the envelope. The table below gives the {} of every case; the complete distributions of every case are in alder_report_results.json.",
+                    comps.len(),
+                    if fus {
+                        "largest loads along the length, with the station where each acts,"
+                    } else {
+                        "root load"
+                    }
                 ));
-                b.table(
-                    &format!("T8-{}-root", ci + 1),
-                    &format!("{name}: root load by case (limit)"),
-                    &[
-                        "Case",
-                        "Case name",
-                        "Clause",
-                        "Shear kN",
-                        "Bending kN.m",
-                        "Torque kN.m",
-                    ],
-                    comps
-                        .iter()
-                        .filter_map(|k| {
-                            let st = k.stations.first()?;
-                            let case = res.cases.iter().find(|c| c.id == k.case_id);
-                            Some(vec![
-                                k.case_id.clone(),
-                                case.map(|c| c.name.clone()).unwrap_or_default(),
-                                case.map(|c| c.clause.clone()).unwrap_or_default(),
-                                kn(st.shear_n),
-                                kn(st.bending_nm),
-                                kn(st.torque_nm),
-                            ])
-                        })
-                        .collect(),
-                );
+                if fus {
+                    b.table(
+                        &format!("T8-{}-peak", ci + 1),
+                        &format!("{name}: largest loads along the length by case (limit)"),
+                        &[
+                            "Case",
+                            "Case name",
+                            "Clause",
+                            "Shear kN",
+                            "at x m",
+                            "Bending kN.m",
+                            "at x m",
+                            "Torque kN.m",
+                            "at x m",
+                        ],
+                        comps
+                            .iter()
+                            .map(|k| {
+                                let mut row = vec![
+                                    k.case_id.clone(),
+                                    k.case_name.clone().unwrap_or_default(),
+                                    k.clause.clone().unwrap_or_default(),
+                                ];
+                                for (_, _, get) in QUANTITIES {
+                                    match largest(&k.stations, get).filter(|st| get(st) != 0.0) {
+                                        // the getters already give kN and kN.m
+                                        Some(st) => row.extend([num(get(st), 2), num(st.y_m, 2)]),
+                                        // no load at any station: no station to name
+                                        None => row.extend([num(0.0, 2), s("-")]),
+                                    }
+                                }
+                                row
+                            })
+                            .collect(),
+                    );
+                }
+                if !fus {
+                    b.table(
+                        &format!("T8-{}-root", ci + 1),
+                        &format!("{name}: root load by case (limit)"),
+                        &[
+                            "Case",
+                            "Case name",
+                            "Clause",
+                            "Shear kN",
+                            "Bending kN.m",
+                            "Torque kN.m",
+                        ],
+                        comps
+                            .iter()
+                            .filter_map(|k| {
+                                let st = k.stations.first()?;
+                                let case = res.cases.iter().find(|c| c.id == k.case_id);
+                                Some(vec![
+                                    k.case_id.clone(),
+                                    case.map(|c| c.name.clone()).unwrap_or_default(),
+                                    case.map(|c| c.clause.clone()).unwrap_or_default(),
+                                    kn(st.shear_n),
+                                    kn(st.bending_nm),
+                                    kn(st.torque_nm),
+                                ])
+                            })
+                            .collect(),
+                    );
+                }
                 let rows = decimate(comps[0].stations.len())
                     .into_iter()
                     .map(|i| {
@@ -1229,8 +1294,8 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                     .collect();
                 b.table(
                     &format!("T8-{}-env", ci + 1),
-                    &format!("{name}: envelope along the span, maximum / minimum (limit)"),
-                    &["eta", "y m", "Shear kN", "Bending kN.m", "Torque kN.m"],
+                    &format!("{name}: envelope along the {along}, maximum / minimum (limit)"),
+                    &head5,
                     rows,
                 );
             } else {
@@ -1261,10 +1326,26 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                 b.table(
                     &format!("T8-{}-parts", ci + 1),
                     &format!(
-                        "{name}: root load by contributor, {} (limit; the contributors sum to the root load)",
-                        if many { "critical cases" } else { "per case" }
+                        "{name}: {} by contributor, {} (limit; the contributors sum to {})",
+                        if fus {
+                            "load at the section of largest bending"
+                        } else {
+                            "root load"
+                        },
+                        if many { "critical cases" } else { "per case" },
+                        if fus {
+                            "that section's load"
+                        } else {
+                            "the root load"
+                        }
                     ),
-                    &["Case", "Contributor", "Shear kN", "Bending kN.m", "Torque kN.m"],
+                    &[
+                        "Case",
+                        "Contributor",
+                        "Shear kN",
+                        "Bending kN.m",
+                        "Torque kN.m",
+                    ],
                     bd.iter()
                         .map(|x| {
                             vec![
@@ -1293,7 +1374,11 @@ pub fn build(inp: &Input, o: &Options) -> Report {
             &[
                 "Component",
                 "Quantity",
-                "Station eta",
+                if res.components.iter().any(|k| k.component == FUSELAGE) {
+                    "Station eta (fuselage x/L)"
+                } else {
+                    "Station eta"
+                },
                 "Limit",
                 "Ultimate",
                 "Unit",
@@ -1303,6 +1388,10 @@ pub fn build(inp: &Input, o: &Options) -> Report {
             pk.iter()
                 .map(|p| {
                     let case = res.cases.iter().find(|k| k.id == p.case_id);
+                    let own = res
+                        .components
+                        .iter()
+                        .find(|k| k.component == p.component && k.case_id == p.case_id);
                     vec![
                         p.component.clone(),
                         s(p.quantity),
@@ -1310,9 +1399,12 @@ pub fn build(inp: &Input, o: &Options) -> Report {
                         num(p.limit, 2),
                         num(p.limit * factor, 2),
                         s(p.unit),
-                        case.map(|k| format!("{} ({})", k.id, k.name))
+                        case.map(|k| (&k.id, &k.name))
+                            .or_else(|| own.and_then(|k| Some((&k.case_id, k.case_name.as_ref()?))))
+                            .map(|(id, name)| format!("{id} ({name})"))
                             .unwrap_or_else(|| p.case_id.clone()),
                         case.map(|k| k.clause.clone())
+                            .or_else(|| own.and_then(|k| k.clause.clone()))
                             .unwrap_or_else(|| s("not given")),
                     ]
                 })

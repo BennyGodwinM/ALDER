@@ -536,3 +536,71 @@ fn weight_and_balance_is_in_section_4_and_covered() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// The fuselage stations start at the nose, where every load is zero, so a "root load" table would
+/// be all zeros. The report lists the largest loads along the length, and B+ and B- keep their own ids.
+#[test]
+fn fuselage_cases_show_their_largest_loads_and_have_their_own_ids() {
+    let dir = scratch("fuselage");
+    let md = report(&dir, &example("transport_far25.toml"), &[]);
+    assert!(!md.contains("fuselage: root load by case"));
+    assert!(md.contains("fuselage: Shear (limit) along the length"));
+    let table = md
+        .split("fuselage: largest loads along the length by case (limit)")
+        .nth(1)
+        .expect("fuselage table");
+    // Case, Case name, Clause, Shear kN, at x m, Bending kN.m, at x m, Torque kN.m, at x m
+    let rows: Vec<Vec<&str>> = table
+        .lines()
+        .skip_while(|l| !l.starts_with("| fuselage."))
+        .take_while(|l| l.starts_with("| fuselage."))
+        .map(|l| l.split('|').map(str::trim).skip(1).take(9).collect())
+        .collect();
+    assert!(rows.len() > 6);
+    for r in &rows {
+        assert!(
+            !r[1].is_empty() && !r[2].is_empty(),
+            "no name or clause: {r:?}"
+        );
+        // every case with a load factor has load (the n = 0 case may have none)
+        let loaded = [r[3], r[5], r[7]]
+            .iter()
+            .any(|v| v.parse::<f64>().unwrap() != 0.0);
+        assert!(loaded || r[0].ends_with("---E"), "all zero: {r:?}");
+    }
+    let mut ids: Vec<&str> = rows.iter().map(|r| r[0]).collect();
+    assert!(ids.iter().any(|i| i.ends_with("B+")) && ids.iter().any(|i| i.ends_with("B-")));
+    let n = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), n, "fuselage cases share an id");
+    assert!(!md.contains("| not given |"));
+    // the largest of each column is the fuselage row of the critical-case table (same unit)
+    for (quantity, column) in [("Shear", 3), ("Bending moment", 5)] {
+        let critical: f64 = md
+            .lines()
+            .find(|l| l.starts_with(&format!("| fuselage | {quantity} |")))
+            .and_then(|l| l.split('|').nth(4))
+            .expect("critical-case row")
+            .trim()
+            .parse()
+            .unwrap();
+        let peak = rows
+            .iter()
+            .map(|r| r[column].parse::<f64>().unwrap())
+            .fold(0.0_f64, |a, b| if b.abs() > a.abs() { b } else { a });
+        assert_eq!(peak, critical, "{quantity}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn multi_axis_and_round_clock_together_are_refused() {
+    let out = Command::new(env!("CARGO_BIN_EXE_alder"))
+        .args(["gust", &example("transport_far25_lateral.toml")])
+        .args(["--lateral", "--multi-axis", "--round-clock"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not both"));
+}

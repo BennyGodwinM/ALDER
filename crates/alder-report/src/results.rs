@@ -154,6 +154,11 @@ pub struct ComponentLoads {
     /// Contract surface name, or another primary-structure component name.
     pub component: String,
     pub case_id: String,
+    /// Case name and clause, for a component whose cases are not in `cases` (the fuselage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub case_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clause: Option<String>,
     pub stations: Vec<Station>,
 }
 
