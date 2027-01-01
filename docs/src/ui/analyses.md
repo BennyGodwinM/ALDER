@@ -8,7 +8,7 @@ The list on the right is grouped into flight loads, ground, water and cabin, the
 
 1. Choose an analysis. One with nothing to fill in computes at once.
 2. Fill in the inputs. They are the command's flags; `*` marks a required one. Commands that read a file take it from your computer or pasted text, and most offer a SYNTHETIC example with made-up numbers.
-3. Select **Compute**. The result shows the clause basis, warnings, tables (each with a CSV download), assumptions and limits. An analysis the project cannot support says which data is missing. On the desktop, **Stop** ends a long run.
+3. Select **Compute**. The result shows the clause basis, warnings, tables (each with a CSV download), assumptions and limits. An analysis the project cannot support says which data is missing, with its warnings below. On the desktop, **Stop** ends a long run.
 
 Commands that do not read the project (for example balance weights or crack growth) work with no project open.
 
