@@ -530,7 +530,8 @@ fn run_field((c, warnings): &Project, f: &Form) -> Result<Value, Stop> {
                 ("static_n", "Static", "kn"),
                 ("peak_tire_n", "Peak", "kn"),
                 ("ratio", "Peak / static", "f2"),
-                ("peak_stroke_m", "Stroke m", "f3"),
+                ("static_stroke_m", "Static stroke m", "f3"),
+                ("peak_stroke_m", "Beyond static m", "f3"),
                 ("note", "Note", "note"),
             ],
             r.responses
@@ -540,6 +541,7 @@ fn run_field((c, warnings): &Project, f: &Form) -> Result<Value, Stop> {
                         "speed_ms": x.speed_ms, "wavelength_m": x.wavelength_m,
                         "height_m": x.height_m, "skew_deg": x.skew_deg, "static_n": x.static_n,
                         "peak_tire_n": x.peak_tire_n, "ratio": x.ratio(),
+                        "static_stroke_m": x.static_stroke_m,
                         "peak_stroke_m": x.peak_stroke_m, "note": x.note()})
                 })
                 .collect(),

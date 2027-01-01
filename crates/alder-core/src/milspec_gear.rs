@@ -298,7 +298,7 @@ pub fn compute(c: &Contract, inp: &GearInput) -> Result<MilGear, Vec<Issue>> {
                     case: if k.label.contains("2 W") {
                         "flat tire taxiing".into()
                     } else {
-                        "flat tire taxiing, auxiliary gear 3 W".into()
+                        "flat tire taxiing, nose gear 3 W".into()
                     },
                     leg: lg.leg.clone(),
                     clause: "3.14.3.4".into(),

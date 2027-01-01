@@ -11,10 +11,11 @@
 //! * 3.12.1.4 reverse braking: two-point attitude, forward drag 0.8 of the vertical on each braked wheel. No vertical factor is
 //!   printed; ALDER uses 1.0 at the maximum design gross weight.
 //! * 3.12.2 turning: three-point, no drag, the same side to vertical ratio at every gear, the sum of the side loads 0.5 W unless
-//!   that overturns the airplane. The vertical load shift from the side force at the CG height is included; the overturning
-//!   limit is where the inboard main unloads.
+//!   that overturns the airplane, and the total resultant through the CG. The vertical load shift between the mains from the side
+//!   force at the CG height and from a lateral CG offset is included; the overturning limit is where the inboard main unloads.
 //! * 3.12.3 pivoting about each main gear unit, friction 0.8 (the same reading as the Part 25 case in `ground25`).
-//! * 3.12.4 taxiing: the vertical loads at the ground sum to 2 W, and separately 3 W on the nose (or tail) gear.
+//! * 3.12.4 taxiing: the vertical loads at the ground sum to 2 W, and separately 3 W on the nose gear (the printed words: a
+//!   tail wheel does not get this case).
 //! * 3.13.1 towing: Figure 10 gives `T` (kips) from the weight; Table II gives each condition's direction, magnitude and
 //!   tow point. The applied force is listed; the balancing inertia and axle reactions are not distributed.
 //! * 3.13.2 jacking at the landing gear (Table III, 3-point attitude): 1.35 F vertical, 0.4 F longitudinal and 0.4 F lateral, `F` the static
@@ -279,21 +280,33 @@ pub fn compute(c: &Contract, landing_kg: Option<f64>) -> Result<MilGround, Vec<I
             .collect(),
     });
     assumptions.push("3.12.1.4 reverse braking: vertical factor 1.0 at the maximum design gross weight (the clause gives none); forward drag is negative here.".into());
-    // 3.12.2 turning.
+    // 3.12.2 turning. The resultant of the vertical and side loads passes through the CG, lateral offset included.
     if mains.len() >= 2 {
-        let ybar = ym;
-        let syy: f64 = mains.iter().map(|l| (l.position_m[1] - ybar).powi(2)).sum();
-        let dmax = mains
-            .iter()
-            .map(|l| (l.position_m[1] - ybar).abs())
-            .fold(0.0, f64::max);
+        let syy: f64 = mains.iter().map(|l| (l.position_m[1] - ym).powi(2)).sum();
         let v0 = w * vr / nm;
-        let fy = if e > 0.0 && dmax > 0.0 {
-            (0.5 * w).min(v0 * syy / (e * dmax))
-        } else {
-            0.5 * w
+        let y_aux = aux.first().map_or(0.0, |f| f.position_m[1]);
+        // Roll moment of the CG about the centre of the static reactions.
+        let static_moment = w * (cond.cg_m[1] - (vr * ym + vf * y_aux));
+        // Load a main gets per unit of roll moment.
+        let per_moment = |l: &crate::contract::GearLeg| {
+            if syy > 0.0 {
+                (l.position_m[1] - ym) / syy
+            } else {
+                0.0
+            }
         };
-        let overturn = fy < 0.5 * w - 1e-9;
+        if mains
+            .iter()
+            .any(|l| v0 + static_moment * per_moment(l) < 0.0)
+        {
+            issues.push(issue(
+                Severity::Warning,
+                "gear.legs",
+                "turning: the CG is so far off centre that a main gear is unloaded before turning; the turning loads are not valid",
+                "Check the lateral CG and the track.",
+            ));
+        }
+        let mut limited: Vec<(String, f64)> = Vec::new();
         for d in [1.0_f64, -1.0] {
             let outer = mains
                 .iter()
@@ -303,18 +316,25 @@ pub fn compute(c: &Contract, landing_kg: Option<f64>) -> Result<MilGround, Vec<I
                         .unwrap()
                 })
                 .unwrap();
-            let r = fy / w;
-            let vert = |l: &crate::contract::GearLeg| {
-                if e > 0.0 && syy > 0.0 {
-                    v0 + d * fy * e * (l.position_m[1] - ybar) / syy
-                } else {
-                    v0
+            // The side force at which an inboard main just unloads.
+            let mut fy = 0.5 * w;
+            if e > 0.0 {
+                for l in &mains {
+                    let k = per_moment(l);
+                    if d * k < 0.0 {
+                        fy = fy.min(((v0 + static_moment * k) / (e * k.abs())).max(0.0));
+                    }
                 }
-            };
+            }
+            if fy < 0.5 * w - 1e-9 {
+                limited.push((outer.name.clone(), fy / w));
+            }
+            let r = fy / w;
+            let moment = static_moment + d * fy * e.max(0.0);
             let mut legs: Vec<LegLoad> = mains
                 .iter()
                 .map(|l| {
-                    let v = vert(l);
+                    let v = v0 + moment * per_moment(l);
                     leg(&l.name, v, 0.0, -d * r * v)
                 })
                 .collect();
@@ -328,18 +348,22 @@ pub fn compute(c: &Contract, landing_kg: Option<f64>) -> Result<MilGround, Vec<I
                 legs,
             });
         }
-        if overturn {
+        if !limited.is_empty() {
+            let by_turn: Vec<String> = limited
+                .iter()
+                .map(|(name, r)| format!("{r:.3} W with {name} outer"))
+                .collect();
             issues.push(issue(
                 Severity::Warning,
                 "gear.legs",
                 format!(
-                    "turning: the side force 0.5 W would overturn the airplane; the sum of the side loads is limited to {:.3} W (the inboard main just unloads)",
-                    fy / w
+                    "turning: the side force 0.5 W would overturn the airplane; the sum of the side loads is limited to {} (the inboard main just unloads)",
+                    by_turn.join(" and ")
                 ),
                 "Check the track and CG height.",
             ));
         }
-        assumptions.push("3.12.2 turning: vertical 1.0 at the static shares plus the load shift from the side force at the CG height; side loads act at the ground toward the centre of the turn (contract y sign shown), the same ratio of side to vertical at every gear.".into());
+        assumptions.push("3.12.2 turning: total vertical 1.0 W; the mains carry the roll moment of the side force at the CG height and of the CG's lateral offset (full-load CG), so that the resultant passes through the CG; side loads act at the ground toward the centre of the turn (contract y sign shown), the same ratio of side to vertical at every gear.".into());
     }
     // 3.12.3 pivoting.
     if mains.len() >= 2 {
@@ -375,12 +399,14 @@ pub fn compute(c: &Contract, landing_kg: Option<f64>) -> Result<MilGround, Vec<I
         clause: "3.12.4".into(),
         legs: all_static(2.0 * w, 0.0),
     });
-    if let Some(f) = aux.first() {
-        cases.push(GroundCase {
-            label: "taxiing, auxiliary gear 3 W".into(),
+    match (gear.kind, aux.first()) {
+        (GearType::Tricycle, Some(f)) => cases.push(GroundCase {
+            label: "taxiing, nose gear 3 W".into(),
             clause: "3.12.4".into(),
             legs: vec![leg(&f.name, 3.0 * w, 0.0, 0.0)],
-        });
+        }),
+        (GearType::Taildragger, _) => assumptions.push("3.12.4: the separate 3 W case is printed for the nose gear only, so it is not applied to a tail-wheel airplane (the 2 W case is). Check the detail specification for a tail-gear requirement.".into()),
+        _ => {}
     }
     // 3.13 handling.
     let mut handling = Vec::new();

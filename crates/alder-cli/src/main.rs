@@ -871,7 +871,7 @@ fn mil_field_cmd(args: &[String]) -> i32 {
     }
     if !r.responses.is_empty() {
         println!("\n  ESTIMATE (quarter-car, your stiffness values): worst case per leg and case");
-        println!("  clause                 case                                          leg          V m/s  L m   H m  skew  static N    peak N  peak/static  stroke m  note");
+        println!("  clause                 case                                          leg          V m/s  L m   H m  skew  static N    peak N  peak/static  static m  beyond m  note");
         for x in &r.responses {
             let fin = |v: f64, w: usize, d: usize| {
                 if v.is_finite() {
@@ -881,7 +881,7 @@ fn mil_field_cmd(args: &[String]) -> i32 {
                 }
             };
             println!(
-                "  {:<22} {:<45} {:<12}{}{}{:>6.3}{:>6.0}{:>10.0}{:>10.0}{:>11.2}{:>10.3}  {}",
+                "  {:<22} {:<45} {:<12}{}{}{:>6.3}{:>6.0}{:>10.0}{:>10.0}{:>11.2}{:>10.3}{:>10.3}  {}",
                 x.clause,
                 x.case,
                 x.leg,
@@ -892,6 +892,7 @@ fn mil_field_cmd(args: &[String]) -> i32 {
                 x.static_n,
                 x.peak_tire_n,
                 x.ratio(),
+                x.static_stroke_m,
                 x.peak_stroke_m,
                 x.note()
             );

@@ -605,7 +605,7 @@ pub fn mil_field(r: &MilField) -> Analysis {
             "Static N",
             "Peak N",
             "Peak / static",
-            "Stroke m",
+            "Stroke m (static + beyond)",
             "Note",
         ],
         r.responses
@@ -627,7 +627,11 @@ pub fn mil_field(r: &MilField) -> Analysis {
                     num(x.static_n, 0),
                     num(x.peak_tire_n, 0),
                     num(x.peak_tire_n / x.static_n, 2),
-                    num(x.peak_stroke_m, 3),
+                    format!(
+                        "{} + {}",
+                        num(x.static_stroke_m, 3),
+                        num(x.peak_stroke_m, 3)
+                    ),
                     note.join("; "),
                 ]
             })
