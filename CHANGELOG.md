@@ -7,6 +7,15 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+### Highlights
+- **Some 0.5.0 loads were wrong or missing, several of them too low: rerun projects** that use `alder gust --nacelle` (side loads far too low), `alder roll --mil-class` (the check of the roll, the largest rolling loads, was missing), `alder yaw --mil-class` or `oei` (rudder-kick recovery and VMC engine-out), fin gust loads with `directional.izz_kgm2` (ignored), `alder vn` on Part 25 (VC margin), or drift landing on Part 25.
+- **Double-clicking `alder.exe` opens the app.** Load cases has inputs for engine cylinders, gear inertia load factor and MIL basic mass.
+- New, optional: flexible nacelle and pylon in the gust nacelle loads. Command lines with flags that had no effect are now refused.
+
+The methods are preliminary and are not a means of compliance. The binaries are not code signed.
+
 ### Added
 - **Flexible nacelle and pylon in the gust nacelle loads** (contract 0.48, additive: `propulsion[].mount_modes`). Give the natural modes of each nacelle on its mount with the wing fitting fixed (frequency, damping, motion of its centre of gravity) and `alder gust --nacelle` lets it move, with its inertia acting back on the airplane; the wing modes and masses must be those with the nacelles rigidly attached. Checked against the analytic transmissibility, a two-mass closed form and the rigid limit; not against test or flight data. Without `mount_modes` the mount is rigid, as before (the rigid results change too: see Fixed). The other gust commands keep the nacelle rigid and say so. The wing still has no in-plane motion.
 - Load cases screen (`alder ui` and the browser version): **Engine cylinders** on Engine mounts (`--cylinders`), the **drop-test inertia load factor** on Landing gear (`--n-inertia`), and the **basic mass** on Rolling (MIL rules) and Spin (`--mil-basic-kg`). The engine mount and gear tables state the n they used. `--mil-basic-kg` is now in the `alder help` lines of `roll` and `spin`.
