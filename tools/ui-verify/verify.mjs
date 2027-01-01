@@ -9,7 +9,7 @@
 // Exit 1 if any screen logs a console/page error, overflows an iPad-size viewport, or the
 // update does not replace the binary and come back on the new version.
 import { chromium, webkit, devices } from "playwright";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import net from "node:net";
 import { createHash } from "node:crypto";
@@ -45,8 +45,8 @@ function hold(url, request) {
 }
 
 let log = "";
-function start(bin, args, env = {}) {
-  const p = spawn(bin, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+function start(bin, args, env = {}, cwd = undefined) {
+  const p = spawn(bin, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   p.stderr.on("data", (d) => { log += d; });
   p.stdout.on("data", (d) => { log += d; });
   return new Promise((res, rej) => {
@@ -201,6 +201,92 @@ if (!updateOnly) {
   await page.screenshot({ path: path.join(out, "gust-stopped.png") });
   await browser.close();
   p.kill();
+}
+
+// ---- What the Windows screen test of 0.5.0 asked for: plain paths, the Load cases inputs, the MIL
+// check of the roll, and a clear message for a missing field.
+if (!updateOnly) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "alder-screens-"));
+  const exe = path.resolve(newBin);
+  const text = fs.readFileSync(contract, "utf8");
+  const example = (name) => fs.readFileSync(path.join(path.dirname(contract), name), "utf8");
+  const write = (name, body, from = text) => {
+    if (body === from) fail(`${name}: the example no longer has the text this check edits`);
+    fs.writeFileSync(path.join(tmp, name), body);
+  };
+  fs.writeFileSync(path.join(tmp, "wing.toml"), text);
+  const gear = example("light_twin_gear_far23.toml");
+  write("piston.toml", gear.replaceAll("power_w = 190000.0", "power_w = 190000.0\nrpm = 2700.0"), gear);
+  // SYNTHETIC aileron data, as in crates/alder-cli/tests/ui_cases_inputs.rs.
+  write("mil.toml", text.replace('cert_basis = "far23"', 'cert_basis = "none"')
+    + "\n[aileron]\neta_start = 0.6\neta_end = 0.95\nmax_deflection_deg = 15.0\ncl_delta_per_rad = 0.12\ncl_p = -0.45\n");
+  write("nomtow.toml", text.replace(/^mtow_kg.*\r?\n/m, ""));
+
+  const browser = await chromium.launch();
+  const open = async (file, route) => {
+    // A file name alone, so that the app works the folders out itself.
+    const { p, url } = await start(exe, ["ui", file, "--port", "0"], {}, tmp);
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await page.goto(url + "#/" + route);
+    return { p, url, page };
+  };
+  const shows = (page, sel, what) => page.waitForSelector(sel, { timeout: 30000 })
+    .then(() => true, () => { fail(what); return false; });
+  const shot = (page, name) => page.screenshot({ path: path.join(out, name + ".png"), fullPage: true });
+
+  {
+    const { p, page } = await open("wing.toml", "report");
+    await page.waitForSelector("#rf-out-r");
+    const dir = await page.inputValue("#rf-out-r");
+    console.log("report output folder: " + dir);
+    if (dir.includes("\\\\?\\") || !path.isAbsolute(dir) || path.basename(dir) !== "alder_out")
+      fail("report: the output folder shown is " + dir);
+    await page.click('button[role=radio]:text-is("HTML")');
+    await page.click('button:text-is("Generate report")');
+    if (await shows(page, ".rf-files", "report: no files listed after Generate report")) {
+      const listed = await page.locator(".rf-files").first().innerText();
+      if (listed.includes("\\\\?\\")) fail("report: a written file is shown with \\\\?\\: " + listed);
+    }
+    await shot(page, "report-folder");
+    p.kill();
+  }
+  {
+    const { p, url, page } = await open("piston.toml", "cases/engine");
+    await page.fill("#cases-m-cylinders", "6");
+    await page.click("#cases-m-go");
+    await shows(page, "text=×1.33 (6 cylinders)", "cases: 6 cylinders did not change the piston torque factor");
+    await shot(page, "cases-cylinders");
+    await page.goto(url + "#/cases/ground");
+    await page.fill("#cases-m-n_inertia", "3.4");
+    await page.click("#cases-m-go");
+    await shows(page, "text=n = 3.40", "cases: the drop-test n was not used for the gear cases");
+    await shot(page, "cases-gear-n");
+    p.kill();
+  }
+  {
+    const { p, page } = await open("mil.toml", "cases/roll");
+    await page.click("#cases-rules-mil");
+    await page.selectOption("#cases-m-class", "VU");
+    await page.fill("#cases-m-basic_kg", "1500");
+    await page.click("#cases-m-go");
+    await shows(page, '[aria-label^="Rolling acceleration and check of the roll"] tbody tr:has-text("check, full opposite control")',
+      "cases: no MIL check-of-the-roll rows");
+    if (await page.inputValue("#cases-m-basic_kg") !== "1500") fail("cases: the MIL basic mass was not kept");
+    await shot(page, "cases-mil-check");
+    p.kill();
+  }
+  {
+    const clear = (t) => t.includes("missing or wrong field") && t.includes("mtow_kg") && !t.includes("not valid");
+    const { p, page } = await open("nomtow.toml", "cases");
+    await shows(page, "text=Could not compute the load cases.", "missing mtow_kg: Load cases shows no error");
+    const seen = await page.locator("main").innerText();
+    if (!clear(seen)) fail("missing mtow_kg: the screen says: " + seen.slice(0, 300));
+    await shot(page, "missing-mtow");
+    p.kill();
+    const cli = spawnSync(exe, ["validate", "nomtow.toml"], { cwd: tmp, encoding: "utf8" });
+    if (cli.status !== 1 || !clear(cli.stderr)) fail(`missing mtow_kg: 'alder validate' exit ${cli.status}: ${cli.stderr}`);
+  }
+  await browser.close();
 }
 
 // ---- Part 2: the in-app update, end to end against a local release server or the real one.

@@ -8,6 +8,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "crates/alder-ui/**"
+      - "crates/alder-console/**"
       - "crates/alder-core/src/update.rs"
       - "tools/ui-verify/**"
       - "crates/alder-web/**"
@@ -64,6 +65,13 @@ jobs:
         run: |
           ext=$([ "$RUNNER_OS" = Windows ] && echo .exe)
           node verify.mjs "$RUNNER_TEMP/v/old$ext" "$RUNNER_TEMP/v/new$ext" "$RUNNER_TEMP/shots" ../../examples/light_twin_far23.toml
+      - name: No arguments, as a double-click and from a console
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/launch" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/v/new.exe" "$env:RUNNER_TEMP/launch/alder.exe"
+          ./tools/ui-verify/launch.ps1 "$env:RUNNER_TEMP/launch/alder.exe"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
