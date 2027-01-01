@@ -144,9 +144,21 @@ pub struct LatAirplane {
     pub body: Option<(f64, f64, f64)>,
     /// Roll and the antisymmetric wing; `None` leaves the airplane with sway and yaw only.
     pub wing: Option<WingLat>,
-    /// A wing-mounted engine for the `nacelle_force_y` output: mass (kg), distance behind the CG and height
-    /// above it (m).
-    pub nacelle: Option<(f64, f64, f64)>,
+    /// A wing-mounted engine for the `nacelle_force_y` output.
+    pub nacelle: Option<LatNacelle>,
+}
+
+/// A wing-mounted engine, for the side force at its nacelle centre of gravity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LatNacelle {
+    pub mass_kg: f64,
+    /// Distance behind the airplane CG and height above it (m).
+    pub arm_m: f64,
+    pub up_m: f64,
+    /// Span station (m from the centreline).
+    pub y_m: f64,
+    /// Height above the elastic axis of the wing at that station (m), used with the bending slope.
+    pub above_ea_m: f64,
 }
 
 /// Mean aerodynamic chord of a trapezoidal surface from its root chord and taper ratio.
@@ -422,11 +434,18 @@ pub(crate) fn general(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) ->
             },
         },
     ];
-    if let Some((m_e, arm, up)) = ap.nacelle {
-        // lateral acceleration of the nacelle centre of gravity: sway, and the yaw and roll lever arms
-        let mut terms = vec![(0, m_e), (1, -m_e * arm)];
-        if has_wing {
-            terms.push((i_phi, m_e * up));
+    if let Some(e) = ap.nacelle {
+        // lateral acceleration of the nacelle centre of gravity: sway, the yaw and roll lever arms, and
+        // the roll of the wing section with the bending slope
+        let m_e = e.mass_kg;
+        let mut terms = vec![(0, m_e), (1, -m_e * e.arm_m)];
+        if let Some(w) = &ap.wing {
+            terms.push((i_phi, m_e * e.up_m));
+            let semi = 0.5 * w.planform.span_m;
+            for (j, m) in w.modes.iter().enumerate() {
+                let slope = crate::gustnacelle::mode_at(&m.phi, (e.y_m / semi).min(1.0), semi).1;
+                terms.push((i_wm(j), -m_e * slope * e.above_ea_m));
+            }
         }
         outputs.push(GenOutput {
             name: "nacelle_force_y",
@@ -1209,12 +1228,12 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                 modes: to_modes(wm, gustdyn::STRIPS),
                 torsion,
             }),
-            nacelle: crate::gust25::wing_engine(c).map(|e| {
-                (
-                    e.mass_kg,
-                    e.position_m[0] - x_cg,
-                    e.position_m[2] - cond.cg_m[2],
-                )
+            nacelle: crate::gust25::wing_engine(c).map(|e| LatNacelle {
+                mass_kg: e.mass_kg,
+                arm_m: e.position_m[0] - x_cg,
+                up_m: e.position_m[2] - cond.cg_m[2],
+                y_m: e.position_m[1].abs(),
+                above_ea_m: crate::gustnacelle::above_elastic_axis(wing, e.position_m),
             }),
         };
         let modes_source = [wm, fm]
@@ -1806,7 +1825,16 @@ mod tests {
     #[test]
     fn nacelle_side_force_is_the_engine_mass_times_the_sway_acceleration_at_the_cg() {
         let mut ap = airplane(6.0, 0.5, 20.0);
-        ap.nacelle = Some((500.0, 0.0, 0.0));
+        let engine = |arm_m| {
+            Some(LatNacelle {
+                mass_kg: 500.0,
+                arm_m,
+                up_m: 0.0,
+                y_m: 4.0,
+                above_ea_m: 0.0,
+            })
+        };
+        ap.nacelle = engine(0.0);
         let m = build_model(&ap, 1.0, 120.0, false);
         let (h, u) = (100.0, 8.0);
         let pk = gustdyn::respond(&m, u, 120.0, h);
@@ -1814,7 +1842,7 @@ mod tests {
         let want = 500.0 * 9.80665;
         assert!((pk.max[j] - want * pk.max[i]).abs() <= 1e-9 * pk.max[j].abs());
         // an engine ahead of the CG sees the yaw acceleration too
-        ap.nacelle = Some((500.0, -4.0, 0.0));
+        ap.nacelle = engine(-4.0);
         let m2 = build_model(&ap, 1.0, 120.0, false);
         let pk2 = gustdyn::respond(&m2, u, 120.0, h);
         assert!((pk2.max[out(&m2, "nacelle_force_y")] - pk.max[j]).abs() > 1e-6 * pk.max[j].abs());

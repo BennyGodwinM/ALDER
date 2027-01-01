@@ -278,7 +278,9 @@ The governing increment is the largest of these over VB, VC and VD (and halfway 
 and over sea level, the design altitude and Zmo; the limit load is the 1 g load (the weight, in `Fz`) plus and
 minus it. The rotor gyroscopic moments of 25.371 (AC 25.341-1 para 7.5) are added to `My` (from the yaw rate
 of the lateral response) and `Mz` (from the pitch rate of the vertical response) when the engine has
-`rotor_polar_inertia_kgm2` and `max_rotor_rpm`, or the propeller equivalents. The moments need
+`rotor_polar_inertia_kgm2` and `max_rotor_rpm`, or the propeller equivalents. Both senses of rotation are run
+and the larger value is listed: mirrored engines that turn the same way are opposite senses, and where a
+gyroscopic moment adds to an inertia moment the two differ. The moments need
 `propulsion.inertia_kgm2` (`[Ixx, Iyy, Izz]` of engine, propeller and nacelle about their own centre of
 gravity); without it `Mx`, `My` and `Mz` are reported as not computed. `examples/transport_far25_nacelle.toml`
 (SYNTHETIC values) shows all of it, the flexible mounts below included.
@@ -326,6 +328,9 @@ rigid results come back.
 - Very high mount frequencies make the run slower and add little: leave those directions rigid.
 - `alder gust`, `alder turbulence` and `--lateral` keep the nacelle rigid, their wing loads and `nacelle_force`
   rows included, and say so.
+
+The nacelle moves with the wing section it hangs on: a centre of gravity below (or above) the elastic axis also
+moves sideways as the section rolls with the bending slope, so the vertical gust gives `Fy`.
 
 Limits: nacelle and pylon rigid without `mount_modes`, and no flexibility within the nacelle or engine; the wing
 modes give bending, its slope and (with `twist_rad_per_m`) torsion, but no in-plane (chordwise or fore-aft) wing

@@ -13,7 +13,8 @@
 //!   speed, superimposed on the solution (they are not fed back into the equations of motion).
 //!
 //! The nacelle follows the wing modes at its span station, rigidly unless the engine has `mount_modes`
-//! (below). The loads are
+//! (below): a centre of gravity off the elastic axis moves fore and aft and up and down with the section's
+//! twist, and sideways with its roll (the bending slope). The loads are
 //! those the nacelle puts into its mount: forces `-m a` and moments `-I alpha` (body axes x aft, y right,
 //! z up, about the nacelle centre of gravity), with `-(omega x H)` for the rotor. The symmetric model
 //! of [`crate::gustdyn`] gives the response to the vertical gust and the model of [`crate::gustlat`]
@@ -165,7 +166,7 @@ pub fn stations(c: &Contract) -> Vec<Station> {
 }
 
 /// A mode shape and its spanwise slope (per metre) at span fraction `eta`, from the strip values.
-fn mode_at(phi: &[f64], eta: f64, semi_span_m: f64) -> (f64, f64) {
+pub(crate) fn mode_at(phi: &[f64], eta: f64, semi_span_m: f64) -> (f64, f64) {
     let n = phi.len();
     let k = ((eta * n as f64) as usize).min(n - 1);
     let (lo, hi) = (k.saturating_sub(1), (k + 1).min(n - 1));
@@ -201,11 +202,15 @@ fn from_elastic_axis(c: &Contract, s: &Station) -> (f64, f64) {
         span_m: w.span_m,
         taper: w.taper,
     };
-    let z_wing = w.root_le_m[2] + s.position_m[1] * w.dihedral_deg.to_radians().tan();
     (
         crate::gust25::aft_of_elastic_axis(w, &pf, s.position_m),
-        s.position_m[2] - z_wing,
+        above_elastic_axis(w, s.position_m),
     )
+}
+
+/// Height (m) of a point above the elastic axis of the wing at its span station.
+pub(crate) fn above_elastic_axis(w: &crate::contract::Surface, position_m: [f64; 3]) -> f64 {
+    position_m[2] - (w.root_le_m[2] + position_m[1].abs() * w.dihedral_deg.to_radians().tan())
 }
 
 /// The six components of one station on the symmetric model: heave (0), pitch (1) when there is one,
@@ -223,6 +228,8 @@ fn symmetric_terms(
     let pitch = inp.pitch.is_some();
     let off = usize::from(pitch);
     let mut ax = Vec::new();
+    // no rigid sway here, and the mirrored engines' side forces cancel on the airplane
+    let mut ay = Vec::new();
     let mut az = vec![(0, 1.0)];
     let mut alpha_x = Vec::new();
     let mut alpha_y = Vec::new();
@@ -243,6 +250,8 @@ fn symmetric_terms(
         // the rigid nacelle turns nose up about the elastic axis with the wing section
         az.push((1 + off + j, phi - psi * ea.0));
         alpha_x.push((1 + off + j, slope));
+        // the section rolls with the bending slope: a CG below the elastic axis moves outboard
+        ay.push((1 + off + j, -slope * ea.1));
         if psi != 0.0 {
             ax.push((1 + off + j, psi * ea.1));
             alpha_y.push((1 + off + j, psi));
@@ -263,7 +272,7 @@ fn symmetric_terms(
     }
     [
         inertial(s.mass_kg, &ax),
-        Terms::default(),
+        inertial(s.mass_kg, &ay),
         inertial(s.mass_kg, &az),
         inertial(i[0], &alpha_x),
         inertial(i[1], &alpha_y),
@@ -302,6 +311,7 @@ fn lateral_terms(s: &Station, ap: &LatAirplane, ea: (f64, f64)) -> [Terms; 6] {
             };
             az.push((3 + j, phi - psi * ea.0));
             alpha_x.push((3 + j, slope));
+            ay.push((3 + j, -slope * ea.1));
             if psi != 0.0 {
                 ax.push((3 + j, psi * ea.1));
                 alpha_y.push((3 + j, psi));
@@ -458,12 +468,17 @@ fn with_mounts(
     Ok(model)
 }
 
+/// The six outputs of every station for one sense of rotation of the rotors, then all of them again for
+/// the other. The two differ where a gyroscopic moment adds to an inertia moment; the caller takes the
+/// larger of each pair. Mirrored engines that turn the same way are in opposite senses.
 fn set_outputs(model: &mut Model, terms: &[[Terms; 6]]) {
-    let outs = terms
-        .iter()
-        .flat_map(|t| t.iter().enumerate())
-        .map(|(d, t)| model.motion_output(DOF[d].0, DOF[d].1, &t.acc, &t.rate))
-        .collect();
+    let mut outs = Vec::new();
+    for sense in [1.0, -1.0] {
+        for (d, t) in terms.iter().flat_map(|t| t.iter().enumerate()) {
+            let rate: Vec<_> = t.rate.iter().map(|&(i, k)| (i, sense * k)).collect();
+            outs.push(model.motion_output(DOF[d].0, DOF[d].1, &t.acc, &rate));
+        }
+    }
     model.outputs = outs;
 }
 
@@ -558,6 +573,17 @@ struct Swept {
     v: (f64, f64),
     l: (f64, f64),
     c: (f64, f64, f64),
+}
+
+impl Swept {
+    /// The larger of each peak.
+    fn or(self, o: Swept) -> Swept {
+        Swept {
+            v: if o.v.0 > self.v.0 { o.v } else { self.v },
+            l: if o.l.0 > self.l.0 { o.l } else { self.l },
+            c: if o.c.0 > self.c.0 { o.c } else { self.c },
+        }
+    }
 }
 
 /// Scan `H` from 30 to 350 ft (5 ft steps, then 1 ft around every maximum).
@@ -735,8 +761,13 @@ pub(crate) fn condition_rows(
             let u_sigma = crate::turbulence::u_sigma_ref_fps(m_to_ft(alt.altitude_m))
                 * alt.fg
                 * case.speed_factor;
-            let av = crate::turbulence::a_bar(&vm, alt.v_tas_ms);
-            let al = crate::turbulence::a_bar(&lm, alt.v_tas_ms);
+            // the larger of the two senses of rotation (see `set_outputs`)
+            let a_bar = |m: &Model| -> Vec<f64> {
+                let a = crate::turbulence::a_bar(m, alt.v_tas_ms);
+                let (one, other) = a.split_at(a.len() / 2);
+                one.iter().zip(other).map(|(x, y)| x.max(*y)).collect()
+            };
+            let (av, al) = (a_bar(&vm), a_bar(&lm));
             for (o, row) in rows.iter_mut().enumerate() {
                 if row.computed {
                     keep(
@@ -756,6 +787,8 @@ pub(crate) fn condition_rows(
                 crate::gustlat::align_gust_clocks(&ap, alt.v_tas_ms, &mut vm, &mut lm);
             }
             let swept = sweep(&vm, &lm, alt.v_tas_ms, alt.uref_fps, alt.fg, alt.sigma);
+            let (one, other) = swept.split_at(swept.len() / 2);
+            let swept = one.iter().zip(other).map(|(x, y)| x.or(*y));
             for (o, (row, s)) in rows.iter_mut().zip(swept).enumerate() {
                 if !row.computed {
                     continue;
@@ -862,9 +895,9 @@ pub(crate) fn notes(stations: &[Station], pitch: bool) -> Vec<String> {
         )
     };
     let mut v = vec![
-        format!("Nacelle loads, 25.341(c): forces and moments that the nacelle puts into its mount at the nacelle CG, body axes x aft, y right, z up: -m a and -I alpha from the accelerations of the airplane and of the wing modes at the engine span station ({mount}, mode shape and its spanwise slope for bending and roll, the mode twist about the elastic axis when `twist_rad_per_m` is given and no wing torsion otherwise, no in-plane modes, inertia products neglected). {feedback} Aerodynamic loads on the nacelle and propeller, thrust and torque are not included: add thrust and torque from `alder engine`."),
+        format!("Nacelle loads, 25.341(c): forces and moments that the nacelle puts into its mount at the nacelle CG, body axes x aft, y right, z up: -m a and -I alpha from the accelerations of the airplane and of the wing modes at the engine span station ({mount}, mode shape and its spanwise slope for bending, roll and the side motion of a centre of gravity above or below the elastic axis, the mode twist about the elastic axis when `twist_rad_per_m` is given and no wing torsion otherwise, no in-plane modes, inertia products neglected). {feedback} Aerodynamic loads on the nacelle and propeller, thrust and torque are not included: add thrust and torque from `alder engine`."),
         "Gust criteria: 25.341(a) vertical and lateral discrete gusts tuned separately (H 30 to 350 ft, 5 ft steps then 1 ft around each maximum); (c)(1) one gust at any angle, the combined load max over time of sqrt(V^2 + L^2) with a common gradient distance and start; (c)(2) 0.85 sqrt(L_V^2 + L_L^2) with each gust at its own governing altitude and gradient at the same speed; 25.341(b) vertical and lateral continuous turbulence, U_sigma A_bar. Points VB, VC and VD (and halfway from VC to VD for turbulence) at sea level, the design altitude and Zmo. P_L = P_1g +/- the governing increment; the 1 g load here is the weight. Clean airplane only.".to_string(),
-        "25.371 gyroscopic moments (AC 25.341-1 para 7.5): angular momentum at maximum rotating speed times the pitch rate (My is lateral-gust yaw rate, Mz vertical-gust pitch rate), superimposed on the solution and not fed back into the equations of motion; the sense of rotation does not change the peak values. The pitch rate of the engine includes the wing twist rate when the modes give it; bending rotation rates are not included.".to_string(),
+        "25.371 gyroscopic moments (AC 25.341-1 para 7.5): angular momentum at maximum rotating speed times the pitch rate (My is lateral-gust yaw rate, Mz vertical-gust pitch rate), superimposed on the solution and not fed back into the equations of motion; both senses of rotation are run and the larger value is listed (mirrored engines that turn the same way are opposite senses). The pitch rate of the engine includes the wing twist rate when the modes give it; bending rotation rates are not included.".to_string(),
     ];
     if !flexible.is_empty() {
         v.push("With flexible mounts the gyroscopic moments take the pitch and yaw rates of the mount deflection too, but they do not act on the mount or the wing: whirl modes are not represented. The `nacelle_force` rows and wing loads of the other gust commands keep the nacelle rigid.".to_string());
@@ -1069,6 +1102,65 @@ mod tests {
         let mut t = [symmetric_terms(&s, &inp, 0.0, 0.0, (0.0, 0.0))];
         let m = with_mounts(gustdyn::general(&inp), std::slice::from_ref(&s), &mut t);
         assert_eq!(m.err(), Some(0));
+    }
+
+    #[test]
+    fn a_cg_below_the_elastic_axis_moves_sideways_with_the_bending_slope() {
+        // bending tip up rolls the section right side up (+rx); a point h below it moves outboard by
+        // h slope, so Fy = -m h slope q'' and Mx = -Ix slope q''
+        let mut inp = inputs(Vec::new(), false);
+        inp.modes.push(ModeData {
+            name: "bending".into(),
+            frequency_hz: 3.0,
+            damping_ratio: 0.02,
+            generalised_mass_kg: 1500.0,
+            phi: (0..gustdyn::STRIPS)
+                .map(|k| ((k as f64 + 0.5) / 40.0).powi(2))
+                .collect(),
+            twist: Vec::new(),
+        });
+        let s = station(&[]);
+        let (_, slope) = mode_at(&inp.modes[0].phi, 4.0 / 12.0, 12.0);
+        assert!(slope > 0.0);
+        let t = symmetric_terms(&s, &inp, 0.0, 0.0, (0.0, -1.2));
+        assert_eq!(t[1].acc, [(1, -s.mass_kg * 1.2 * slope)]);
+        assert_eq!(t[3].acc, [(1, -300.0 * slope)]);
+        // a CG on the elastic axis does not move sideways
+        let t = symmetric_terms(&s, &inp, 0.0, 0.0, (0.0, 0.0));
+        assert!(t[1].acc.iter().all(|a| a.1 == 0.0));
+    }
+
+    #[test]
+    fn both_senses_of_rotation_are_run() {
+        // wing twist pitches the nacelle, and its mount mode also yaws it: My is an inertia moment plus
+        // a gyroscopic one, not in quadrature
+        let mode = ModeData {
+            name: "bending".into(),
+            frequency_hz: 3.0,
+            damping_ratio: 0.02,
+            generalised_mass_kg: 1500.0,
+            phi: (0..gustdyn::STRIPS)
+                .map(|k| ((k as f64 + 0.5) / 40.0).powi(2))
+                .collect(),
+            twist: (0..gustdyn::STRIPS)
+                .map(|k| -0.05 * (k as f64 + 0.5) / 40.0)
+                .collect(),
+        };
+        let inp = inputs(vec![mode], true);
+        let response = |h: f64| {
+            let mut s = station(&[(5.0, 0.03, [0.0, 0.0, 1.0, 0.0, 0.3, 0.3])]);
+            s.angular_momentum = Some(h);
+            let mut t = [symmetric_terms(&s, &inp, 0.0, 0.0, (0.0, 0.0))];
+            let m = with_mounts(gustdyn::general(&inp), std::slice::from_ref(&s), &mut t).unwrap();
+            gustdyn::response(&m, 2.0 * std::f64::consts::PI * 4.5)
+        };
+        let (one, other) = (response(20_000.0), response(-20_000.0));
+        assert_eq!(one.len(), 12);
+        for k in 0..6 {
+            near(one[6 + k], other[k], 1e-12);
+        }
+        let size = |c: C| c.0.hypot(c.1);
+        assert!((size(one[4]) / size(one[10]) - 1.0).abs() > 0.01);
     }
 
     #[test]

@@ -302,7 +302,7 @@ fn compute_rules(
         crate::wing::body_moment_note(c),
         "Tail lift-curve slopes use the Helmbold formula from the aspect ratio (estimated, 23.425(d) and 23.443(c) 'a').".to_string(),
         "Downwash factor 1 - de/da with de/da = 2 a_wing / (pi AR_wing) (estimated).".to_string(),
-        "Pitch and yaw inertia come from the mass items about the CG, point masses unless an item gives its own inertia (an under-estimate otherwise).".to_string(),
+        "Pitch inertia, and yaw inertia where [directional] izz_kgm2 is not given, come from the mass items about the CG, point masses unless an item gives its own inertia (an under-estimate otherwise).".to_string(),
         "Tail gusts use Ude of 23.333(c) (commuter VB 66 ft/s; VC 50 ft/s, VD 25 ft/s, reducing above 20,000 ft) at the critical altitude between sea level and the highest contract altitude (the alleviation factor grows with altitude). This includes the 25 ft/s flaps-extended gusts of 23.425(a)(2) (the wing flap envelope of `alder flaps` is at sea level).".to_string(),
     ];
     let wing_s = c
@@ -575,7 +575,7 @@ fn compute_rules(
         crate::yaw::commuter_gusts(c, vt, vn, &conds, gust, &mut cases, &mut issues);
         crate::yaw::manoeuvres_23_441(c, vt, &mut cases, &mut issues, &mut assumptions);
         crate::yaw::outboard_fins(c, "23.445(b)", &mut cases, &mut issues, &mut assumptions);
-        assumptions.push("Vertical gust: K is the yaw radius of gyration from the mass items, l_vt the CG to fin quarter-chord distance; fin slope uses AR = height^2/area (no fuselage end-plate effect).".to_string());
+        assumptions.push("Vertical gust: K is the yaw radius of gyration from [directional] izz_kgm2 where given, else the mass items, l_vt the CG to fin quarter-chord distance; fin slope uses AR = height^2/area (no fuselage end-plate effect).".to_string());
     } else {
         issues.push(issue(
             Severity::Warning,
