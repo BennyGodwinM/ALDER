@@ -45,6 +45,18 @@ A flag the command would not use is a usage error too, not silently dropped. For
 `alder report` is the exception for limit flags: it prints a note that they are not used and goes on.
 In an analyses file such a command is listed as not computed, with the reason.
 
+### Airplane inertias that do not fit the masses
+
+A moment of inertia you give (`directional.ixx_kgm2`, `longitudinal.iyy_kgm2`, `directional.izz_kgm2`) is used
+as it is. The contract is **warned**, not refused, when it cannot belong to the airplane of the masses:
+
+- it is below the inertia of the mass items that are not `variable`, or of the engines at their
+  `[[propulsion]]` positions, about their own centre of gravity (each is only part of the airplane, so the
+  whole cannot have less);
+- all three are given and one is more than the other two together.
+
+Both tests allow 2 % for rounded data. Passing them does not show that the values are right.
+
 ## Importing from other tools (optional)
 
 See [Importing from AVIDES and ORION](../importers.md). Imports only produce a contract file;

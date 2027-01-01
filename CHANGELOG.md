@@ -9,6 +9,10 @@ under **Unreleased**.
 
 ### Added
 - **Flexible nacelle and pylon in the gust nacelle loads** (contract 0.48, additive: `propulsion[].mount_modes`). Give the natural modes of each nacelle on its mount with the wing fitting fixed (frequency, damping, motion of its centre of gravity) and `alder gust --nacelle` lets it move, with its inertia acting back on the airplane; the wing modes and masses must be those with the nacelles rigidly attached. Checked against the analytic transmissibility, a two-mass closed form and the rigid limit; not against test or flight data. **Without `mount_modes` the results are the same as before.** The other gust commands keep the nacelle rigid and say so. The wing still has no in-plane motion.
+- **Warning for airplane inertias that do not fit the masses:** `directional.ixx_kgm2`, `longitudinal.iyy_kgm2` or `directional.izz_kgm2` below the inertia of the fixed mass items or of the engines alone, or more than the other two together, is now warned. No computed number changes.
+
+### Changed
+- **`examples/transport_far25_nacelle.toml` gives different results:** its data contradicted each other. The engines are now two 1 300 kg mass items at y = ±6 m (before: 2 600 kg on the centreline, with two 2 500 kg engines in `[[propulsion]]` at x = 10 m), `ixx_kgm2` is 250 000 (was 160 000, less than the engines' own), `iyy_kgm2` 300 000 (was 780 000, more than the other two together) and it has SYNTHETIC `mount_modes`. Weight and centre of gravity are unchanged. The values are synthetic.
 
 ### Fixed
 - **Rerun `alder ground` with a `runway_profile_m`:** the 25.491 rough-ground roll marked a leg "past the stroke" only when the compression beyond the static position was more than the whole stroke. It now adds the static strut compression and takes the largest compression of any speed, so more legs are flagged; loads do not change. The table and `--json` give the static part as well (`static_stroke_m`).
