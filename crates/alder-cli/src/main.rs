@@ -4348,17 +4348,18 @@ fn print_gear_dynamics(d: &alder_core::gear_dyn::DynamicsResults) {
     }
     if !d.roll.is_empty() {
         println!(
-            "\n  rough-ground roll, 25.491 (ALDER quarter-car estimate), worst speed per leg\n  {:<12} {:<24} {:>9} {:>11} {:>11} {:>10}",
-            "leg", "condition", "speed m/s", "static N", "peak N", "stroke m"
+            "\n  rough-ground roll, 25.491 (ALDER quarter-car estimate), worst speed per leg\n  {:<12} {:<24} {:>9} {:>11} {:>11} {:>15} {:>15}",
+            "leg", "condition", "speed m/s", "static N", "peak N", "static stroke m", "beyond static m"
         );
         for r in &d.roll {
             println!(
-                "  {:<12} {:<24} {:>9.2} {:>11.0} {:>11.0} {:>10.3}{}{}",
+                "  {:<12} {:<24} {:>9.2} {:>11.0} {:>11.0} {:>15.3} {:>15.3}{}{}",
                 r.leg,
                 r.condition,
                 r.speed_ms,
                 r.static_n,
                 r.peak_n,
+                r.static_stroke_m,
                 r.peak_stroke_m,
                 if r.over_stroke {
                     " past the stroke"

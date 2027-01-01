@@ -61,6 +61,13 @@ The clause only requires loads not less than those over the roughest ground reas
   drag; the leg peaks are applied together although they need not be simultaneous. A stroke past `stroke_m`
   is flagged, because the linear model is then not valid.
 
+The stroke compared with `stroke_m` is counted from full extension: the static strut compression plus the
+largest compression beyond the static position over all speeds (printed as two columns,
+`static_stroke_m` and `peak_stroke_m` in `--json`). The static part is the leg's `static_deflection_m`
+(shock absorber plus tire) less the static load over `tire_stiffness_npm`; without it, the sprung weight
+over `strut_stiffness_npm`, a linear spring without preload. `static_deflection_m` is one value per leg,
+used for every loading condition: give it for the heaviest.
+
 Cases are at the condition weight, for every loading condition.
 
 ## Wheel-to-wheel distribution, 25.511(b)

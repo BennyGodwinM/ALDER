@@ -317,7 +317,13 @@ struct Share {
 
 /// Strut compression in the static position, from full extension: the leg's `static_deflection_m` less the tire's, else the
 /// linear strut spring `ks` without preload carrying the sprung weight `ms`.
-fn static_stroke_m(leg: &GearLeg, static_n: f64, ms: f64, kt: f64, ks: f64) -> (f64, bool) {
+pub(crate) fn static_stroke_m(
+    leg: &GearLeg,
+    static_n: f64,
+    ms: f64,
+    kt: f64,
+    ks: f64,
+) -> (f64, bool) {
     match leg.static_deflection_m.map(|d| d - static_n / kt) {
         Some(x) if x > 0.0 => (x, true),
         _ => (ms * G0 / ks, false),
