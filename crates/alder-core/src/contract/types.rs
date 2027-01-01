@@ -1635,6 +1635,24 @@ pub enum PropulsorKind {
     Apu,
 }
 
+/// One natural mode of a nacelle on its flexible mount, with the wing fitting held fixed (from a pylon
+/// finite element model or a rig test).
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MountMode {
+    /// Label, for example "pylon side bending".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Natural frequency (Hz) with the wing fitting held fixed.
+    pub frequency_hz: f64,
+    /// Fraction of critical damping, above 0 and below 1.
+    pub damping_ratio: f64,
+    /// Motion of the nacelle centre of gravity relative to the wing in this mode:
+    /// `[dx, dy, dz, rx, ry, rz]`, translations in m and rotations in rad about the body axes
+    /// (x aft, y right, z up), for the engine where it is (`position_m`). Only the ratios matter.
+    pub shape: [f64; 6],
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Propulsor {
@@ -1650,6 +1668,11 @@ pub struct Propulsor {
     /// nacelle loads need them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inertia_kgm2: Option<[f64; 3]>,
+    /// Natural modes of the nacelle on its pylon or mount with the wing fitting held fixed, for
+    /// `alder gust --nacelle`; empty: nacelle and pylon are rigid. The `[[flexible]]` modes and the
+    /// airplane masses and inertias must then be those with the nacelle rigidly attached.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mount_modes: Vec<MountMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power_w: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

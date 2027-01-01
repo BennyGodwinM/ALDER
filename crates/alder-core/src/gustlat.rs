@@ -212,6 +212,11 @@ pub(crate) fn align_gust_clocks(
 /// mode velocities; the fin strips the lateral flow `U - y' - l psi' + V psi - z phi'` (a fin point at height
 /// `z` above the roll axis moves `z phi` to the right).
 pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Model {
+    gustdyn::build_general(&general(ap, rho, v_tas, unsteady))
+}
+
+/// The coordinates, strips and outputs of [`build_model`].
+pub(crate) fn general(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> GenInputs {
     let f = &ap.fin;
     let n = FIN_STRIPS;
     let nwm = ap.wing.as_ref().map_or(0, |w| w.modes.len());
@@ -528,13 +533,13 @@ pub fn build_model(ap: &LatAirplane, rho: f64, v_tas: f64, unsteady: bool) -> Mo
             });
         }
     }
-    gustdyn::build_general(&GenInputs {
+    GenInputs {
         rho_kgm3: rho,
         v_tas_ms: v_tas,
         coords,
         groups,
         outputs,
-    })
+    }
 }
 
 /// One load quantity of the lateral gust at one speed point: the governing altitude and the critical
@@ -1364,14 +1369,17 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
                     bad.is_none()
                 })
                 .collect();
-            nacelle_rows.extend(crate::gustnacelle::condition_rows(
+            match crate::gustnacelle::condition_rows(
                 c,
                 &stations,
                 &ap,
                 &cases,
                 cond.cg_m[2],
                 unsteady,
-            ));
+            ) {
+                Ok(rows) => nacelle_rows.extend(rows),
+                Err(e) => errors.push(e),
+            }
             continue;
         }
         let profile = Profile {
@@ -1501,12 +1509,18 @@ fn compute_with(c: &Contract, unsteady: bool, run: Run) -> Result<LatResult, Vec
         return Err(errors);
     }
     issues.extend(errors);
+    if !nacelle {
+        issues.extend(crate::gustnacelle::rigid_mount_warning(c));
+    }
     if nacelle {
-        crate::gustnacelle::data_warnings(&stations, &mut issues);
+        crate::gustnacelle::data_warnings(c, &stations, &mut issues);
         if let Some(g) = &vert {
             issues.extend(g.issues.iter().filter(|i| i.path != "gust").cloned());
         }
-        assumptions.extend(crate::gustnacelle::notes(c.longitudinal.is_some()));
+        assumptions.extend(crate::gustnacelle::notes(
+            &stations,
+            c.longitudinal.is_some(),
+        ));
         crate::gust25::dynamic_notes(c, unsteady, &mut assumptions);
     }
     assumptions.push(crate::flight_effects::slope_note(

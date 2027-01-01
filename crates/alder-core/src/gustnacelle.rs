@@ -12,18 +12,44 @@
 //! * 25.371 / AC 25.341-1 para 7.5: the gyroscopic moments of the rotating parts at maximum rotating
 //!   speed, superimposed on the solution (they are not fed back into the equations of motion).
 //!
-//! The nacelle is rigid on a rigid pylon and follows the wing modes at its span station. The loads are
+//! The nacelle follows the wing modes at its span station, rigidly unless the engine has `mount_modes`
+//! (below). The loads are
 //! those the nacelle puts into its mount: forces `-m a` and moments `-I alpha` (body axes x aft, y right,
 //! z up, about the nacelle centre of gravity), with `-(omega x H)` for the rotor. The symmetric model
 //! of [`crate::gustdyn`] gives the response to the vertical gust and the model of [`crate::gustlat`]
 //! the response to the lateral gust; the two are uncoupled.
+//!
+//! # Flexible mount (`propulsion.mount_modes`)
+//!
+//! The nacelle is one rigid body, mass and inertia `D = diag(m, m, m, Ix, Iy, Iz)` about its centre of
+//! gravity, on a mount at one wing station. With the fitting held fixed its natural modes `r` have
+//! shapes `psi_r` (motion of the centre of gravity), frequencies `w_r` and damping ratios `z_r`, and are
+//! orthogonal in `D`. Let `q` be the airplane coordinates (rigid body and wing modes) and `B q` the
+//! motion of the centre of gravity of a rigidly attached nacelle, the kinematics used above. With the
+//! mount flexible the motion is `B q + Psi u`, `u` the modal deflections relative to the wing. The
+//! kinetic and strain energy of `n` engines that move as a mirrored set add, to the airplane with rigid
+//! nacelles (whose mass matrix `M` already holds `n B^T D B`),
+//!
+//! `T = q'^T M q'/2 + n q'^T B^T D Psi u' + n u'^T Psi^T D Psi u'/2`,  `U = ... + n sum_r mu_r w_r^2 u_r^2/2`,
+//!
+//! with `mu_r = psi_r^T D psi_r`. Lagrange's equations give
+//!
+//! `M q'' + n B^T D Psi u'' + (airplane forces) = F`,
+//! `mu_r (u_r'' + 2 z_r w_r u_r' + w_r^2 u_r) = -psi_r^T D B q''`,
+//!
+//! the second being the base-excited oscillator, and the mount load `-D (B q'' + Psi u'')`. A mode with
+//! `psi_r = (1 in one direction)` therefore gives the mount the load `T(w)` times the rigid-nacelle load
+//! for the same fitting motion, `T = (w_r^2 + 2 i z_r w_r w)/(w_r^2 - w^2 + 2 i z_r w_r w)`, and
+//! `w_r -> inf` gives `u -> 0`, the rigid mount. (This is fixed-interface component mode synthesis.) It
+//! holds when the airplane data are those with rigid nacelles; masses that cannot hold the nacelle are
+//! refused. The mirrored engine has the mirrored shapes, `(dx, -dy, dz, -rx, ry, -rz)`.
 
-use crate::contract::{Contract, Issue, Propulsor, PropulsorKind};
+use crate::contract::{Contract, Issue, MountMode, Propulsor, PropulsorKind};
 use crate::gust25::{uds_fps, DynCase};
-use crate::gustdyn::{self, Model};
+use crate::gustdyn::{self, GenCoord, GenInputs, Model};
 use crate::gustlat::LatAirplane;
 use crate::units::*;
-use crate::vn::warn;
+use crate::vn::{err, warn};
 
 /// Names of the six load components, in the order of [`NacelleRow::quantity`].
 pub const DOF: [(&str, &str); 6] = [
@@ -47,6 +73,45 @@ pub struct Station {
     pub inertia_kgm2: Option<[f64; 3]>,
     /// Angular momentum of the rotating parts at maximum rotating speed (kg m2/s).
     pub angular_momentum: Option<f64>,
+    /// Engines at this station.
+    pub count: usize,
+    /// Mount modes of the right-hand engine, each shape scaled so that its largest entry is 1; empty:
+    /// rigid.
+    pub mount: Vec<MountMode>,
+}
+
+/// The mount modes as those of an engine on the right wing, shapes scaled so the largest entry is 1.
+fn right_hand_mount(e: &Propulsor) -> Vec<MountMode> {
+    let mirror = if e.position_m[1] < 0.0 { -1.0 } else { 1.0 };
+    e.mount_modes
+        .iter()
+        .map(|m| {
+            let mut shape = m.shape;
+            for d in [1, 3, 5] {
+                shape[d] *= mirror;
+            }
+            let big = shape
+                .iter()
+                .fold(0.0_f64, |a, &x| if x.abs() > a.abs() { x } else { a });
+            if big != 0.0 {
+                shape = shape.map(|x| x / big);
+            }
+            MountMode {
+                name: None,
+                shape,
+                ..m.clone()
+            }
+        })
+        .collect()
+}
+
+fn same_mount(a: &[MountMode], b: &[MountMode]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.frequency_hz == y.frequency_hz
+                && x.damping_ratio == y.damping_ratio
+                && (0..6).all(|d| (x.shape[d] - y.shape[d]).abs() < 1e-9)
+        })
 }
 
 /// Engines mounted on a wing: more than 1 m off the centreline, with a mass, not an APU and not
@@ -78,6 +143,8 @@ pub fn stations(c: &Contract) -> Vec<Station> {
             position_m: [e.position_m[0], e.position_m[1].abs(), e.position_m[2]],
             inertia_kgm2: e.inertia_kgm2,
             angular_momentum: crate::engine::angular_momentum(e, true).0,
+            count: 1,
+            mount: right_hand_mount(e),
         };
         let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
         if let Some(t) = out.iter_mut().find(|t| {
@@ -85,7 +152,9 @@ pub fn stations(c: &Contract) -> Vec<Station> {
                 && same(t.mass_kg, s.mass_kg)
                 && t.inertia_kgm2 == s.inertia_kgm2
                 && t.angular_momentum == s.angular_momentum
+                && same_mount(&t.mount, &s.mount)
         }) {
+            t.count += 1;
             t.engines = format!("{}, {}", t.engines, s.engines);
         } else {
             out.push(s);
@@ -263,6 +332,132 @@ fn lateral_terms(s: &Station, ap: &LatAirplane, ea: (f64, f64)) -> [Terms; 6] {
     ]
 }
 
+/// The first coordinate at which `a` (symmetric, row major) stops being positive definite.
+fn short_of_mass(mut a: Vec<f64>, n: usize) -> Option<usize> {
+    for k in 0..n {
+        let p = a[k * n + k];
+        if p <= 0.0 || p.is_nan() {
+            return Some(k);
+        }
+        for i in k + 1..n {
+            let f = a[i * n + k] / p;
+            for j in k + 1..n {
+                a[i * n + j] -= f * a[k * n + j];
+            }
+        }
+    }
+    None
+}
+
+/// Build a model with the mount modes of the stations as extra coordinates (the equations in the module
+/// documentation), and add their part to the load terms of each station. Without mount modes this is
+/// [`gustdyn::build_general`]. `Err`: the coordinate whose airplane mass or inertia cannot hold the
+/// nacelles that move.
+fn with_mounts(
+    mut inp: GenInputs,
+    stations: &[Station],
+    terms: &mut [[Terms; 6]],
+) -> Result<Model, usize> {
+    let n0 = inp.coords.len();
+    // airplane mass less the rigidly attached nacelles that are to move
+    let mut rest = vec![0.0; n0 * n0];
+    for (i, c) in inp.coords.iter().enumerate() {
+        rest[i * n0 + i] = c.mass;
+    }
+    let mut coupling = Vec::new();
+    for (s, t) in stations.iter().zip(terms.iter_mut()) {
+        if s.mount.is_empty() {
+            continue;
+        }
+        let n = s.count as f64;
+        let i = s.inertia_kgm2.unwrap_or([0.0; 3]);
+        let d = [s.mass_kg, s.mass_kg, s.mass_kg, i[0], i[1], i[2]];
+        // D B, dof by dof
+        let db: Vec<Vec<f64>> = t
+            .iter()
+            .map(|t| {
+                let mut row = vec![0.0; n0];
+                for &(j, k) in &t.acc {
+                    row[j] -= k;
+                }
+                row
+            })
+            .collect();
+        for (row, &m) in db.iter().zip(&d) {
+            if m > 0.0 {
+                for a in 0..n0 {
+                    for b in 0..n0 {
+                        rest[a * n0 + b] -= n * row[a] * row[b] / m;
+                    }
+                }
+            }
+        }
+        let first = inp.coords.len();
+        for (r, mode) in s.mount.iter().enumerate() {
+            let psi = mode.shape;
+            let u = first + r;
+            let mu = |o: &[f64; 6]| (0..6).map(|k| d[k] * psi[k] * o[k]).sum::<f64>();
+            inp.coords.push(GenCoord {
+                mass: n * mu(&psi),
+                freq_hz: mode.frequency_hz,
+                zeta: mode.damping_ratio,
+            });
+            for (q, other) in s.mount[..r].iter().enumerate() {
+                coupling.push((u, first + q, n * mu(&other.shape)));
+            }
+            // psi' D B
+            let mut l = vec![0.0; n0];
+            for (p, row) in psi.iter().zip(&db) {
+                for (l, x) in l.iter_mut().zip(row) {
+                    *l += p * x;
+                }
+            }
+            coupling.extend(
+                l.iter()
+                    .enumerate()
+                    .filter(|(_, l)| **l != 0.0)
+                    .map(|(j, l)| (j, u, n * l)),
+            );
+            for (k, t) in t.iter_mut().enumerate() {
+                if d[k] * psi[k] != 0.0 {
+                    t.acc.push((u, -d[k] * psi[k]));
+                }
+            }
+            // the rotor turns with the nacelle: pitch rate into Mz, yaw rate into My
+            if let Some(h) = s.angular_momentum {
+                if psi[4] != 0.0 {
+                    t[5].rate.push((u, h * psi[4]));
+                }
+                if psi[5] != 0.0 {
+                    t[4].rate.push((u, h * psi[5]));
+                }
+            }
+        }
+    }
+    let n = inp.coords.len();
+    if n > n0 {
+        if let Some(k) = short_of_mass(rest, n0) {
+            return Err(k);
+        }
+        // the mount coordinates move no strip
+        for g in &mut inp.groups {
+            for s in &mut g.strips {
+                s.shape.resize(n, 0.0);
+                if let Some(w) = &mut s.wash_shape {
+                    w.resize(n, 0.0);
+                }
+            }
+            if let Some(w) = &mut g.extra_wash {
+                w.src_q.resize(n, 0.0);
+                w.src_qd.resize(n, 0.0);
+            }
+        }
+    }
+    let mut model = gustdyn::build_coupled(&inp, &coupling);
+    set_outputs(&mut model, terms);
+    Ok(model)
+}
+
 fn set_outputs(model: &mut Model, terms: &[[Terms; 6]]) {
     let outs = terms
         .iter()
@@ -435,9 +630,9 @@ pub(crate) fn condition_rows(
     cases: &[&DynCase],
     z_cg: f64,
     unsteady: bool,
-) -> Vec<NacelleRow> {
+) -> Result<Vec<NacelleRow>, Issue> {
     let Some(first) = cases.first() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let mut rows: Vec<NacelleRow> = stations
         .iter()
@@ -471,16 +666,64 @@ pub(crate) fn condition_rows(
         let mut lv: Vec<Option<Peak>> = vec![None; rows.len()];
         let mut ll: Vec<Option<Peak>> = vec![None; rows.len()];
         for alt in &case.altitudes {
-            let sym: Vec<[Terms; 6]> = stations
+            let mut sym: Vec<[Terms; 6]> = stations
                 .iter()
                 .map(|s| symmetric_terms(s, &alt.inputs, ap.x_cg_m, z_cg, from_elastic_axis(c, s)))
                 .collect();
-            let mut vm = gustdyn::build(&alt.inputs);
             let ap = crate::gustlat::at_mach(c, ap, case.v_eas_ms, alt.altitude_m);
+            let vg = gustdyn::general(&alt.inputs);
+            let lg = crate::gustlat::general(&ap, alt.inputs.rho_kgm3, alt.v_tas_ms, unsteady);
+            let mut lat = lat.clone();
+            let too_light = |what: String| {
+                err(
+                    "propulsion.mount_modes",
+                    format!(
+                        "in '{}' the {what} is too small to hold the nacelles that move on their mounts",
+                        first.condition
+                    ),
+                    "Give masses, inertias and [[flexible]] modes computed with the nacelles rigidly attached, their mass included.",
+                )
+            };
+            // coordinates of the two models, in order
+            let mode = |m: &gustdyn::ModeData| format!("generalised mass of mode '{}'", m.name);
+            let heave = "airplane mass".to_string();
+            let sym_names: Vec<String> = std::iter::once(heave.clone())
+                .chain(
+                    alt.inputs
+                        .pitch
+                        .iter()
+                        .map(|_| "pitch inertia (longitudinal.iyy_kgm2)".to_string()),
+                )
+                .chain(alt.inputs.modes.iter().map(mode))
+                .collect();
+            let lat_names: Vec<String> = [heave, "yaw inertia (directional.izz_kgm2)".to_string()]
+                .into_iter()
+                .chain(ap.wing.iter().flat_map(|w| {
+                    std::iter::once("roll inertia (directional.ixx_kgm2)".to_string())
+                        .chain(w.modes.iter().map(mode))
+                }))
+                .chain(ap.fin_modes.iter().map(mode))
+                .collect();
+            // flexible mounts must not bring in flutter or divergence
+            let flexible = stations.iter().any(|s| !s.mount.is_empty());
+            let rigid_mounts =
+                flexible.then(|| (gustdyn::build_general(&vg), gustdyn::build_general(&lg)));
+            let mut vm =
+                with_mounts(vg, stations, &mut sym).map_err(|k| too_light(sym_names[k].clone()))?;
             let mut lm =
-                crate::gustlat::build_model(&ap, alt.inputs.rho_kgm3, alt.v_tas_ms, unsteady);
-            set_outputs(&mut vm, &sym);
-            set_outputs(&mut lm, &lat);
+                with_mounts(lg, stations, &mut lat).map_err(|k| too_light(lat_names[k].clone()))?;
+            if let Some((v0, l0)) = &rigid_mounts {
+                if gustdyn::unstable(&vm, v0) || gustdyn::unstable(&lm, l0) {
+                    return Err(err(
+                        "propulsion.mount_modes",
+                        format!(
+                            "in '{}' the airplane on flexible mounts is unstable (flutter or divergence) at {:.1} m/s EAS and {:.0} m",
+                            first.condition, case.v_eas_ms, alt.altitude_m
+                        ),
+                        "Check the mount modes, the [[flexible]] modes and twist; no gust loads exist for an unstable airplane.",
+                    ));
+                }
+            }
             let peak = |value: f64, h_ft: Option<f64>, angle_deg: Option<f64>| Peak {
                 value,
                 point: case.label.clone(),
@@ -547,11 +790,35 @@ pub(crate) fn condition_rows(
             keep(&mut row.pair, cand);
         }
     }
-    rows
+    Ok(rows)
+}
+
+/// For the commands that take the nacelle as rigid: a note that `mount_modes` is not used.
+pub(crate) fn rigid_mount_warning(c: &Contract) -> Option<Issue> {
+    wing_engines(c)
+        .iter()
+        .any(|e| !e.mount_modes.is_empty())
+        .then(|| {
+            warn(
+                "propulsion.mount_modes",
+                "not used in this analysis: the wing loads and the nacelle_force rows take nacelle and pylon as rigid",
+                "Take the nacelle loads on flexible mounts from `alder gust --nacelle`.",
+            )
+        })
 }
 
 /// Warnings about data that is missing for the nacelle loads.
-pub(crate) fn data_warnings(stations: &[Station], issues: &mut Vec<Issue>) {
+pub(crate) fn data_warnings(c: &Contract, stations: &[Station], issues: &mut Vec<Issue>) {
+    let on_wing = wing_engines(c);
+    for p in &c.propulsion {
+        if !p.mount_modes.is_empty() && !on_wing.iter().any(|e| std::ptr::eq(*e, p)) {
+            issues.push(warn(
+                "propulsion.mount_modes",
+                format!("of {} is not used: it is not a wing-mounted engine", p.name),
+                "Only engines on the wing (more than 1 m off the centreline) have nacelle loads here.",
+            ));
+        }
+    }
     for s in stations {
         if s.inertia_kgm2.is_none() {
             issues.push(warn(
@@ -577,12 +844,31 @@ pub(crate) fn data_warnings(stations: &[Station], issues: &mut Vec<Issue>) {
 }
 
 /// The assumptions of the nacelle rows.
-pub(crate) fn notes(pitch: bool) -> Vec<String> {
+pub(crate) fn notes(stations: &[Station], pitch: bool) -> Vec<String> {
+    let flexible: Vec<&str> = stations
+        .iter()
+        .filter(|s| !s.mount.is_empty())
+        .map(|s| s.engines.as_str())
+        .collect();
+    let (mount, feedback) = if flexible.is_empty() {
+        (
+            "rigid nacelle and pylon".to_string(),
+            "The engines are not fed back into the equations of motion beyond what the airplane mass, inertias and generalised modal masses already hold.".to_string(),
+        )
+    } else {
+        (
+            format!("{} on the flexible mounts of `mount_modes`, any other engine rigid", flexible.join("; ")),
+            "Each mount mode is an oscillator (frequency and damping with the wing fitting fixed) driven by the wing station and fed back inertially into the airplane coordinates; the airplane masses, inertias and generalised modal masses are taken as those with the nacelles rigidly attached. The wing itself is as flexible as `[[flexible]]` makes it: the modes carry no in-plane (chordwise or fore-aft) wing motion.".to_string(),
+        )
+    };
     let mut v = vec![
-        "Nacelle loads, 25.341(c): forces and moments that the nacelle puts into its mount at the nacelle CG, body axes x aft, y right, z up: -m a and -I alpha from the accelerations of the airplane and of the wing modes at the engine span station (rigid nacelle and pylon, mode shape and its spanwise slope for bending and roll, the mode twist about the elastic axis when `twist_rad_per_m` is given and no wing torsion otherwise, no in-plane modes, inertia products neglected). The engines are not fed back into the equations of motion beyond what the airplane mass, inertias and generalised modal masses already hold. Aerodynamic loads on the nacelle and propeller, thrust and torque are not included: add thrust and torque from `alder engine`.".to_string(),
+        format!("Nacelle loads, 25.341(c): forces and moments that the nacelle puts into its mount at the nacelle CG, body axes x aft, y right, z up: -m a and -I alpha from the accelerations of the airplane and of the wing modes at the engine span station ({mount}, mode shape and its spanwise slope for bending and roll, the mode twist about the elastic axis when `twist_rad_per_m` is given and no wing torsion otherwise, no in-plane modes, inertia products neglected). {feedback} Aerodynamic loads on the nacelle and propeller, thrust and torque are not included: add thrust and torque from `alder engine`."),
         "Gust criteria: 25.341(a) vertical and lateral discrete gusts tuned separately (H 30 to 350 ft, 5 ft steps then 1 ft around each maximum); (c)(1) one gust at any angle, the combined load max over time of sqrt(V^2 + L^2) with a common gradient distance and start; (c)(2) 0.85 sqrt(L_V^2 + L_L^2) with each gust at its own governing altitude and gradient at the same speed; 25.341(b) vertical and lateral continuous turbulence, U_sigma A_bar. Points VB, VC and VD (and halfway from VC to VD for turbulence) at sea level, the design altitude and Zmo. P_L = P_1g +/- the governing increment; the 1 g load here is the weight. Clean airplane only.".to_string(),
         "25.371 gyroscopic moments (AC 25.341-1 para 7.5): angular momentum at maximum rotating speed times the pitch rate (My is lateral-gust yaw rate, Mz vertical-gust pitch rate), superimposed on the solution and not fed back into the equations of motion; the sense of rotation does not change the peak values. The pitch rate of the engine includes the wing twist rate when the modes give it; bending rotation rates are not included.".to_string(),
     ];
+    if !flexible.is_empty() {
+        v.push("With flexible mounts the gyroscopic moments take the pitch and yaw rates of the mount deflection too, but they do not act on the mount or the wing: whirl modes are not represented. The `nacelle_force` rows and wing loads of the other gust commands keep the nacelle rigid.".to_string());
+    }
     if !pitch {
         v.push("No [longitudinal]: the vertical gust model has no rigid pitch, so the pitch terms in Fx, Fz and My and the vertical-gust gyroscopic moment Mz are missing.".to_string());
     }
@@ -592,6 +878,198 @@ pub(crate) fn notes(pitch: bool) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gustdyn::{DynInputs, ModeData, Planform};
+
+    type C = (f64, f64);
+    fn mul(a: C, b: C) -> C {
+        (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0)
+    }
+    fn div(a: C, b: C) -> C {
+        let d = b.0 * b.0 + b.1 * b.1;
+        let n = mul(a, (b.0, -b.1));
+        (n.0 / d, n.1 / d)
+    }
+    fn near(a: C, b: C, rel: f64) {
+        let e = (a.0 - b.0).hypot(a.1 - b.1);
+        assert!(e <= rel * b.0.hypot(b.1), "{a:?} vs {b:?}");
+    }
+    /// `T = (wn^2 + 2 i z wn w) / (wn^2 - w^2 + 2 i z wn w)`.
+    fn transmissibility(f_n: f64, z: f64, w: f64) -> C {
+        let wn = 2.0 * std::f64::consts::PI * f_n;
+        div(
+            (wn * wn, 2.0 * z * wn * w),
+            (wn * wn - w * w, 2.0 * z * wn * w),
+        )
+    }
+
+    fn inputs(modes: Vec<ModeData>, unsteady: bool) -> DynInputs {
+        DynInputs {
+            pitch: None,
+            mass_kg: 20_000.0,
+            planform: Planform {
+                area_m2: 60.0,
+                span_m: 24.0,
+                taper: 0.4,
+            },
+            a_per_rad: 5.0,
+            rho_kgm3: 1.0,
+            v_tas_ms: 150.0,
+            wing_mass_per_strip_kg: None,
+            modes,
+            unsteady,
+            strip_x_m: None,
+            downwash_lag: false,
+            nacelle: None,
+            torsion: None,
+        }
+    }
+
+    fn station(mount: &[(f64, f64, [f64; 6])]) -> Station {
+        Station {
+            engines: "left, right".into(),
+            mass_kg: 1500.0,
+            position_m: [0.0, 4.0, -1.0],
+            inertia_kgm2: Some([300.0, 900.0, 1100.0]),
+            angular_momentum: Some(2000.0),
+            count: 2,
+            mount: mount
+                .iter()
+                .map(|&(frequency_hz, damping_ratio, shape)| MountMode {
+                    name: None,
+                    frequency_hz,
+                    damping_ratio,
+                    shape,
+                })
+                .collect(),
+        }
+    }
+
+    const Z: [f64; 6] = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+
+    /// The Fz output of the station and the Fz a rigidly attached nacelle would have with the same
+    /// airplane motion (the last output).
+    fn fz_and_base(inp: &DynInputs, s: &Station) -> (Model, usize) {
+        let rigid = symmetric_terms(s, inp, 0.0, 0.0, (0.0, 0.0));
+        let mut t = [rigid.clone()];
+        let mut m = with_mounts(gustdyn::general(inp), std::slice::from_ref(s), &mut t).unwrap();
+        let base = m.motion_output("base", "N", &rigid[2].acc, &[]);
+        m.outputs.push(base);
+        let last = m.outputs.len() - 1;
+        (m, last)
+    }
+
+    #[test]
+    fn harmonic_motion_of_the_fitting_gives_the_analytic_transmissibility() {
+        let mode = ModeData {
+            name: "bending".into(),
+            frequency_hz: 3.0,
+            damping_ratio: 0.02,
+            generalised_mass_kg: 1500.0,
+            phi: (0..gustdyn::STRIPS)
+                .map(|k| ((k as f64 + 0.5) / 40.0).powi(2))
+                .collect(),
+            twist: Vec::new(),
+        };
+        // flexible wing, unsteady lift and the two-way coupling: the relation holds whatever moves the
+        // fitting
+        let inp = inputs(vec![mode], true);
+        let (m, base) = fz_and_base(&inp, &station(&[(5.0, 0.03, Z)]));
+        for f in [0.3, 2.0, 3.1, 4.9, 5.0, 5.4, 9.0, 40.0] {
+            let w = 2.0 * std::f64::consts::PI * f;
+            let h = gustdyn::response(&m, w);
+            near(h[2], mul(transmissibility(5.0, 0.03, w), h[base]), 1e-7);
+        }
+    }
+
+    #[test]
+    fn heave_and_mount_match_the_closed_form_two_mass_system() {
+        // quasi-steady lift K (U - z') on the heaving airplane (mass M with both nacelles) and n = 2
+        // nacelles m on mounts: s^2 z (M - n m s^2 / D) + K s z = K U, D = s^2 + 2 z wn s + wn^2,
+        // Fz = -m s^2 z (2 z wn s + wn^2) / D
+        let inp = inputs(Vec::new(), false);
+        let (fn_, zeta) = (2.0, 0.05);
+        let s = station(&[(fn_, zeta, Z)]);
+        let (m, _) = fz_and_base(&inp, &s);
+        let k = 0.5 * inp.rho_kgm3 * inp.v_tas_ms * inp.a_per_rad * inp.planform.area_m2;
+        let wn = 2.0 * std::f64::consts::PI * fn_;
+        for f in [0.05, 0.5, 1.9, 2.0, 2.3, 6.0, 25.0] {
+            let w = 2.0 * std::f64::consts::PI * f;
+            let s1: C = (0.0, w);
+            let s2 = mul(s1, s1);
+            let d = (wn * wn - w * w, 2.0 * zeta * wn * w);
+            let r = div(mul((2.0 * s.mass_kg, 0.0), s2), d);
+            let lhs = mul(s2, (inp.mass_kg - r.0, -r.1));
+            let z = div((k, 0.0), (lhs.0, lhs.1 + k * w));
+            let want = mul(
+                (-s.mass_kg, 0.0),
+                mul(mul(s2, z), div((wn * wn, 2.0 * zeta * wn * w), d)),
+            );
+            near(gustdyn::response(&m, w)[2], want, 1e-8);
+        }
+    }
+
+    #[test]
+    fn a_stiff_mount_in_all_six_directions_is_the_rigid_mount() {
+        let mut inp = inputs(Vec::new(), true);
+        inp.modes.push(ModeData {
+            name: "bending".into(),
+            frequency_hz: 3.0,
+            damping_ratio: 0.02,
+            generalised_mass_kg: 1500.0,
+            phi: (0..gustdyn::STRIPS)
+                .map(|k| ((k as f64 + 0.5) / 40.0).powi(2))
+                .collect(),
+            twist: Vec::new(),
+        });
+        let axes: Vec<(f64, f64, [f64; 6])> = (0..6)
+            .map(|d| {
+                let mut shape = [0.0; 6];
+                shape[d] = 1.0;
+                (2000.0, 0.02, shape)
+            })
+            .collect();
+        let s = station(&axes);
+        let rigid = symmetric_terms(&s, &inp, 0.0, 0.0, (0.0, 0.0));
+        let mut r = gustdyn::build(&inp);
+        set_outputs(&mut r, std::slice::from_ref(&rigid));
+        let mut t = [rigid];
+        let m = with_mounts(gustdyn::general(&inp), std::slice::from_ref(&s), &mut t).unwrap();
+        for f in [0.5, 3.0, 8.0] {
+            let w = 2.0 * std::f64::consts::PI * f;
+            let (a, b) = (gustdyn::response(&m, w), gustdyn::response(&r, w));
+            for d in 0..6 {
+                let e = (a[d].0 - b[d].0).hypot(a[d].1 - b[d].1);
+                assert!(e <= 1e-4 * b[d].0.hypot(b[d].1), "{d} at {f} Hz: {e}");
+            }
+        }
+        // continuous turbulence too
+        let (a, b) = (
+            crate::turbulence::a_bar(&m, inp.v_tas_ms),
+            crate::turbulence::a_bar(&r, inp.v_tas_ms),
+        );
+        for d in 0..6 {
+            assert!(
+                (a[d] - b[d]).abs() <= 2e-3 * b[d],
+                "{d}: {} vs {}",
+                a[d],
+                b[d]
+            );
+        }
+        // gyroscopic moments take the mount rotation rates: ry (mode 4) into Mz, rz (mode 5) into My
+        let u = m.n - 6;
+        assert!(t[0][5].rate.contains(&(u + 4, 2000.0)));
+        assert!(t[0][4].rate.contains(&(u + 5, 2000.0)));
+    }
+
+    #[test]
+    fn masses_that_cannot_hold_the_nacelle_are_refused() {
+        let mut inp = inputs(Vec::new(), false);
+        inp.mass_kg = 2900.0;
+        let s = station(&[(5.0, 0.03, Z)]);
+        let mut t = [symmetric_terms(&s, &inp, 0.0, 0.0, (0.0, 0.0))];
+        let m = with_mounts(gustdyn::general(&inp), std::slice::from_ref(&s), &mut t);
+        assert_eq!(m.err(), Some(0));
+    }
 
     #[test]
     fn mode_value_and_slope() {

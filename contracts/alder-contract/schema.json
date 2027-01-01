@@ -3082,6 +3082,45 @@
       ],
       "type": "string"
     },
+    "MountMode": {
+      "additionalProperties": false,
+      "description": "One natural mode of a nacelle on its flexible mount, with the wing fitting held fixed (from a pylon\nfinite element model or a rig test).",
+      "properties": {
+        "damping_ratio": {
+          "description": "Fraction of critical damping, above 0 and below 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "frequency_hz": {
+          "description": "Natural frequency (Hz) with the wing fitting held fixed.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Label, for example \"pylon side bending\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shape": {
+          "description": "Motion of the nacelle centre of gravity relative to the wing in this mode:\n`[dx, dy, dz, rx, ry, rz]`, translations in m and rotations in rad about the body axes\n(x aft, y right, z up), for the engine where it is (`position_m`). Only the ratios matter.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "type": "array"
+        }
+      },
+      "required": [
+        "frequency_hz",
+        "damping_ratio",
+        "shape"
+      ],
+      "type": "object"
+    },
     "NamedLoad": {
       "additionalProperties": false,
       "description": "A named load value in any unit.",
@@ -3486,6 +3525,13 @@
             "number",
             "null"
           ]
+        },
+        "mount_modes": {
+          "description": "Natural modes of the nacelle on its pylon or mount with the wing fitting held fixed, for\n`alder gust --nacelle`; empty: nacelle and pylon are rigid. The `[[flexible]]` modes and the\nairplane masses and inertias must then be those with the nacelle rigidly attached.",
+          "items": {
+            "$ref": "#/$defs/MountMode"
+          },
+          "type": "array"
         },
         "name": {
           "type": "string"
@@ -5584,5 +5630,5 @@
   ],
   "title": "Contract",
   "type": "object",
-  "x-schema-version": "0.47"
+  "x-schema-version": "0.48"
 }
