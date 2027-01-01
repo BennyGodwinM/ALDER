@@ -184,3 +184,34 @@ fn commuter_tailplane_gets_the_rough_air_gust_at_vb() {
     let (_, normal) = run();
     assert!(!normal.cases.iter().any(|k| k.label.ends_with("gust VB")));
 }
+
+/// 23.443(c): K is the radius of gyration in yaw, so a given `[directional] izz_kgm2` sets it, and the
+/// load follows Kgt = 0.88 mu/(5.3 + mu) with mu proportional to Izz.
+#[test]
+fn fin_gust_takes_k_from_a_given_yaw_inertia() {
+    let example = include_str!("../../../examples/transport_far25_lateral.toml");
+    let side = |izz: f64| {
+        let mut c = Contract::from_toml_str(example).unwrap();
+        // one altitude (sea level), so the same gust is critical for both inertias
+        c.speeds.design_altitude_m = 0.0;
+        c.directional.as_mut().unwrap().izz_kgm2 = Some(izz);
+        let v = vn::compute(&c).unwrap();
+        let w = wing::compute(&c, &v).unwrap();
+        let t = tail::compute(&c, &v, &w).unwrap();
+        t.cases
+            .iter()
+            .find(|k| k.label == "full load / right lateral gust VC")
+            .unwrap()
+            .total_n
+    };
+    let (a, b) = (side(520_000.0), side(1_040_000.0));
+    assert!(b > a);
+    let c = side(2_080_000.0);
+    // 1/L = (1 + 5.3/mu)/(0.88 X) is linear in 1/Izz
+    let slope_1 = (1.0 / a - 1.0 / b) / (1.0 / 520_000.0 - 1.0 / 1_040_000.0);
+    let slope_2 = (1.0 / b - 1.0 / c) / (1.0 / 1_040_000.0 - 1.0 / 2_080_000.0);
+    assert!(
+        (slope_1 / slope_2 - 1.0).abs() < 1e-9,
+        "{slope_1} {slope_2}"
+    );
+}

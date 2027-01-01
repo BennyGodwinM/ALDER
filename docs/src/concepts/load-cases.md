@@ -963,7 +963,8 @@ speeds you list.
 
 **Fin loads with a device extended (23.373(a), 25.373(a)).** With a vertical tail, each speed device also gets the
 yawing manoeuvres (23.441, or 25.351 with `[rudder]`) and the lateral gusts, at speeds up to its design speed (at most
-VD). The gust is the rigid formula of 23.443(c), for Part 25 with the Uref of 25.341(a)(5); above VC its velocity is
+VD). The gust is the rigid formula of 23.443(c) (its yaw radius of gyration is from `directional.izz_kgm2` where
+given, else from the mass items), for Part 25 with the Uref of 25.341(a)(5); above VC its velocity is
 interpolated between the VC and VD values. Commuters also get the 23.443(b) gust at VB when VB is within the range.
 Give what the device changes, or it is taken to change nothing at the fin:
 
