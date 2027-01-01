@@ -1523,6 +1523,10 @@ fn compute_inner(c: &Contract, keep_cases: bool, unsteady: bool) -> Result<GustR
                 .replacen("Not modelled:", "Not modelled in it:", 1);
         }
     }
+    // the other callers that keep the cases say this themselves
+    if !keep_cases && !dynamic.is_empty() {
+        issues.extend(crate::gustnacelle::rigid_mount_warning(c));
+    }
     Ok(GustResult {
         // With [[flexible]] modes the run also has flexible loads: do not say there are none.
         clause_set: if dynamic.is_empty() {

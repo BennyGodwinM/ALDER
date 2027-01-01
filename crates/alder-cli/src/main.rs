@@ -239,6 +239,7 @@ fn civil_pitch_cmd(args: &[String]) -> i32 {
 
 fn pitch_cmd(args: &[String]) -> i32 {
     let given = args;
+    refuse_own_limits("pitch", args);
     let (mut args, _) = extract_limits(args);
     let mut cm_alpha_dot = None;
     if let Some(k) = args.iter().position(|a| a == "--cm-alpha-dot") {
@@ -370,6 +371,7 @@ fn pitch_cmd(args: &[String]) -> i32 {
 
 fn oei_cmd(args: &[String]) -> i32 {
     let given = args;
+    refuse_own_limits("oei", args);
     let (args, _) = extract_limits(args);
     let Some(path) = args.first() else {
         usage_error("oei needs a contract file")
@@ -431,6 +433,7 @@ fn oei_cmd(args: &[String]) -> i32 {
 
 fn spin_cmd(args: &[String]) -> i32 {
     let given = args;
+    refuse_own_limits("spin", args);
     let (args, _) = extract_limits(args);
     let Some(path) = args.first() else {
         usage_error("spin needs a contract file")
@@ -699,6 +702,7 @@ fn collect_civil_yaw(args: &[String]) -> i32 {
 
 fn yaw_cmd(args: &[String]) -> i32 {
     let given = args;
+    refuse_own_limits("yaw", args);
     let (args, _) = extract_limits(args);
     if MIL_CLASS.get().is_none() {
         if collect::active() {
@@ -715,6 +719,9 @@ fn yaw_cmd(args: &[String]) -> i32 {
     let Some(class) = MIL_CLASS.get() else {
         usage_error("yaw needs --mil-class <VF|VT|VO|VU|VS|VP>")
     };
+    if MIL_BASIC_KG.get().is_some() {
+        usage_error("alder yaw does not use --mil-basic-kg: remove it");
+    }
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
@@ -758,6 +765,22 @@ fn yaw_cmd(args: &[String]) -> i32 {
 
 fn mil_check_cmd(args: &[String]) -> i32 {
     use alder_core::milspec_check as mc;
+    only_flags(
+        args,
+        &[
+            "--vl",
+            "--vflutter",
+            "--g",
+            "--gain-db",
+            "--phase-deg",
+            "--surface",
+            "--freeplay-deg",
+            "--service-life",
+            "--analysis-life",
+            "--test-life",
+        ],
+        &[],
+    );
     let num = |flag: &str| -> Option<f64> {
         args.iter().position(|a| a == flag).map(|i| {
             args.get(i + 1)
@@ -915,23 +938,24 @@ fn mil_supplement_cmd(args: &[String]) -> i32 {
                 .unwrap_or_else(|| usage_error(&format!("{flag} needs a positive number")))
         })
     };
-    let known = [
-        "--strut-pa",
-        "--oil",
-        "--tire-pa",
-        "--vpa-kn",
-        "--barricade-drag-n",
-        "--bumper-landing-n",
-        "--seat-g",
-        "--bumper-skid",
-    ];
     if args.is_empty() {
         usage_error("mil-supplement needs at least one case flag");
     }
-    for a in args.iter().filter(|a| a.starts_with("--")) {
-        if !known.contains(&a.as_str()) {
-            usage_error(&format!("unknown argument '{a}'"));
-        }
+    only_flags(
+        args,
+        &[
+            "--strut-pa",
+            "--oil",
+            "--tire-pa",
+            "--vpa-kn",
+            "--barricade-drag-n",
+            "--bumper-landing-n",
+            "--seat-g",
+        ],
+        &["--bumper-skid"],
+    );
+    if args.iter().any(|a| a == "--bumper-skid") && get("--bumper-landing-n").is_none() {
+        usage_error("--bumper-skid applies with --bumper-landing-n only");
     }
     let r = m::run(&m::SuppInput {
         strut_pa: get("--strut-pa"),
@@ -1134,11 +1158,15 @@ fn mil_flutter_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("mil-flutter needs an envelope CSV file")
     };
+    only_flags(&args[1..], &["--aeroacoustic-pa", "--vibro-hours"], &[]);
     let get = |flag: &str| {
         args.iter()
             .position(|a| a == flag)
             .and_then(|i| args.get(i + 1))
     };
+    if get("--aeroacoustic-pa").is_some() != get("--vibro-hours").is_some() {
+        usage_error("--aeroacoustic-pa and --vibro-hours go together");
+    }
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
@@ -1205,6 +1233,7 @@ fn mil_flutter_cmd(args: &[String]) -> i32 {
 /// `alder mil-balance`: MIL-A-8870C(AS) balance-weight design loads.
 fn mil_balance_cmd(args: &[String]) -> i32 {
     use alder_core::milspec_flutter as f;
+    only_flags(args, &["--mass-kg", "--mode-hz"], &[]);
     let get = |flag: &str| {
         args.iter()
             .position(|a| a == flag)
@@ -1241,9 +1270,83 @@ fn mil_balance_cmd(args: &[String]) -> i32 {
     }
 }
 
+/// Refuse the `alder mil-spectrum` flags that the other flags leave without an effect.
+fn spectrum_flags_apply(
+    args: &[String],
+    flared: bool,
+    landing_type: Option<alder_core::milspec_landing::LandingType>,
+) {
+    let given = |f: &str| args.iter().any(|a| a == f);
+    let first = |flags: &[&'static str]| flags.iter().copied().find(|f| given(f));
+    if !given("--landings") {
+        if let Some(f) = first(&["--kind", "--type", "--vv-fps", "--sigma-fps", "--vpa-kn"]) {
+            usage_error(&format!("{f} applies with --landings only"));
+        }
+    }
+    let speeds = first(&["--vv-fps", "--sigma-fps"]);
+    match (landing_type, speeds) {
+        (Some(_), Some(f)) => usage_error(&format!(
+            "--type gives the sinking speeds: remove {f}, or remove --type"
+        )),
+        (None, Some(f)) if flared => usage_error(&format!(
+            "the flared column of Table I is fixed: remove {f}"
+        )),
+        _ => {}
+    }
+    if let Some(t) = landing_type {
+        let flared_type = t == alder_core::milspec_landing::LandingType::Flared;
+        if given("--kind") && flared != flared_type {
+            usage_error("--kind and --type disagree: give one of them");
+        }
+    } else if given("--vpa-kn") {
+        usage_error("--vpa-kn applies with --type only");
+    }
+    if !given("--exceedance") {
+        if let Some(f) = first(&["--life-hours", "--flight-hours", "--seed", "--sequence-csv"]) {
+            usage_error(&format!("{f} applies with --exceedance only"));
+        }
+    }
+    // On the command line a flight sequence is made only to be written; the report summarises one
+    // from --flight-hours.
+    let (needed, needs) = if collect::active() {
+        (given("--flight-hours"), "--flight-hours")
+    } else {
+        (given("--sequence-csv"), "--sequence-csv")
+    };
+    if !needed {
+        if let Some(f) = first(&["--flight-hours", "--seed"]) {
+            usage_error(&format!("{f} applies with {needs} only"));
+        }
+    }
+}
+
 /// `alder mil-spectrum`: MIL-A-8866C(AS) fatigue usage spectrum.
 fn mil_spectrum_cmd(args: &[String]) -> i32 {
     use alder_core::milspec_fatigue as f;
+    only_flags(
+        args,
+        &[
+            "--landings",
+            "--kind",
+            "--vv-fps",
+            "--sigma-fps",
+            "--type",
+            "--vpa-kn",
+            "--taxi-runs",
+            "--catapults",
+            "--arrestments",
+            "--touch-and-go",
+            "--gag-cycles",
+            "--life-hours",
+            "--exceedance",
+            "--flight-hours",
+            "--seed",
+            "--sequence-csv",
+            "--vh-fraction",
+            "--json",
+        ],
+        &["--transport"],
+    );
     let get = |flag: &str| {
         args.iter()
             .position(|a| a == flag)
@@ -1267,6 +1370,7 @@ fn mil_spectrum_cmd(args: &[String]) -> i32 {
         alder_core::milspec_landing::LandingType::parse(t)
             .unwrap_or_else(|| usage_error("--type needs cb-a, cb-bc, cb-d, flared, lbt or stol"))
     });
+    spectrum_flags_apply(args, flared, landing_type);
     let mut inp = f::SpectrumInput {
         usage: f::Usage {
             landings: num("--landings").unwrap_or(0.0),
@@ -1408,6 +1512,7 @@ fn jssg_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("jssg needs a program file (TOML)")
     };
+    only_flags(&args[1..], &["--json"], &[]);
     let json = args.iter().position(|a| a == "--json").map(|i| {
         args.get(i + 1)
             .cloned()
@@ -1573,6 +1678,7 @@ fn mil_ground_cmd(args: &[String]) -> i32 {
 
 /// `alder mil-landing`: MIL-A-8863C(AS) Table I design sinking speed.
 fn mil_landing_cmd(args: &[String]) -> i32 {
+    only_flags(args, &["--type", "--vpa-kn"], &[]);
     let get = |flag: &str| {
         args.iter()
             .position(|a| a == flag)
@@ -1617,6 +1723,47 @@ fn mil_landing_cmd(args: &[String]) -> i32 {
     0
 }
 
+/// Refuse everything but the listed flags: `values` take one value each, `switches` none.
+fn only_flags(args: &[String], values: &[&str], switches: &[&str]) {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if values.contains(&a.as_str()) {
+            if it.next().is_none() {
+                usage_error(&format!("{a} needs a value"));
+            }
+        } else if !switches.contains(&a.as_str()) {
+            usage_error(&format!("unknown argument '{a}'"));
+        }
+    }
+}
+
+/// Refuse the arguments after the first `n`.
+fn no_more(args: &[String], n: usize) {
+    if let Some(a) = args.get(n) {
+        usage_error(&format!("unknown argument '{a}'"));
+    }
+}
+
+/// The flags that give your own limit load factors.
+const OWN_LIMITS: [&str; 5] = ["--n-pos", "--n-neg", "--n-vd-neg", "--ude-vc", "--ude-vd"];
+
+/// For the commands that take their load factors from `--mil-class` or the certification basis only.
+fn refuse_own_limits(command: &str, args: &[String]) {
+    if let Some(f) = args.iter().find(|a| OWN_LIMITS.contains(&a.as_str())) {
+        usage_error(&format!(
+            "alder {command} does not use your own limits: remove {f}"
+        ));
+    }
+}
+
+/// The limit flags choose the load factors of `cert_basis = "none"` only.
+fn refuse_unused_limits(c: &Contract, limits: &Option<alder_core::vn_user::UserLimits>) {
+    let none = c.aircraft.cert_basis == alder_core::contract::CertBasis::None;
+    if !none && (limits.is_some() || MIL_CLASS.get().is_some()) {
+        usage_error("the limit flags (--mil-class, --mil-basic-kg, --n-pos, --n-neg, ...) apply to cert_basis = \"none\" only: this contract's certification basis sets the load factors. Remove them.");
+    }
+}
+
 fn usage_error(msg: &str) -> ! {
     // Run by the report or the interface: give the message back instead of ending the process.
     if collect::active() {
@@ -1630,6 +1777,7 @@ fn validate_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("validate needs a contract file")
     };
+    no_more(args, 3);
     let manifest_out = match args.get(1).map(String::as_str) {
         Some("--manifest") => Some(
             args.get(2)
@@ -1805,6 +1953,18 @@ fn extract_limits_mil(
         MIL_CLASS.set(c);
     }
     let args = &filtered[..];
+    // Flags that could not take effect are refused, not dropped.
+    let given = |f: &str| args.iter().any(|a| a == f);
+    let own = OWN_LIMITS.into_iter().any(given);
+    if own && (mil.is_some() || MIL_BASIC_KG.get().is_some()) {
+        usage_error("give either --mil-class or your own limits (--n-pos, --n-neg, ...), not both")
+    }
+    if own && !(given("--n-pos") && given("--n-neg")) {
+        usage_error("your own limits need both --n-pos and --n-neg")
+    }
+    if MIL_BASIC_KG.get().is_some() && mil.is_none() {
+        usage_error("--mil-basic-kg applies with --mil-class only")
+    }
     let mut rest = Vec::new();
     let (mut n_pos, mut n_neg, mut n_e, mut u_c, mut u_d) = (None, None, 0.0, None, None);
     let mut i = 0;
@@ -1858,19 +2018,6 @@ fn output_limits(
     Option<alder_core::vn_user::UserLimits>,
     Option<(alder_core::milspec::MilClass, Option<f64>)>,
 ) {
-    let given = |f: &str| args.iter().any(|a| a == f);
-    let own = ["--n-pos", "--n-neg", "--n-vd-neg", "--ude-vc", "--ude-vd"]
-        .into_iter()
-        .any(given);
-    if own && (given("--mil-class") || given("--mil-basic-kg")) {
-        usage_error("give either --mil-class or your own limits (--n-pos, --n-neg, ...), not both")
-    }
-    if own && !(given("--n-pos") && given("--n-neg")) {
-        usage_error("your own limits need both --n-pos and --n-neg")
-    }
-    if given("--mil-basic-kg") && !given("--mil-class") {
-        usage_error("--mil-basic-kg applies with --mil-class only")
-    }
     reset_mil_class();
     let (rest, limits, class) = extract_limits_mil(args);
     let mil = class.map(|c| (c, MIL_BASIC_KG.get()));
@@ -1945,6 +2092,7 @@ fn vn_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
+    refuse_unused_limits(&contract, &user_limits);
     let result = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {
@@ -2054,6 +2202,14 @@ fn import_cmd(args: &[String]) -> i32 {
     let Some(out) = out else {
         usage_error("import needs -o <contract.toml>")
     };
+    if project.is_none() && solution.is_none() {
+        if let Some(extra) = pos.get(1) {
+            usage_error(&format!("unknown argument '{extra}'"));
+        }
+        if vn.is_some() || category.is_some() || ver.is_some() {
+            usage_error("--vn, --category and --avides-version apply with --project and --solution only: an export file carries its own");
+        }
+    }
     let read = |p: &str| -> Result<(Vec<u8>, String), String> {
         let b = alder_core::input::read(p)
             .map_err(|e| format!("cannot read '{p}': {e}. Check the path and permissions."))?;
@@ -2152,6 +2308,7 @@ fn report_cmd(args: &[String]) -> i32 {
     let mut opts = alder_report::Options::default();
     let mut fea: Option<String> = None;
     let mut fea_level = alder_fea::Level::Limit;
+    let mut fea_level_given = false;
     let mut analyses_file: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
@@ -2169,6 +2326,7 @@ fn report_cmd(args: &[String]) -> i32 {
             "--title" => opts.title = Some(val(i).clone()),
             "--fea" => fea = Some(val(i).clone()),
             "--fea-level" => {
+                fea_level_given = true;
                 fea_level = alder_fea::Level::parse(val(i))
                     .unwrap_or_else(|| usage_error("--fea-level is limit or ultimate"))
             }
@@ -2179,6 +2337,9 @@ fn report_cmd(args: &[String]) -> i32 {
     let Some(out) = out else {
         usage_error("report needs --out <dir>")
     };
+    if fea_level_given && fea.is_none() {
+        usage_error("--fea-level applies with --fea only");
+    }
     let fmts: Vec<alder_report::Format> = if formats == "all" {
         alder_report::Format::ALL.to_vec()
     } else {
@@ -2533,7 +2694,8 @@ fn import_modes(args: &[String]) -> i32 {
             "--fmax" => o.fmax_hz = Some(num("--fmax", val("--fmax"))),
             "--damping" => o.damping = Some(num("--damping", val("--damping"))),
             x if x.starts_with('-') => usage_error(&format!("unknown argument '{x}'")),
-            _ => file = Some(a.clone()),
+            _ if file.is_none() => file = Some(a.clone()),
+            x => usage_error(&format!("unknown argument '{x}'")),
         }
     }
     o.twist = match (twist, length_unit) {
@@ -2552,6 +2714,16 @@ fn import_modes(args: &[String]) -> i32 {
             "import modes needs <run.f06> --nodes <nodes.txt> --into <contract.toml> -o <out.toml>",
         )
     };
+    let lower = file.to_ascii_lowercase();
+    if gen_mass.is_some()
+        && ![".op2", ".pch", ".punch"]
+            .iter()
+            .any(|e| lower.ends_with(e))
+    {
+        usage_error(
+            "--generalised-mass applies to punch and OP2 files only: an F06 file prints its own",
+        );
+    }
     let mut run = || -> Result<(), String> {
         let rd = |p: &str| {
             std::fs::read_to_string(p)
@@ -2603,7 +2775,8 @@ fn import_orion(args: &[String], name: &str) -> i32 {
             "--into" => into = it.next().cloned(),
             "-o" | "--out" => out = it.next().cloned(),
             x if x.starts_with('-') => usage_error(&format!("unknown argument '{x}'")),
-            _ => file = Some(a.clone()),
+            _ if file.is_none() => file = Some(a.clone()),
+            x => usage_error(&format!("unknown argument '{x}'")),
         }
     }
     let (Some(file), Some(into), Some(out)) = (file, into, out) else {
@@ -3094,6 +3267,9 @@ fn turbulence_cmd(args: &[String]) -> i32 {
         }
         i += 1;
     }
+    if lateral && (discrete || correlated) {
+        usage_error("--discrete and --correlated apply to vertical turbulence only: --lateral computes neither. Drop them, or drop --lateral");
+    }
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
@@ -3473,6 +3649,21 @@ fn gust_cmd(args: &[String]) -> i32 {
         }
         i += 1;
     }
+    if multi_axis && !lateral {
+        usage_error("--multi-axis goes with --lateral");
+    }
+    if round_clock && !lateral {
+        usage_error("--round-clock goes with --lateral");
+    }
+    if multi_axis && round_clock {
+        usage_error("give --multi-axis or --round-clock, not both: each is its own run");
+    }
+    if nacelle && (lateral || correlated) {
+        usage_error("--nacelle runs on its own: it computes the vertical and lateral gusts");
+    }
+    if lateral && correlated {
+        usage_error("--correlated applies to the vertical gust only: --lateral gives no correlated loads. Drop one of the two");
+    }
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
@@ -3483,19 +3674,7 @@ fn gust_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
-    if multi_axis && !lateral {
-        usage_error("--multi-axis goes with --lateral");
-    }
-    if round_clock && !lateral {
-        usage_error("--round-clock goes with --lateral");
-    }
-    if multi_axis && round_clock {
-        usage_error("give --multi-axis or --round-clock, not both: each is its own run");
-    }
     if nacelle {
-        if lateral || correlated {
-            usage_error("--nacelle runs on its own: it computes the vertical and lateral gusts");
-        }
         return gust_nacelle_cmd(&contract, quasi_steady, json_out);
     }
     if lateral {
@@ -3686,6 +3865,7 @@ fn roll_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
+    refuse_unused_limits(&contract, &user_limits);
     let vn = match compute_vn(&contract, &user_limits, path) {
         Ok(r) => r,
         Err(issues) => {
@@ -3762,14 +3942,13 @@ fn roll_cmd(args: &[String]) -> i32 {
                 "The contract has no [aileron] data.",
             ));
         }
-        // `--mil-class` only shapes a "none" certification basis.
-        let none = contract.aircraft.cert_basis == alder_core::contract::CertBasis::None;
         for mut x in found {
-            if let Some(mc) = MIL_CLASS.get().filter(|_| none) {
+            // set only on a "none" certification basis (`refuse_unused_limits`)
+            if let Some(mc) = MIL_CLASS.get() {
                 let class = format!("{mc:?}").to_uppercase();
                 x.inputs.push(("--mil-class".into(), class));
             }
-            if let Some(kg) = MIL_BASIC_KG.get().filter(|_| none) {
+            if let Some(kg) = MIL_BASIC_KG.get() {
                 x.inputs.push(("--mil-basic-kg".into(), format!("{kg} kg")));
             }
             collect::push(x);
@@ -3949,6 +4128,15 @@ fn roll_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn refuse_unused_cylinders(c: &Contract, cylinders: Option<u32>) {
+    use alder_core::contract::PropulsorKind;
+    if cylinders.is_some() && !c.propulsion.iter().any(|p| p.kind == PropulsorKind::Piston) {
+        usage_error(
+            "--cylinders applies to piston engines only, and this contract has none: remove it",
+        );
+    }
+}
+
 fn engine_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("engine needs a contract file")
@@ -3986,6 +4174,7 @@ fn engine_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
+    refuse_unused_cylinders(&contract, cylinders);
     let vn = match alder_core::vn::compute(&contract) {
         Ok(r) => r,
         Err(issues) => {
@@ -4348,17 +4537,18 @@ fn print_gear_dynamics(d: &alder_core::gear_dyn::DynamicsResults) {
     }
     if !d.roll.is_empty() {
         println!(
-            "\n  rough-ground roll, 25.491 (ALDER quarter-car estimate), worst speed per leg\n  {:<12} {:<24} {:>9} {:>11} {:>11} {:>10}",
-            "leg", "condition", "speed m/s", "static N", "peak N", "stroke m"
+            "\n  rough-ground roll, 25.491 (ALDER quarter-car estimate), worst speed per leg\n  {:<12} {:<24} {:>9} {:>11} {:>11} {:>15} {:>15}",
+            "leg", "condition", "speed m/s", "static N", "peak N", "static stroke m", "beyond static m"
         );
         for r in &d.roll {
             println!(
-                "  {:<12} {:<24} {:>9.2} {:>11.0} {:>11.0} {:>10.3}{}{}",
+                "  {:<12} {:<24} {:>9.2} {:>11.0} {:>11.0} {:>15.3} {:>15.3}{}{}",
                 r.leg,
                 r.condition,
                 r.speed_ms,
                 r.static_n,
                 r.peak_n,
+                r.static_stroke_m,
                 r.peak_stroke_m,
                 if r.over_stroke {
                     " past the stroke"
@@ -4764,6 +4954,7 @@ fn appendix_a_cmd(args: &[String]) -> i32 {
         Ok(x) => x,
         Err(code) => return code,
     };
+    refuse_unused_cylinders(&contract, cylinders);
     let r = match alder_core::appendix_a::compute(&contract, cylinders) {
         Ok(r) => r,
         Err(issues) => {
@@ -5793,6 +5984,7 @@ fn box_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
+    refuse_unused_limits(&contract, &user_limits);
     let mut contract = contract;
     print_issues(&alder_plugin::runtime::apply_factors(
         &mut contract,
@@ -6001,6 +6193,7 @@ fn loads_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
+    refuse_unused_limits(&contract, &user_limits);
     let mut contract = contract;
     print_issues(&alder_plugin::runtime::apply_factors(
         &mut contract,
@@ -6152,9 +6345,18 @@ pub fn run_cli() {
     if let Err(e) = flags::check(&args) {
         usage_error(&e)
     }
+    if let Some((command, rest)) = args.split_first() {
+        if let Err(e) = flags::repeated(command, rest) {
+            usage_error(&e)
+        }
+    }
     match args.first().map(String::as_str) {
-        Some("--version") | Some("-V") => println!("alder v{}", alder_core::VERSION),
+        Some("--version") | Some("-V") => {
+            no_more(&args, 1);
+            println!("alder v{}", alder_core::VERSION)
+        }
         Some("--check-update") => {
+            no_more(&args, 2);
             // Reads the GitHub latest-release JSON from stdin; the network fetch belongs to the shell.
             // Usage: curl -s <LATEST_RELEASE_URL> | alder --check-update <target>
             let target = args
@@ -6180,7 +6382,10 @@ pub fn run_cli() {
                 }
             }
         }
-        Some("schema") => println!("{}", alder_core::contract::Contract::json_schema_string()),
+        Some("schema") => {
+            no_more(&args, 1);
+            println!("{}", alder_core::contract::Contract::json_schema_string())
+        }
         Some("new") => std::process::exit(new_cmd(&args[1..])),
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("flaps") => std::process::exit(limit_load_cmd(&args[1..], flaps_cmd)),
@@ -6338,6 +6543,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
                 Some(x) => usage_error(&format!("unknown argument '{x}'")),
                 None => id.clone(),
             };
+            no_more(args, 4);
             match scaffold(std::path::Path::new(&dir), id) {
                 Ok(()) => {
                     eprintln!("Created plugin folder '{dir}'. Run 'alder plugin validate {dir}'.");
@@ -6353,6 +6559,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
             let Some(dir) = args.get(1) else {
                 usage_error("plugin validate needs a plugin folder")
             };
+            no_more(args, 2);
             let pl = load_dir(std::path::Path::new(dir));
             let issues = validate(&pl);
             let mut errors = 0;
@@ -6386,6 +6593,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
             let Some(name) = args.get(1) else {
                 usage_error("plugin keygen needs a name for the key files")
             };
+            no_more(args, 2);
             let (sk, pk) = alder_plugin::sign::keygen();
             let (kf, pf) = (format!("{name}.key"), format!("{name}.pub"));
             if std::path::Path::new(&kf).exists() || std::path::Path::new(&pf).exists() {
@@ -6410,6 +6618,7 @@ fn plugin_cmd(args: &[String]) -> i32 {
             let Some(dir) = args.get(1) else {
                 usage_error("plugin test needs a plugin folder")
             };
+            no_more(args, 2);
             let pl = load_dir(std::path::Path::new(dir));
             if let Some((p, m, a)) = pl.read_errors.first() {
                 error_line!("Error: {p}: {m}. {a}");
@@ -6504,6 +6713,9 @@ fn plugin_cmd(args: &[String]) -> i32 {
             let Some(file) = args.get(1) else {
                 usage_error("plugin install needs a .alderplugin file")
             };
+            if args.get(2).is_some_and(|a| a == "--to") {
+                no_more(args, 4);
+            }
             let to = match args.get(2).map(String::as_str) {
                 Some("--to") => args
                     .get(3)
@@ -6543,6 +6755,12 @@ fn plugin_cmd(args: &[String]) -> i32 {
             let Some(dir) = args.get(1) else {
                 usage_error(&format!("plugin {cmd} needs a plugin folder"))
             };
+            if let Some(x) = args[2..]
+                .iter()
+                .find(|a| !(cmd == "approve" && *a == "--yes"))
+            {
+                usage_error(&format!("unknown argument '{x}'"));
+            }
             let pl = load_dir(std::path::Path::new(dir));
             if let Some((p, m, a)) = pl.read_errors.first() {
                 error_line!("Error: {p}: {m}. {a}");
@@ -6633,6 +6851,7 @@ fn fea_cmd(args: &[String]) -> i32 {
     let mut formats = "all".to_string();
     let mut opts = alder_fea::Options::default();
     let mut check = false;
+    let mut segments_given = false;
     let mut part = "wing".to_string();
     let mut i = 1;
     while i < args.len() {
@@ -6654,6 +6873,7 @@ fn fea_cmd(args: &[String]) -> i32 {
                     .unwrap_or_else(|| usage_error("--level is limit or ultimate"))
             }
             "--segments" => {
+                segments_given = true;
                 opts.segments = val(i)
                     .parse()
                     .unwrap_or_else(|_| usage_error("--segments needs a whole number"))
@@ -6691,6 +6911,14 @@ fn fea_cmd(args: &[String]) -> i32 {
             })
             .collect()
     };
+    if segments_given && part == "fuselage" {
+        usage_error(
+            "--segments does not apply to --part fuselage: its nodes are the load stations",
+        );
+    }
+    if check && fmts.iter().all(|f| *f == alder_fea::Format::Csv) {
+        usage_error("--check-model does not apply to --format csv: a table has no model to solve");
+    }
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {
@@ -6701,6 +6929,7 @@ fn fea_cmd(args: &[String]) -> i32 {
     if print_issues(&validate(&contract)) > 0 {
         return 1;
     }
+    refuse_unused_limits(&contract, &user_limits);
     // A plugin's ultimate factor, as `alder loads` and `alder report` take it.
     let mut contract = contract;
     print_issues_to_stderr(&alder_plugin::runtime::apply_factors(
@@ -6840,6 +7069,7 @@ fn new_cmd(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         usage_error("new needs an output path")
     };
+    no_more(args, 1);
     if std::path::Path::new(path).exists() {
         error_line!("Error: '{path}' already exists. Choose a new path or delete the file first.");
         return 1;

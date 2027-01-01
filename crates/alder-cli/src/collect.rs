@@ -549,6 +549,7 @@ static RUNNING: Mutex<()> = Mutex::new(());
 /// Run one command in collecting mode. Returns its results, or why there are none.
 fn run(cmd: &Command, args: &[String]) -> Result<Vec<Analysis>, String> {
     crate::flags::check(args)?;
+    crate::flags::repeated(cmd.name, args)?;
     let _one = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     crate::reset_mil_class();
     SINK.with(|s| *s.borrow_mut() = Some(Sink::default()));

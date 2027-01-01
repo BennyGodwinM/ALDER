@@ -275,6 +275,72 @@ fn rough_ground_profile_and_test_factor_25_491() {
     assert!(none.dynamics.roll.is_empty());
 }
 
+/// The stroke used up is counted from full extension: static compression plus the compression beyond it.
+#[test]
+fn rough_ground_stroke_counts_the_static_compression_25_491() {
+    let mut c = with_wheels(transport(), &roll_leg());
+    c.gear.as_mut().unwrap().dynamics = Some(GearDynamicsData {
+        runway_profile_m: vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [23.0, 0.08],
+            [26.0, 0.0],
+            [80.0, 0.0],
+        ],
+        roll_speeds_ms: vec![5.0, 20.0, 40.0],
+        ..Default::default()
+    });
+    for l in &mut c.gear.as_mut().unwrap().legs {
+        l.stroke_m = 100.0;
+        l.static_deflection_m = None;
+        l.max_reaction_deflection_m = None;
+    }
+    let g = compute(&c, Some(2.5)).unwrap();
+    let r = g.dynamics.roll[0].clone();
+    // Linear strut without preload: sprung weight over 600 kN/m.
+    let leg = c.gear.as_ref().unwrap().legs.iter();
+    let unsprung = leg
+        .clone()
+        .find(|l| l.name == r.leg)
+        .unwrap()
+        .unsprung_mass_kg
+        .unwrap_or(0.03 * r.static_n / G0);
+    close(
+        r.static_stroke_m,
+        (r.static_n / G0 - unsprung) * G0 / 6.0e5,
+        1e-9,
+    );
+    assert!(r.peak_stroke_m > 0.0 && !r.over_stroke);
+
+    // A stroke that holds either part alone but not their sum is exceeded.
+    let stroke =
+        0.5 * (r.static_stroke_m.max(r.peak_stroke_m) + r.static_stroke_m + r.peak_stroke_m);
+    let set = |c: &mut Contract, stroke: f64, deflection: Option<f64>| {
+        for l in &mut c.gear.as_mut().unwrap().legs {
+            if l.name == r.leg {
+                l.stroke_m = stroke;
+                l.static_deflection_m = deflection;
+            }
+        }
+    };
+    set(&mut c, stroke, None);
+    let g = compute(&c, Some(2.5)).unwrap();
+    let over = g.dynamics.roll.iter().find(|x| x.leg == r.leg).unwrap();
+    assert!(over.over_stroke && over.peak_stroke_m < stroke && over.static_stroke_m < stroke);
+    assert!(warned(&g, "in the static position and"));
+
+    // With static_deflection_m (strut plus tire), the tire's part is taken off.
+    set(&mut c, 100.0, Some(r.static_n / 2.0e6 + 0.25));
+    let g = compute(&c, Some(2.5)).unwrap();
+    let from_leg = g.dynamics.roll.iter().find(|x| x.leg == r.leg).unwrap();
+    assert!(from_leg.static_stroke_m >= 0.25 - 1e-9 && !from_leg.over_stroke);
+
+    // Less than the tire's own deflection: not usable, and the strut spring is used.
+    set(&mut c, 100.0, Some(1e-4));
+    let g = compute(&c, Some(2.5)).unwrap();
+    assert!(warned(&g, "is not above the tire's static deflection"));
+}
+
 #[test]
 fn unequal_wheel_loads_25_511_b() {
     // d/2 term: (2/3)(0.015)/2 = 0.005 m; crown 0.015 x 0.5 = 0.0075 m; e = 0.0125 m.

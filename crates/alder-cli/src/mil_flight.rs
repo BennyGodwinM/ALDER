@@ -1,7 +1,8 @@
 //! `alder mil-flight`: MIL-A-8861B(AS) 3.1.7, 3.1.12, 3.1.13 and 3.3.3.8.
 
 use crate::{
-    compute_vn, extract_limits, load_contract, print_issues, usage_error, validate, MIL_CLASS,
+    compute_vn, extract_limits, load_contract, print_issues, refuse_own_limits, usage_error,
+    validate, MIL_CLASS,
 };
 use alder_core::contract::{CertBasis, SurfaceKind};
 use alder_core::milspec_flight as f;
@@ -32,6 +33,7 @@ fn fail(e: &str) -> i32 {
 }
 
 pub fn run(all_args: &[String]) -> i32 {
+    refuse_own_limits("mil-flight", all_args);
     let (args, lim) = extract_limits(all_args);
     let mut path = None;
     let mut v: BTreeMap<&str, f64> = BTreeMap::new();
@@ -74,6 +76,11 @@ pub fn run(all_args: &[String]) -> i32 {
         "--fig1-c-m",
     ]);
     let dsf = group(&["--dsf-n", "--dsf-x-m"]);
+    if !slip && v.contains_key("--htail-dihedral-deg") {
+        usage_error(
+            "--htail-dihedral-deg applies with --sideslip-deg and the other sideslip flags only",
+        );
+    }
     let contract = match load_contract(path) {
         Ok(c) => c,
         Err(e) => {

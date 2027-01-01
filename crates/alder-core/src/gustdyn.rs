@@ -567,6 +567,12 @@ pub struct GenInputs {
 /// `wv_jl' = -beta_j (wv_jl + q_l')`, `wp_jl' = -beta_j (wp_jl + V q_l)`), `beta = eps V / b_ref`, `b_ref` the
 /// semi mean aerodynamic chord of the surface; plus the apparent mass force `-pi rho b^2 (z'' + V alpha')`.
 pub fn build_general(inp: &GenInputs) -> Model {
+    build_coupled(inp, &[])
+}
+
+/// As [`build_general`] with inertial coupling between coordinates: each `(i, j, m)`, `i != j`, adds `m`
+/// to the mass matrix at `(i, j)` and `(j, i)`.
+pub(crate) fn build_coupled(inp: &GenInputs, coupling: &[(usize, usize, f64)]) -> Model {
     let n = inp.coords.len();
     let v = inp.v_tas_ms;
     let rho = inp.rho_kgm3;
@@ -774,6 +780,10 @@ pub fn build_general(inp: &GenInputs) -> Model {
     let mut mf = vec![0.0; n * n];
     for (i, c) in inp.coords.iter().enumerate() {
         mf[i * n + i] = c.mass;
+    }
+    for &(i, j, m) in coupling {
+        mf[i * n + j] += m;
+        mf[j * n + i] += m;
     }
     for g in inp.groups.iter().filter(|g| g.unsteady) {
         for s in &g.strips {
@@ -1057,6 +1067,11 @@ pub fn build_general(inp: &GenInputs) -> Model {
 /// The strips are the 40 equal-width strips of the trapezoidal planform, on both wings together; the
 /// lift of a strip is quasi-steady or indicial (see [`build_general`]), the gust acts on all strips at once.
 pub fn build(inp: &DynInputs) -> Model {
+    build_general(&general(inp))
+}
+
+/// The coordinates, strips and outputs of [`build`].
+pub(crate) fn general(inp: &DynInputs) -> GenInputs {
     let p = &inp.planform;
     let w = p.span_m / STRIPS as f64;
     let eta = p.eta();
@@ -1401,13 +1416,13 @@ pub fn build(inp: &DynInputs) -> Model {
             },
         });
     }
-    build_general(&GenInputs {
+    GenInputs {
         rho_kgm3: inp.rho_kgm3,
         v_tas_ms: inp.v_tas_ms,
         coords,
         groups,
         outputs,
-    })
+    }
 }
 
 // ---- small dense linear algebra --------------------------------------------------------------

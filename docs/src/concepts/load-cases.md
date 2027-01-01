@@ -255,7 +255,7 @@ fin modes cannot twist. With `--nacelle` the engine follows the section it hangs
 Checks (`crates/alder-core/tests/validation_torsion.rs`, see [validation](../validation/gust.md)).
 
 **Time-correlated loads.** The gradient that maximises the root shear is not the one that maximises the root
-bending moment, so a design load set needs the other quantities at the same instant. `alder gust --correlated`
+bending moment, so a design load set needs the other quantities at the same instant. `alder gust --correlated` (vertical gust only; refused with `--lateral`)
 prints, for each critical quantity, every quantity of the model at the moment it peaks (up gust, increments
 over 1 g; the down gust changes every sign), and the JSON carries it as `correlated_loads` (AC 25.341-1
 para 6.3.2.3). Each set is for the gradient that is critical for the named quantity only; ALDER does not search
@@ -283,8 +283,55 @@ of the lateral response) and `Mz` (from the pitch rate of the vertical response)
 gravity); without it `Mx`, `My` and `Mz` are reported as not computed. `examples/transport_far25_nacelle.toml`
 (SYNTHETIC values) shows all of it.
 
-Limits: rigid nacelle and pylon; the wing modes give bending, its slope and (with `twist_rad_per_m`) torsion, but no in-plane motion;
-the gyroscopic moments do not act back on the airplane; no aerodynamic loads on the nacelle or propeller, no
+**Flexible nacelle and pylon** (optional). By default nacelle and pylon are rigid. Give an engine its mount modes
+and `--nacelle` lets it move on them:
+
+```toml
+[[propulsion]]
+name = "engine right"
+# kind, position_m, mass_kg, inertia_kgm2 ... as before
+mount_modes = [
+  { name = "vertical", frequency_hz = 5.2, damping_ratio = 0.02, shape = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0] },
+  { name = "side bending", frequency_hz = 3.4, damping_ratio = 0.02, shape = [0.0, 0.5, 0.0, 1.0, 0.0, 0.0] },
+]
+```
+
+These are the natural modes of the nacelle, as one rigid body on its pylon or mount, **with the wing fitting held
+fixed** (a pylon finite element model or a rig test; frequencies measured on the whole airplane are not these).
+`shape` is the motion of the nacelle centre of gravity, `[dx, dy, dz, rx, ry, rz]` in m and rad (x aft, y right,
+z up), for the engine where it is: a left engine has `dy`, `rx` and `rz` of the opposite sign to its mirror image.
+Only the ratios matter. Up to six modes; they must be orthogonal with respect to the nacelle mass and inertia;
+directions without a mode are rigid.
+
+With `q` the airplane coordinates (rigid body and wing modes), `B q` the motion of a rigidly attached nacelle,
+`psi_r` the shapes, `u_r` the mount deflections and `D = diag(m, m, m, Ix, Iy, Iz)`, for the `n` engines of a
+mirrored set:
+
+```text
+M q'' + n sum_r B' D psi_r u_r'' + (airplane damping, stiffness, air loads) = F
+mu_r (u_r'' + 2 z_r w_r u_r' + w_r^2 u_r) = -psi_r' D B q''      mu_r = psi_r' D psi_r
+load on the mount = -D (B q'' + sum_r psi_r u_r'')
+```
+
+So the nacelle both responds to the wing and acts back on it (a tuned pylon can take load out of the wing modes).
+Two limits follow, and the tests check them: a one-direction mode gives the mount `T` times the rigid load for the
+same motion of the fitting, `T = (w_r^2 + 2i z_r w_r w) / (w_r^2 - w^2 + 2i z_r w_r w)`, and as `w_r` grows the
+rigid results come back.
+
+- The `[[flexible]]` modes, their generalised masses and the airplane mass and inertias **must be those with the
+  nacelles rigidly attached**, their mass included. Modes computed with the pylon already flexible would count it
+  twice. Masses that cannot hold the nacelles are refused, with the coordinate named. The placeholder masses of
+  `examples/transport_far25_nacelle.toml` are such a case, so `mount_modes` added to that file is refused.
+- Continuous turbulence reaches a lightly damped mount resonance even at high frequency, and the lift model has no
+  three-dimensional roll-off there, so a stiff mount can still raise turbulence loads by some percent.
+- Very high mount frequencies make the run slower and add little: leave those directions rigid.
+- `alder gust`, `alder turbulence` and `--lateral` keep the nacelle rigid, their wing loads and `nacelle_force`
+  rows included, and say so.
+
+Limits: nacelle and pylon rigid without `mount_modes`, and no flexibility within the nacelle or engine; the wing
+modes give bending, its slope and (with `twist_rad_per_m`) torsion, but no in-plane (chordwise or fore-aft) wing
+motion; the gyroscopic moments act neither on the mount nor on the airplane (no whirl modes); no aerodynamic loads
+on the nacelle or propeller, no
 thrust or torque (take those from `alder engine`); clean airplane only; without `[longitudinal]` the vertical
 gust has no pitch, so its pitch terms are missing.
 
@@ -394,7 +441,7 @@ of one wing, the same without the elastic modes and their ratio. With `--discret
 increment of the discrete gust (tuned gradient, same model) is shown next to it and the larger
 criterion is marked as governing. Add the increment to the 1 g load as for the discrete gust.
 
-With `--correlated` ALDER also prints the equiprobable load sets of AC 25.341-1 para 6.3.2.3: with the
+With `--correlated` (vertical turbulence only; refused with `--lateral`) ALDER also prints the equiprobable load sets of AC 25.341-1 para 6.3.2.3: with the
 correlation coefficient `rho_ij = integral Phi Re[h_i h_j*] dOmega / (A_i A_j)`, the loads that go with
 quantity `i` at its limit are `P_Lj = P_1g +/- U_sigma rho_ij A_j`. Use them for balanced load sets (for example the
 root shear and load factor that accompany the maximum bending moment); in the JSON they are
@@ -2029,6 +2076,7 @@ Amendment 1 deletes the structural dynamic (3.8) and dynamic fatigue (3.9) tests
 
     alder roll aircraft.toml --mil-class VF
 
+Needs `cert_basis = "none"` (on a Part 23 or 25 basis `alder roll` refuses `--mil-class`).
 Uses the same steady-roll strip model as 25.349(a) and needs `[aileron]` (the stop, or the pilot-limited value
 `max_deflection_va_deg`, is used as full lateral control at every speed, because ALDER has no 60 lb stick-force
 model). The cases are VA, VC and VD (the limit speed), roll rate capped at 270 degrees per second by lessening the

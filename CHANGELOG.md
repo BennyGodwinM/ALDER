@@ -7,6 +7,13 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Added
+- **Flexible nacelle and pylon in the gust nacelle loads** (contract 0.48, additive: `propulsion[].mount_modes`). Give the natural modes of each nacelle on its mount with the wing fitting fixed (frequency, damping, motion of its centre of gravity) and `alder gust --nacelle` lets it move, with its inertia acting back on the airplane; the wing modes and masses must be those with the nacelles rigidly attached. Checked against the analytic transmissibility, a two-mass closed form and the rigid limit; not against test or flight data. **Without `mount_modes` the results are the same as before.** The other gust commands keep the nacelle rigid and say so. The wing still has no in-plane motion.
+
+### Fixed
+- **Rerun `alder ground` with a `runway_profile_m`:** the 25.491 rough-ground roll marked a leg "past the stroke" only when the compression beyond the static position was more than the whole stroke. It now adds the static strut compression and takes the largest compression of any speed, so more legs are flagged; loads do not change. The table and `--json` give the static part as well (`static_stroke_m`).
+- **Command lines that used to run may now stop with exit code 2:** flags that had no effect were dropped without saying so, and are now refused. Among them: `alder gust --lateral --correlated` and `turbulence --lateral` with `--correlated` or `--discrete` (no such output was made); `--mil-class` or your own limits on `vn`, `loads`, `box`, `roll` or `fea` of a contract with a certification basis (the civil load factors were used); `--n-pos` and the like with only one of the pair, or on `pitch`, `yaw`, `oei`, `spin` and the `mil-*` commands; `mil-spectrum --vv-fps` with a flared or `--type` landing; misspelt flags of `mil-check`, `mil-spectrum`, `mil-flutter`, `mil-balance`, `mil-landing` and `jssg`; a flag given twice (the last value won); and extra arguments. The full rule is in the data contract page.
+
 ## [0.5.0] - 2027-01-01
 
 ### Highlights

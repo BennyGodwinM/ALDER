@@ -50,6 +50,14 @@ pub fn run(args: &[String]) -> i32 {
             _ => usage_error(&format!("unknown argument '{a}'")),
         }
     }
+    for (mpa, ksi) in [
+        ("--stress-per-g-mpa", "--stress-per-g-ksi"),
+        ("--ground-stress-mpa", "--ground-stress-ksi"),
+    ] {
+        if args.iter().any(|a| a == mpa) && args.iter().any(|a| a == ksi) {
+            usage_error(&format!("give {mpa} or {ksi}, not both"));
+        }
+    }
     let spectrum = match files.as_slice() {
         [_] if m::loading_ok(false, sequence.is_some(), per_g, ground) => None,
         [_, s] if m::loading_ok(true, sequence.is_some(), per_g, ground) => Some(*s),
