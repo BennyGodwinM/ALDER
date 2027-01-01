@@ -536,3 +536,29 @@ fn fuselage_steps_keep_the_value_just_behind_each_load() {
         }
     }
 }
+
+/// The input listing holds the names of the contract. One with the text that ends a LaTeX
+/// `verbatim` or a Markdown fence must stay inside the listing.
+#[test]
+fn a_name_in_the_contract_cannot_close_the_input_listing() {
+    let mut c = Contract::from_toml_str(CONTRACT).unwrap();
+    c.mass.items[0].name = "a\n\\end{verbatim}\\input{x}\n```\n<b>".into();
+    let m = RunManifest::new(b"x", SCHEMA_VERSION);
+    let r = build(
+        &Input {
+            contract: &c,
+            manifest: &m,
+            results: None,
+        },
+        &Options::default(),
+    );
+    let t = latex(&r);
+    assert_eq!(
+        t.matches("\\end{verbatim}").count(),
+        t.matches("\\begin{verbatim}").count()
+    );
+    assert!(t.contains("\\end {verbatim}\\input{x}"));
+    let md = markdown(&r);
+    let fence = md.lines().find(|l| l.ends_with("toml")).unwrap();
+    assert_eq!(fence, "````toml");
+}

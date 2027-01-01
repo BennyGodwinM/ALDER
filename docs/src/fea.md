@@ -57,6 +57,10 @@ transfer the loads to your nodes with your solver's load-mapping tools.
 runs on its own. Its solved root reactions must equal the root resultant printed in each load
 set's comment. It is a reaction check, not a structural model.
 
+A last run on all the example aircraft (2027-01-01: MYSTRAN 18.0.0, CalculiX 2.21, Code_Aster 18.2.1) solved the
+wing, horizontal-tail and fuselage check decks of every example that has them. A balanced fuselage set states a
+resultant of zero; its solved reaction is solver round-off and is accepted up to 1e-4 of the largest nodal load.
+
 ## In the technical report
 
 `alder report contract.toml --out dir --fea all [--fea-level limit|ultimate]` writes the files
@@ -72,17 +76,17 @@ With a `--results` file that already holds V-n results, `--fea` writes nothing a
 | Solver | Deck | What was run and compared | Result |
 | --- | --- | --- | --- |
 | **MYSTRAN 18.0.0** (Nastran-compatible) | Nastran `--check-model`, wing, htail, fuselage, light twin (23) and transport (25) | `scripts/verify_mystran.py`: SOL 101 solves every load set; the SPC reaction at the root (shear, Mx, My) is compared with `alder loads --json` (wing, independent) or with the resultant stated in the deck (htail, fuselage) | 43 wing cases, 79 htail cases and 44 fuselage cases agree to within 0.001 % |
-| **CalculiX 2.21** | CalculiX `--check-model`, wing | `scripts/verify_calculix.py`: root FZ, MX and MY of every case against the deck (see below), tip deflection against the closed-form cantilever | reactions within 0.001 %, deflection within 1 % except the torsion-dominated E cases, 4.1 % (see below) |
+| **CalculiX 2.21** | CalculiX `--check-model`, wing | `scripts/verify_calculix.py`: root FZ, MX and MY of every case against the deck (see below), tip deflection against the closed-form cantilever | reactions within 0.001 %, deflection (stick straightened, see below) within 1 % |
 | **CalculiX 2.21, nonlinear** | same, with `*STEP, NLGEOM` | `scripts/verify_calculix.py --nlgeom` | converges for every case |
 | **CalculiX 2.21** | Abaqus `--check-model`, wing, htail, fuselage | `scripts/verify_calculix.py` on the Abaqus file (keywords upper-cased, step names dropped, the Abaqus output requests swapped for CalculiX prints): root FZ, MX and MY of every step, plus tip deflection for the wing. It fails if CalculiX reports a card it did not understand | every step passes: FZ, MX and MY within 0.001 % for wing and htail and 0.02 % for the fuselage. This checks that a second solver reads the Abaqus keywords and loads; it does not show that Abaqus accepts them |
-| **Code_Aster 18.1.8** (conda-forge) | CalculiX `--check-model` (nodes and loads re-read into an Aster beam model) | `scripts/verify_aster.py`: linear `POU_D_T` beam, tip deflection against the closed form | within 1 % of the closed form and equal to CalculiX to 4 digits |
+| **Code_Aster 18.1.8** (conda-forge) | CalculiX `--check-model` (nodes and loads re-read into an Aster beam model) | `scripts/verify_aster.py`: linear `POU_D_T` beam, tip deflection against the closed form | within 0.1 % of the closed form of the swept stick |
 
 The MYSTRAN run found one defect, now fixed: the horizontal-tail model dropped the share of the semi-span load that fell
 on the fixed root node, so the reaction was 6 % below the stated load. The root node now carries its share.
 
 CalculiX prints no moment reactions for beams and leaves a load on a restrained node out of its reaction, so the script replaces the fixed root by three short arms with pinned ends and takes FZ, MX and MY from the forces there.
 
-**CalculiX and couples on an inclined beam.** CalculiX 2.21 applies a moment (`*CLOAD` dof 4 or 5) on a node of a beam that is inclined to the global axes with a spurious cross component of about the tangent of the inclination: on a test beam at 0.028 rad, 1000 N m about x also gives 28 N m about y. The wing decks have couples and a swept stick, so their reactions are solved with the stick straightened (every x set to the root's) and MY is compared with the value for that geometry, worked out from the deck's loads. The same effect shows in the deflection of the E cases, where torsion is about twice the bending. MYSTRAN solves the same loads on the swept stick exactly. If you apply ALDER's couples to beam nodes of your own swept model in CalculiX, check the root moments.
+**CalculiX and couples on an inclined beam.** CalculiX 2.21 applies a moment (`*CLOAD` dof 4 or 5) on a node of a beam that is inclined to the global axes with a spurious cross component of about the tangent of the inclination: on a test beam at 0.028 rad, 1000 N m about x also gives 28 N m about y. The wing decks have couples and a swept stick, so their reactions are solved with the stick straightened (every x set to the root's) and MY is compared with the value for that geometry, worked out from the deck's loads. The tip deflection is solved on the straightened stick for the same reason (except with `--nlgeom`, where the torsion-dominated E cases are 4.1 % off on the swept one). MYSTRAN solves the same loads on the swept stick exactly. If you apply ALDER's couples to beam nodes of your own swept model in CalculiX, check the root moments.
 
 ### 2. The ANSYS deck read by Ansys's own library
 

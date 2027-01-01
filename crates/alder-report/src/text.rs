@@ -74,7 +74,12 @@ pub fn markdown(r: &Report) -> String {
             Block::Figure { id, caption, .. } => o.push_str(&format!(
                 "![Figure {id}. {caption}](figures/{id}.svg)\n\n*Figure {id}. {caption}*\n\n"
             )),
-            Block::Code { text } => o.push_str(&format!("```toml\n{text}```\n\n")),
+            // a fence longer than any run of backticks in the text, so that the text cannot close it
+            Block::Code { text } => {
+                let run = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+                let fence = "`".repeat(run.max(2) + 1);
+                o.push_str(&format!("{fence}toml\n{text}{fence}\n\n"));
+            }
             Block::Pending { text } => o.push_str(&format!("> **Pending.** {text}\n\n")),
         }
     }
