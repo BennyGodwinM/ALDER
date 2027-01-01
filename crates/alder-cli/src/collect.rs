@@ -54,7 +54,10 @@ pub fn issues(issues: &[Issue]) {
 pub fn message(m: &str) {
     SINK.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
-            s.messages.push(m.to_string());
+            // Some commands hand over a message themselves and again through `error_line!`.
+            if !s.messages.iter().any(|x| x == m) {
+                s.messages.push(m.to_string());
+            }
         }
     });
 }
