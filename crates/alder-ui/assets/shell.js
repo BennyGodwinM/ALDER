@@ -108,6 +108,8 @@ const ALDER = (() => {
   async function openProject(path, handle) {
     const r = await post("api/project/open", {path});
     info = await get("api/shell");
+    // Load cases inputs that belong to one airplane (screens/cases.js) do not carry over.
+    for (const k of Object.keys(sessionStorage)) if (/^alder-man-(basic_kg|cylinders|n_inertia):/.test(k)) sessionStorage.removeItem(k);
     if (ALDER.files) ALDER.files.opened(handle);
     paintProj();
     location.hash = "#/overview";
@@ -133,7 +135,7 @@ const ALDER = (() => {
     // Loaded in the browser build only; the path is relative to this script.
     if (info.web) api.files = await import("../files.js").catch(() => null);
     paintProj();
-    $("st-contract").textContent = "Contract " + info.contract_version;
+    $("st-contract").textContent = "ALDER supports contract schema " + info.contract_version;
     $("st-ver").textContent = "ALDER v" + info.version;
     if (info.web) { $("st-update").hidden = true; $("st-ver").textContent += " (web)"; document.querySelector(".title .sp").prepend(el("span", {class: "pill", title: window.ALDER_NO_SW ? "Everything runs in this browser. Nothing is uploaded. This browser cannot keep ALDER for offline use." : "Everything runs in this browser. Nothing is uploaded."}, window.ALDER_NO_SW ? "Runs in your browser · online only" : "Runs in your browser")); }
     else $("st-update").addEventListener("click", () => ALDER.openUpdate && ALDER.openUpdate());

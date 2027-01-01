@@ -371,7 +371,7 @@ function rerender() {
     else kids.push(el("div", {}, complexCard(k, raw, req)));
   }
   body.append(...kids);
-  if (section === "identity") body.prepend(el("div", {class: "card"}, el("h3", {}, "Schema", el("span", {class: "pill a"}, "contract " + S.contract.schema_version)),
+  if (section === "identity") body.prepend(el("div", {class: "card"}, el("h3", {}, "Schema", el("span", {class: "pill a"}, "file’s version " + S.contract.schema_version)),
     field(["schema_version"], "schema_version", S.schema.properties.schema_version, true)));
   cx.main.replaceChildren(header(), el("div", {class: "pj-wrap"}, nav, body));
   paintIssues(); paintStatus();

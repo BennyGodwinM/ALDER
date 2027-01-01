@@ -328,3 +328,14 @@ fn fea_numbering_and_mesh_match_the_library() {
     }
     deck(json!({"first_node_id": "90000000", "first_set_id": "1"})).unwrap();
 }
+
+#[test]
+fn default_output_folder_is_absolute_without_a_verbatim_prefix() {
+    let s = status(&ctx_for("light_twin_far23.toml"));
+    let out = s["default_out"].as_str().unwrap();
+    assert!(std::path::Path::new(out).is_absolute(), "{out}");
+    assert!(
+        out.ends_with("alder_out") && !out.starts_with(r"\\?\"),
+        "{out}"
+    );
+}

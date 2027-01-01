@@ -66,13 +66,13 @@ const USAGE: &str = "Usage:
   alder controls <contract.toml|.json> [--json <out.json>]   (control surface and system loads: ground gust, hinge-parallel, pilot forces; 23.391-23.415, 25.391-25.415)
   alder roll <contract.toml|.json> [--aileron <eta0>:<eta1>:<deg>] [--json <out.json>]
   alder engine <contract.toml|.json> [--cylinders <n>] [--json <out.json>]
-  alder roll <contract.toml|.json> --mil-class <class> [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
+  alder roll <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>] [--json <out.json>]   (MIL-A-8861B(AS) 3.3.1 rolling cases, needs [aileron])
   alder yaw <contract.toml|.json> [--json <out.json>]   (14 CFR 25.353 rudder reversal (ULTIMATE), 25.351 fuselage side force and 23.367/25.367 engine failure; needs [rudder]; 23.441 cases are in alder tail)
   alder yaw <contract.toml|.json> --mil-class <class>   (MIL-A-8861B(AS) 3.3.3 sideslip and rudder-kick cases on the vertical tail, ESTIMATE, needs [rudder])
   alder pitch <contract.toml|.json> [--json <out.json>]   (14 CFR 23.423(a) or 25.331(c) pitch manoeuvre time histories and tail loads, needs [pitch_control])
   alder pitch <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>] [--cm-alpha-dot <per rad>]   (MIL-A-8861B(AS) 3.2.2 accelerated pitch, short-period ESTIMATE, needs [pitch_control])
   alder oei <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>]   (MIL-A-8861B(AS) 3.3.3.5/3.3.3.6 engine-out vertical-tail loads, ESTIMATE, needs [rudder] and propulsion off the centreline)
-  alder spin <contract.toml|.json> --mil-class <class> [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
+  alder spin <contract.toml|.json> --mil-class <class> [--mil-basic-kg <kg>] [--engines <wing|fuselage>]   (MIL-A-8861B(AS) 3.4 spins: Table II INERTIA loads on the mass items; airloads are input-driven)
   alder mil-check [--vl <m/s> --vflutter <m/s>] [--g <g>] [--gain-db <dB> --phase-deg <deg>] [--surface <te-outboard|te-mid|te-inboard|all-movable|tab-short|tab-long|le-flap|wing-fold> --freeplay-deg <deg>] [--service-life <h> --analysis-life <h> --test-life <h>]   (record and check MIL-A-8870C(AS) flutter and MIL-A-8866C(AS) fatigue numbers you computed elsewhere; exit 1 if any fails)
   alder mil-field <contract.toml|.json> [--type cb|lb|lbt|stol|ski] [--max-speed-ms <v> --tire-k-npm <k> --strut-k-npm <k> [--strut-c-nspm <c>] [--stroke-time-s <s>] [--skew-deg <a>]...]   (MIL-A-8863C(AS) field roughness Figure 1, take-off and roll-out, obstructions; user-driven estimate)
   alder mil-supplement [--strut-pa <p> --oil <v> --tire-pa <p>] [--vpa-kn <kn>] [--barricade-drag-n <N>] [--bumper-landing-n <N> [--bumper-skid]] [--seat-g <n>]   (MIL-A-8863C(AS) 3.8 servicing, 3.11.3.3 free-flight engagement, 3.11.3.10 barricade, 3.14.5.1 bumper landing, 3.14.6 occupant factor)
@@ -3917,6 +3917,23 @@ fn roll_cmd(args: &[String]) -> i32 {
     };
     let far25_roll = contract.aircraft.cert_basis.is_part25();
     let manoeuvres = alder_core::rolling::steady_roll_cases(&contract, &w, class);
+    // 3.3.1 rolling acceleration and check of the roll (MIL only).
+    let transients = match class {
+        Some(k) if mil_only && contract.aileron.is_some() => {
+            match alder_core::rolling::mil_roll_transients(
+                &contract,
+                &w,
+                alder_core::rolling::MilRoll::for_class(k),
+            ) {
+                Ok(t) => Some((t, alder_core::rolling::roll_inertia_warnings(&contract))),
+                Err(issues) => {
+                    print_issues(&issues);
+                    return 1;
+                }
+            }
+        }
+        _ => None,
+    };
     let torsion =
         aileron.map(|(e0, e1, d)| alder_core::rolling::aileron_increment(&contract, &w, e0, e1, d));
     if collect::active() {
@@ -3931,6 +3948,12 @@ fn roll_cmd(args: &[String]) -> i32 {
                 return 1;
             }
             None => {}
+        }
+        if let Some((t, warnings)) = &transients {
+            let notes = alder_core::rolling::mil_roll_notes(&contract);
+            found.push(alder_report::analyses::mil_roll_transients(
+                t, &notes, warnings,
+            ));
         }
         if far25_roll && matches!(manoeuvres, Some(Ok(_))) {
             match alder_core::rolling::roll_accelerations(&contract, &w) {
@@ -4028,7 +4051,7 @@ fn roll_cmd(args: &[String]) -> i32 {
                 if far25_roll {
                     println!("\n25.349(a) steady rolling manoeuvres, limit (ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A)");
                 } else {
-                    println!("\nMIL-A-8861B(AS) 3.3.1 rolling manoeuvres, limit (ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A; rolling acceleration, checking of the roll and yaw not modelled; 3.3.2 landing approach at VF uses the clean-wing strips, flap airloads not modelled)");
+                    println!("\nMIL-A-8861B(AS) 3.3.1 rolling manoeuvres, limit (ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A; rolling acceleration and check of the roll in the next table, yaw not modelled; 3.3.2 landing approach at VF uses the clean-wing strips, flap airloads not modelled)");
                 }
                 println!("  case                                   V m/s   n    aileron deg  p deg/s  shear incr kN   bend incr kNm  down-wing root kN / kNm   other-wing root kN / kNm");
                 for k in &m {
@@ -4099,6 +4122,12 @@ fn roll_cmd(args: &[String]) -> i32 {
             }
         }
     }
+    let mut transient_json = None;
+    if let Some((t, warnings)) = &transients {
+        print_issues(warnings);
+        print_mil_roll_transients(t, &alder_core::rolling::mil_roll_notes(&contract));
+        transient_json = Some(alder_core::rolling::mil_roll_transients_json(t));
+    }
     let mut ail_json = None;
     if let (Some((e0, e1, d)), Some(res)) = (aileron, torsion) {
         match res {
@@ -4128,6 +4157,10 @@ fn roll_cmd(args: &[String]) -> i32 {
             if let Some(m) = man_json {
                 v["manoeuvres_25_349_a"] = m;
             }
+            if let Some(t) = transient_json {
+                v["mil_roll_transients_3_3_1"] = t;
+                v["mil_roll_notes"] = alder_core::rolling::mil_roll_notes(&contract).into();
+            }
             if let Some(a) = accel_json {
                 v["roll_accelerations_25_349_a_1"] = a;
             }
@@ -4143,6 +4176,40 @@ fn roll_cmd(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+/// The MIL-A-8861B(AS) 3.3.1 rolling-acceleration and check cases of `alder roll --mil-class`.
+fn print_mil_roll_transients(t: &[alder_core::rolling::MilRollTransient], notes: &[String]) {
+    println!("\nMIL-A-8861B(AS) 3.3.1 rolling acceleration (initiation) and check of the roll, limit (ESTIMATE: lateral control taken as a step, rigid-wing strip loads, roll inertia relief)");
+    println!("  case                                                                  V m/s   n    aileron deg  p deg/s  accel rad/s2  shear incr kN  aileron-station bend airload kNm  down-wing root kN / kNm  other-wing root kN / kNm  torsion Nm");
+    for k in t {
+        println!(
+            "  {:<68}{:>7.1}{:>6.2}{:>11.2}{:>9.2}{:>14}{:>15.2}{:>20.1}{:>14.1} /{:>8.1}{:>13.1} /{:>8.1}  {}",
+            k.label,
+            k.v_eas_ms,
+            k.n,
+            k.aileron_deg,
+            k.roll_rate_rad_s.to_degrees(),
+            k.roll_accel_rad_s2
+                .map_or("no inertia".into(), |a| format!("{a:.3}")),
+            k.root_shear_increment_n / 1000.0,
+            k.bending_airload_at_aileron_nm / 1000.0,
+            k.down_aileron_wing.0 / 1000.0,
+            k.down_aileron_wing.1 / 1000.0,
+            k.other_wing.0 / 1000.0,
+            k.other_wing.1 / 1000.0,
+            k.torsion_increment_nm
+                .map_or("not computed".into(), |t| format!("{t:.0}"))
+        );
+    }
+    for (name, y, dn) in alder_core::rolling::worst_outboard_mil(t) {
+        println!(
+            "  outboard mass '{name}' at y = {y:.2} m: vertical load factor increment +/- {dn:.3}"
+        );
+    }
+    for n in notes {
+        println!("  note: {n}");
     }
 }
 
@@ -6405,6 +6472,11 @@ pub fn run_cli() {
             println!("{}", alder_core::contract::Contract::json_schema_string())
         }
         Some("new") => std::process::exit(new_cmd(&args[1..])),
+        // Double-clicked on Windows: usage would flash in a window that closes at once.
+        None if cfg!(feature = "server") && alder_console::own_console() => {
+            eprintln!("Opening ALDER in your browser. Close this window to stop it.");
+            std::process::exit(ui_cmd(&["--open".to_string()]))
+        }
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("flaps") => std::process::exit(limit_load_cmd(&args[1..], flaps_cmd)),
         Some("highlift") => std::process::exit(limit_load_cmd(&args[1..], highlift_cmd)),

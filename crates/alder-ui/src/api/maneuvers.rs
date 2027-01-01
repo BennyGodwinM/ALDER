@@ -488,23 +488,83 @@ fn mil_roll_view(c: &Contract, query: &str) -> Result<View, Stop> {
         )]));
     }
     let class = class_of(query, "roll")?;
-    let vn = milspec::vn(c, class, &milspec::limits(class), None)?;
+    let vn = milspec::vn(c, class, &milspec::limits(class), basic_of(query)?)?;
     let w = alder_core::wing::compute(c, &vn)?;
     // Without [aileron] the core call names what to add.
     let m = rolling::mil_manoeuvres(c, &w, rolling::MilRoll::for_class(class))?;
-    Ok(View {
-        tables: vec![table(
+    let t = rolling::mil_roll_transients(c, &w, rolling::MilRoll::for_class(class))?;
+    let mut tables = vec![
+        table(
             "Rolling manoeuvres, MIL-A-8861B(AS) 3.3.1",
             "ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A.",
             MANOEUVRE_COLS,
             manoeuvre_rows(&m),
-        )],
+        ),
+        mil_transient_table(&t),
+    ];
+    let worst: Vec<Value> = rolling::worst_outboard_mil(&t)
+        .iter()
+        .map(|(name, y, dn)| json!({"mass": name, "y": y, "dn": dn}))
+        .collect();
+    if !worst.is_empty() {
+        tables.push(not_loads(table(
+            "Outboard masses, MIL-A-8861B(AS) 3.3.1",
+            "Vertical load factor increment, either sign.",
+            &[
+                ("mass", "Mass", "text"),
+                ("y", "y (m)", "g"),
+                ("dn", "Increment (g)", "g"),
+            ],
+            Value::Array(worst),
+        )));
+    }
+    Ok(View {
+        tables,
+        assumptions: rolling::mil_roll_notes(c),
+        issues: rolling::roll_inertia_warnings(c),
         not_modelled: vec![
-            "Rolling acceleration and yaw.".into(),
-            "3.3.2 landing approach at VF uses the clean-wing strips; flap airloads are not modelled.".into(),
+            "Yaw and sideslip, and the time the control takes to move.".into(),
+            "Flap airloads in the 3.3.2 landing approach: the clean wing is used.".into(),
         ],
         ..View::default()
     })
+}
+
+fn mil_transient_table(t: &[rolling::MilRollTransient]) -> Value {
+    let rows: Vec<Value> = t
+        .iter()
+        .map(|k| {
+            json!({"label": k.label, "clause": k.clause, "v": k.v_eas_ms, "n": k.n,
+                "aileron": k.aileron_deg, "p": k.roll_rate_rad_s.to_degrees(),
+                "accel": k.roll_accel_rad_s2,
+                "shear_incr": k.root_shear_increment_n,
+                "bend_incr": k.bending_airload_at_aileron_nm,
+                "down_shear": k.down_aileron_wing.0, "down_mx": k.down_aileron_wing.1,
+                "other_shear": k.other_wing.0, "other_mx": k.other_wing.1,
+                "torsion": k.torsion_increment_nm})
+        })
+        .collect();
+    table(
+        "Rolling acceleration and check of the roll, MIL-A-8861B(AS) 3.3.1",
+        "ESTIMATE: lateral control taken as a step, roll inertia relief; \"down\" is the wing whose aileron is down at that instant.",
+        &[
+            ("label", "Case", "text"),
+            ("clause", "Clause", "text"),
+            ("v", "V (m/s EAS)", "ms"),
+            ("n", "n (g)", "g"),
+            ("aileron", "Aileron (deg)", "g"),
+            ("p", "Roll rate (deg/s)", "g"),
+            ("accel", "Roll accel (rad/s2)", "g"),
+            ("shear_incr", "Shear increment", "kN"),
+            ("bend_incr", "Bending airload at aileron", "kNm"),
+            ("down_shear", "Down-aileron wing shear", "kN"),
+            ("down_mx", "Down-aileron wing root Mx", "kNm"),
+            ("other_shear", "Other wing shear", "kN"),
+            ("other_mx", "Other wing root Mx", "kNm"),
+            ("torsion", "Down-aileron wing torsion increment", "Nm"),
+        ],
+        Value::Array(rows),
+    )
 }
 
 fn yaw_view(c: &Contract, query: &str) -> Result<View, Stop> {
@@ -707,7 +767,7 @@ fn spin_view(c: &Contract, query: &str) -> Result<View, Stop> {
     };
     let class = class_of(query, "spin")?;
     let wing = engines.unwrap_or_else(|| alder_core::milspec_spin::wing_mounted(c));
-    let lim = milspec::load_factors(class, None);
+    let lim = milspec::load_factors(class, basic_of(query)?);
     let r = alder_core::milspec_spin::compute(c, class, wing, &lim)?;
     let rows: Vec<Value> = r
         .rows

@@ -1312,7 +1312,27 @@ pub(crate) fn flight_profile(
 }
 
 pub fn compute(c: &Contract) -> Result<GustResult, Vec<Issue>> {
-    crate::basis::finish(c, compute_rules(c))
+    // A report asks for the same contract three times (its dynamic gust section, `alder gust` and
+    // the residual-strength loads), each tens of seconds with [[flexible]] modes. The key is every
+    // field of the contract, so any change computes again.
+    let key = format!("{c:?}");
+    let known = RECENT.with_borrow(|r| r.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()));
+    if let Some(v) = known {
+        return v;
+    }
+    let v = crate::basis::finish(c, compute_rules(c));
+    RECENT.with_borrow_mut(|r| {
+        r.truncate(2);
+        r.insert(0, (key, v.clone()));
+    });
+    v
+}
+
+type Computed = Result<GustResult, Vec<Issue>>;
+
+thread_local! {
+    /// The last few results of [`compute`] on this thread.
+    static RECENT: std::cell::RefCell<Vec<(String, Computed)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn compute_rules(c: &Contract) -> Result<GustResult, Vec<Issue>> {
@@ -1773,5 +1793,23 @@ mod tests {
             let h = H_MIN_FT + i as f64 * 0.1;
             assert!(response_at_gradient(&case, h).dn <= crit.dn + 1e-9, "H {h}");
         }
+    }
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use crate::contract::Contract;
+
+    #[test]
+    fn a_kept_result_is_never_used_for_a_changed_contract() {
+        let c = Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml"))
+            .unwrap();
+        let first = super::compute(&c).unwrap();
+        assert_eq!(super::compute(&c).unwrap(), first);
+        let mut heavier = c.clone();
+        heavier.aircraft.mtow_kg += 500.0;
+        let other = super::compute(&heavier).unwrap();
+        assert_ne!(other, first);
+        assert_eq!(super::compute(&c).unwrap(), first);
     }
 }

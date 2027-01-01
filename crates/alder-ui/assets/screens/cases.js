@@ -34,8 +34,10 @@ const SCOPES = [["wing", "Wing"], ["tail", "Tail surfaces"], ["fuselage", "Fusel
   ["engine", "Engine mounts"], ["components", "Components"]];
 const MANOEUVRES = [["flaps", "Flaps"], ["roll", "Rolling"], ["yaw", "Yaw (sideslip)"], ["pitch", "Pitch"], ["oei", "Engine out"], ["spin", "Spin"]];
 // Inputs of each manoeuvre scope (query names of GET /api/cases); kept for the browser session.
-const MAN_INPUTS = {flaps: [], roll: ["rules", "class", "eta0", "eta1", "delta"], yaw: ["class"], pitch: ["class", "basic_kg", "cm_alpha_dot"],
-  oei: ["class", "basic_kg"], spin: ["class", "engines"]};
+const MAN_INPUTS = {flaps: [], roll: ["rules", "class", "basic_kg", "eta0", "eta1", "delta"], yaw: ["class"], pitch: ["class", "basic_kg", "cm_alpha_dot"],
+  oei: ["class", "basic_kg"], spin: ["class", "basic_kg", "engines"]};
+// The input of the scopes that take one.
+const SCOPE_INPUT = {engine: "cylinders", ground: "n_inertia"};
 const CLASSES = [["VF", "VF / VA (fighter, attack)"], ["VT", "VT (trainer)"], ["VO", "VO (observation)"], ["VU", "VU (utility)"],
   ["VS", "VS (antisubmarine)"], ["VP", "VP / VW / VR (patrol)"]];
 const CATS = {GaNormal: "FAR 23 normal", GaUtility: "FAR 23 utility", GaAerobatic: "FAR 23 aerobatic",
@@ -136,11 +138,18 @@ ALDER.register("cases", {
         : man ? (scope === "oei" ? "Engine-out" : man[1]) + " cases, with the clause each comes from."
         : "Cases for " + SCOPES.find(x => x[0] === scope)[1].toLowerCase() + ", with the clause each comes from."), body);
     if (man) return manoeuvre(ctx, side, body, scope);
-    const load = () => {
+    const load = focus => {
       // Read again each time: the limits form changes it.
       const lim = sessionStorage.getItem(LIMITS) || "";
-      const query = (lim || "?") + (scope === "wing" ? "" : (lim ? "&" : "") + "scope=" + scope);
-      return ctx.get("api/cases" + (query === "?" ? "" : query)).then(d => draw(body, side, d, load, scope), e =>
+      let query = (lim || "?") + (scope === "wing" ? "" : (lim ? "&" : "") + "scope=" + scope);
+      const input = SCOPE_INPUT[scope];
+      if (input && stored(input)) query += "&" + input + "=" + encodeURIComponent(stored(input));
+      return ctx.get("api/cases" + (query === "?" ? "" : query)).then(d => {
+        if (!body.isConnected) return;
+        draw(body, side, d, load, scope);
+        const e = focus && (body.querySelector("[aria-invalid=true]") || document.getElementById(focus));
+        if (e) e.focus();
+      }, e =>
         body.replaceChildren(state("error", "Could not compute the load cases.", e.message,
           el("button", {onclick: () => location.reload()}, "Reload"))));
     };
@@ -172,15 +181,17 @@ function draw(body, side, d, reload, scope) {
       "Open a project with 'alder ui <contract.toml>', or import one on the Import screen. Cases appear once the V-n diagram has governing points."));
   }
   if (d.state === "needs_limits") return body.replaceChildren(limitsForm(d.field_errors || {}, reload));
+  if (d.state === "needs_input") return body.replaceChildren(...[limitsBanner(d, reload), scopeForm(d, reload)].filter(Boolean));
   if (d.state === "invalid" && scope !== "wing") {
-    return body.replaceChildren(state("error", "These cases cannot be computed from the project yet.",
-      "Fix the items below in the contract file, then reload. The Wing scope may still work."), ...issueList(d.issues));
+    const form = scopeForm(d, reload);
+    return body.replaceChildren(...[form, state("error", "These cases cannot be computed from the project yet.",
+      "Fix the items below in the contract file, then reload. The Wing scope may still work."), ...issueList(d.issues)].filter(Boolean));
   }
   if (d.state === "invalid") {
     return body.replaceChildren(state("error", "The project has errors, so no loads were computed.",
       "Fix these on the Project screen or in the contract file, then reload."), ...issueList(d.issues));
   }
-  if (scope !== "wing") return drawScope(body, d, limitsBanner(d, reload));
+  if (scope !== "wing") return drawScope(body, d, limitsBanner(d, reload), scopeForm(d, reload));
   let sel = 0, all = false;
   const tbody = el("tbody"), crit = el("tbody"), detail = el("div");
   const governing = new Set(d.critical.map(c => c.case));
@@ -232,13 +243,16 @@ function draw(body, side, d, reload, scope) {
 }
 
 const BASIS = {Far23: "FAR 23", Far25: "FAR 25", Cs23: "CS-23", Cs25: "CS-25"};
-const stored = k => sessionStorage.getItem("alder-man-" + k) || "";
+// A drop-test factor, a cylinder count and a basic mass belong to one airplane (shell.js drops
+// them when another project is opened).
+const storeKey = k => "alder-man-" + k + (["basic_kg", "cylinders", "n_inertia"].includes(k) ? ":" + ((ALDER.state && ALDER.state.project) || "") : "");
+const stored = k => sessionStorage.getItem(storeKey(k)) || "";
 
 function manoeuvre(ctx, side, body, scope) {
   const q = new URLSearchParams({scope});
   for (const k of MAN_INPUTS[scope]) if (stored(k)) q.set(k, stored(k));
   // The aileron boxes belong to the certification basis, the class to the MIL rules.
-  if (scope === "roll") for (const k of q.get("rules") === "mil" ? ["eta0", "eta1", "delta"] : ["class"]) q.delete(k);
+  if (scope === "roll") for (const k of q.get("rules") === "mil" ? ["eta0", "eta1", "delta"] : ["class", "basic_kg"]) q.delete(k);
   return ctx.get("api/cases?" + q).then(d => {
     if (!body.isConnected) return;
     if (!side.querySelector(".pill")) categoryPill(side, d);
@@ -265,7 +279,7 @@ function manForm(scope, d, again) {
   };
   const text = (k, label, placeholder) => box(k, label, el("input", {type: "text", inputmode: "decimal", placeholder, value: stored(k)}));
   const select = (k, label, options) => box(k, label, el("select", {}, options.map(([v, t]) => el("option", {value: v, selected: v === stored(k)}, t))));
-  const save = () => { for (const [k, n] of Object.entries(inputs)) sessionStorage.setItem("alder-man-" + k, n.value.trim()); };
+  const save = () => { for (const [k, n] of Object.entries(inputs)) sessionStorage.setItem(storeKey(k), n.value.trim()); };
   const fields = [];
   if (scope === "roll") {
     const choose = v => { save(); sessionStorage.setItem("alder-man-rules", v); again("cases-rules-" + v); };
@@ -279,7 +293,9 @@ function manForm(scope, d, again) {
   const mil = scope !== "roll" || rules === "mil";
   if (mil) fields.push(select("class", "Aircraft class", [["", "Choose a class"], ...CLASSES]));
   else fields.push(text("eta0", "Aileron inner, η", "optional"), text("eta1", "Aileron outer, η", "optional"), text("delta", "Deflection, deg", "optional"));
-  if (scope === "pitch" || scope === "oei") fields.push(text("basic_kg", "Basic mass, kg", "no n·W reduction"));
+  // The MIL n·W rule. Blank: rolling takes MTOW as the basic mass, the others leave the rule off.
+  if (scope === "pitch" || scope === "oei" || scope === "spin" || (scope === "roll" && mil))
+    fields.push(text("basic_kg", "Basic mass, kg", scope === "roll" ? "Blank: MTOW" : "no n·W reduction"));
   if (scope === "pitch") fields.push(text("cm_alpha_dot", "Cm alpha-dot, per rad", "optional"));
   if (scope === "spin") fields.push(select("engines", "Engine position", [["", "From project"], ["wing", "Wing"], ["fuselage", "Fuselage"]]));
   const note = scope !== "roll" ? null : mil ? "MIL cases need cert_basis = \"none\" and [aileron]."
@@ -320,10 +336,33 @@ const notModelled = list => list && list.length ? el("div", {class: "card"}, el(
   el("ul", {style: "margin-left:18px"}, list.map(n => el("li", {}, n)))) : null;
 const assumptions = list => list && list.length ? el("details", {class: "card"}, el("summary", {}, `Assumptions (${list.length})`),
   el("ul", {style: "margin:6px 0 0 18px"}, list.map(a => el("li", {}, a)))) : null;
-function drawScope(body, d, banner) {
+// The form of the engine mount and landing gear views. `d.input` names the one field; a view
+// without it (no piston torque factor to set) has no form.
+function scopeForm(d, reload) {
+  const k = d.input;
+  if (!k) return null;
+  const cs = String(d.cert_basis).startsWith("Cs"), part25 = String(d.cert_basis).endsWith("25");
+  const [label, placeholder, hint] = k === "cylinders"
+    ? ["Engine cylinders (reciprocating)", "4 assumed",
+      `Sets the ${cs ? "CS " : ""}23.361(c) torque factor: 2 or fewer ×4, 3 ×3, 4 ×2, 5 or more ×1.33.`]
+    : ["Inertia load factor n (drop test)", "estimated",
+      "Blank: estimated from the gear stroke." + (part25 ? "" : ` ${cs ? "CS-23" : "Part 23"}: values below 2.67 are raised to 2.67.`)];
+  const id = "cases-m-" + k, err = (d.field_errors || {})[k];
+  const input = el("input", {id, type: "text", inputmode: k === "cylinders" ? "numeric" : "decimal", placeholder,
+    value: stored(k), "aria-describedby": id + "-e " + id + "-h", "aria-invalid": String(!!err)});
+  return el("form", {class: "card", novalidate: true, onsubmit: e => {
+    e.preventDefault();
+    sessionStorage.setItem(storeKey(k), input.value.trim());
+    reload("cases-m-go");
+  }},
+    el("div", {class: "cases-man"}, el("div", {}, el("label", {for: id}, label), input, el("div", {id: id + "-e", class: "msg e"}, err || "")),
+      el("button", {type: "submit", class: "primary", id: "cases-m-go"}, "Compute")),
+    el("div", {id: id + "-h", class: "sub", style: "margin-top:8px"}, hint));
+}
+function drawScope(body, d, banner, form) {
   const cards = d.tables.map(t => tableCard(t));
   const notes = notModelled(d.not_modelled), assume = assumptions(d.assumptions);
-  const top = [banner, ...issueList(d.issues || []), ...cards].filter(Boolean);
+  const top = [banner, form, ...issueList(d.issues || []), ...cards].filter(Boolean);
   if (d.state === "empty") body.replaceChildren(...top, state("empty", "Nothing to show for this scope yet.",
     "The project has no data for it. Add the missing sections to the contract, then reload."));
   else body.replaceChildren(...[...top, notes, assume].filter(Boolean));

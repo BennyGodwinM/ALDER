@@ -126,6 +126,21 @@ if (!updateOnly) {
   await go("import");
   await sleep(1000);
   await stillImport("spanwise, left after loading,");
+  // Spanwise must not take the tool list of Analyses with it.
+  await go("analyses");
+  await page.waitForSelector("#side .an-side");
+  await go("spanwise");
+  await page.waitForSelector(".sw-chart");
+  await go("analyses");
+  await sleep(1000);
+  if (await page.locator("#side .an-side").count() !== 1) fail("analyses: no tool list after visiting Spanwise");
+  // An unknown address says so instead of showing the first tool.
+  for (const [r, what] of [["analyses/canard", "analysis"], ["mil/canard", "MIL tool"]]) {
+    await go(r);
+    await sleep(500);
+    const text = await page.locator("main").innerText();
+    if (!text.includes(`There is no ${what} “canard”`)) fail(`${r}: unknown address not reported: ${text.slice(0, 80)}`);
+  }
   await browser.close();
   p.kill();
 }

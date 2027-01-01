@@ -4,6 +4,8 @@ The **Analyses** tab of [`alder ui`](../ui.md) runs every load command on the op
 
 ![Analyses screen](../images/ui-analyses-desktop.png)
 
+An address with a name that is not in the list (`#/analyses/...`) says so.
+
 The list on the right is grouped into flight loads, ground, water and cabin, the MIL-A-886x commands and records. It includes the commands that have no screen of their own, such as water loads, the rear lift truss, residual strength, the Appendix A simplified criteria, design weights, ground tests and deck reactions.
 
 1. Choose an analysis. One with nothing to fill in computes at once.

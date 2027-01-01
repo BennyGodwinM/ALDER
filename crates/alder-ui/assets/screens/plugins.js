@@ -22,7 +22,7 @@ async function load() {
     return;
   }
   $("st-count").textContent = S.plugins.length + " plugin" + (S.plugins.length === 1 ? "" : "s") + " installed";
-  $("st-contract").textContent = "Contract " + S.contract_version;
+  $("st-contract").textContent = "ALDER supports contract schema " + S.contract_version;
   if (!selected || !S.plugins.some(p => key(p) === selected)) selected = S.plugins[0] ? key(S.plugins[0]) : null;
   render();
 }
