@@ -48,6 +48,14 @@ const ALDER = (() => {
   }
   function register(id, s) { screens[id] = s; }
   function route() { const m = location.hash.match(/^#\/([a-z]+)/); return m ? m[1] : null; }
+  // A new, empty main or side panel for each screen. A screen left while it was still loading then
+  // writes into the old, detached one instead of over the screen that replaced it.
+  function blank(id) {
+    const old = $(id), fresh = old.cloneNode(false);
+    fresh.removeAttribute("style"); fresh.removeAttribute("aria-live");
+    old.replaceWith(fresh);
+    return fresh;
+  }
   function show() {
     let id = route();
     if (!id || !screens[id]) { location.replace("#/" + (info && info.project ? "overview" : "welcome")); return; }
@@ -58,8 +66,7 @@ const ALDER = (() => {
       if (a.dataset.route === id) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
     $("tabs").hidden = id === "welcome";
-    $("main").replaceChildren(); $("main").style.justifyContent = ""; $("side").replaceChildren();
-    s.render({main: $("main"), side: $("side"), el, post, get, state: info});
+    s.render({main: blank("main"), side: blank("side"), el, post, get, state: info});
     const h = $("h"); if (h) h.focus({preventScroll: true});
   }
   async function get(url) {

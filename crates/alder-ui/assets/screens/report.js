@@ -51,7 +51,8 @@ function field(id, label, input, msg) {
 }
 // The optional flags of `alder report` and `alder fea`, kept for the browser session. Blank: the default.
 const COVER = [["title", "Title"], ["author", "Author"], ["date", "Date"]];
-const MESH = [["segments", "Beam segments", "10", 1], ["first_node_id", "First node id", "1001", 0], ["first_set_id", "First load set id", "1", 0]];
+// [name, label, default, largest], as the flags of `alder fea` (smallest is 1).
+const MESH = [["segments", "Beam segments", "10", 1000], ["first_node_id", "First node id", "1001", 90000000], ["first_set_id", "First load set id", "1", 90000000]];
 const kept = k => sessionStorage.getItem("alder-report-" + k) || "";
 const keep = (k, v) => sessionStorage.setItem("alder-report-" + k, v);
 const values = list => Object.fromEntries(list.map(([k]) => [k, kept(k)]));
@@ -63,9 +64,9 @@ function optional(prefix, k, label, placeholder, attrs) {
 // Check the numbering boxes; focus the first wrong one.
 function meshOk() {
   ui.bad = {};
-  for (const [k, , def, min] of MESH) {
+  for (const [k, , def, max] of MESH) {
     const v = kept(k).trim();
-    if (v && !(/^\d+$/.test(v) && Number(v) >= min && Number(v) <= 4294967295)) ui.bad[k] = `Enter a whole number${min ? " of at least " + min : ""}, or leave it blank for ${def}.`;
+    if (v && !(/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= max)) ui.bad[k] = `Enter a whole number from 1 to ${max}, or leave it blank for ${def}.`;
   }
   const first = MESH.find(([k]) => ui.bad[k]);
   if (!first) return true;
@@ -158,6 +159,7 @@ function feaCard() {
   return card;
 }
 function draw() {
+  if (ALDER.route() !== "report") return;
   const m = document.getElementById("main");
   const head = [el("h1", {tabindex: "-1", id: "h"}, "Report & FEA export"),
     el("div", {class: "sub"}, "Technical report with clause citations, and load export to analysis tools.")];
