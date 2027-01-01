@@ -22,14 +22,14 @@ traceability: every result records the inputs, tool versions and regulation clau
 
 ## Project status and schedule
 
-ALDER's latest release is **v0.4.0** (25 Dec 2026). It validates the input contract,
+ALDER's latest release is **v0.5.0** (1 Jan 2027). It validates the input contract,
 imports from AVIDES and ORION (and Nastran and MYSTRAN normal modes), computes the V-n envelope and
 the wing, tail, fuselage, ground, engine, roll, flap, control surface and gust loads for 14 CFR Part
 23 and Part 25, adds MIL-A-8861B/8863C/8866C/8870C and JSSG-2006 cases on a labelled user-defined
 basis, estimates wing box margins, exports FEA load files (Nastran, OptiStruct, CalculiX, Abaqus,
 ANSYS, CSV) and writes the technical report. Since 0.1.0 it also runs in the browser, has a gust
 screen, more gust, ground, water and MIL cases and the EASA CS-23 and CS-25 bases. Several load
-results in 0.3.0 and earlier were wrong or missed cases, and are fixed in 0.4.0, so rerun earlier
+results in 0.4.0 and earlier were wrong or missed cases, and are fixed in 0.5.0, so rerun earlier
 projects (see the [CHANGELOG](CHANGELOG.md)).
 
 Version numbers follow releases, not milestones one for one: some later
@@ -93,7 +93,7 @@ Staging and dates are on the [roadmap](https://bennygodwinm.github.io/ALDER/road
 
 Tagged releases carry binaries for Windows, macOS (Apple silicon and Intel) and Linux, with
 checksums, on the [releases page](https://github.com/BennyGodwinM/ALDER/releases). The latest
-release is 0.4.0. The binaries are not code signed, so Windows and macOS warn on first run. To build from source with a stable
+release is 0.5.0. The binaries are not code signed, so Windows and macOS warn on first run. To build from source with a stable
 [Rust toolchain](https://rustup.rs) (1.89 or newer):
 
 ```sh
