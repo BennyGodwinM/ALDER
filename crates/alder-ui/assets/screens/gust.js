@@ -183,8 +183,10 @@ function nacelle(d) {
     if (!g) groups.push(g = {title, mass: r.mass_kg, items: []});
     g.items.push(r);
   }
+  const flexible = new Set(d.flexible_mounts || []);
+  const mount = g => g.items[0].engines.split(", ").some(n => flexible.has(n)) ? "flexible mounts (mount_modes)" : "rigid mounts";
   for (const g of groups) cards.push(el("section", {class: "card gu-card", "aria-label": `Nacelle loads: ${g.title}`},
-    el("div", {class: "gu-cond"}, `${g.title} · ${Math.round(g.mass).toLocaleString("en")} kg`),
+    el("div", {class: "gu-cond"}, `${g.title} · ${Math.round(g.mass).toLocaleString("en")} kg · ${mount(g)}`),
     table(["Load", "1 g", ...NAC.map(c => c[1]), "Limit min", "Limit max", "Governs"], g.items.map(r => el("tr", {},
       el("td", {}, `${r.quantity} (${r.unit})`), el("td", {class: "mono gu-r"}, num(r.one_g)),
       ...(r.computed

@@ -1,6 +1,8 @@
 # SYNTHETIC example: nacelle loads of a twin with wing-mounted engines (25.341(c), 25.371):
-# transport_far25_pitch.toml plus the lateral-gust data of transport_far25_lateral.toml and engine
-# inertia and rotor data. Every value is a placeholder.
+# based on transport_far25_pitch.toml, plus the lateral-gust data of transport_far25_lateral.toml,
+# engine inertia and rotor data and nacelle mount modes. Every value is a placeholder, chosen only to
+# be consistent with the others: the engine masses sit at the engine positions (the wing structure
+# item does not include them) and the airplane inertias can hold them.
 # Run: alder gust examples/transport_far25_nacelle.toml --nacelle
 schema_version = "0.1"
 
@@ -78,7 +80,7 @@ cl_p = -0.45
 
 # Pitch and tail coupling (SYNTHETIC values, contract 0.19)
 [longitudinal]
-iyy_kgm2 = 780000.0
+iyy_kgm2 = 300000.0   # radius of gyration 3.9 m at MTOW (SYNTHETIC)
 htail_dynamic_pressure_ratio = 0.95
 downwash_gradient = 0.35
 # Fuselage normal force (SYNTHETIC): destabilising, its centre ahead of the CG.
@@ -87,7 +89,7 @@ fuselage_ac_x_m = 1.0
 
 [directional]
 izz_kgm2 = 520000.0
-ixx_kgm2 = 160000.0
+ixx_kgm2 = 250000.0   # the two nacelles at y = +/-6 m alone give about 95,000 (SYNTHETIC)
 wing_effective_dihedral_deg = 6.0   # dihedral 3 deg plus an allowance for sweep and wing-body effects (SYNTHETIC)
 fin_dynamic_pressure_ratio = 0.95
 fin_sidewash_factor = 0.85
@@ -113,11 +115,18 @@ mass_kg = 2400.0
 position_m = [4.0, 0.0, 0.0]
 spanwise = { surface = "wing", eta_start = 0.0, eta_end = 0.95 }
 
+# Engine, nacelle and pylon of each side: the same mass and position as its [[propulsion]] entry.
 [[mass.items]]
-name = "engines"
+name = "engine left"
 group = "propulsion"
-mass_kg = 2600.0
-position_m = [-1.0, 0.0, -0.8]
+mass_kg = 1300.0
+position_m = [-1.0, -6.0, -0.8]
+
+[[mass.items]]
+name = "engine right"
+group = "propulsion"
+mass_kg = 1300.0
+position_m = [-1.0, 6.0, -0.8]
 
 [[mass.items]]
 name = "systems and equipment"
@@ -176,21 +185,35 @@ unsprung_mass_kg = 320.0
 name = "engine left"
 kind = "turbofan"
 # SYNTHETIC engine and nacelle inertia and rotor data (25.341(c), 25.371)
-inertia_kgm2 = [900.0, 3200.0, 3200.0]
+inertia_kgm2 = [470.0, 1660.0, 1660.0]
 rotor_polar_inertia_kgm2 = 12.0
 max_rotor_rpm = 5200.0
-position_m = [10.0, -6.0, -1.0]
-mass_kg = 2500.0
+position_m = [-1.0, -6.0, -0.8]
+mass_kg = 1300.0
+# SYNTHETIC mount modes with the wing fitting held fixed (not from a pylon model or test).
+# shape = [dx, dy, dz, rx, ry, rz] of the nacelle CG; dy, rx and rz of the left engine are mirrored.
+mount_modes = [
+  { name = "side bending with roll", frequency_hz = 3.2, damping_ratio = 0.03, shape = [0.0, -1.0, 0.0, -0.8, 0.0, 0.0] },
+  { name = "vertical bending with pitch", frequency_hz = 4.6, damping_ratio = 0.03, shape = [0.0, 0.0, 1.0, 0.0, 0.3, 0.0] },
+  { name = "yaw", frequency_hz = 7.5, damping_ratio = 0.03, shape = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0] },
+]
 
 [[propulsion]]
 name = "engine right"
 kind = "turbofan"
 # SYNTHETIC engine and nacelle inertia and rotor data (25.341(c), 25.371)
-inertia_kgm2 = [900.0, 3200.0, 3200.0]
+inertia_kgm2 = [470.0, 1660.0, 1660.0]
 rotor_polar_inertia_kgm2 = 12.0
 max_rotor_rpm = 5200.0
-position_m = [10.0, 6.0, -1.0]
-mass_kg = 2500.0
+position_m = [-1.0, 6.0, -0.8]
+mass_kg = 1300.0
+# SYNTHETIC mount modes with the wing fitting held fixed (not from a pylon model or test).
+# shape = [dx, dy, dz, rx, ry, rz] of the nacelle CG; dy, rx and rz of the left engine are mirrored.
+mount_modes = [
+  { name = "side bending with roll", frequency_hz = 3.2, damping_ratio = 0.03, shape = [0.0, 1.0, 0.0, 0.8, 0.0, 0.0] },
+  { name = "vertical bending with pitch", frequency_hz = 4.6, damping_ratio = 0.03, shape = [0.0, 0.0, 1.0, 0.0, 0.3, 0.0] },
+  { name = "yaw", frequency_hz = 7.5, damping_ratio = 0.03, shape = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0] },
+]
 
 # Elastic modes (SYNTHETIC: shapes and masses are placeholders, not from a finite element model).
 [[flexible]]

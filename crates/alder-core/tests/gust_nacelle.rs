@@ -6,14 +6,23 @@ use alder_core::gustlat::{self, LatResult};
 use alder_core::gustnacelle::NacelleRow;
 use alder_core::{gust25, turbulence};
 
-/// The example with one loading condition (no variable items), to keep the debug run short.
-fn light() -> Contract {
-    let mut c = Contract::from_toml_str(include_str!(
+/// The shipped example as it is.
+fn example() -> Contract {
+    Contract::from_toml_str(include_str!(
         "../../../examples/transport_far25_nacelle.toml"
     ))
-    .unwrap();
+    .unwrap()
+}
+
+/// The example with one loading condition (no variable items) to keep the debug run short, and rigid
+/// mounts, as the other gust commands take them.
+fn light() -> Contract {
+    let mut c = example();
     for it in c.mass.items.iter_mut() {
         it.variable = false;
+    }
+    for p in c.propulsion.iter_mut() {
+        p.mount_modes.clear();
     }
     c
 }
@@ -42,7 +51,7 @@ fn mirrored_engines_share_one_station_with_six_components() {
     let names: Vec<&str> = r.nacelle.iter().map(|n| n.quantity).collect();
     assert_eq!(names, ["Fx", "Fy", "Fz", "Mx", "My", "Mz"]);
     // the 1 g load is the weight of one nacelle
-    close(row(r, "Fz").one_g, -2500.0 * 9.80665, 1e-12);
+    close(row(r, "Fz").one_g, -1300.0 * 9.80665, 1e-12);
     assert!(r.nacelle.iter().filter(|n| n.one_g != 0.0).count() == 1);
 }
 
@@ -182,21 +191,9 @@ fn mount(frequency_hz: f64, shape: [f64; 6]) -> MountMode {
     }
 }
 
-/// The light example with masses that hold its two 2500 kg nacelles at |y| = 6 m. The file's are
-/// placeholders that do not: its roll inertia of 160 000 kg m2 is less than their own 2 m y^2 = 180 000,
-/// and its wing modal masses are less than the nacelles add to them.
-fn consistent() -> Contract {
-    let mut c = light();
-    c.directional.as_mut().unwrap().ixx_kgm2 = Some(600_000.0);
-    for m in c.flexible.iter_mut().flat_map(|f| f.modes.iter_mut()) {
-        m.generalised_mass_kg *= 4.0;
-    }
-    c
-}
-
-/// [`consistent`] with the same mount modes on both engines, mirrored on the left one.
+/// [`light`] with the same mount modes on both engines, mirrored on the left one.
 fn mounted(modes: &[MountMode]) -> Contract {
-    let mut c = consistent();
+    let mut c = light();
     for p in c.propulsion.iter_mut() {
         let mirror = p.position_m[1] < 0.0;
         p.mount_modes = modes.to_vec();
@@ -213,13 +210,13 @@ fn mounted(modes: &[MountMode]) -> Contract {
 
 #[test]
 fn stiff_mounts_give_the_rigid_loads_and_soft_ones_do_not() {
-    let rigid = &gustlat::compute_nacelle(&consistent(), false).unwrap();
-    // the example's own roll inertia cannot hold the nacelles, and says so
+    let rigid = &gustlat::compute_nacelle(&light(), false).unwrap();
+    // a roll inertia below the nacelles' own 2 m y^2 = 93 600 kg m2 cannot hold them, and says so
     let mut short = mounted(&[mount(6.0, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0])]);
-    short.directional = light().directional;
+    short.directional.as_mut().unwrap().ixx_kgm2 = Some(80_000.0);
     let e = gustlat::compute_nacelle(&short, false).unwrap_err();
     assert!(e[0].message.contains("roll inertia"), "{}", e[0].message);
-    // side bending couples lateral motion and roll; Ix = 900 kg m2, m = 2500 kg: orthogonal pair
+    // side bending couples lateral motion and roll; Ix = 470 kg m2, m = 1300 kg: orthogonal pair
     let modes = |f: f64| {
         vec![
             mount(f, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0]),
@@ -276,7 +273,7 @@ fn other_gust_commands_say_the_mount_is_not_used() {
         |i: &[alder_core::contract::Issue]| i.iter().any(|i| i.path == "propulsion.mount_modes");
     let (v, v0) = (
         gust25::compute(&c).unwrap(),
-        gust25::compute(&consistent()).unwrap(),
+        gust25::compute(&light()).unwrap(),
     );
     assert!(said(&v.issues) && !said(&v0.issues));
     // and their numbers are those of the rigid nacelle
@@ -312,4 +309,49 @@ fn bad_mount_modes_are_named() {
     assert!(validate(&c)
         .iter()
         .any(|i| i.message.contains("no inertia_kgm2")));
+}
+
+#[test]
+fn the_example_runs_on_its_own_mount_modes() {
+    let mut c = example();
+    for it in c.mass.items.iter_mut() {
+        it.variable = false;
+    }
+    let r = gustlat::compute_nacelle(&c, true).unwrap();
+    assert_eq!(r.nacelle.len(), 6, "mirrored mounts stay one station");
+    assert!(r.assumptions.iter().any(|a| a.contains("flexible mounts")));
+    let fz = |r: &LatResult| row(r, "Fz").governing().unwrap().1.value;
+    assert!((fz(&r) / fz(cached()) - 1.0).abs() > 0.05);
+}
+
+/// Validation warnings about the airplane inertias.
+fn inertia_warnings(c: &Contract) -> Vec<String> {
+    validate(c)
+        .into_iter()
+        .filter(|i| i.path.ends_with("_kgm2") && i.message.contains("kg m2"))
+        .map(|i| i.path)
+        .collect()
+}
+
+#[test]
+fn inertias_that_cannot_belong_to_the_masses_are_warned() {
+    assert!(inertia_warnings(&example()).is_empty());
+    // engines at |y| = 6 m: 2 x 1300 x 36 = 93 600 kg m2 in roll
+    let mut c = example();
+    c.directional.as_mut().unwrap().ixx_kgm2 = Some(80_000.0);
+    assert!(inertia_warnings(&c).contains(&"directional.ixx_kgm2".to_string()));
+    // the engines of [[propulsion]] count even when the mass items lump them on the centreline
+    for it in c.mass.items.iter_mut() {
+        it.position_m[1] = 0.0;
+    }
+    assert!(inertia_warnings(&c).contains(&"directional.ixx_kgm2".to_string()));
+    // and the mass items count without [[propulsion]]
+    let mut c = example();
+    c.propulsion.clear();
+    c.directional.as_mut().unwrap().ixx_kgm2 = Some(80_000.0);
+    assert!(inertia_warnings(&c).contains(&"directional.ixx_kgm2".to_string()));
+    // no moment of inertia exceeds the sum of the other two
+    let mut c = example();
+    c.longitudinal.as_mut().unwrap().iyy_kgm2 = Some(900_000.0);
+    assert_eq!(inertia_warnings(&c), ["longitudinal.iyy_kgm2"]);
 }

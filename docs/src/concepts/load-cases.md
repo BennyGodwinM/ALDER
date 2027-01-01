@@ -281,7 +281,7 @@ of the lateral response) and `Mz` (from the pitch rate of the vertical response)
 `rotor_polar_inertia_kgm2` and `max_rotor_rpm`, or the propeller equivalents. The moments need
 `propulsion.inertia_kgm2` (`[Ixx, Iyy, Izz]` of engine, propeller and nacelle about their own centre of
 gravity); without it `Mx`, `My` and `Mz` are reported as not computed. `examples/transport_far25_nacelle.toml`
-(SYNTHETIC values) shows all of it.
+(SYNTHETIC values) shows all of it, the flexible mounts below included.
 
 **Flexible nacelle and pylon** (optional). By default nacelle and pylon are rigid. Give an engine its mount modes
 and `--nacelle` lets it move on them:
@@ -320,8 +320,7 @@ rigid results come back.
 
 - The `[[flexible]]` modes, their generalised masses and the airplane mass and inertias **must be those with the
   nacelles rigidly attached**, their mass included. Modes computed with the pylon already flexible would count it
-  twice. Masses that cannot hold the nacelles are refused, with the coordinate named. The placeholder masses of
-  `examples/transport_far25_nacelle.toml` are such a case, so `mount_modes` added to that file is refused.
+  twice. Masses that cannot hold the nacelles are refused, with the coordinate named.
 - Continuous turbulence reaches a lightly damped mount resonance even at high frequency, and the lift model has no
   three-dimensional roll-off there, so a stiff mount can still raise turbulence loads by some percent.
 - Very high mount frequencies make the run slower and add little: leave those directions rigid.
