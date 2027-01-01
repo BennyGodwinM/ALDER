@@ -212,3 +212,45 @@ fn a_row_index_past_any_list_is_an_error_not_a_crash() {
     assert!(body.contains("does not exist"), "{body}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 }
+
+#[test]
+fn the_first_row_of_a_list_the_file_does_not_have_can_be_added() {
+    let path = project("first-row");
+    let before = std::fs::read_to_string(&path).unwrap();
+    assert!(!before.contains("[[mass.loadings]]") && !before.contains("[[angular_conditions]]"));
+    let (app, server) = App::bind(Ctx::from_env(Some(path.clone())), 0).unwrap();
+    let (port, tok) = (app.port, app.token.clone());
+    std::thread::spawn(move || app.serve(server));
+    // What "Add loading" and "Add angular condition" on the Project screen send.
+    for (body, list) in [
+        (
+            r#"{"path":["mass","loadings",0],"value":{"name":"ferry","fill":[]}}"#,
+            "/mass/loadings",
+        ),
+        (
+            r#"{"path":["angular_conditions",0],"value":{"name":"yaw","clause":"23.371(a)","load_factor":2.5}}"#,
+            "/angular_conditions",
+        ),
+    ] {
+        let (code, out) = call(port, "POST", "/api/project/set", Some(&tok), body);
+        assert_eq!(code, 200, "{list}: {out}");
+        let r: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let rows = r["contract"].pointer(list).and_then(|v| v.as_array());
+        assert_eq!(rows.map(Vec::len), Some(1), "{list}: {out}");
+    }
+    for _ in 0..2 {
+        let (code, out) = call(port, "POST", "/api/project/undo", Some(&tok), "{}");
+        assert_eq!(code, 200, "{out}");
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    // A row of a list that belongs to a row that is not there is still refused.
+    let (code, out) = call(
+        port,
+        "POST",
+        "/api/project/set",
+        Some(&tok),
+        r#"{"path":["propulsion","engines",40,"failure_loads",0],"value":{}}"#,
+    );
+    assert_eq!(code, 400, "{out}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+}

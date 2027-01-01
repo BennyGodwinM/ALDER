@@ -77,11 +77,12 @@ async function toPNG(svg, name, scale) {
   clone.setAttribute("xmlns", NS); clone.setAttribute("width", vb.width); clone.setAttribute("height", vb.height);
   const bg = s("rect", {x: 0, y: 0, width: vb.width, height: vb.height, fill: cs.getPropertyValue("--card").trim() || "#fff"});
   clone.insertBefore(bg, clone.firstChild);
-  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], {type: "image/svg+xml"}));
+  // A data: URL: the app's Content-Security-Policy refuses blob: images.
+  const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(clone));
   const img = new Image();
   await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error("Could not draw the chart.")); img.src = url; });
   const cv = document.createElement("canvas"); cv.width = vb.width * k; cv.height = vb.height * k;
-  const ctx = cv.getContext("2d"); ctx.scale(k, k); ctx.drawImage(img, 0, 0); URL.revokeObjectURL(url);
+  const ctx = cv.getContext("2d"); ctx.scale(k, k); ctx.drawImage(img, 0, 0);
   const a = document.createElement("a"); a.href = cv.toDataURL("image/png"); a.download = name || "chart.png"; a.click();
 }
 

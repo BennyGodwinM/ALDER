@@ -316,4 +316,15 @@ fn fea_numbering_and_mesh_match_the_library() {
     assert!(e.contains("First node id") && e.contains("1001"), "{e}");
     let e = deck(json!({"segments": "100000"})).unwrap_err();
     assert!(e.contains("segments"), "{e}");
+    // Ids past the CLI's limit would wrap around to 0, 1, 2 in the deck.
+    for (key, label) in [
+        ("first_node_id", "First node id"),
+        ("first_set_id", "First load set id"),
+    ] {
+        for bad in ["0", "90000001", "4294967295"] {
+            let e = deck(json!({ key: bad })).unwrap_err();
+            assert!(e.starts_with(label) && e.contains("90000000"), "{e}");
+        }
+    }
+    deck(json!({"first_node_id": "90000000", "first_set_id": "1"})).unwrap();
 }

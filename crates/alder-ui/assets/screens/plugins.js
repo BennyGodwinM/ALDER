@@ -18,7 +18,7 @@ async function load() {
     if (!r.ok) throw new Error("The server answered " + r.status + ".");
     S = await r.json();
   } catch (e) {
-    $("main").replaceChildren(el("div", {class: "banner e", role: "alert"}, "Could not load plugins: " + e.message + " Reload the page, or restart 'alder ui'."));
+    if (ALDER.route() === "plugins") $("main").replaceChildren(el("div", {class: "banner e", role: "alert"}, "Could not load plugins: " + e.message + " Reload the page, or restart 'alder ui'."));
     return;
   }
   $("st-count").textContent = S.plugins.length + " plugin" + (S.plugins.length === 1 ? "" : "s") + " installed";
@@ -38,6 +38,7 @@ function usedPill(u) {
   return el("span", {class: "pill"}, "Not used");
 }
 function render() {
+  if (ALDER.route() !== "plugins") return;
   if (install) return renderInstall();
   const m = $("main");
   const kids = [

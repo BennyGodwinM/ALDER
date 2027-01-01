@@ -56,7 +56,7 @@ function table(d, rerender) {
     el("thead", {}, el("tr", {}, ["Result", "Group", "record sha256", "Status"].map(h => el("th", {}, h)))));
   const b = el("tbody");
   for (const r of d.results) {
-    const pick = () => { sel = r.id; rerender(); };
+    const pick = () => { sel = r.id; rerender(true); };
     b.append(el("tr", {class: r.id === sel ? "tr-sel" : "", tabindex: "0", "aria-selected": r.id === sel ? "true" : "false", onclick: pick,
       onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } }},
       el("td", {class: "mono"}, r.id), el("td", {}, r.group), el("td", {class: "mono"}, short(r.record_sha256)),
@@ -123,7 +123,9 @@ ALDER.register("trace", {
     }
     if (d.state === "empty") { ctx.main.replaceChildren(head(null), stateBox("No project open", d.message)); return; }
     if (d.state === "error") { ctx.main.replaceChildren(head(null), stateBox("Could not read the project", d.message, "e")); return; }
-    const draw = () => {
+    // `fromTable`: a row was chosen, so keep the list where it was and the focus on that row.
+    const draw = fromTable => {
+      const top = fromTable && ctx.main.querySelector(".tr-scroll").scrollTop;
       if (d.state === "no_results") {
         ctx.main.replaceChildren(head(d), stateBox("No results yet", "The project computed no results, so there is nothing to trace. Check the notes below."), manifestCard(d));
         return;
@@ -132,7 +134,12 @@ ALDER.register("trace", {
       const r = d.results.find(x => x.id === sel);
       ctx.main.replaceChildren(head(d), el("div", {class: "tr-grid"},
         el("div", {class: "tr-col"}, lineage(d, r), table(d, draw)), el("div", {class: "tr-col"}, manifestCard(d), overridesCard(d), outputsCard(d))));
-      const h = document.getElementById("h"); if (h) h.focus();
+      if (fromTable) {
+        ctx.main.querySelector(".tr-scroll").scrollTop = top;
+        ctx.main.querySelector("tr.tr-sel").focus({preventScroll: true});
+      } else {
+        const h = document.getElementById("h"); if (h) h.focus();
+      }
     };
     draw();
   },

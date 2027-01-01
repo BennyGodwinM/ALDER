@@ -370,12 +370,16 @@ fn number_field<T: std::str::FromStr + std::fmt::Display>(
     label: &str,
     default: T,
 ) -> Result<T, String> {
-    match text_field(v, key) {
-        None => Ok(default),
-        Some(s) => s
-            .parse()
-            .map_err(|_| format!("{label} needs a whole number. Leave it blank to use {default}.")),
-    }
+    let Some(s) = text_field(v, key) else {
+        return Ok(default);
+    };
+    let n = s
+        .parse()
+        .map_err(|_| format!("{label} needs a whole number. Leave it blank to use {default}."))?;
+    // The same limits as the flag of `alder fea`: larger ids overflow the deck's numbering.
+    let flag = format!("--{}", key.replace('_', "-"));
+    alder_core::input::flag(&flag, s).map_err(|e| e.replacen(&flag, label, 1))?;
+    Ok(n)
 }
 
 fn build_report(

@@ -455,7 +455,9 @@ pub fn inspect(
     let unpacked = scratch.join("unpacked");
     let result = (|| {
         std::fs::write(&pkg, bytes).map_err(|e| format!("cannot write a scratch file: {e}"))?;
-        alder_plugin::package::extract(&pkg, &unpacked)?;
+        // Name the file the user chose, not the scratch copy of it.
+        alder_plugin::package::extract(&pkg, &unpacked)
+            .map_err(|e| e.replace(&pkg.display().to_string(), file_name))?;
         let pl = load_dir(&unpacked);
         let (store, _) = match load_store() {
             Ok(s) => (s, None::<String>),

@@ -97,6 +97,79 @@ const matrix = [
   p?.kill();
 }
 
+// ---- A screen left while it is still loading must not draw over the one opened next.
+if (!updateOnly) {
+  const { p, url } = await start(newBin, ["ui", contract, "--port", "0"]);
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  let slow = false;
+  await page.route("**/api/**", async (route) => { if (slow) await sleep(1500); await route.continue().catch(() => {}); });
+  await page.goto(url + "#/import");
+  await page.waitForSelector("h1");
+  const go = (r) => page.evaluate((h) => { location.hash = h; }, "#/" + r);
+  const stillImport = async (from) => {
+    const got = await page.evaluate(() => [document.querySelector("main h1")?.textContent, document.querySelector("aside").textContent]);
+    if (got[0] !== "Import" || got[1] !== "") fail(`${from} drew over Import: heading "${got[0]}", side panel "${got[1].slice(0, 60)}"`);
+  };
+  for (const r of ["overview", "project", "weight", "vn", "cases", "margins", "spanwise", "mil", "report", "trace", "plugins"]) {
+    slow = true;
+    await go(r);
+    await sleep(200);
+    slow = false;
+    await go("import");
+    await sleep(3000);
+    await stillImport(`${r}, left while loading,`);
+  }
+  // Spanwise redraws when its charts change width, also when they leave the page.
+  await go("spanwise");
+  await page.waitForSelector(".sw-chart");
+  await go("import");
+  await sleep(1000);
+  await stillImport("spanwise, left after loading,");
+  await browser.close();
+  p.kill();
+}
+
+// ---- The chart exports as an image, and choosing a trace record keeps the place in the list.
+if (!updateOnly) {
+  const { p, url } = await start(newBin, ["ui", contract, "--port", "0"]);
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })).newPage();
+  await page.goto(url + "#/vn");
+  await page.waitForSelector(".vn-chart svg");
+  for (const view of ["Full load", "All"]) {
+    await page.click(`[aria-label="Loading condition"] >> text="${view}"`);
+    const got = page.waitForEvent("download", { timeout: 10000 }).then((d) => d.suggestedFilename(), () => null);
+    await page.click(".vn-head > button");
+    if (!(await got)?.endsWith(".png")) fail(`vn: Export PNG of "${view}" downloaded nothing`);
+  }
+  await page.goto(url + "#/trace");
+  await page.waitForSelector(".tr-tbl tr[tabindex]");
+  const row = page.locator(".tr-tbl tr[tabindex]").nth(30);
+  await row.focus();
+  const top = await page.locator(".tr-scroll").evaluate((e) => e.scrollTop);
+  await page.keyboard.press("Enter");
+  const now = await page.evaluate(() => [document.querySelector(".tr-scroll").scrollTop, document.activeElement.className]);
+  if (Math.abs(now[0] - top) > 2 || now[1] !== "tr-sel") fail(`trace: choosing a row moved the list from ${top} to ${now[0]}, focus on "${now[1]}"`);
+  await browser.close();
+  p.kill();
+}
+
+// ---- An analysis that did not compute still shows the warnings that say why.
+if (!updateOnly) {
+  const transport = path.join(path.dirname(contract), "transport_far25.toml");
+  const { p, url } = await start(newBin, ["ui", transport, "--port", "0"]);
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await page.goto(url + "#/analyses/oei");
+  await page.selectOption("#an-mil-class", "VF");
+  await page.click("#an-run");
+  await page.waitForSelector(".an-out .banner.e");
+  if (!(await page.locator(".an-out").innerText()).includes("this engine is skipped")) fail("analyses: 'see the warnings' with no warnings shown");
+  await browser.close();
+  p.kill();
+}
+
 // ---- Stop on the gust screen tells the server to stop computing.
 if (!updateOnly) {
   const flexible = path.join(path.dirname(contract), "transport_far25_flexible.toml");

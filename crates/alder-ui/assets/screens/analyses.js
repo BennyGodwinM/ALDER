@@ -90,13 +90,15 @@ function tableCard(command, t, n) {
 function result(a) {
   const warnings = a.notes.filter(n => n.startsWith("Warning:")), notes = a.notes.filter(n => !n.startsWith("Warning:"));
   const fold = (title, list, open) => list.length ? el("details", {class: "card", open}, el("summary", {}, `${title} (${list.length})`), el("ul", {}, list.map(x => el("li", {}, x)))) : null;
-  if (a.not_computed) return [el("div", {class: "banner e", role: "alert"}, el("b", {}, a.title + ": not computed. "), a.not_computed)];
+  const warned = open => warnings.length > 2 ? [fold("Warnings", warnings, open)] : warnings.map(n => el("div", {class: "banner w", role: "note"}, n));
+  // The warnings are often the reason: they are shown open under a result that did not compute.
+  if (a.not_computed) return [el("div", {class: "banner e", role: "alert"}, el("b", {}, a.title + ": not computed. "), a.not_computed), ...warned(true)];
   return [
     el("div", {role: "status"}, el("h2", {}, a.title, " ", a.estimated ? el("span", {class: "pill w"}, "ESTIMATE") : null),
       el("div", {class: "sub"}, a.basis), a.verification ? el("div", {class: "sub"}, a.verification) : null,
       a.inputs.map(([k, v]) => el("div", {class: "sub mono"}, k + ": " + v))),
     ...notes.map(n => el("div", {class: "banner", role: "note"}, n)),
-    ...(warnings.length > 2 ? [fold("Warnings", warnings, false)] : warnings.map(n => el("div", {class: "banner w", role: "note"}, n))),
+    ...warned(false),
     ...a.tables.map((t, i) => tableCard(a.id, t, i)),
     fold("Assumptions", a.assumptions, a.assumptions.length <= 3),
     fold("Limits of the method", a.limitations, a.limitations.length <= 3),

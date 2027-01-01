@@ -67,3 +67,10 @@ fn wing_loads_run_on_a_user_envelope() {
         .unwrap();
     assert!(a.root.shear_n > 0.0 && a.n == 6.5);
 }
+
+#[test]
+fn a_regulation_only_analysis_of_a_none_basis_says_so_in_words() {
+    let e = alder_core::vn::compute(&none_basis()).unwrap_err();
+    assert!(e[0].message.contains("cert_basis \"none\""), "{e:?}");
+    assert!(!e[0].message.contains("None"), "{e:?}");
+}
