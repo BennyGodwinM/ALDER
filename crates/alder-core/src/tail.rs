@@ -209,7 +209,12 @@ pub(crate) fn vertical_gust_cases(
             ));
             continue;
         }
-        let (_, izz) = inertias(c, cond);
+        // K of the rule is the yaw radius of gyration: your Izz where given, as the other yaw analyses.
+        let izz = c
+            .directional
+            .as_ref()
+            .and_then(|d| d.izz_kgm2)
+            .unwrap_or_else(|| inertias(c, cond).1);
         let k_gyr = (izz / cond.mass_kg).sqrt();
         let w_lb = cond.mass_kg * G0 / 4.448_221_615_260_5;
         let s_ft2 = vt.area_m2 / (M_PER_FT * M_PER_FT);

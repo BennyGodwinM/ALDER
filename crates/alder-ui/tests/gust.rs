@@ -142,3 +142,23 @@ fn a_stop_that_arrives_first_still_stops_the_run() {
     assert_eq!(status, 409, "{body}");
     assert_eq!(&stop(port, "wrong", "x")[9..12], "403");
 }
+
+#[test]
+fn nacelle_loads_name_the_engines_on_flexible_mounts() {
+    // one loading condition, quasi-steady, to keep the debug run short
+    let text = std::fs::read_to_string(example("transport_far25_nacelle.toml"))
+        .unwrap()
+        .replace("variable = true", "variable = false");
+    let path = std::env::temp_dir().join(format!("alder-ui-nacelle-{}.toml", std::process::id()));
+    std::fs::write(&path, text).unwrap();
+    let port = serve(Some(path.clone()));
+    let (status, body) = get(port, "/api/gust?kind=nacelle&quasi_steady=1");
+    std::fs::remove_file(&path).ok();
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        v["flexible_mounts"],
+        serde_json::json!(["engine left", "engine right"])
+    );
+    assert_eq!(v["nacelle"].as_array().unwrap().len(), 6);
+}

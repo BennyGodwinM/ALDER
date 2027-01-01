@@ -1021,7 +1021,113 @@ fn check_water(v: &mut V, c: &Contract, w: &Water) {
     }
 }
 
-/// Ranges of the gear dynamic data (spin-up, rough ground, wheel distribution, overhung masses).
+/// `[Ixx, Iyy, Izz]` (kg m2) of the bodies `(mass, position, own inertia)` about their own common CG.
+fn cluster_inertia(bodies: &[(f64, [f64; 3], [f64; 3])]) -> [f64; 3] {
+    let total: f64 = bodies.iter().map(|b| b.0).sum();
+    if total <= 0.0 {
+        return [0.0; 3];
+    }
+    let cg: [f64; 3] =
+        std::array::from_fn(|d| bodies.iter().map(|b| b.0 * b.1[d]).sum::<f64>() / total);
+    std::array::from_fn(|k| {
+        bodies
+            .iter()
+            .map(|(m, r, own)| {
+                let across: f64 = (0..3)
+                    .filter(|&d| d != k)
+                    .map(|d| (r[d] - cg[d]).powi(2))
+                    .sum();
+                m * across + own[k]
+            })
+            .sum()
+    })
+}
+
+/// Warn when a given airplane inertia cannot belong to the airplane of the masses. Two tests that
+/// any set of masses passes: inertia is not below that of a part of the masses about the part's own
+/// CG (parallel axis), and no moment of inertia exceeds the sum of the other two. The parts taken are
+/// the mass items that are in every loading (not `variable`) and the engines of `[[propulsion]]`,
+/// separately, as they may be the same masses.
+fn inertia_consistency(c: &Contract, v: &mut V) {
+    /// Allowance for rounded data.
+    const TOL: f64 = 1.02;
+    let given = [
+        (
+            "directional.ixx_kgm2",
+            c.directional.as_ref().and_then(|d| d.ixx_kgm2),
+        ),
+        (
+            "longitudinal.iyy_kgm2",
+            c.longitudinal.as_ref().and_then(|l| l.iyy_kgm2),
+        ),
+        (
+            "directional.izz_kgm2",
+            c.directional.as_ref().and_then(|d| d.izz_kgm2),
+        ),
+    ]
+    .map(|(path, x)| (path, x.filter(|x| x.is_finite() && *x > 0.0)));
+    let usable = |m: f64, r: &[f64; 3]| m.is_finite() && m > 0.0 && r.iter().all(|x| x.is_finite());
+    let items: Vec<_> = c
+        .mass
+        .items
+        .iter()
+        .filter(|i| !i.variable && usable(i.mass_kg, &i.position_m))
+        .map(|i| {
+            let own = i.inertia_kgm2.map_or([0.0; 3], |o| [o[0], o[1], o[2]]);
+            (i.mass_kg, i.position_m, own)
+        })
+        .collect();
+    let engines: Vec<_> = c
+        .propulsion
+        .iter()
+        .filter(|p| usable(p.mass_kg, &p.position_m))
+        .map(|p| (p.mass_kg, p.position_m, p.inertia_kgm2.unwrap_or([0.0; 3])))
+        .collect();
+    let parts = [
+        (
+            cluster_inertia(&items),
+            "the mass items that are not variable",
+        ),
+        (
+            cluster_inertia(&engines),
+            "the engines at their [[propulsion]] positions",
+        ),
+    ];
+    for (k, (path, x)) in given.iter().enumerate() {
+        let Some(x) = *x else { continue };
+        let (least, what) = if parts[1].0[k] > parts[0].0[k] {
+            (parts[1].0[k], parts[1].1)
+        } else {
+            (parts[0].0[k], parts[0].1)
+        };
+        if least.is_finite() && x * TOL < least {
+            v.warn(
+                *path,
+                format!(
+                    "{x:.0} kg m2 is less than the {least:.0} kg m2 of {what} alone: the inertia and the masses do not describe the same airplane, and results that use both are unreliable"
+                ),
+                "Give the moment of inertia about the airplane CG with every mass included, and check the mass and position of each engine and item.",
+            );
+        }
+    }
+    if let [(_, Some(ix)), (_, Some(iy)), (_, Some(iz))] = given {
+        let all = [ix, iy, iz];
+        for (k, (path, _)) in given.iter().enumerate() {
+            let others = all[(k + 1) % 3] + all[(k + 2) % 3];
+            if all[k] > others * TOL {
+                v.warn(
+                    *path,
+                    format!(
+                        "{:.0} kg m2 is more than the other two airplane moments of inertia together ({others:.0} kg m2), which no distribution of mass can have",
+                        all[k]
+                    ),
+                    "Check ixx_kgm2, iyy_kgm2 and izz_kgm2 against the mass properties model.",
+                );
+            }
+        }
+    }
+}
+
 /// The nacelle mount modes: frequency, damping and a usable set of shapes.
 fn mount_modes(i: usize, p: &super::Propulsor, v: &mut V) {
     if p.mount_modes.len() > 6 {
@@ -1079,6 +1185,7 @@ fn mount_modes(i: usize, p: &super::Propulsor, v: &mut V) {
     }
 }
 
+/// Ranges of the gear dynamic data (spin-up, rough ground, wheel distribution, overhung masses).
 fn validate_gear_dynamics(c: &Contract, v: &mut V) {
     let Some(g) = &c.gear else { return };
     let non_negative = |v: &mut V, path: String, x: Option<f64>| {
@@ -2763,6 +2870,8 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
             }
         }
     }
+
+    inertia_consistency(c, &mut v);
 
     // Flexible modes (25.341 dynamic analysis).
     for (i, m) in c.flexible.iter().enumerate() {
