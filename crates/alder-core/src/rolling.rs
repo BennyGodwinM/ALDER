@@ -968,7 +968,7 @@ pub fn roll_accelerations_json(m: &[RollAccelCase]) -> serde_json::Value {
         "other_wing_root": {"shear_n": k.other_wing.0, "mx_nm": k.other_wing.1},
         "torsion_increment_nm": k.torsion_increment_nm,
         "outboard_load_factor_increments": k.outboard_dn.iter().map(|(n, y, dn)| json!({"name": n, "y_m": y, "dn": dn})).collect::<Vec<_>>(),
-        "basis": "estimate: strip-theory aileron load, zero roll velocity, roll inertia from the mass items",
+        "basis": "estimate: strip-theory aileron load, zero roll velocity, roll inertia from [directional] ixx_kgm2 where given, else the mass items",
     })).collect::<Vec<_>>())
 }
 
