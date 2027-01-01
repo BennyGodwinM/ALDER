@@ -501,3 +501,38 @@ fn dynamic_gust_fills_section_11() {
     assert_eq!(corr.len(), rows.len());
     assert!(corr[0][4].contains("root_shear"));
 }
+
+#[test]
+fn fuselage_steps_keep_the_value_just_behind_each_load() {
+    let c = Contract::from_toml_str(include_str!("../../../examples/light_twin_wing_box.toml"))
+        .unwrap();
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let w = alder_core::wing::compute(&c, &vn).unwrap();
+    let t = alder_core::tail::compute(&c, &vn, &w).ok();
+    let f = alder_core::fuselage::compute(&c, &w, t.as_ref()).unwrap();
+    let mut out = LoadsResults::default();
+    add_fuselage(&mut out, &f);
+    for k in &f.cases {
+        let loads = out
+            .components
+            .iter()
+            .find(|x| x.case_name.as_deref() == Some(k.label.as_str()))
+            .unwrap();
+        for s in &k.sections {
+            let st = loads
+                .stations
+                .iter()
+                .min_by(|a, b| (a.y_m - s.x_m).abs().total_cmp(&(b.y_m - s.x_m).abs()))
+                .unwrap();
+            assert!(
+                (st.y_m - s.x_m).abs() < 1e-11 && (st.shear_n - s.shear_n).abs() < 1e-6,
+                "{} at x {}: report {} at {}, command {}",
+                k.label,
+                s.x_m,
+                st.shear_n,
+                st.y_m,
+                s.shear_n
+            );
+        }
+    }
+}

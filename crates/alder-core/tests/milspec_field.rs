@@ -152,11 +152,11 @@ fn single_contours_run_from_the_printed_two_feet_to_the_stroking_distance() {
 
 #[test]
 fn slow_roll_over_continuous_undulations_starts_on_level_ground() {
-    // At 1 m/s every contour of 3.9 is quasi-static. Phasing each leg by its position used to start the run
-    // with a road step (nose leg of this airplane: several times the static load).
+    // At 0.1 m/s every contour of 3.9 from 2 ft is quasi-static. Phasing each leg by its position used to start the
+    // run with a road step (nose leg of this airplane: several times the static load).
     let inp = FieldInput {
         airplane_type: Some(AirplaneType::Stol),
-        max_speed_ms: Some(1.0),
+        max_speed_ms: Some(0.1),
         tire_k_npm: Some(2.0e6),
         strut_k_npm: Some(4.0e5),
         strut_c_nspm: Some(2.0e4),
@@ -173,5 +173,76 @@ fn slow_roll_over_continuous_undulations_starts_on_level_ground() {
     assert_eq!(rolling.len(), 18);
     for x in rolling {
         assert!(x.ratio() < 1.1, "{} {} {}", x.leg, x.case, x.ratio());
+    }
+}
+
+fn damped() -> FieldInput {
+    FieldInput {
+        airplane_type: Some(AirplaneType::Stol),
+        max_speed_ms: Some(35.0),
+        tire_k_npm: Some(2.5e5),
+        strut_k_npm: Some(6.0e4),
+        strut_c_nspm: Some(4.0e3),
+        skews_deg: vec![0.0],
+        ..Default::default()
+    }
+}
+
+fn twin() -> Contract {
+    Contract::from_toml_str(include_str!("../../../examples/light_twin_gear_far23.toml")).unwrap()
+}
+
+#[test]
+fn continuous_sweep_reaches_the_short_wavelengths() {
+    // A light nose leg is worst far below the 20 ft where the sweep used to start (it gave 3.5 x static).
+    let r = compute(&twin(), &damped()).unwrap();
+    let x = r
+        .responses
+        .iter()
+        .find(|x| {
+            x.leg == "nose" && x.clause.starts_with("3.9") && x.case.contains("semi-prepared")
+        })
+        .unwrap();
+    assert!(x.wavelength_m < 20.0 * 0.3048 && x.wavelength_m >= 2.0 * 0.3048 - 1e-9);
+    assert!(x.ratio() > 5.0, "{}", x.ratio());
+}
+
+#[test]
+fn exceeds_stroke_counts_the_static_compression() {
+    let c = twin();
+    let leg = |c: &Contract, name: &str| {
+        c.gear
+            .as_ref()
+            .unwrap()
+            .legs
+            .iter()
+            .find(|l| l.name == name)
+            .unwrap()
+            .clone()
+    };
+    let r = compute(&c, &damped()).unwrap();
+    for x in &r.responses {
+        let stroke = leg(&c, &x.leg).stroke_m;
+        assert!(x.static_stroke_m > 0.0);
+        assert_eq!(
+            x.over_stroke,
+            x.static_stroke_m + x.peak_stroke_m > stroke,
+            "{x:?}"
+        );
+    }
+    // A run that is inside the whole stroke from the static position, but not with the static compression added.
+    assert!(r
+        .responses
+        .iter()
+        .any(|x| x.over_stroke && x.peak_stroke_m < leg(&c, &x.leg).stroke_m));
+
+    // static_deflection_m (strut plus tire) replaces the linear spring without preload.
+    let mut given = c.clone();
+    for l in &mut given.gear.as_mut().unwrap().legs {
+        l.static_deflection_m = Some(0.1);
+    }
+    let g = compute(&given, &damped()).unwrap();
+    for x in &g.responses {
+        assert!((x.static_stroke_m - (0.1 - x.static_n / 2.5e5)).abs() < 1e-12);
     }
 }

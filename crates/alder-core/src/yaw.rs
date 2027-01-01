@@ -352,7 +352,11 @@ fn rudder_reversal_rules(c: &Contract) -> Result<Reversal, Vec<Issue>> {
         return Err(err(
             "rudder",
             "25.353 not computed: no [rudder] data",
-            "Add [rudder] with the damping ratio and the deflections (14 CFR: also powered = true).",
+            if c.aircraft.cert_basis.is_easa() {
+                "Add [rudder] with the damping ratio and the deflections."
+            } else {
+                "Add [rudder] with the damping ratio and the deflections (14 CFR: also powered = true)."
+            },
         ));
     };
     // 14 CFR 25.353 is for powered rudders only; CS 25.353 has no such limit.

@@ -540,3 +540,24 @@ fn part_25_devices_give_the_same_numbers_on_cs25() {
         assert_eq!(issues[0].path, "aircraft.cert_basis");
     }
 }
+
+#[test]
+fn page_records_of_the_us_rule_are_not_turned_into_cs_pages() {
+    for c in ["23.301", "25.341", "23.625"] {
+        let record = alder_core::verification::describe(&format!("14 CFR {c}"));
+        let Some(record) = record else { continue };
+        let cs = cs_text(&record);
+        assert!(cs.starts_with("US rule, 1 Jan 2017 edition"), "{cs}");
+        assert_eq!(cs_text(&cs), cs);
+    }
+    let cs = cs_text("14 CFR (2017) 23.301(b) printed p. 216");
+    assert_eq!(
+        cs,
+        "US rule (1 Jan 2017 edition) CS 23.301(b) printed p. 216"
+    );
+    assert_eq!(
+        cs_text("14 CFR Part 23 or 25 tail conditions"),
+        "CS-23 or CS-25 tail conditions"
+    );
+    assert_eq!(cs_text("AC 25.341-1 6.3.2.3"), "AMC 25.341 para 5.c(2)");
+}

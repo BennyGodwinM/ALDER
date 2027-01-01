@@ -871,7 +871,7 @@ fn mil_field_cmd(args: &[String]) -> i32 {
     }
     if !r.responses.is_empty() {
         println!("\n  ESTIMATE (quarter-car, your stiffness values): worst case per leg and case");
-        println!("  clause                 case                                          leg          V m/s  L m   H m  skew  static N    peak N  peak/static  stroke m  note");
+        println!("  clause                 case                                          leg          V m/s  L m   H m  skew  static N    peak N  peak/static  static m  beyond m  note");
         for x in &r.responses {
             let fin = |v: f64, w: usize, d: usize| {
                 if v.is_finite() {
@@ -881,7 +881,7 @@ fn mil_field_cmd(args: &[String]) -> i32 {
                 }
             };
             println!(
-                "  {:<22} {:<45} {:<12}{}{}{:>6.3}{:>6.0}{:>10.0}{:>10.0}{:>11.2}{:>10.3}  {}",
+                "  {:<22} {:<45} {:<12}{}{}{:>6.3}{:>6.0}{:>10.0}{:>10.0}{:>11.2}{:>10.3}{:>10.3}  {}",
                 x.clause,
                 x.case,
                 x.leg,
@@ -892,6 +892,7 @@ fn mil_field_cmd(args: &[String]) -> i32 {
                 x.static_n,
                 x.peak_tire_n,
                 x.ratio(),
+                x.static_stroke_m,
                 x.peak_stroke_m,
                 x.note()
             );
@@ -2320,12 +2321,9 @@ fn report_cmd(args: &[String]) -> i32 {
                         {
                             match alder_core::gust25::compute(&contract) {
                                 Ok(g) => {
-                                    let mut records =
-                                        alder_report::gust_dynamic_manifest_records(est);
-                                    if contract.aircraft.cert_basis.is_easa() {
-                                        alder_core::basis::Cite::cite(&mut records);
-                                    }
-                                    manifest.results.extend(records);
+                                    manifest
+                                        .results
+                                        .extend(alder_report::gust_dynamic_manifest_records(est));
                                     alder_report::add_gust_dynamic(&mut loads, &g);
                                 }
                                 Err(issues) => {
@@ -2444,6 +2442,11 @@ fn report_cmd(args: &[String]) -> i32 {
         },
         &opts,
     );
+    // the manifest and the results file cite the project's basis, as the report does
+    if contract.aircraft.cert_basis.is_easa() {
+        alder_core::basis::Cite::cite(&mut manifest.results);
+        alder_core::basis::Cite::cite(&mut loads);
+    }
     match alder_report::write_all(&report, std::path::Path::new(&out), &fmts) {
         Ok(mut files) => {
             // the run manifest travels with the report, so the numbers stay traceable
@@ -3102,7 +3105,7 @@ fn turbulence_cmd(args: &[String]) -> i32 {
         return 1;
     }
     if !contract.aircraft.cert_basis.is_part25() {
-        error_line!("Error: alder turbulence applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
+        error_line!("{}", cited("Error: alder turbulence applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(b)). Set cert_basis = \"far25\" or \"cs25\" in the contract.".into()));
         return 1;
     }
     if lateral {
@@ -3230,7 +3233,7 @@ fn gust_lateral_cmd(
     json_out: Option<String>,
 ) -> i32 {
     if !contract.aircraft.cert_basis.is_part25() {
-        error_line!("Error: alder gust --lateral applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
+        error_line!("{}", cited("Error: alder gust --lateral applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.".into()));
         return 1;
     }
     let r = match if round_clock {
@@ -3357,7 +3360,7 @@ fn gust_nacelle_cmd(
     json_out: Option<String>,
 ) -> i32 {
     if !contract.aircraft.cert_basis.is_part25() {
-        error_line!("Error: alder gust --nacelle applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(c)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
+        error_line!("{}", cited("Error: alder gust --nacelle applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(c)). Set cert_basis = \"far25\" or \"cs25\" in the contract.".into()));
         return 1;
     }
     let r = match alder_core::gustlat::compute_nacelle(contract, !quasi_steady) {
@@ -3486,6 +3489,9 @@ fn gust_cmd(args: &[String]) -> i32 {
     if round_clock && !lateral {
         usage_error("--round-clock goes with --lateral");
     }
+    if multi_axis && round_clock {
+        usage_error("give --multi-axis or --round-clock, not both: each is its own run");
+    }
     if nacelle {
         if lateral || correlated {
             usage_error("--nacelle runs on its own: it computes the vertical and lateral gusts");
@@ -3496,7 +3502,7 @@ fn gust_cmd(args: &[String]) -> i32 {
         return gust_lateral_cmd(&contract, quasi_steady, multi_axis, round_clock, json_out);
     }
     if !contract.aircraft.cert_basis.is_part25() {
-        error_line!("Error: alder gust applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.");
+        error_line!("{}", cited("Error: alder gust applies to cert_basis = \"far25\" or \"cs25\" (14 CFR 25.341(a)). Set cert_basis = \"far25\" or \"cs25\" in the contract.".into()));
         return 1;
     }
     let r = match if quasi_steady {

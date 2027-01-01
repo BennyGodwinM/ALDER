@@ -16,6 +16,8 @@ under **Unreleased**.
 ### Fixed
 - **Rerun `alder mil-spectrum --type flared` and `mil-test` with `landing_type = "flared"`:** flared field landings took the non-flared column of MIL-A-8866C Table I with the MIL-A-8863C flared mean and sigma (-0.52 to 7.72 ft/s). They now take the printed flared column, 10 to 1 ft/s, so the fastest sinking speeds were too low.
 - **Rerun `alder mil-field`:** the continuous undulations of 3.9 (3.10.2, 3.11.3.8) started each leg at a phase set by its distance from the CG, so a leg away from the CG got a road step at the first instant. Too high on the example transport at 60 m/s, unprepared field: nose leg 660 kN (15.5 x static), now 297 kN (7.0 x). Every run now starts where the contour leaves level ground.
+- **Rerun `alder mil-field`:** the continuous undulations of 3.9 started at a 20 ft wavelength and missed shorter ones where the wheel resonates. They now run from 2 ft, at most 6.5 % apart, and peak tire forces go up (example light twin at 35 m/s, semi-prepared field, nose leg: 9.4 to 14.1 kN; example transport at 60 m/s, main leg: 220 to 255 kN). "Exceeds stroke" compared the compression beyond the static position with the whole stroke; it now adds the static compression, and takes the largest compression of any run, so more legs are flagged. A run takes some seconds longer.
+- **Rerun `alder mil-ground` for a tail-wheel airplane or an off-centre CG:** the 3.12.4 3 W taxi case is printed for the nose gear and is no longer put on a tail wheel (nor in the flat-tire rows of `mil-gear`), and the 3.12.2 turning loads now pass through the CG when it is off the centre line.
 - `alder mil-gear` listed the 3.14.3 dual-wheel inflation and flat-tire wheel loads for units with more than two wheels (60 % of a four-wheel unit's load on one wheel). 3.14.3 covers dual wheels only: such a unit now has no rows and a warning that names it.
 - `mil-spectrum`: the catapult release rows now say the off-centre spotting eccentricity is half that of MIL-L-22589 (MIL-A-8866C 3.7.1); the half was missing.
 - `alder mil-supplement` listed the 3.11.3.3 free-flight engagement at the mean touchdown speed only. 3.11.3.3(d) requires all speeds from V_PA to V_TD + 12 kn: the rows are now given at V_PA, V_TD and V_TD + 12 kn (at V_PA 120 kn and 1.3 W the largest pitching velocity is 0.0476 rad/s, not 0.0454), and the roll attitudes 0 and 2.0 degrees of 3.11.3.3(f) are stated.
@@ -25,6 +27,7 @@ under **Unreleased**.
   plots showed the right wing only (light twin with an 80 kg store on the right wing: plotted right
   wing bending 50.1 kN m at no fuel / C+ against a critical 65.7 kN m). The traceability screen lists
   both roots.
+- `cert_basis = "cs23"` / `"cs25"`: places that still cited 14 CFR now cite CS (no number changes): `alder report`'s results and manifest JSON, `alder ui`'s Analyses list and results, Project field help, category label and gust cards, and the `alder gust` / `alder turbulence` refusals. Page-check records are marked "US rule" instead of reading as CS pages, and CS projects are no longer told to set `rudder.powered`.
 - `cert_basis = "cs23"`: the flap-down tail gust (23.425(a)(2)) and the combined empennage gust used the US-unit divisor 498, not the CS-23 SI formula; their increments are 0.11 % smaller.
 - `alder loads` and `alder report`: the root breakdown of the critical bending case, and the plotted
   line of `--svg`, take the left wing when it governs. The report has a left-wing breakdown table.
@@ -40,6 +43,12 @@ under **Unreleased**.
   of 3.3.4.4, the Table XI repeated-landing drop counts, sinking speed steps and wheel pre-rotation,
   fatigue inspections and rig load, release dates, inapplicable tests and the matrix remarks.
 - `alder report --fea` with `--results` holding V-n results wrote no FEA files without saying so.
+- `alder report`, fuselage loads: the table by case gave the "root load" at the nose, where every load is zero, so all its rows read 0.00 with no case name or clause. It now gives the largest shear, bending moment and torque along the length with their stations; the figures and tables are headed by fuselage length and x, not semi-span; and the critical-case table names the fuselage case and clause.
+- `alder report`: fuselage shear steps at a load next to a regular station were drawn as a ramp to the next station, so the shear and torque just behind the load were too low in magnitude in the station values (light twin box example, case A: zero at x = 0.50 m instead of -30.65 kN). The peaks of the examples checked were not affected.
+- `alder report`: the B+ and B- (also C+/C-, D+/D-) fuselage cases had the same id, in the tables, the results file and the manifest.
+- `alder gust --lateral --multi-axis --round-clock` ran the round-the-clock gust only and dropped the multi-axis combination without saying so. It is now refused.
+- `alder gust` with `[[flexible]]` modes, and the reports and screens that carry its heading, said "flexibility not modelled" above the flexible loads.
+- `alder ui`, Gust & turbulence: changing a choice during a run removed the Stop button and then showed the results under the other choice (lateral results under "Vertical"). The choices are now locked until the run ends. Round-the-clock counted every quantity as a design point (24 for 12).
 - `alder fea` used the default ultimate factor of 1.5 for `cert_basis = "plugin"`, not the plugin's
   own factor as `alder loads` and `alder report` do.
 - `alder fea` Nastran and OptiStruct decks: a case with no wing load (n = 0 on the transport example)

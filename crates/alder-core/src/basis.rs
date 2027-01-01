@@ -110,6 +110,20 @@ const PHRASES: &[(&str, &str)] = &[
         "CS-23",
     ),
     (" (14 CFR edition of 1 Jan 2017)", ""),
+    // Records of which pages of the US rule were read stay about the US rule.
+    (
+        "14 CFR Part 23, 1 Jan 2017 edition (govinfo PDF, Amdt 23-48 text)",
+        "US rule, 1 Jan 2017 edition (govinfo PDF)",
+    ),
+    (
+        "14 CFR Part 25, 1 Jan 2017 edition (govinfo PDF)",
+        "US rule, 1 Jan 2017 edition (govinfo PDF)",
+    ),
+    ("14 CFR (2017) ", "US rule (1 Jan 2017 edition) "),
+    (
+        "14 CFR 25.302 as added by 89 FR",
+        "US rule section added by 89 FR",
+    ),
     // Statements of which printed pages a formula was transcribed from stay about the US rule.
     (
         " of the 1 Jan 2017 edition",
@@ -132,9 +146,12 @@ const PHRASES: &[(&str, &str)] = &[
     ("AC 25.341-1 para 7.3", "AMC 25.341 para 6.c"),
     ("AC 25.341-1 para 7.4.2", "AMC 25.341 para 6.d"),
     ("AC 25.341-1 para 7.4.3", "AMC 25.341 para 6.d"),
+    ("AC 25.341-1 6.3.2.3", "AMC 25.341 para 5.c(2)"),
     ("AC 25.341-1 6.2.4.2", "AMC 25.341 para 5.b(4)"),
     ("AC 25.341-1 6.2.3", "AMC 25.341 para 5.b(3)"),
     ("AC 25.341-1", "AMC 25.341"),
+    ("14 CFR Part 23 or 25", "CS-23 or CS-25"),
+    ("14 CFR 23 Appendix", "CS-23 Appendix"),
     ("14 CFR Part 23", "CS-23"),
     ("14 CFR Part 25", "CS-25"),
     ("14 CFR A23", "CS-23 A23"),

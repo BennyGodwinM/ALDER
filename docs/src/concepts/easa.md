@@ -3,7 +3,10 @@
 Set `cert_basis = "cs25"` or `"cs23"` and name the amendment. Every command that computes loads for
 `far25` or `far23` then computes them for the CS basis (water loads on `cs25` excepted, see
 [what is not computed](#what-cs-asks-for-that-alder-does-not-compute)), and the clauses in the
-output, the reports and the app are CS paragraph numbers. CS and 14 CFR share their paragraph numbers, so the method
+output, the reports, their JSON files and the app are CS paragraph numbers. Records of which printed
+pages ALDER read keep naming the US rule where that is the text that was read. A few numbers that
+ALDER has not matched to a CS text (the fitting factor, 23.625 and 25.625) are printed without a
+prefix. CS and 14 CFR share their paragraph numbers, so the method
 is the same unless the table below says otherwise.
 
 ```toml

@@ -74,13 +74,38 @@ fn issues_json(c: &Contract) -> Value {
     Value::Array(list)
 }
 
+/// Cite CS paragraphs in the field help of the editor. A text that compares the two rules keeps
+/// only what it says from the CS paragraph on.
+fn cite_descriptions(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            for (k, x) in o.iter_mut() {
+                match x {
+                    Value::String(s) if k == "description" => {
+                        *s = match s.find("CS 2") {
+                            Some(i) => s[i..].to_string(),
+                            None => alder_core::basis::cs_text(s),
+                        };
+                    }
+                    _ => cite_descriptions(x),
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(cite_descriptions),
+        _ => {}
+    }
+}
+
 /// GET /api/project
 pub fn get(ctx: &Ctx) -> Result<Value, String> {
     let path = path_of(ctx)?;
     let text = read_text(&path)?;
     let c = parse(&path, &text)?;
-    let schema: Value =
+    let mut schema: Value =
         serde_json::from_str(&Contract::json_schema_string()).unwrap_or(Value::Null);
+    if c.aircraft.cert_basis.is_easa() {
+        cite_descriptions(&mut schema);
+    }
     let undo = history().map(|u| depth(&u, &path)).unwrap_or(0);
     Ok(json!({
         "file": path.file_name().map(|n| n.to_string_lossy().into_owned()),

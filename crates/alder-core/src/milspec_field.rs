@@ -8,7 +8,7 @@
 //!
 //! The specification does not say how a contour turns into gear loads. ALDER offers a **user-driven estimate**, labelled as such:
 //! one linear quarter-car per leg (sprung share of the static load, the leg's unsprung mass, and **your** tire stiffness, strut
-//! stiffness and damping), driven by the contour at each speed. No rigid-body pitch, heave or roll coupling and no bottoming
+//! stiffness and damping), driven by the contour at each speed, over wavelengths from 2 to 1000 ft. No rigid-body pitch, heave or roll coupling and no bottoming
 //! stops. Without those inputs only the geometry tables are produced.
 //!
 //! 3.11.3.7.2 steps and holes (2 in on semi-prepared, 4 in on unprepared fields) and 3.11.3.7.3 carrier deck obstructions (1-5/8 in
@@ -23,6 +23,27 @@ use crate::units::G0;
 
 const FT: f64 = 0.3048;
 const IN: f64 = 0.0254;
+
+/// Shortest and longest wavelength of the continuous undulations swept, ft. Figure 1 draws the bounds from 0; ALDER stops at the
+/// 2 ft that 3.11.3.7.1 prints as the shortest (single) contour, and at the end of Figure 1.
+pub const WAVELENGTH_MIN_FT: f64 = 2.0;
+pub const WAVELENGTH_MAX_FT: f64 = 1000.0;
+/// Number of wavelengths in equal ratios (6.5 %) between them, so that a wheel resonance is not stepped over.
+const WAVELENGTHS: usize = 100;
+/// Round wavelengths swept as well, ft; 150 ft is the corner between H2 and H1 of Figure 1.
+const ROUND_FT: [f64; 9] = [20.0, 40.0, 70.0, 100.0, 150.0, 250.0, 400.0, 700.0, 1000.0];
+
+/// The log-spaced wavelengths (every `stride`-th of them) and the round ones, ascending.
+fn sweep_wavelengths_ft(stride: usize) -> Vec<f64> {
+    let ratio = WAVELENGTH_MAX_FT / WAVELENGTH_MIN_FT;
+    let mut out: Vec<f64> = (0..WAVELENGTHS - 1)
+        .step_by(stride)
+        .map(|i| WAVELENGTH_MIN_FT * ratio.powf(i as f64 / (WAVELENGTHS - 1) as f64))
+        .chain(ROUND_FT)
+        .collect();
+    out.sort_by(f64::total_cmp);
+    out
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldClass {
@@ -123,8 +144,14 @@ pub struct Response {
     pub skew_deg: f64,
     pub static_n: f64,
     pub peak_tire_n: f64,
+    /// Strut compression already used in the static position, from full extension.
+    pub static_stroke_m: f64,
+    /// Largest strut compression beyond the static position over all runs of this clause, case, leg and skew angle; it need not
+    /// come from the speed and wavelength of the peak tire force.
     pub peak_stroke_m: f64,
+    /// Lift-off in the run of the peak tire force.
     pub liftoff: bool,
+    /// `static_stroke_m + peak_stroke_m` is more than the leg's stroke.
     pub over_stroke: bool,
 }
 
@@ -194,6 +221,7 @@ impl QuarterCar {
 
     /// [`Self::simulate`] with a time step no longer than `max_dt` seconds.
     fn simulate_step(&self, road: &dyn Fn(f64) -> f64, duration: f64, max_dt: f64) -> Peak {
+        crate::cancel::checkpoint();
         let dt = (1.0 / (40.0 * self.f_max())).min(2e-3).min(max_dt);
         let g = G0;
         let d0 = (self.ms + self.mu) * g / self.kt;
@@ -287,6 +315,15 @@ struct Share {
     static_n: f64,
 }
 
+/// Strut compression in the static position, from full extension: the leg's `static_deflection_m` less the tire's, else the
+/// linear strut spring `ks` without preload carrying the sprung weight `ms`.
+fn static_stroke_m(leg: &GearLeg, static_n: f64, ms: f64, kt: f64, ks: f64) -> (f64, bool) {
+    match leg.static_deflection_m.map(|d| d - static_n / kt) {
+        Some(x) if x > 0.0 => (x, true),
+        _ => (ms * G0 / ks, false),
+    }
+}
+
 fn shares(c: &Contract) -> Result<Vec<Share>, Vec<Issue>> {
     let base = crate::milspec_ground::compute(c, None)?;
     let _ = base;
@@ -377,7 +414,11 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
             inp.skews_deg.clone()
         };
         let speeds: Vec<f64> = (1..=8).map(|i| vmax * i as f64 / 8.0).collect();
-        let lengths_ft = [20.0, 40.0, 70.0, 100.0, 150.0, 250.0, 400.0, 700.0, 1000.0];
+        let lengths_ft = sweep_wavelengths_ft(1);
+        // Single contours pass once and have no sharp resonance: every third wavelength is enough.
+        let single_ft = sweep_wavelengths_ft(3);
+        // Legs with the same data (the two mains) have the same responses.
+        let mut done: Vec<([f64; 5], Vec<Response>)> = Vec::new();
         for s in &sh {
             let mu = s.leg.unsprung_mass_kg.unwrap_or_else(|| {
                 issues.push(warn(
@@ -396,7 +437,7 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                 cs: cs_given.unwrap_or(0.0),
             };
             // A stiffness or mass with the wrong unit gives a time step the simulation cannot run.
-            if !(qc.ms > 0.0 && qc.mu > 0.0 && qc.f_max() <= 1000.0) {
+            if !(qc.ms > 0.0 && qc.mu > 0.0 && qc.ks > 0.0 && qc.kt > 0.0 && qc.f_max() <= 1000.0) {
                 return Err(vec![Issue {
                     severity: Severity::Error,
                     path: format!("gear.legs.{}", s.leg.name),
@@ -409,16 +450,43 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                 }]);
             }
             let stroke = s.leg.stroke_m;
+            let (static_stroke, from_leg) = static_stroke_m(&s.leg, s.static_n, qc.ms, kt, ks);
+            if s.leg.static_deflection_m.is_some() && !from_leg {
+                issues.push(warn(
+                    &format!("gear.legs.{}.static_deflection_m", s.leg.name),
+                    "not above the tire's static deflection (static load over --tire-k-npm): the static strut compression is taken from --strut-k-npm",
+                    "Check static_deflection_m (shock absorber plus tire) and --tire-k-npm.",
+                ));
+            }
+            if static_stroke >= stroke {
+                issues.push(warn(
+                    &format!("gear.legs.{}.stroke_m", s.leg.name),
+                    format!(
+                        "the static position already uses {static_stroke:.3} m of the {stroke:.3} m stroke, so every response is marked \"exceeds stroke\""
+                    ),
+                    "Give the leg's static_deflection_m, or check --strut-k-npm (a linear spring from full extension, without preload).",
+                ));
+            }
+            let key = [qc.ms, qc.mu, s.static_n, stroke, static_stroke];
+            if let Some((_, same)) = done.iter().find(|(k, _)| *k == key) {
+                responses.extend(same.iter().map(|r| Response {
+                    leg: s.leg.name.clone(),
+                    ..r.clone()
+                }));
+                continue;
+            }
             let mut worst: std::collections::BTreeMap<(String, i64), Response> = Default::default();
-            let mut record = |clause: &str, case: &str, key: i64, r: Response| {
+            let mut record = |clause: &str, case: &str, key: i64, mut r: Response| {
                 let k = (format!("{clause}|{case}"), key);
-                let better = worst
-                    .get(&k)
-                    .map(|w| r.peak_tire_n > w.peak_tire_n)
-                    .unwrap_or(true);
-                if better {
-                    worst.insert(k, r);
+                if let Some(w) = worst.get_mut(&k) {
+                    let most = r.peak_stroke_m.max(w.peak_stroke_m);
+                    if r.peak_tire_n <= w.peak_tire_n {
+                        r = w.clone();
+                    }
+                    r.peak_stroke_m = most;
                 }
+                r.over_stroke = static_stroke + r.peak_stroke_m > stroke;
+                worst.insert(k, r);
             };
             for &class in &classes {
                 for &l_ft in &lengths_ft {
@@ -431,7 +499,8 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                             // so where each one sits on the airplane only delays its response and does not enter.
                             let road = |t: f64| cosine(h, l, v * t * psi.cos());
                             let dur = (4.0 * l / (v * psi.cos())).min(30.0);
-                            let p = qc.simulate(&road, dur);
+                            // At least 50 steps across a wavelength: short ones pass in milliseconds.
+                            let p = qc.simulate_step(&road, dur, l / (v * psi.cos()) / 50.0);
                             let r = Response {
                                 clause: "3.9, 3.10.2, 3.11.3.8".into(),
                                 case: format!("continuous undulations, {}", class.name()),
@@ -442,9 +511,10 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                                 skew_deg: psi_deg,
                                 static_n: s.static_n,
                                 peak_tire_n: p.tire_n,
+                                static_stroke_m: static_stroke,
                                 peak_stroke_m: p.stroke_m,
                                 liftoff: p.liftoff,
-                                over_stroke: p.stroke_m > stroke,
+                                over_stroke: false,
                             };
                             record(
                                 &r.clause.clone(),
@@ -460,7 +530,7 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
             if let Some(ts) = inp.stroke_time_s {
                 for &class in &classes {
                     for &v in &speeds {
-                        for l in single_lengths_m(v * ts, &lengths_ft) {
+                        for l in single_lengths_m(v * ts, &single_ft) {
                             let (_, hi_in) = height_bounds_in(class, l / FT);
                             let h = hi_in * IN;
                             let road = |t: f64| single(h, l, v * t);
@@ -476,9 +546,10 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                                 skew_deg: 0.0,
                                 static_n: s.static_n,
                                 peak_tire_n: p.tire_n,
+                                static_stroke_m: static_stroke,
                                 peak_stroke_m: p.stroke_m,
                                 liftoff: p.liftoff,
-                                over_stroke: p.stroke_m > stroke,
+                                over_stroke: false,
                             };
                             record(&r.clause.clone(), &r.case.clone(), 0, r);
                         }
@@ -529,16 +600,24 @@ pub fn compute(c: &Contract, inp: &FieldInput) -> Result<MilField, Vec<Issue>> {
                     skew_deg: 0.0,
                     static_n: s.static_n,
                     peak_tire_n: p.tire_n,
+                    static_stroke_m: static_stroke,
                     peak_stroke_m: p.stroke_m,
                     liftoff: p.liftoff,
-                    over_stroke: p.stroke_m > stroke,
+                    over_stroke: false,
                 };
                 record(clause, &case, 0, r);
             }
-            responses.extend(worst.into_values());
+            let rows: Vec<Response> = worst.into_values().collect();
+            responses.extend(rows.iter().cloned());
+            done.push((key, rows));
         }
         assumptions.push("Per-leg linear quarter-car (static share, leg unsprung mass, your tire and strut stiffness): no pitch, heave or roll coupling, no bottoming stops. It is an estimate, not a method printed in the specification. Steps, holes and obstructions are ideal instantaneous steps held for 2 s (speed does not enter): the tire sees kt x height at once, with no enveloping of the edge, so these values are conservative.".into());
-        assumptions.push("The worst response is listed over the Figure 1 wavelengths 20 to 1000 ft (single contours of 3.11.3.7.1: 2 ft up to speed times stroking time) at the upper height bound of each class, 8 speeds up to --max-speed-ms and the skew angles. 3.9 asks for all combinations of heights and lengths: the upper bound gives the largest input but not necessarily the worst resonance.".into());
+        assumptions.push("The worst response is listed over wavelengths of Figure 1 from 2 to 1000 ft, at most 6.5 % apart (single contours of 3.11.3.7.1, which pass once: 2 ft up to speed times stroking time, about 21 % apart), at the upper height bound of each class, 8 speeds up to --max-speed-ms and the skew angles. 3.9 asks for all combinations of heights and lengths: only the upper height is run. Figure 1 goes down to 0 ft; 2 ft is ALDER's floor, and for a light leg the shortest wavelengths can govern (the tire is a point contact, which overstates them).".into());
+        assumptions.push("Each continuous run is 4 wavelengths long (at most 30 s). The specification gives no number: a longer traverse at one speed can build up a higher peak (up to about a third higher in ALDER's examples, unprepared fields).".into());
+        if cs_given.is_none_or(|c| c <= 0.0) {
+            assumptions.push("Undamped resonances are sharper than the sweep: a denser one can find peaks some 15 % higher. Give --strut-c-nspm.".into());
+        }
+        assumptions.push("\"Exceeds stroke\": the static strut compression from full extension (the leg's static_deflection_m less static load over --tire-k-npm; without it the sprung weight over --strut-k-npm, a linear spring without preload) plus the largest compression beyond the static position, against stroke_m.".into());
     } else {
         issues.push(warn(
             "--tire-k-npm",

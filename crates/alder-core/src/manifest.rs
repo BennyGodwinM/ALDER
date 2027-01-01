@@ -69,7 +69,7 @@ pub struct PluginFactorRecord {
 }
 
 crate::cite_fields! {
-    ResultRecord { source }
+    ResultRecord { source, verification }
 }
 
 /// A plugin check and its result in this run.

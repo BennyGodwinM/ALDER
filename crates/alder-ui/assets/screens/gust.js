@@ -112,16 +112,19 @@ function vertGust(d) {
   for (const g of group(d.rows)) cards.push(condCard("Rigid heave, closed form", g,
     ["Point", "V EAS m/s", "Alt m", "Uref ft/s", "Fg", "H ft", "Uds ft/s", "Δn quasi-static", "Δn", "n up", "n down", "n prelim."],
     r => [el("tr", {}, el("td", {}, r.point), ...[r.v_eas_ms.toFixed(1), r.altitude_m.toFixed(0), r.uref_fps.toFixed(1), r.fg.toFixed(3), r.critical_h_ft.toFixed(1), r.uds_fps.toFixed(2), r.dn_quasi_static.toFixed(3), r.dn.toFixed(3), r.n_up.toFixed(3), r.n_down.toFixed(3), r.n_up_preliminary.toFixed(3)].map(t => el("td", {class: "mono gu-r"}, t)))], 1));
-  if (d.options.correlated) cards.push(correlatedCard(dyn.flatMap(x => x.channels.map(c => [`${x.condition} ${x.point} · peak of ${c.quantity}`, c.correlated_loads.map(l => `${l.quantity} ${num(l.value)}`).join(", ")]))));
+  if (d.options.correlated) cards.push(correlatedCard(dyn.flatMap(x => x.channels.map(c => [`${x.condition} ${x.point} · peak of ${c.quantity}`, c.correlated_loads.map(l => `${l.quantity} ${num(l.value)}`).join(", ")])), d.clause_set));
   if (d.options.correlated && !dyn.length) cards.push(el("div", {class: "banner w", role: "note"}, "No correlated loads: the project has no [[flexible]] modes, so there is no dynamic model. Add flexible modes on the Project screen or import them from a finite element run."));
   return {cards, kpis};
 }
-function correlatedCard(rows) {
-  return el("section", {class: "card"}, el("h3", {}, "Time-correlated loads (AC 25.341-1 6.3.2.3)"), el("p", {class: "gu-note"}, "Every quantity at the instant the named one peaks (up gust, increments over 1 g; the down gust changes every sign)."),
+function correlatedCard(rows, clauseSet) {
+  const ac = String(clauseSet).startsWith("CS") ? "AMC 25.341 para 5.c(2)" : "AC 25.341-1 6.3.2.3";
+  return el("section", {class: "card"}, el("h3", {}, "Time-correlated loads (" + ac + ")"), el("p", {class: "gu-note"}, "Every quantity at the instant the named one peaks (up gust, increments over 1 g; the down gust changes every sign)."),
     el("table", {}, el("tbody", {}, rows.map(([a, b]) => el("tr", {}, el("td", {}, a), el("td", {class: "mono gu-corr"}, b))))));
 }
 function latGust(d) {
-  const cards = [], kpis = [[String(d.rows.length || (d.round_clock || []).length), "design points"]];
+  // Round-the-clock has no rows of its own: one entry per design point and quantity.
+  const points = d.rows.length || new Set((d.round_clock || []).map(m => m.condition + "|" + m.point)).size;
+  const cards = [], kpis = [[String(points), "design points"]];
   const best = maxBy(d.rows.flatMap(x => x.channels.map(c => ({...c, p: x}))), c => c.quasi_steady_limit_increment ? c.limit_increment / c.quasi_steady_limit_increment : null);
   if (best) kpis.push([(best.limit_increment / best.quasi_steady_limit_increment).toFixed(2) + "×", `largest unsteady / quasi-steady ratio (${best.quantity})`]);
   for (const g of group(d.rows)) cards.push(condCard("Lateral gust", g, ["Point", "V EAS m/s", "Quantity", "H ft", "Uds ft/s", "Limit increment", "Quasi-steady", "Ratio"],
@@ -152,7 +155,7 @@ function turb(d) {
       el("td", {class: "mono gu-r"}, c.fg.toFixed(3)), el("td", {class: "mono gu-r"}, c.u_sigma_fps_tas.toFixed(1)), el("td", {class: "mono gu-r"}, num(c.a_bar_per_fps)), el("td", {class: "mono gu-r"}, num(c.limit_increment, c.unit)),
       el("td", {class: "mono gu-r"}, num(c.rigid_limit_increment, c.unit)), ratioCell(c.flexibility_ratio, best && c === best),
       ...(d.options.discrete ? [el("td", {class: "mono gu-r"}, num(c.discrete_limit_increment, c.unit)), el("td", {}, c.governing ? (/turbulence/.test(c.governing) ? "turbulence" : "discrete gust") : "-")] : []))), 3));
-  if (d.options.correlated) cards.push(correlatedCard(d.rows.flatMap(p => p.channels.map(c => [`${p.condition} ${p.point} · ${c.quantity} at limit`, c.correlated_loads.map((v, i) => `${p.channels[i].quantity} ${num(v)}`).join(", ")]))));
+  if (d.options.correlated) cards.push(correlatedCard(d.rows.flatMap(p => p.channels.map(c => [`${p.condition} ${p.point} · ${c.quantity} at limit`, c.correlated_loads.map((v, i) => `${p.channels[i].quantity} ${num(v)}`).join(", ")])), d.clause_set));
   cards.push(...deviceCards(d.speed_devices));
   return {cards, kpis};
 }
@@ -233,6 +236,10 @@ ALDER.register("gust", {
       const opts = {...o};
       const run = document.getElementById("gu-run");
       run.disabled = true;
+      // The choices stay as run until the answer is in: changing one would redraw without the Stop
+      // button and then show these results under the other choice.
+      const choices = ctl.querySelectorAll("fieldset");
+      choices.forEach(f => { f.disabled = true; });
       ctrl = new AbortController();
       const t0 = performance.now();
       // The desktop app computes in the local server, which needs to be told to stop; a browser
@@ -272,9 +279,10 @@ ALDER.register("gust", {
       } finally {
         removeEventListener("pagehide", stopServer);
         clearInterval(tick); stop.remove(); run.disabled = false; ctrl = null;
+        choices.forEach(f => { f.disabled = false; });
       }
     }
-    ctx.main.replaceChildren(el("div", {}, h1, el("div", {class: "sub"}, "25.341 (14 CFR or CS-25): discrete gust (a) and continuous turbulence (b) on the flexible modal model of this project. Increments over 1 g or level flight.")), ctl, out);
+    ctx.main.replaceChildren(el("div", {}, h1, el("div", {class: "sub"}, "25.341: discrete gust (a) and continuous turbulence (b) on the flexible modal model of this project. Increments over 1 g or level flight.")), ctl, out);
     draw();
   },
 });

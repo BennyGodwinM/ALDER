@@ -3,6 +3,7 @@
 //! states plainly that the results are not computed. All values are SI, **limit** loads, in the
 //! contract frame (x aft, y right, z up) unless the contract says otherwise.
 
+use alder_core::basis::Cite;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -154,6 +155,11 @@ pub struct ComponentLoads {
     /// Contract surface name, or another primary-structure component name.
     pub component: String,
     pub case_id: String,
+    /// Case name and clause, for a component whose cases are not in `cases` (the fuselage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub case_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clause: Option<String>,
     pub stations: Vec<Station>,
 }
 
@@ -368,4 +374,76 @@ pub struct GustDynChannel {
     /// Every quantity of the model at the instant this one peaks (up gust): (name, value). AC 25.341-1 para 6.3.2.3.
     #[serde(default)]
     pub correlated: Vec<(String, f64)>,
+}
+
+/// CS citations for every text an analysis carries. User inputs and numeric cells are left alone.
+impl Cite for Analysis {
+    fn cite(&mut self) {
+        self.title.cite();
+        self.basis.cite();
+        self.verification.cite();
+        self.notes.cite();
+        self.assumptions.cite();
+        self.limitations.cite();
+        self.not_computed.cite();
+        for t in &mut self.tables {
+            t.caption.cite();
+            t.head.cite();
+            // A section number in a clause column ("23.397") also reads as a number.
+            let clause: Vec<bool> = t.head.iter().map(|h| h.contains("Clause")).collect();
+            for row in &mut t.rows {
+                for (i, x) in row.iter_mut().enumerate() {
+                    if clause.get(i) == Some(&true) || x.trim().parse::<f64>().is_err() {
+                        x.cite();
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Cite for BoxMargins {
+    fn cite(&mut self) {
+        self.assumptions.cite();
+        self.warnings.cite();
+        for c in self.sections.iter_mut().flat_map(|s| &mut s.checks) {
+            c.method.cite();
+        }
+    }
+}
+
+/// CS citations for the results file of a project on an EASA basis.
+impl Cite for LoadsResults {
+    fn cite(&mut self) {
+        for c in &mut self.cases {
+            c.name.cite();
+            c.clause.cite();
+        }
+        for d in &mut self.vn {
+            for c in &mut d.curves {
+                c.clause.cite();
+            }
+            for c in &mut d.corners {
+                c.clause.cite();
+            }
+        }
+        self.wing_box.cite();
+        self.tail_boxes.cite();
+        self.fuselage_box.cite();
+        if let Some(g) = &mut self.gust_dynamic {
+            g.clause_set.cite();
+            g.assumptions.cite();
+        }
+        self.analyses.cite();
+        for m in &mut self.methods {
+            m.name.cite();
+            m.assumptions.cite();
+            m.limitations.cite();
+            for e in &mut m.equations {
+                e.name.cite();
+                e.source.cite();
+                e.verified_against.cite();
+            }
+        }
+    }
 }
