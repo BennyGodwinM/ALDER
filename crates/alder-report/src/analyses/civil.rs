@@ -439,18 +439,7 @@ fn cite_cs(a: &mut Analysis, cs23_pages: &str, cs25_pages: &str) {
     a.verification = format!(
         "Conditions and numbers compared with EASA {source} on 2026-12-25; not an independent validation of the results"
     );
-    a.basis.cite();
-    a.notes.cite();
-    a.limitations.cite();
-    for t in &mut a.tables {
-        t.caption.cite();
-        t.head.cite();
-        for x in t.rows.iter_mut().flatten() {
-            if x.trim().parse::<f64>().is_err() {
-                x.cite();
-            }
-        }
-    }
+    a.cite();
 }
 
 fn load(title: &str, basis: &str) -> Analysis {
@@ -1458,7 +1447,7 @@ pub fn pitch_manoeuvres(p: &PitchLoads) -> Analysis {
         },
     );
     a.estimated = true;
-    a.verification = "Control inputs read from the printed pages of the 1 Jan 2017 edition (Part 23 p. 226; Part 25 pp. 423-425); the response is ALDER's linear short-period model with your [pitch_control] derivatives".into();
+    a.verification = "Control inputs read from the printed pages of the 1 Jan 2017 edition (pp. 226 and 423-425); the response is ALDER's linear short-period model with your [pitch_control] derivatives".into();
     a.notes = notes(&p.issues);
     a.notes.push("Limit horizontal tail loads, positive up: balancing load at the instantaneous load factor plus the pitching inertia term. The time histories are not tabulated here; alder pitch --json writes them.".into());
     a.table(

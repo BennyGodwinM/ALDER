@@ -775,7 +775,7 @@ fn failure_conditions(c: &Contract, cs25: bool, pressurised: bool, out: &mut Res
         }
     ));
     if cs25 {
-        out.assumptions.push("Appendix K25.2(c) names conditions not shown to be extremely improbable; ALDER also keeps single failures in, as for 14 CFR (CS 25.1309(b)(1)(ii) does not accept a catastrophic failure condition from a single failure).".into());
+        out.assumptions.push("Appendix K25.2(c) names conditions not shown to be extremely improbable; ALDER also keeps single failures in, as for the US rule (CS 25.1309(b)(1)(ii) does not accept a catastrophic failure condition from a single failure).".into());
     }
     if c.failure_conditions.iter().any(|f| f.qj_dispatch.is_some()) {
         out.assumptions.push(format!("{rule}(e): for the conditions with qj_dispatch, Qj is your combined probability of dispatch in the failure condition and the subsequent failure; probability_per_fh is the subsequent failure rate, above 1e-3 per hour the factor stays 1.5."));

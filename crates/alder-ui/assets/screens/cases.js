@@ -40,6 +40,11 @@ const CLASSES = [["VF", "VF / VA (fighter, attack)"], ["VT", "VT (trainer)"], ["
   ["VS", "VS (antisubmarine)"], ["VP", "VP / VW / VR (patrol)"]];
 const CATS = {GaNormal: "FAR 23 normal", GaUtility: "FAR 23 utility", GaAerobatic: "FAR 23 aerobatic",
   Commuter: "FAR 23 commuter", Transport: "FAR 25 transport", Fighter: "Fighter", Uav: "UAV"};
+// The category under the project's basis: a CS project is not "FAR".
+function category(d) {
+  const name = CATS[d.category] || d.category;
+  return String(d.cert_basis).startsWith("Cs") ? name.replace("FAR ", "CS-") : name;
+}
 const f = (x, d) => Number(x).toFixed(d);
 const kN = x => f(x / 1000, 1);
 const SHORT = {"max shear (N)": "Shear +", "min shear (N)": "Shear −", "max bending moment (N m)": "Bending +",
@@ -158,7 +163,7 @@ function categoryPill(side, d) {
   side.querySelector(".pill")?.remove();
   if (!d.category) return;
   const none = d.limits_source === "mil" ? "MIL-A-8861B(AS) limits" : d.limits_source === "own" ? "User-defined limits" : "No certification basis";
-  side.append(el("span", {class: "pill a"}, d.cert_basis === "None" ? none : CATS[d.category] || d.category));
+  side.append(el("span", {class: "pill a"}, d.cert_basis === "None" ? none : category(d)));
 }
 function draw(body, side, d, reload, scope) {
   categoryPill(side, d);

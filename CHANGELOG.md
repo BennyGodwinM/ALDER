@@ -25,6 +25,7 @@ under **Unreleased**.
   plots showed the right wing only (light twin with an 80 kg store on the right wing: plotted right
   wing bending 50.1 kN m at no fuel / C+ against a critical 65.7 kN m). The traceability screen lists
   both roots.
+- `cert_basis = "cs23"` / `"cs25"`: places that still cited 14 CFR now cite CS (no number changes): `alder report`'s results and manifest JSON, `alder ui`'s Analyses list and results, Project field help, category label and gust cards, and the `alder gust` / `alder turbulence` refusals. Page-check records are marked "US rule" instead of reading as CS pages, and CS projects are no longer told to set `rudder.powered`.
 - `cert_basis = "cs23"`: the flap-down tail gust (23.425(a)(2)) and the combined empennage gust used the US-unit divisor 498, not the CS-23 SI formula; their increments are 0.11 % smaller.
 - `alder loads` and `alder report`: the root breakdown of the critical bending case, and the plotted
   line of `--svg`, take the left wing when it governs. The report has a left-wing breakdown table.
