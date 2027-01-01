@@ -203,7 +203,11 @@ fn compute_rules(
                 severity: Severity::Warning,
                 path: "rudder.powered".into(),
                 message: "25.353 rudder reversal loads are ultimate and are not in these limit cases".into(),
-                action: "Run `alder yaw <contract>` (needs the damping ratio; on 14 CFR also rudder.powered = true).".into(),
+                action: if c.aircraft.cert_basis.is_easa() {
+                    "Run `alder yaw <contract>` (needs the damping ratio).".into()
+                } else {
+                    "Run `alder yaw <contract>` (needs the damping ratio; on 14 CFR also rudder.powered = true).".into()
+                },
             });
         }
     }

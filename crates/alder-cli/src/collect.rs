@@ -908,8 +908,34 @@ fn run_request(
     )
 }
 
+/// Whether the project the interface runs commands on has an EASA basis.
+fn easa(input: &EngineInput) -> bool {
+    match input.contract {
+        Some(c) => c.aircraft.cert_basis.is_easa(),
+        None => std::fs::read_to_string(input.contract_path)
+            .ok()
+            .and_then(|t| {
+                if input.contract_path.ends_with(".json") {
+                    Contract::from_json_str(&t).ok()
+                } else {
+                    Contract::from_toml_str(&t).ok()
+                }
+            })
+            .is_some_and(|c| c.aircraft.cert_basis.is_easa()),
+    }
+}
+
 /// The analyses for the desktop and browser interface: the same code as `alder report`.
 pub fn engine(input: &EngineInput) -> Collected {
+    let mut out = engine_us(input);
+    if easa(input) {
+        alder_core::basis::Cite::cite(&mut out.analyses);
+    }
+    out
+}
+
+/// [`engine`] with each command's title and basis as written, for the US rule.
+fn engine_us(input: &EngineInput) -> Collected {
     let requests: Vec<Request> = input
         .requests
         .iter()

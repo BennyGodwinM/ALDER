@@ -179,3 +179,26 @@ fn the_report_screen_writes_the_load_analyses() {
     assert!(text.contains("alder mil-balance --mass-kg 2"));
     let _ = std::fs::remove_dir_all(&out);
 }
+
+#[test]
+fn an_easa_project_sees_cs_citations_on_the_analyses_screen() {
+    let dir = std::env::temp_dir().join(format!("alder-ui-cs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cs25.toml");
+    let text = std::fs::read_to_string(contract("transport_far25.toml"))
+        .unwrap()
+        .replace("cert_basis = \"far25\"", "cert_basis = \"cs25\"");
+    std::fs::write(&path, text).unwrap();
+    let list = alder_ui::analyses::list(true).to_string();
+    assert!(!list.contains("14 CFR"));
+    assert!(alder_ui::analyses::list(false)
+        .to_string()
+        .contains("14 CFR"));
+    // a result, and a command that refuses the project
+    for command in ["tail", "truss"] {
+        let body = json!({"command": command, "values": {}, "files": {}});
+        let v = run(engine, Some(&path), body.to_string().as_bytes()).unwrap();
+        assert!(!v.to_string().contains("14 CFR"), "{command}: {v}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}

@@ -54,8 +54,8 @@ pub fn tool(command: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.command == command)
 }
 
-/// The list the screen builds its forms from.
-pub fn list() -> Value {
+/// The list the screen builds its forms from. `easa`: the open project is on a CS basis.
+pub fn list(easa: bool) -> Value {
     let tools: Vec<Value> = TOOLS
         .iter()
         .map(|t| {
@@ -82,7 +82,12 @@ pub fn list() -> Value {
                     v
                 })
                 .collect();
-            json!({"command": t.command, "name": t.name, "group": t.group, "basis": t.basis,
+            let basis = if easa {
+                alder_core::basis::cs_text(t.basis)
+            } else {
+                t.basis.to_string()
+            };
+            json!({"command": t.command, "name": t.name, "group": t.group, "basis": basis,
                    "project": t.project, "fields": fields})
         })
         .collect();

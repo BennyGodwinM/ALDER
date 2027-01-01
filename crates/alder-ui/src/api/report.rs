@@ -466,12 +466,11 @@ fn add_analyses(engine: Engine, r: &mut Run, v: &Value) -> Result<(), String> {
     if !r.contract.flexible.is_empty() && r.contract.aircraft.cert_basis.is_part25() {
         match alder_core::gust25::compute(&r.contract) {
             Ok(g) => {
-                let mut records =
-                    alder_report::gust_dynamic_manifest_records(estimated(&r.contract));
-                if r.contract.aircraft.cert_basis.is_easa() {
-                    alder_core::basis::Cite::cite(&mut records);
-                }
-                r.manifest.results.extend(records);
+                r.manifest
+                    .results
+                    .extend(alder_report::gust_dynamic_manifest_records(estimated(
+                        &r.contract,
+                    )));
                 alder_report::add_gust_dynamic(&mut r.loads, &g);
             }
             Err(i) => r.notes.push(format!(
@@ -535,6 +534,9 @@ fn generate(ctx: &Ctx, engine: Option<Engine>, v: &Value) -> Result<Value, Strin
         ..Default::default()
     };
     let report = build_report(&r, None, &options);
+    if r.contract.aircraft.cert_basis.is_easa() {
+        alder_core::basis::Cite::cite(&mut r.manifest.results);
+    }
     let mut files = alder_report::write_all(&report, &dir, &[fmt])
         .map_err(|e| format!("{e}. Choose a writable output folder."))?;
     let mpath = dir.join("alder_report_manifest.json");

@@ -221,7 +221,10 @@ impl App {
             );
         }
         if get && url == "/api/analyses" {
-            return json_reply(200, analyses::list());
+            let easa = self.ctx().contract.as_deref().is_some_and(|p| {
+                spanwise_api::read_contract(p).is_ok_and(|c| c.aircraft.cert_basis.is_easa())
+            });
+            return json_reply(200, analyses::list(easa));
         }
         if get {
             if let Some((command, key)) = url

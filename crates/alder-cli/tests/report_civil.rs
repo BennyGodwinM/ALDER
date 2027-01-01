@@ -536,3 +536,47 @@ fn weight_and_balance_is_in_section_4_and_covered() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn an_easa_report_and_its_json_files_cite_cs_only() {
+    let dir = scratch("cscite");
+    for (name, from, to) in [
+        ("light_twin_gear_far23.toml", "far23", "cs23"),
+        ("transport_far25.toml", "far25", "cs25"),
+    ] {
+        let contract = edited(
+            &dir,
+            name,
+            &[(
+                &format!("cert_basis = \"{from}\""),
+                &format!("cert_basis = \"{to}\""),
+            )],
+            "",
+        );
+        let text = std::fs::read_to_string(&contract).unwrap();
+        // the example's amendment is a 14 CFR one
+        let amendment = if to == "cs23" {
+            "CS-23 Amdt 4"
+        } else {
+            "CS-25 Amdt 28"
+        };
+        let line = text
+            .lines()
+            .find(|l| l.starts_with("cert_amendment"))
+            .unwrap();
+        std::fs::write(
+            &contract,
+            text.replace(line, &format!("cert_amendment = \"{amendment}\"")),
+        )
+        .unwrap();
+        let md = report(&dir, &contract, &[]);
+        let out = dir.join("out");
+        for file in ["alder_report_results.json", "alder_report_manifest.json"] {
+            let json = std::fs::read_to_string(out.join(file)).unwrap();
+            assert!(!json.contains("14 CFR"), "{to} {file}");
+        }
+        assert!(!md.contains("14 CFR"), "{to}");
+        assert!(!md.contains("CS (2017)"), "{to}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
