@@ -108,6 +108,8 @@ const ALDER = (() => {
   async function openProject(path, handle) {
     const r = await post("api/project/open", {path});
     info = await get("api/shell");
+    // Load cases inputs that belong to one airplane (screens/cases.js) do not carry over.
+    for (const k of Object.keys(sessionStorage)) if (/^alder-man-(basic_kg|cylinders|n_inertia):/.test(k)) sessionStorage.removeItem(k);
     if (ALDER.files) ALDER.files.opened(handle);
     paintProj();
     location.hash = "#/overview";

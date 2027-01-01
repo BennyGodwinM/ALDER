@@ -9,6 +9,7 @@ under **Unreleased**.
 
 ### Added
 - **Flexible nacelle and pylon in the gust nacelle loads** (contract 0.48, additive: `propulsion[].mount_modes`). Give the natural modes of each nacelle on its mount with the wing fitting fixed (frequency, damping, motion of its centre of gravity) and `alder gust --nacelle` lets it move, with its inertia acting back on the airplane; the wing modes and masses must be those with the nacelles rigidly attached. Checked against the analytic transmissibility, a two-mass closed form and the rigid limit; not against test or flight data. Without `mount_modes` the mount is rigid, as before (the rigid results change too: see Fixed). The other gust commands keep the nacelle rigid and say so. The wing still has no in-plane motion.
+- Load cases screen (`alder ui` and the browser version): **Engine cylinders** on Engine mounts (`--cylinders`), the **drop-test inertia load factor** on Landing gear (`--n-inertia`), and the **basic mass** on Rolling (MIL rules) and Spin (`--mil-basic-kg`). The engine mount and gear tables state the n they used. `--mil-basic-kg` is now in the `alder help` lines of `roll` and `spin`.
 - **Warning for airplane inertias that do not fit the masses:** `directional.ixx_kgm2`, `longitudinal.iyy_kgm2` or `directional.izz_kgm2` below the inertia of the fixed mass items or of the engines alone, or more than the other two together, is now warned. No computed number changes.
 - The nacelle tables of the Gust screen (`alder ui`) say whether each engine station is on flexible mounts (`mount_modes`) or rigid.
 

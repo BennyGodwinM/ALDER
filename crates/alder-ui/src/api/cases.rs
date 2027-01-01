@@ -4,7 +4,7 @@
 
 use crate::api::limits;
 use crate::service::Ctx;
-use alder_core::contract::{CertBasis, Contract, Severity};
+use alder_core::contract::{CertBasis, Contract, PropulsorKind, Severity};
 use serde_json::{json, Value};
 
 #[path = "maneuvers.rs"]
@@ -99,7 +99,7 @@ pub fn cases(ctx: &Ctx, query: &str) -> Result<Value, String> {
     issues.extend(vn.issues.clone());
     issues.extend(w.issues.clone());
     if let Some(scope) = query_get(query, "scope").filter(|s| s != "wing") {
-        let mut v = scope_tables(&c, &vn, &w, &scope);
+        let mut v = scope_tables(&c, &vn, &w, &scope, query);
         v["category"] = json!(format!("{:?}", vn.category));
         v["cert_basis"] = json!(format!("{basis:?}"));
         v["scope"] = json!(scope);
@@ -191,12 +191,156 @@ fn done(tables: Vec<Value>, assumptions: Value, issues: Value, extra: &[(&str, V
     v
 }
 
+/// The one input of the engine mount and landing gear views, checked as the command checks its
+/// flag. `Ok(None)`: left blank. `Err` is the whole answer: the message for the field.
+fn scope_input<T: std::str::FromStr>(
+    query: &str,
+    key: &str,
+    flag: &str,
+) -> Result<Option<T>, Value> {
+    let Some(v) = query_get(query, key).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let checked = match v.parse::<f64>() {
+        Ok(_) => limits::range(flag, &v),
+        Err(_) => Err("Enter a number.".into()),
+    };
+    match checked.and_then(|()| v.parse().map_err(|_| "Enter a whole number.".into())) {
+        Ok(x) => Ok(Some(x)),
+        Err(why) => {
+            let mut errs = serde_json::Map::new();
+            errs.insert(key.into(), json!(why));
+            Err(json!({"state": "needs_input", "input": key, "field_errors": errs}))
+        }
+    }
+}
+
+/// Landing gear cases, as `alder ground [--n-inertia <n>]`.
+fn ground_scope(c: &Contract, query: &str) -> Value {
+    let n_inertia = match scope_input(query, "n_inertia", "--n-inertia") {
+        Ok(n) => n,
+        Err(answer) => return answer,
+    };
+    let mut v = match alder_core::ground::compute(c, n_inertia) {
+        Ok(g) => {
+            let j = parse(alder_core::ground::to_json(&g));
+            let mut rows = Vec::new();
+            for k in j["cases"].as_array().into_iter().flatten() {
+                for l in k["legs"].as_array().into_iter().flatten() {
+                    rows.push(json!({"label": k["label"], "clause": k["clause"], "leg": l["leg"],
+                        "vertical_n": l["vertical_n"], "drag_n": l["drag_n"], "side_n": l["side_n"]}));
+                }
+            }
+            done(
+                vec![table(
+                    "Landing gear cases",
+                    &format!(
+                        "Limit ground reactions at each gear leg. Inertia load factor n = {:.2}, {}.",
+                        g.n_inertia, g.n_inertia_basis
+                    ),
+                    &[
+                        ("label", "Case", "text"),
+                        ("clause", "Clause", "text"),
+                        ("leg", "Leg", "text"),
+                        ("vertical_n", "Vertical", "kN"),
+                        ("drag_n", "Drag", "kN"),
+                        ("side_n", "Side", "kN"),
+                    ],
+                    Value::Array(rows),
+                )],
+                j["assumptions"].clone(),
+                j["issues"].clone(),
+                &[],
+            )
+        }
+        Err(i) => failed(&i),
+    };
+    v["input"] = json!("n_inertia");
+    v
+}
+
+/// Engine mount cases, as `alder engine [--cylinders <n>]`.
+fn engine_scope(c: &Contract, vn: &alder_core::vn::VnResult, query: &str) -> Value {
+    // The count sets the piston torque factor of 23.361(c); 25.361 has none, and the command
+    // refuses the flag for a contract without piston engines. No field in either case.
+    let piston = !c.aircraft.cert_basis.is_part25()
+        && c.propulsion.iter().any(|p| p.kind == PropulsorKind::Piston);
+    let cylinders: Option<u32> = match piston {
+        true => match scope_input(query, "cylinders", "--cylinders") {
+            Ok(n) => n,
+            Err(answer) => return answer,
+        },
+        false => None,
+    };
+    let mut v = match alder_core::engine::compute(c, vn, cylinders) {
+        Ok(e) => {
+            let j = parse(alder_core::engine::to_json(&e));
+            let mut note = format!(
+                "Torque and side loads on the engine mounts. Condition A n = {:.3}.",
+                e.n_a
+            );
+            // Say which factor was used only where a piston torque case was computed.
+            if piston
+                && c.propulsion.iter().any(|p| {
+                    p.kind == PropulsorKind::Piston && p.power_w.is_some() && p.rpm.is_some()
+                })
+            {
+                let factor = alder_core::engine::piston_factor(cylinders.unwrap_or(4));
+                let of = match cylinders {
+                    None => "4 cylinders assumed".to_string(),
+                    Some(1) => "1 cylinder".to_string(),
+                    Some(n) => format!("{n} cylinders"),
+                };
+                note.push_str(&format!(" Piston torque factor ×{factor} ({of})."));
+            }
+            done(
+                vec![
+                    table(
+                        "Engine mount cases",
+                        &note,
+                        &[
+                            ("engine", "Engine", "text"),
+                            ("label", "Case", "text"),
+                            ("clause", "Clause", "text"),
+                            ("torque_nm", "Torque", "kNm"),
+                            ("vertical_n", "Vertical", "kN"),
+                            ("side_n", "Side", "kN"),
+                        ],
+                        j["cases"].clone(),
+                    ),
+                    table(
+                        "Gyroscopic moments",
+                        "Propeller or rotor gyroscopic moments.",
+                        &[
+                            ("engine", "Engine", "text"),
+                            ("label", "Case", "text"),
+                            ("clause", "Clause", "text"),
+                            ("pitching_moment_nm", "Pitching", "kNm"),
+                            ("yawing_moment_nm", "Yawing", "kNm"),
+                        ],
+                        j["gyro"].clone(),
+                    ),
+                ],
+                j["assumptions"].clone(),
+                j["issues"].clone(),
+                &[],
+            )
+        }
+        Err(i) => failed(&i),
+    };
+    if piston {
+        v["input"] = json!("cylinders");
+    }
+    v
+}
+
 /// The non-wing scopes, from the same alder-core code the matching `alder` commands run.
 fn scope_tables(
     c: &Contract,
     vn: &alder_core::vn::VnResult,
     w: &alder_core::wing::WingLoads,
     scope: &str,
+    query: &str,
 ) -> Value {
     match scope {
         "tail" => match alder_core::tail::compute(c, vn, w) {
@@ -335,75 +479,8 @@ fn scope_tables(
             }
             Err(i) => failed(&i),
         },
-        "ground" => match alder_core::ground::compute(c, None) {
-            Ok(g) => {
-                let j = parse(alder_core::ground::to_json(&g));
-                let mut rows = Vec::new();
-                for k in j["cases"].as_array().into_iter().flatten() {
-                    for l in k["legs"].as_array().into_iter().flatten() {
-                        rows.push(json!({"label": k["label"], "clause": k["clause"], "leg": l["leg"],
-                            "vertical_n": l["vertical_n"], "drag_n": l["drag_n"], "side_n": l["side_n"]}));
-                    }
-                }
-                done(
-                    vec![table(
-                        "Landing gear cases",
-                        "Limit ground reactions at each gear leg.",
-                        &[
-                            ("label", "Case", "text"),
-                            ("clause", "Clause", "text"),
-                            ("leg", "Leg", "text"),
-                            ("vertical_n", "Vertical", "kN"),
-                            ("drag_n", "Drag", "kN"),
-                            ("side_n", "Side", "kN"),
-                        ],
-                        Value::Array(rows),
-                    )],
-                    j["assumptions"].clone(),
-                    j["issues"].clone(),
-                    &[],
-                )
-            }
-            Err(i) => failed(&i),
-        },
-        "engine" => match alder_core::engine::compute(c, vn, None) {
-            Ok(e) => {
-                let j = parse(alder_core::engine::to_json(&e));
-                done(
-                    vec![
-                        table(
-                            "Engine mount cases",
-                            "Torque and side loads on the engine mounts.",
-                            &[
-                                ("engine", "Engine", "text"),
-                                ("label", "Case", "text"),
-                                ("clause", "Clause", "text"),
-                                ("torque_nm", "Torque", "kNm"),
-                                ("vertical_n", "Vertical", "kN"),
-                                ("side_n", "Side", "kN"),
-                            ],
-                            j["cases"].clone(),
-                        ),
-                        table(
-                            "Gyroscopic moments",
-                            "Propeller or rotor gyroscopic moments.",
-                            &[
-                                ("engine", "Engine", "text"),
-                                ("label", "Case", "text"),
-                                ("clause", "Clause", "text"),
-                                ("pitching_moment_nm", "Pitching", "kNm"),
-                                ("yawing_moment_nm", "Yawing", "kNm"),
-                            ],
-                            j["gyro"].clone(),
-                        ),
-                    ],
-                    j["assumptions"].clone(),
-                    j["issues"].clone(),
-                    &[],
-                )
-            }
-            Err(i) => failed(&i),
-        },
+        "ground" => ground_scope(c, query),
+        "engine" => engine_scope(c, vn, query),
         "components" => {
             let gov: std::collections::BTreeSet<&str> =
                 w.extremes.iter().map(|e| e.case.as_str()).collect();
