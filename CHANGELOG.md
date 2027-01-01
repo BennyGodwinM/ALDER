@@ -43,6 +43,12 @@ under **Unreleased**.
   of 3.3.4.4, the Table XI repeated-landing drop counts, sinking speed steps and wheel pre-rotation,
   fatigue inspections and rig load, release dates, inapplicable tests and the matrix remarks.
 - `alder report --fea` with `--results` holding V-n results wrote no FEA files without saying so.
+- `alder report`, fuselage loads: the table by case gave the "root load" at the nose, where every load is zero, so all its rows read 0.00 with no case name or clause. It now gives the largest shear, bending moment and torque along the length with their stations; the figures and tables are headed by fuselage length and x, not semi-span; and the critical-case table names the fuselage case and clause.
+- `alder report`: fuselage shear steps at a load next to a regular station were drawn as a ramp to the next station, so the shear and torque just behind the load were too low in magnitude in the station values (light twin box example, case A: zero at x = 0.50 m instead of -30.65 kN). The peaks of the examples checked were not affected.
+- `alder report`: the B+ and B- (also C+/C-, D+/D-) fuselage cases had the same id, in the tables, the results file and the manifest.
+- `alder gust --lateral --multi-axis --round-clock` ran the round-the-clock gust only and dropped the multi-axis combination without saying so. It is now refused.
+- `alder gust` with `[[flexible]]` modes, and the reports and screens that carry its heading, said "flexibility not modelled" above the flexible loads.
+- `alder ui`, Gust & turbulence: changing a choice during a run removed the Stop button and then showed the results under the other choice (lateral results under "Vertical"). The choices are now locked until the run ends. Round-the-clock counted every quantity as a design point (24 for 12).
 - `alder fea` used the default ultimate factor of 1.5 for `cert_basis = "plugin"`, not the plugin's
   own factor as `alder loads` and `alder report` do.
 - `alder fea` Nastran and OptiStruct decks: a case with no wing load (n = 0 on the transport example)

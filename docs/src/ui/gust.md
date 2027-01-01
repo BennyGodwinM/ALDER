@@ -4,7 +4,7 @@ The **Gust & turbulence** tab of [`alder ui`](../ui.md) runs the 14 CFR 25.341 d
 
 ![Gust and turbulence screen, desktop](../images/ui-gust-desktop.png)
 
-The analyses are slow (about 10 to 30 seconds on the flexible transport example; nacelle loads about two minutes), so nothing is computed until you press **Run analysis**. While it runs the screen shows the elapsed time and a **Stop** button. Stop ends the computation: in the browser version the run is in its own worker thread, and the desktop app tells its local server to abandon it (closing or reloading the page does the same). Your choices are kept for the session.
+The analyses are slow (about 10 to 30 seconds on the flexible transport example; nacelle loads about two minutes), so nothing is computed until you press **Run analysis**. While it runs the screen shows the elapsed time and a **Stop** button. Stop ends the computation: in the browser version the run is in its own worker thread, and the desktop app tells its local server to abandon it (closing or reloading the page does the same). The choices are locked until the run ends or you stop it. Your choices are kept for the session.
 
 - **Method.** *Discrete gust 25.341(a)* (1-cosine gust, gradient distances 30 to 350 ft) or *Continuous turbulence 25.341(b)* (von Karman spectrum, limit increment = design U-sigma times A-bar).
 - **Axis.** *Vertical* uses the symmetric wing model (with the tail when the project has `[longitudinal]`); *Lateral* uses the sway, yaw and roll model with the vertical tail and wing.
