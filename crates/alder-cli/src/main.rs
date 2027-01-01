@@ -3917,6 +3917,23 @@ fn roll_cmd(args: &[String]) -> i32 {
     };
     let far25_roll = contract.aircraft.cert_basis.is_part25();
     let manoeuvres = alder_core::rolling::steady_roll_cases(&contract, &w, class);
+    // 3.3.1 rolling acceleration and check of the roll (MIL only).
+    let transients = match class {
+        Some(k) if mil_only && contract.aileron.is_some() => {
+            match alder_core::rolling::mil_roll_transients(
+                &contract,
+                &w,
+                alder_core::rolling::MilRoll::for_class(k),
+            ) {
+                Ok(t) => Some((t, alder_core::rolling::roll_inertia_warnings(&contract))),
+                Err(issues) => {
+                    print_issues(&issues);
+                    return 1;
+                }
+            }
+        }
+        _ => None,
+    };
     let torsion =
         aileron.map(|(e0, e1, d)| alder_core::rolling::aileron_increment(&contract, &w, e0, e1, d));
     if collect::active() {
@@ -3931,6 +3948,12 @@ fn roll_cmd(args: &[String]) -> i32 {
                 return 1;
             }
             None => {}
+        }
+        if let Some((t, warnings)) = &transients {
+            let notes = alder_core::rolling::mil_roll_notes(&contract);
+            found.push(alder_report::analyses::mil_roll_transients(
+                t, &notes, warnings,
+            ));
         }
         if far25_roll && matches!(manoeuvres, Some(Ok(_))) {
             match alder_core::rolling::roll_accelerations(&contract, &w) {
@@ -4028,7 +4051,7 @@ fn roll_cmd(args: &[String]) -> i32 {
                 if far25_roll {
                     println!("\n25.349(a) steady rolling manoeuvres, limit (ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A)");
                 } else {
-                    println!("\nMIL-A-8861B(AS) 3.3.1 rolling manoeuvres, limit (ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A; rolling acceleration, checking of the roll and yaw not modelled; 3.3.2 landing approach at VF uses the clean-wing strips, flap airloads not modelled)");
+                    println!("\nMIL-A-8861B(AS) 3.3.1 rolling manoeuvres, limit (ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A; rolling acceleration and check of the roll in the next table, yaw not modelled; 3.3.2 landing approach at VF uses the clean-wing strips, flap airloads not modelled)");
                 }
                 println!("  case                                   V m/s   n    aileron deg  p deg/s  shear incr kN   bend incr kNm  down-wing root kN / kNm   other-wing root kN / kNm");
                 for k in &m {
@@ -4099,6 +4122,12 @@ fn roll_cmd(args: &[String]) -> i32 {
             }
         }
     }
+    let mut transient_json = None;
+    if let Some((t, warnings)) = &transients {
+        print_issues(warnings);
+        print_mil_roll_transients(t, &alder_core::rolling::mil_roll_notes(&contract));
+        transient_json = Some(alder_core::rolling::mil_roll_transients_json(t));
+    }
     let mut ail_json = None;
     if let (Some((e0, e1, d)), Some(res)) = (aileron, torsion) {
         match res {
@@ -4128,6 +4157,10 @@ fn roll_cmd(args: &[String]) -> i32 {
             if let Some(m) = man_json {
                 v["manoeuvres_25_349_a"] = m;
             }
+            if let Some(t) = transient_json {
+                v["mil_roll_transients_3_3_1"] = t;
+                v["mil_roll_notes"] = alder_core::rolling::mil_roll_notes(&contract).into();
+            }
             if let Some(a) = accel_json {
                 v["roll_accelerations_25_349_a_1"] = a;
             }
@@ -4143,6 +4176,40 @@ fn roll_cmd(args: &[String]) -> i32 {
         1
     } else {
         0
+    }
+}
+
+/// The MIL-A-8861B(AS) 3.3.1 rolling-acceleration and check cases of `alder roll --mil-class`.
+fn print_mil_roll_transients(t: &[alder_core::rolling::MilRollTransient], notes: &[String]) {
+    println!("\nMIL-A-8861B(AS) 3.3.1 rolling acceleration (initiation) and check of the roll, limit (ESTIMATE: lateral control taken as a step, rigid-wing strip loads, roll inertia relief)");
+    println!("  case                                                                  V m/s   n    aileron deg  p deg/s  accel rad/s2  shear incr kN  aileron-station bend airload kNm  down-wing root kN / kNm  other-wing root kN / kNm  torsion Nm");
+    for k in t {
+        println!(
+            "  {:<68}{:>7.1}{:>6.2}{:>11.2}{:>9.2}{:>14}{:>15.2}{:>20.1}{:>14.1} /{:>8.1}{:>13.1} /{:>8.1}  {}",
+            k.label,
+            k.v_eas_ms,
+            k.n,
+            k.aileron_deg,
+            k.roll_rate_rad_s.to_degrees(),
+            k.roll_accel_rad_s2
+                .map_or("no inertia".into(), |a| format!("{a:.3}")),
+            k.root_shear_increment_n / 1000.0,
+            k.bending_airload_at_aileron_nm / 1000.0,
+            k.down_aileron_wing.0 / 1000.0,
+            k.down_aileron_wing.1 / 1000.0,
+            k.other_wing.0 / 1000.0,
+            k.other_wing.1 / 1000.0,
+            k.torsion_increment_nm
+                .map_or("not computed".into(), |t| format!("{t:.0}"))
+        );
+    }
+    for (name, y, dn) in alder_core::rolling::worst_outboard_mil(t) {
+        println!(
+            "  outboard mass '{name}' at y = {y:.2} m: vertical load factor increment +/- {dn:.3}"
+        );
+    }
+    for n in notes {
+        println!("  note: {n}");
     }
 }
 

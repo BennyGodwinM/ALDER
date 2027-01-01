@@ -190,18 +190,7 @@ fn compute_rules(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Iss
         "for electronic flight controls CS 25.349(a) adds conditions (load factor anywhere from 0 to 2/3, sudden return to neutral) that are not computed",
         "Analyse them with the control laws.",
     );
-    let mut inertia_issues = Vec::new();
-    for cond in &conds {
-        if let Some(i) = roll_inertia(c, cond) {
-            crate::engine_failure::small_inertia_warning(
-                c,
-                cond,
-                "ixx_kgm2",
-                i.ixx_kgm2,
-                &mut inertia_issues,
-            );
-        }
-    }
+    let inertia_issues = roll_inertia_warnings(c);
     let mut result = RollingLoads {
         cases,
         assumptions: vec![
@@ -262,6 +251,23 @@ fn compute_rules(c: &Contract, wing: &WingLoads) -> Result<RollingLoads, Vec<Iss
         "The roll-inertia balance and the 25.349(a)(1) angular accelerations",
     ));
     Ok(result)
+}
+
+/// The warnings for a roll inertia too small for the masses; it divides the roll accelerations.
+pub fn roll_inertia_warnings(c: &Contract) -> Vec<Issue> {
+    let mut issues = Vec::new();
+    for cond in crate::loading::conditions(c) {
+        if let Some(i) = roll_inertia(c, &cond) {
+            crate::engine_failure::small_inertia_warning(
+                c,
+                &cond,
+                "ixx_kgm2",
+                i.ixx_kgm2,
+                &mut issues,
+            );
+        }
+    }
+    issues
 }
 
 /// Spanwise mass moments of one half of the wing: `sum m |y|` (kg m) and `sum m y^2` (kg m2).
@@ -400,17 +406,47 @@ pub struct RollAccelCase {
 /// The largest vertical load-factor increment of each engine and off-centre mass over the
 /// 25.349(a)(1) cases, `(name, y m, |dn|)`, as `alder roll` lists it.
 pub fn worst_outboard(cases: &[RollAccelCase]) -> Vec<(&str, f64, f64)> {
+    worst_dn(cases.iter().flat_map(|k| &k.outboard_dn))
+}
+
+/// [`worst_outboard`] for the cases of [`mil_roll_transients`].
+pub fn worst_outboard_mil(cases: &[MilRollTransient]) -> Vec<(&str, f64, f64)> {
+    worst_dn(cases.iter().flat_map(|k| &k.outboard_dn))
+}
+
+fn worst_dn<'a>(all: impl Iterator<Item = &'a (String, f64, f64)>) -> Vec<(&'a str, f64, f64)> {
     let mut worst: Vec<(&str, f64, f64)> = Vec::new();
-    for k in cases {
-        for (name, y, dn) in &k.outboard_dn {
-            match worst.iter_mut().find(|x| x.0 == name) {
-                Some(x) if dn.abs() > x.2 => x.2 = dn.abs(),
-                Some(_) => {}
-                None => worst.push((name, *y, dn.abs())),
-            }
+    for (name, y, dn) in all {
+        match worst.iter_mut().find(|x| x.0 == name) {
+            Some(x) if dn.abs() > x.2 => x.2 = dn.abs(),
+            Some(_) => {}
+            None => worst.push((name, *y, dn.abs())),
         }
     }
     worst
+}
+
+/// Vertical load-factor increment of each engine and off-centre mass item under `p_dot`.
+fn outboard_dn(
+    c: &Contract,
+    cond: &crate::loading::Condition,
+    p_dot: f64,
+) -> Vec<(String, f64, f64)> {
+    let mut outboard: Vec<(String, f64, f64)> = c
+        .propulsion
+        .iter()
+        .map(|p| (p.name.clone(), p.position_m[1]))
+        .chain(cond.items.iter().filter_map(|&(k, _)| {
+            let it = &c.mass.items[k];
+            it.spanwise
+                .is_none()
+                .then(|| (it.name.clone(), it.position_m[1]))
+        }))
+        .filter(|(_, y)| y.abs() > 1e-9)
+        .map(|(name, y)| (name, y, p_dot * y / crate::units::G0))
+        .collect();
+    outboard.dedup();
+    outboard
 }
 
 /// 25.349(a)(1): the sudden aileron deflections of (a)(2) to (a)(4) with the roll rate still zero,
@@ -453,20 +489,6 @@ fn roll_acceleration_rules(
         let half = 0.5 * q * ws.area_m2 * ws.span_m * a.cl_delta_per_rad * d;
         let p_dot = 2.0 * half / i.ixx_kgm2;
         let lift = m.aileron_lift_n;
-        let mut outboard: Vec<(String, f64, f64)> = c
-            .propulsion
-            .iter()
-            .map(|p| (p.name.clone(), p.position_m[1]))
-            .chain(cond.items.iter().filter_map(|&(k, _)| {
-                let it = &c.mass.items[k];
-                it.spanwise
-                    .is_none()
-                    .then(|| (it.name.clone(), it.position_m[1]))
-            }))
-            .filter(|(_, y)| y.abs() > 1e-9)
-            .map(|(name, y)| (name, y, p_dot * y / crate::units::G0))
-            .collect();
-        outboard.dedup();
         out.push(RollAccelCase {
             label: format!("{} (angular acceleration)", m.label),
             clause: format!("25.349(a)(1), {}", &m.clause["25.349".len()..]),
@@ -484,7 +506,7 @@ fn roll_acceleration_rules(
                 m.sym_mx_nm - half + p_dot * i.left.second,
             ),
             torsion_increment_nm: aileron_torsion(c, wing, m.v_eas_ms, d, false),
-            outboard_dn: outboard,
+            outboard_dn: outboard_dn(c, cond, p_dot),
         });
     }
     Ok(out)
@@ -698,7 +720,7 @@ pub fn manoeuvres(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, 
 }
 
 fn manoeuvres_rules(c: &Contract, wing: &WingLoads) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
-    steady_rolls(c, wing, None)
+    steady_rolls(c, wing, None).map(|x| x.0)
 }
 
 /// Options of the MIL-A-8861B(AS) 3.3.1 rolling cases (`cert_basis = "none"`).
@@ -722,26 +744,89 @@ impl MilRoll {
 
 /// MIL-A-8861B(AS) 3.3.1 rolling cases with the same steady-roll strip model as [`manoeuvres`]:
 /// at the speed of point A, VC and VD (the limit speed), full lateral control (the `[aileron]` stop, or its
-/// pilot-limited value `max_deflection_va_deg` when given, at every speed), roll rate capped at 270 deg/s,
+/// pilot-limited value `max_deflection_va_deg` when given, from `speeds.va_eas_ms` up; the stop below it), roll rate capped at 270 deg/s,
 /// load factors 0.8 and 1.0 times the positive limit factor (3.3.1.1), 1.0 (3.3.1.2) and, for classes
 /// VF, VA and VT, -1.0. The directional control is assumed to hold zero sideslip (3.3.1b), so no yawing effects
 /// are added. With `speeds.vf_eas_ms` the 3.3.2 landing-approach roll (VF, n = 1.0, same lateral control, 90 degrees of bank
 /// at most) is added; the flap-extended airloads and wing are not modelled, so it uses the clean wing's strips and the
-/// point A symmetric loads scaled to VF (ESTIMATE, stated in the output). The 60 lb force and 0.1 s / 0.3 s application times of 3.3.1 set the control rate, which the
-/// steady-roll model does not use: the rolling acceleration phase is not modelled.
+/// point A symmetric loads scaled to VF (ESTIMATE, stated in the output). These are the steady rolls only: the rolling
+/// acceleration and the check of the roll are in [`mil_roll_transients`].
 pub fn mil_manoeuvres(
     c: &Contract,
     wing: &WingLoads,
     opt: MilRoll,
 ) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
-    steady_rolls(c, wing, Some(opt))
+    steady_rolls(c, wing, Some(opt)).map(|x| x.0)
+}
+
+/// One rolling-acceleration or check case of MIL-A-8861B(AS) 3.3.1 (and 3.3.2 at VF).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MilRollTransient {
+    pub label: String,
+    pub clause: String,
+    pub v_eas_ms: f64,
+    pub n: f64,
+    /// Lateral-control deflection applied (magnitude); in the check it opposes the roll.
+    pub aileron_deg: f64,
+    /// Roll rate at the instant: zero at initiation, the held rate in the check, rad/s.
+    pub roll_rate_rad_s: f64,
+    /// Magnitude of the roll acceleration, rad/s2; `None` without roll inertia (no inertia relief then).
+    pub roll_accel_rad_s2: Option<f64>,
+    /// Airload increment at the root of each wing (N, N m), without inertia relief: up on the wing
+    /// whose aileron is down at this instant, down on the other.
+    pub root_shear_increment_n: f64,
+    pub root_mx_increment_nm: f64,
+    /// Airload bending increment at the aileron's inboard station, without inertia relief, N m.
+    pub bending_airload_at_aileron_nm: f64,
+    /// Root shear and Mx (symmetric part, airload increment and inertia) of the wing whose aileron is
+    /// down at this instant, and of the other.
+    pub down_aileron_wing: (f64, f64),
+    pub other_wing: (f64, f64),
+    /// Root torsion increment of the down-aileron wing (the other takes the opposite), N m.
+    pub torsion_increment_nm: Option<f64>,
+    /// As [`RollAccelCase::outboard_dn`].
+    pub outboard_dn: Vec<(String, f64, f64)>,
+}
+
+/// The two instants of the MIL-A-8861B(AS) 3.3.1 manoeuvre that the steady roll of [`mil_manoeuvres`]
+/// does not bound, for the same speeds and load factors:
+/// * initiation: full lateral control at zero roll rate (the maximum rolling acceleration);
+/// * check: full lateral control the other way while the airplane still rolls at the held rate, so
+///   the aileron and roll-damping airloads add.
+///
+/// The control is taken as a step (the 0.1 s / 0.3 s of 3.3.1 is not stepped through), which bounds the
+/// loads of this rigid strip model. The unbalanced moment is reacted by the roll inertia (ESTIMATE).
+pub fn mil_roll_transients(
+    c: &Contract,
+    wing: &WingLoads,
+    opt: MilRoll,
+) -> Result<Vec<MilRollTransient>, Vec<Issue>> {
+    steady_rolls(c, wing, Some(opt)).map(|x| x.1)
+}
+
+/// The readings behind [`mil_manoeuvres`] and [`mil_roll_transients`], for every output of them.
+pub fn mil_roll_notes(c: &Contract) -> Vec<String> {
+    let mut notes: Vec<String> = [
+        "3.3.1 check of the roll: ALDER reads it as full lateral control applied the other way while the airplane still rolls at its steady rate (270 deg/s at most), so the aileron and roll-damping airloads add. The control is taken as a step (the 0.1 s stick / 0.3 s wheel application is not stepped through), which bounds the loads of this model.",
+        "3.3.1 initiation: full lateral control at zero roll rate (maximum rolling acceleration).",
+        "The contract has no 60 lb control-force deflection for each speed: [aileron] max_deflection_va_deg is used from speeds.va_eas_ms (point A speed when not given) up, the stop (max_deflection_deg) below it and everywhere when it is absent. Automated flight control needs full authority: leave max_deflection_va_deg out.",
+        "Rigid wing, no yaw or sideslip coupling, no pitch coupling; combined pitch and roll inputs (3.3.1.3) and demonstration manoeuvres (3.3.1.4) are not computed.",
+    ]
+    .map(String::from)
+    .to_vec();
+    if c.speeds.vf_eas_ms.is_none() {
+        notes.push("3.3.2 landing-approach roll not computed: give speeds.vf_eas_ms.".into());
+    } else {
+        notes.push("3.3.2 (VF): the clean wing's strips and point A symmetric loads scaled to VF; flap airloads are not modelled. The check of 3.3.1 is applied to it too.".into());
+    }
+    notes
 }
 
 fn steady_rolls(
     c: &Contract,
     wing: &WingLoads,
     mil: Option<MilRoll>,
-) -> Result<Vec<RollManoeuvre>, Vec<Issue>> {
+) -> Result<(Vec<RollManoeuvre>, Vec<MilRollTransient>), Vec<Issue>> {
     use crate::atmosphere::RHO0;
     let err = |path: &str, m: &str, a: &str| {
         vec![Issue {
@@ -798,7 +883,10 @@ fn steady_rolls(
         .max_deflection_va_deg
         .unwrap_or(a.max_deflection_deg)
         .to_radians();
+    let d_max = a.max_deflection_deg.to_radians();
+    let conds = crate::loading::conditions(c);
     let mut out = Vec::new();
+    let mut transients = Vec::new();
     // 25.321(b) and (d): for Part 25 every altitude and thrust variant of point A ("A@20000ft",
     // "A+thrust"), since the thrust line and Mach number change the balancing wing lift.
     let is_a = |point: &str| {
@@ -816,9 +904,9 @@ fn steady_rolls(
         let va = k.v_eas_ms;
         let n1 = k.n;
         let p_a = 2.0 * va / ws.span_m * a.cl_delta_per_rad * d_stop / a.cl_p.abs();
-        let sym = |n: f64, v: f64| -> (f64, f64) {
+        let sym_of = |comps: &[crate::wing::Component], n: f64, v: f64| -> (f64, f64) {
             let (mut sh, mut mx) = (0.0, 0.0);
-            for comp in &k.components {
+            for comp in comps {
                 let f = if comp.name.starts_with("wing section") {
                     (v / va).powi(2)
                 } else {
@@ -829,6 +917,11 @@ fn steady_rolls(
             }
             (sh, mx)
         };
+        let sym = |n: f64, v: f64| sym_of(&k.components, n, v);
+        // Lateral control reachable at `v`: the pilot-limited value, given at the contract's VA, holds
+        // from that speed up (MIL only: 25.349(a) names its own deflections).
+        let d_va = c.speeds.va_eas_ms.unwrap_or(va);
+        let d_at = |v: f64| if v < d_va { d_max } else { d_stop };
         let speeds: Vec<(&str, &str, f64, f64, f64)> = if let Some(m) = mil {
             let mut sp = vec![
                 ("VA", va),
@@ -846,7 +939,7 @@ fn steady_rolls(
                     } else {
                         "MIL-A-8861B(AS) 3.3.1"
                     };
-                    let p_full = 2.0 * v / ws.span_m * a.cl_delta_per_rad * d_stop / a.cl_p.abs();
+                    let p_full = 2.0 * v / ws.span_m * a.cl_delta_per_rad * d_at(v) / a.cl_p.abs();
                     let p = p_full.min(m.max_roll_rate_rad_s);
                     let d = p * ws.span_m / (2.0 * v) * a.cl_p.abs() / a.cl_delta_per_rad;
                     (name, clause, v, d, p)
@@ -906,7 +999,7 @@ fn steady_rolls(
             } else {
                 vec![(0.0, "n = 0"), (2.0 / 3.0 * n1, "n = 2/3 n_pos")]
             };
-            for (nf, nlab) in n_list {
+            for &(nf, nlab) in &n_list {
                 let (ss, sm) = sym(nf, v);
                 let dsh = l_a - l_d;
                 out.push(RollManoeuvre {
@@ -930,6 +1023,91 @@ fn steady_rolls(
                     torsion_increment_nm: aileron_torsion(c, wing, v, d, true),
                 });
             }
+            if mil.is_none() {
+                continue;
+            }
+            // Initiation and check of the roll, with the full lateral control at this speed.
+            let d_full = d_at(v);
+            let ail = |y: f64| q * a_d * d_full * chord(y);
+            let (l_full, m_full) = (q * a_d * d_full * ic, q * a_d * d_full * ic_y);
+            let bend_full = integ(&|y| ail(y) * (y - ya), ya, yb);
+            let bend_damp = integ(&|y| kappa * q * chord(y) * y * (y - ya), ya, semi);
+            let t_full = aileron_torsion(c, wing, v, d_full, false);
+            // Damping part of the torsion: the steady value less the undamped one at the held deflection.
+            let t_damp = aileron_torsion(c, wing, v, d, true)
+                .zip(aileron_torsion(c, wing, v, d, false))
+                .map(|(s, u)| s - u);
+            let instants = [
+                (
+                    "initiation, full control",
+                    0.0,
+                    l_full,
+                    m_full,
+                    bend_full,
+                    t_full,
+                ),
+                (
+                    "check, full opposite control",
+                    p,
+                    l_full + l_d,
+                    m_full + m_d,
+                    bend_full + bend_damp,
+                    t_full.zip(t_damp).map(|(f, t)| f - t),
+                ),
+            ];
+            let cond = conds.iter().find(|x| x.name == k.condition);
+            let inertia = cond
+                .and_then(|x| roll_inertia(c, x))
+                .filter(|i| i.ixx_kgm2 > 0.0);
+            let (right, left) = inertia
+                .as_ref()
+                .map_or_else(Default::default, |i| (i.right, i.left));
+            // Each side in turn as the down-aileron wing when the wings carry different masses.
+            let mut sides = vec![("", &k.components, right, left)];
+            if k.components_left != k.components {
+                sides.push((" (left wing aileron down)", &k.components_left, left, right));
+            }
+            for (nf, nlab) in &n_list {
+                for (side, comps, down_m, other_m) in &sides {
+                    // The other wing's symmetric loads are those of its own side.
+                    let other_comps = if side.is_empty() {
+                        &k.components_left
+                    } else {
+                        &k.components
+                    };
+                    let (ss, sm) = sym_of(comps, *nf, v);
+                    let (os, om) = sym_of(other_comps, *nf, v);
+                    for &(what, rate, dsh, dmx, bend, torsion) in &instants {
+                        let p_dot = inertia.as_ref().map(|i| 2.0 * dmx / i.ixx_kgm2);
+                        let pd = p_dot.unwrap_or(0.0);
+                        transients.push(MilRollTransient {
+                            label: format!(
+                                "{} / {name}, {nlab}{variant}, {what}{side}",
+                                k.condition
+                            ),
+                            clause: clause.into(),
+                            v_eas_ms: v,
+                            n: *nf,
+                            aileron_deg: d_full.to_degrees(),
+                            roll_rate_rad_s: rate,
+                            roll_accel_rad_s2: p_dot,
+                            root_shear_increment_n: dsh,
+                            root_mx_increment_nm: dmx,
+                            bending_airload_at_aileron_nm: bend,
+                            down_aileron_wing: (
+                                ss + dsh - pd * down_m.first,
+                                sm + dmx - pd * down_m.second,
+                            ),
+                            other_wing: (
+                                os - dsh + pd * other_m.first,
+                                om - dmx + pd * other_m.second,
+                            ),
+                            torsion_increment_nm: torsion,
+                            outboard_dn: cond.map_or_else(Vec::new, |x| outboard_dn(c, x, pd)),
+                        });
+                    }
+                }
+            }
         }
     }
     if out.is_empty() {
@@ -939,7 +1117,7 @@ fn steady_rolls(
             "Check that the V-n diagram has a governing point A.",
         ));
     }
-    Ok(out)
+    Ok((out, transients))
 }
 
 pub fn manoeuvres_json(m: &[RollManoeuvre]) -> serde_json::Value {
@@ -969,6 +1147,22 @@ pub fn roll_accelerations_json(m: &[RollAccelCase]) -> serde_json::Value {
         "torsion_increment_nm": k.torsion_increment_nm,
         "outboard_load_factor_increments": k.outboard_dn.iter().map(|(n, y, dn)| json!({"name": n, "y_m": y, "dn": dn})).collect::<Vec<_>>(),
         "basis": "estimate: strip-theory aileron load, zero roll velocity, roll inertia from [directional] ixx_kgm2 where given, else the mass items",
+    })).collect::<Vec<_>>())
+}
+
+pub fn mil_roll_transients_json(m: &[MilRollTransient]) -> serde_json::Value {
+    use serde_json::json;
+    json!(m.iter().map(|k| json!({
+        "label": k.label, "clause": k.clause, "v_eas_ms": k.v_eas_ms, "n": k.n,
+        "aileron_deg": k.aileron_deg, "roll_rate_rad_s": k.roll_rate_rad_s,
+        "roll_accel_rad_s2": k.roll_accel_rad_s2,
+        "root_shear_increment_n": k.root_shear_increment_n, "root_mx_increment_nm": k.root_mx_increment_nm,
+        "bending_airload_at_aileron_nm": k.bending_airload_at_aileron_nm,
+        "down_aileron_wing_root": {"shear_n": k.down_aileron_wing.0, "mx_nm": k.down_aileron_wing.1},
+        "other_wing_root": {"shear_n": k.other_wing.0, "mx_nm": k.other_wing.1},
+        "torsion_increment_nm": k.torsion_increment_nm,
+        "outboard_load_factor_increments": k.outboard_dn.iter().map(|(n, y, dn)| json!({"name": n, "y_m": y, "dn": dn})).collect::<Vec<_>>(),
+        "basis": "estimate: strip-theory step of the lateral control, rigid wing, roll inertia relief",
     })).collect::<Vec<_>>())
 }
 
