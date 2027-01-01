@@ -390,14 +390,18 @@ ALDER.register("mil", {
     catch (e) { return ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "MIL"), box("error", "Could not load the MIL tools.", e.message)); }
     // The list takes a moment the first time: a newer page may have been asked for since.
     if (ALDER.route() !== "mil" || location.hash !== hash) return;
-    const asked = (hash.match(/^#\/mil\/([a-z0-9-]+)/) || [])[1];
-    const found = list.find(t => slug(t.command) === asked) || list.find(t => slug(t.command) === "ground");
-    const id = slug(found.command);
+    const asked = (hash.match(/^#\/mil\/([^?]+)/) || [])[1];
+    const found = list.find(t => slug(t.command) === (asked || "ground"));
+    const id = found ? slug(found.command) : "";
     const side = () => nav(ctx, list, id);
     side();
     const current = ctx.side.querySelector("[aria-current=page]");
     if (current) current.scrollIntoView({block: "nearest"});
-    if (Object.hasOwn(TOOLS, id)) bespoke(ctx, id, found, side);
+    if (!found) {
+      document.title = "ALDER · MIL";
+      ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "MIL"),
+        box("error", `There is no MIL tool “${asked}”.`, "Choose one from the list."));
+    } else if (Object.hasOwn(TOOLS, id)) bespoke(ctx, id, found, side);
     else {
       document.title = "ALDER · " + found.name;
       ALDER.analyses.screen(ctx, found, side);

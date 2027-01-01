@@ -28,7 +28,7 @@ const CSS = `
 if (!document.getElementById("rf-css")) document.head.append(el("style", {id: "rf-css"}, CSS));
 
 let S = null, st = null;
-const ui = {format: "pdf", targets: new Set(["nastran"]), part: "wing", level: "limit", out: null, check: false, busy: null, rep: null, fea: null, err: {}};
+const ui = {format: "pdf", targets: new Set(["nastran"]), part: "wing", level: "limit", out: null, check: false, busy: null, since: 0, rep: null, fea: null, err: {}};
 
 // Browser build: the exported files exist only in the browser, so each gets a Download button.
 function download(name) {
@@ -75,14 +75,21 @@ function meshOk() {
   return false;
 }
 async function run(kind, url, body) {
-  ui.busy = kind; ui.err[kind] = null; draw();
+  ui.busy = kind; ui.since = Date.now(); ui.err[kind] = null; draw();
+  const tick = setInterval(() => { const e = document.getElementById("rf-elapsed"); if (e) e.textContent = elapsed(); }, 1000);
   try { const r = await ALDER.post(url, body); ui[kind] = r; }
   catch (e) { ui.err[kind] = e.message; ui[kind] = null; }
+  clearInterval(tick);
   ui.busy = null; draw();
   try { S = await ALDER.get("api/report/status" + limits()); } catch (_) {}
   draw();
 }
-function progress(text) { return el("div", {role: "status"}, el("div", {class: "rf-bar"}, el("i")), el("div", {class: "sub"}, text)); }
+// The time since the button was pressed. Outside the status text, so a screen reader is not told every second.
+function elapsed() {
+  const s = Math.round((Date.now() - ui.since) / 1000);
+  return "Elapsed: " + (s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s");
+}
+function progress(text) { return el("div", {}, el("div", {class: "rf-bar"}, el("i")), el("div", {class: "sub", role: "status"}, text), el("div", {class: "sub", id: "rf-elapsed"}, elapsed())); }
 
 // The limits chosen on the Load cases screen, for a project with cert_basis "none".
 const limits = () => sessionStorage.getItem("alder-cases-limits") || "";
@@ -117,7 +124,7 @@ function reportCard() {
   const out = el("input", {id: "rf-out-r", type: "text", value: ui.out ?? S.default_out, "aria-describedby": "rf-out-r-m",
     oninput: e => { ui.out = e.target.value; }});
   card.append(field("rf-out-r", "Output folder", out, ui.err.rep));
-  card.append(ui.busy === "rep" ? progress("Generating the " + ui.format.toUpperCase() + " report…") :
+  card.append(ui.busy === "rep" ? progress("Generating the " + ui.format.toUpperCase() + " report… With flexible modes this can take a minute or more.") :
     el("div", {class: "rf-row"}, el("button", {class: "primary", onclick: () => run("rep", "api/report/generate", {format: ui.format, out: ui.out ?? S.default_out, ...values(COVER), limits: limits(), analyses: ALDER.reportList.get()})}, "Generate report")));
   if (ui.rep) card.append(filesList(ui.rep));
   const lastR = (S.last || []).filter(n => n.startsWith("alder_report"));

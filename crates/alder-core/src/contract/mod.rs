@@ -22,6 +22,8 @@ pub const SCHEMA_VERSION: &str = "0.48";
 pub enum ReadError {
     Toml(String),
     Json(String),
+    /// The file parses as TOML or JSON, but a field is missing, unknown or of the wrong kind.
+    Fields(String),
 }
 
 impl std::fmt::Display for ReadError {
@@ -29,6 +31,9 @@ impl std::fmt::Display for ReadError {
         match self {
             ReadError::Toml(e) => write!(f, "contract file is not valid TOML: {e}"),
             ReadError::Json(e) => write!(f, "contract file is not valid JSON: {e}"),
+            ReadError::Fields(e) => {
+                write!(f, "contract file has a missing or wrong field: {e}")
+            }
         }
     }
 }
@@ -49,15 +54,57 @@ impl Contract {
         serde_json::to_string_pretty(&v).expect("schema serialises")
     }
     pub fn from_toml_str(s: &str) -> Result<Contract, ReadError> {
-        toml::from_str(s).map_err(|e| ReadError::Toml(e.to_string()))
+        toml::from_str(s).map_err(|e| {
+            if toml::from_str::<toml::Table>(s).is_ok() {
+                ReadError::Fields(e.to_string())
+            } else {
+                ReadError::Toml(e.to_string())
+            }
+        })
     }
     pub fn from_json_str(s: &str) -> Result<Contract, ReadError> {
-        serde_json::from_str(s).map_err(|e| ReadError::Json(e.to_string()))
+        serde_json::from_str(s).map_err(|e| {
+            if serde_json::from_str::<serde_json::Value>(s).is_ok() {
+                ReadError::Fields(e.to_string())
+            } else {
+                ReadError::Json(e.to_string())
+            }
+        })
     }
     pub fn to_toml_string(&self) -> String {
         toml::to_string_pretty(self).expect("contract serialises to TOML")
     }
     pub fn to_json_string(&self) -> String {
         serde_json::to_string_pretty(self).expect("contract serialises to JSON")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Contract, TEMPLATE};
+
+    #[test]
+    fn a_missing_field_is_not_called_a_syntax_error() {
+        let missing: String = TEMPLATE
+            .lines()
+            .filter(|l| !l.starts_with("mtow_kg"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert_ne!(missing, TEMPLATE);
+        let e = Contract::from_toml_str(&missing).unwrap_err().to_string();
+        assert!(
+            e.starts_with("contract file has a missing or wrong field: "),
+            "{e}"
+        );
+        assert!(e.contains("mtow_kg") && !e.contains("not valid"), "{e}");
+        let e = Contract::from_toml_str("a = ").unwrap_err().to_string();
+        assert!(e.starts_with("contract file is not valid TOML: "), "{e}");
+        let e = Contract::from_json_str("{}").unwrap_err().to_string();
+        assert!(
+            e.starts_with("contract file has a missing or wrong field: "),
+            "{e}"
+        );
+        let e = Contract::from_json_str("{").unwrap_err().to_string();
+        assert!(e.starts_with("contract file is not valid JSON: "), "{e}");
     }
 }
