@@ -488,7 +488,7 @@ fn mil_roll_view(c: &Contract, query: &str) -> Result<View, Stop> {
         )]));
     }
     let class = class_of(query, "roll")?;
-    let vn = milspec::vn(c, class, &milspec::limits(class), None)?;
+    let vn = milspec::vn(c, class, &milspec::limits(class), basic_of(query)?)?;
     let w = alder_core::wing::compute(c, &vn)?;
     // Without [aileron] the core call names what to add.
     let m = rolling::mil_manoeuvres(c, &w, rolling::MilRoll::for_class(class))?;
@@ -707,7 +707,7 @@ fn spin_view(c: &Contract, query: &str) -> Result<View, Stop> {
     };
     let class = class_of(query, "spin")?;
     let wing = engines.unwrap_or_else(|| alder_core::milspec_spin::wing_mounted(c));
-    let lim = milspec::load_factors(class, None);
+    let lim = milspec::load_factors(class, basic_of(query)?);
     let r = alder_core::milspec_spin::compute(c, class, wing, &lim)?;
     let rows: Vec<Value> = r
         .rows

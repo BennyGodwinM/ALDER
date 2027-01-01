@@ -47,9 +47,16 @@ The list on the left switches the scope (the address changes to `#/cases/<scope>
 | Tail surfaces | Horizontal and vertical tail cases: balancing, increment, total | `alder tail` |
 | Fuselage | Flight cases (shear, bending, torsion) and emergency landing items | `alder fuselage` |
 | Controls | Ground gust hinge moments and pilot forces | `alder controls` |
-| Landing gear | Ground reactions per gear leg and case | `alder ground` |
-| Engine mounts | Torque, side loads and gyroscopic moments | `alder engine` |
+| Landing gear | Ground reactions per gear leg and case, and the inertia load factor n used | `alder ground [--n-inertia]` |
+| Engine mounts | Torque, side loads and gyroscopic moments, condition A n and the piston torque factor | `alder engine [--cylinders]` |
 | Components | Each wing root component's share of the governing cases | `alder loads` (per-component breakdown) |
+
+Two scopes take an input. Type it, then **Compute**:
+
+- **Landing gear, Inertia load factor n (drop test).** Blank: estimated from the gear stroke. The table note says which n was used. On a Part 23 path a value below 2.67 is raised to 2.67.
+- **Engine mounts, Engine cylinders (reciprocating).** Sets the 23.361(c) piston torque factor (2 or fewer ×4, 3 ×3, 4 ×2, 5 or more ×1.33). Blank: 4 assumed, with a warning. The field shows only where the factor applies: a piston engine, on a basis other than Part 25.
+
+Both are kept for the browser session, for the open project only, and are also on the [Analyses screen](analyses.md). They are not carried to the report.
 
 Every row carries its clause. A scope that needs a section the contract lacks (for example `[fuselage]`) shows the problem and the fix instead of an empty table. Limit loads, as computed by `alder-core`; nothing is sample data.
 
@@ -64,15 +71,15 @@ Under **Manoeuvres** the same list has one view per manoeuvre command (`#/cases/
 | View | Inputs | Same as |
 | --- | --- | --- |
 | Flaps | none | `alder flaps` |
-| Rolling | Rules: certification basis (optional aileron span and deflection for 23.349(b)) or MIL-A-8861B(AS) (aircraft class) | `alder roll`, `--aileron`, `--mil-class` |
+| Rolling | Rules: certification basis (optional aileron span and deflection for 23.349(b)) or MIL-A-8861B(AS) (aircraft class, basic mass optional) | `alder roll`, `--aileron`, `--mil-class --mil-basic-kg` |
 | Yaw (sideslip) | Aircraft class | `alder yaw --mil-class` |
 | Pitch | Aircraft class, basic mass (optional) | `alder pitch --mil-class --mil-basic-kg` |
 | Engine out | Aircraft class, basic mass (optional) | `alder oei --mil-class --mil-basic-kg` |
-| Spin | Aircraft class, engine position (from the project, wing or fuselage) | `alder spin --mil-class --engines` |
+| Spin | Aircraft class, basic mass (optional), engine position (from the project, wing or fuselage) | `alder spin --mil-class --mil-basic-kg --engines` |
 
 The Rolling view also shows the root loads balanced by roll inertia (23.347(a), 25.349) and the aileron torsion increment; on Part 25 it adds the 25.349(a)(1) maximum angular acceleration cases and the load factor increments of outboard masses.
 
-Yaw, pitch, engine out and spin are MIL-A-8861B(AS) only. The aircraft class has no default: choose it, then **Compute**. The inputs are kept for the browser session. The MIL rolling cases need `cert_basis = "none"`; on a project with a certification basis the view says so.
+Yaw, pitch, engine out and spin are MIL-A-8861B(AS) only. The aircraft class has no default: choose it, then **Compute**. The basic mass sets the constant n·W rule above it and is one value for the Rolling, Pitch, Engine out and Spin views; blank, Rolling takes MTOW and the others leave the rule off, as the commands do. The inputs are kept for the browser session. The MIL rolling cases need `cert_basis = "none"`; on a project with a certification basis the view says so.
 
 Below the tables are the warnings (those of the contract check are folded together), what is not modelled, and the assumptions. A missing section (`[rudder]`, `[aileron]`, `[pitch_control]`, VF, `cl_max_landing` and so on) is shown as an error with what to add.
 
