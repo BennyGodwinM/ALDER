@@ -13,6 +13,7 @@ under **Unreleased**.
 - The nacelle tables of the Gust screen (`alder ui`) say whether each engine station is on flexible mounts (`mount_modes`) or rigid.
 
 ### Changed
+- Contracts and requirements file refreshed for release 0.5.0, contract 0.48 and PRs up to 341 (docs only).
 - **`examples/transport_far25_nacelle.toml` gives different results:** its data contradicted each other. The engines are now two 1 300 kg mass items at y = ±6 m (before: 2 600 kg on the centreline, with two 2 500 kg engines in `[[propulsion]]` at x = 10 m), `ixx_kgm2` is 250 000 (was 160 000, less than the engines' own), `iyy_kgm2` 300 000 (was 780 000, more than the other two together) and it has SYNTHETIC `mount_modes`. Weight and centre of gravity are unchanged. The values are synthetic.
 
 ### Fixed
