@@ -1022,6 +1022,63 @@ fn check_water(v: &mut V, c: &Contract, w: &Water) {
 }
 
 /// Ranges of the gear dynamic data (spin-up, rough ground, wheel distribution, overhung masses).
+/// The nacelle mount modes: frequency, damping and a usable set of shapes.
+fn mount_modes(i: usize, p: &super::Propulsor, v: &mut V) {
+    if p.mount_modes.len() > 6 {
+        v.err(
+            format!("propulsion[{i}].mount_modes"),
+            "a rigid nacelle on its mount has at most six modes",
+            "Give up to six modes.",
+        );
+    }
+    let inertia = p.inertia_kgm2.unwrap_or([0.0; 3]);
+    let mass = [
+        p.mass_kg, p.mass_kg, p.mass_kg, inertia[0], inertia[1], inertia[2],
+    ];
+    let dot = |a: &[f64; 6], b: &[f64; 6]| (0..6).map(|d| mass[d] * a[d] * b[d]).sum::<f64>();
+    for (j, m) in p.mount_modes.iter().enumerate() {
+        let at = |f: &str| format!("propulsion[{i}].mount_modes[{j}].{f}");
+        v.pos(&at("frequency_hz"), m.frequency_hz, "Hz");
+        if !(m.damping_ratio > 0.0 && m.damping_ratio < 1.0) {
+            v.err(
+                at("damping_ratio"),
+                "must be above 0 and below 1",
+                "Give the fraction of critical damping, for example 0.02.",
+            );
+        }
+        if m.shape.iter().any(|x| !x.is_finite()) || m.shape.iter().all(|x| *x == 0.0) {
+            v.err(
+                at("shape"),
+                "must be six finite numbers, not all zero",
+                "Give [dx, dy, dz, rx, ry, rz] of the nacelle centre of gravity, for example [0, 0, 1, 0, 0, 0] for a vertical mode.",
+            );
+            continue;
+        }
+        if p.inertia_kgm2.is_none() && m.shape[3..].iter().any(|x| *x != 0.0) {
+            v.err(
+                at("shape"),
+                "has a rotation, but the engine has no inertia_kgm2",
+                "Give propulsion.inertia_kgm2 for this engine.",
+            );
+            continue;
+        }
+        // modes of one body on a mount are orthogonal with respect to its mass
+        for (k, o) in p.mount_modes[..j].iter().enumerate() {
+            let cos = dot(&m.shape, &o.shape)
+                / (dot(&m.shape, &m.shape) * dot(&o.shape, &o.shape)).sqrt();
+            if cos.abs() > 0.05 {
+                v.err(
+                    at("shape"),
+                    format!(
+                        "is not orthogonal to mode {k} with respect to the nacelle mass and inertia (cosine {cos:.2})"
+                    ),
+                    "Give the modes of one rigid body of mass_kg and inertia_kgm2 on its mount, as a finite element or rig test gives them.",
+                );
+            }
+        }
+    }
+}
+
 fn validate_gear_dynamics(c: &Contract, v: &mut V) {
     let Some(g) = &c.gear else { return };
     let non_negative = |v: &mut V, path: String, x: Option<f64>| {
@@ -2229,6 +2286,7 @@ fn validate_rules(c: &Contract) -> Vec<Issue> {
                 v.pos(&format!("propulsion[{i}].inertia_kgm2"), x, "kg m2");
             }
         }
+        mount_modes(i, p, &mut v);
         if p.propeller_blades.is_some_and(|n| n < 2) {
             v.err(
                 format!("propulsion[{i}].propeller_blades"),

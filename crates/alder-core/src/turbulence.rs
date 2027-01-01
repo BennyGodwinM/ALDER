@@ -199,6 +199,7 @@ fn compute_rules(
     let mut issues = g.issues.clone();
     // The rigid-heave warning of gust25 does not apply here; keep the data warnings only.
     issues.retain(|i| i.path != "gust");
+    issues.extend(crate::gustnacelle::rigid_mount_warning(c));
     let model_note = if c.longitudinal.is_some() {
         "modal strip model (wing, plus rigid pitch and horizontal tail from [longitudinal])"
     } else {

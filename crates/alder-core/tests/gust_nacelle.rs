@@ -1,7 +1,7 @@
 //! 25.341(c) and 25.371 nacelle loads: cross-checks against the other gust commands, which compute the
 //! nacelle forces one direction at a time on the same models.
 
-use alder_core::contract::Contract;
+use alder_core::contract::{validate, Contract, MountMode};
 use alder_core::gustlat::{self, LatResult};
 use alder_core::gustnacelle::NacelleRow;
 use alder_core::{gust25, turbulence};
@@ -171,4 +171,145 @@ fn fuselage_engines_and_centreline_engines_are_not_nacelles() {
     c.emergency_landing = None;
     let e = gustlat::compute_nacelle(&c, false).unwrap_err();
     assert!(e[0].message.contains("no wing-mounted engine") && !e[0].action.is_empty());
+}
+
+fn mount(frequency_hz: f64, shape: [f64; 6]) -> MountMode {
+    MountMode {
+        name: None,
+        frequency_hz,
+        damping_ratio: 0.03,
+        shape,
+    }
+}
+
+/// The light example with masses that hold its two 2500 kg nacelles at |y| = 6 m. The file's are
+/// placeholders that do not: its roll inertia of 160 000 kg m2 is less than their own 2 m y^2 = 180 000,
+/// and its wing modal masses are less than the nacelles add to them.
+fn consistent() -> Contract {
+    let mut c = light();
+    c.directional.as_mut().unwrap().ixx_kgm2 = Some(600_000.0);
+    for m in c.flexible.iter_mut().flat_map(|f| f.modes.iter_mut()) {
+        m.generalised_mass_kg *= 4.0;
+    }
+    c
+}
+
+/// [`consistent`] with the same mount modes on both engines, mirrored on the left one.
+fn mounted(modes: &[MountMode]) -> Contract {
+    let mut c = consistent();
+    for p in c.propulsion.iter_mut() {
+        let mirror = p.position_m[1] < 0.0;
+        p.mount_modes = modes.to_vec();
+        for m in p.mount_modes.iter_mut() {
+            if mirror {
+                for d in [1, 3, 5] {
+                    m.shape[d] = -m.shape[d];
+                }
+            }
+        }
+    }
+    c
+}
+
+#[test]
+fn stiff_mounts_give_the_rigid_loads_and_soft_ones_do_not() {
+    let rigid = &gustlat::compute_nacelle(&consistent(), false).unwrap();
+    // the example's own roll inertia cannot hold the nacelles, and says so
+    let mut short = mounted(&[mount(6.0, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0])]);
+    short.directional = light().directional;
+    let e = gustlat::compute_nacelle(&short, false).unwrap_err();
+    assert!(e[0].message.contains("roll inertia"), "{}", e[0].message);
+    // side bending couples lateral motion and roll; Ix = 900 kg m2, m = 2500 kg: orthogonal pair
+    let modes = |f: f64| {
+        vec![
+            mount(f, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0]),
+            mount(1.3 * f, [0.0, 0.6, 0.0, 1.0, 0.0, 0.0]),
+            mount(1.5 * f, [0.0, -0.6, 0.0, 1.0, 0.0, 0.0]),
+        ]
+    };
+    let stiff = mounted(&modes(80.0));
+    assert!(validate(&stiff)
+        .iter()
+        .all(|i| i.path.find("mount").is_none()));
+    let s = gustlat::compute_nacelle(&stiff, false).unwrap();
+    assert_eq!(s.nacelle.len(), 6, "mirrored mounts stay one station");
+    for n in &s.nacelle {
+        let r = row(rigid, n.quantity);
+        // some components are zero for one gust direction with a rigid mount and only tend to zero
+        let scale = r.criteria()[..4]
+            .iter()
+            .map(|(_, p)| p.unwrap().value)
+            .fold(0.0, f64::max);
+        // discrete gusts only: turbulence reaches the mount resonance however high it is set, so its rigid
+        // limit is checked at 2000 Hz in the unit tests
+        for ((name, a), (_, b)) in n.criteria().iter().zip(r.criteria()).take(4) {
+            let (a, b) = (a.unwrap().value, b.unwrap().value);
+            assert!(
+                (a - b).abs() <= 0.02 * scale,
+                "{} {name}: {a} vs {b}",
+                n.quantity
+            );
+        }
+    }
+    let soft = gustlat::compute_nacelle(&mounted(&modes(6.0)), false).unwrap();
+    let fz = |r: &LatResult| row(r, "Fz").vertical.as_ref().unwrap().value;
+    assert!(
+        (fz(&soft) / fz(rigid) - 1.0).abs() > 0.05,
+        "{} {}",
+        fz(&soft),
+        fz(rigid)
+    );
+    assert!(soft
+        .assumptions
+        .iter()
+        .any(|a| a.contains("flexible mounts")));
+    assert!(!rigid
+        .assumptions
+        .iter()
+        .any(|a| a.contains("flexible mounts")));
+}
+
+#[test]
+fn other_gust_commands_say_the_mount_is_not_used() {
+    let c = mounted(&[mount(6.0, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0])]);
+    let said =
+        |i: &[alder_core::contract::Issue]| i.iter().any(|i| i.path == "propulsion.mount_modes");
+    let (v, v0) = (
+        gust25::compute(&c).unwrap(),
+        gust25::compute(&consistent()).unwrap(),
+    );
+    assert!(said(&v.issues) && !said(&v0.issues));
+    // and their numbers are those of the rigid nacelle
+    assert_eq!(v.dynamic, v0.dynamic);
+    assert!(said(&gustlat::compute(&c).unwrap().issues));
+}
+
+#[test]
+fn bad_mount_modes_are_named() {
+    let check = |m: Vec<MountMode>, want: &str| {
+        let mut c = light();
+        c.propulsion[0].mount_modes = m;
+        let i = validate(&c);
+        assert!(i.iter().any(|i| i.message.contains(want)), "{want}: {i:?}");
+    };
+    let z = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+    check(vec![mount(0.0, z)], "greater than 0");
+    check(
+        vec![MountMode {
+            damping_ratio: 0.0,
+            ..mount(5.0, z)
+        }],
+        "above 0",
+    );
+    check(vec![mount(5.0, [0.0; 6])], "not all zero");
+    check(
+        vec![mount(5.0, z), mount(6.0, [0.0, 0.0, 1.0, 0.0, 0.1, 0.0])],
+        "not orthogonal",
+    );
+    let mut c = light();
+    c.propulsion[0].inertia_kgm2 = None;
+    c.propulsion[0].mount_modes = vec![mount(5.0, [0.0, 0.0, 1.0, 0.0, 1.0, 0.0])];
+    assert!(validate(&c)
+        .iter()
+        .any(|i| i.message.contains("no inertia_kgm2")));
 }
