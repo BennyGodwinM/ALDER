@@ -108,6 +108,22 @@ pub fn compute(c: &Contract, limits: &dyn Fn(f64) -> (f64, f64)) -> Result<OeiRe
         .to_radians();
     let mut issues = Vec::new();
     let mut cases = Vec::new();
+    // The clauses run from the one-engine-out minimum take-off speed. VMC, when given below VA, is taken for it:
+    // a propeller's lost thrust (0.8 P / V) and so its yawing moment are largest at the lowest speed.
+    let vmc = c.speeds.vmc_eas_ms.filter(|v| *v > 0.0 && *v < va);
+    let speeds: Vec<(&str, f64)> = vmc
+        .map(|v| ("VMC", v))
+        .into_iter()
+        .chain([("VA", va), ("VC", c.speeds.vc_eas_ms)])
+        .collect();
+    if vmc.is_none() && engines.iter().any(|e| e.thrust_n.is_none()) {
+        issues.push(Issue {
+            severity: Severity::Warning,
+            path: "speeds.vmc_eas_ms".into(),
+            message: "power-only engines: the lost thrust grows below VA, and no speed below VA is run (3.3.3.5 and 3.3.3.6 start at the one-engine-out minimum take-off speed)".into(),
+            action: "Give speeds.vmc_eas_ms (the lowest one-engine-out speed), or thrust_n for each engine.".into(),
+        });
+    }
     for cond in crate::loading::conditions(c) {
         let (n_pos, _) = limits(cond.mass_kg);
         let n_oe = 2.25_f64.max(0.5 * n_pos);
@@ -122,7 +138,7 @@ pub fn compute(c: &Contract, limits: &dyn Fn(f64) -> (f64, f64)) -> Result<OeiRe
             continue;
         }
         for e in &engines {
-            for (vname, v) in [("VA", va), ("VC", c.speeds.vc_eas_ms)] {
+            for &(vname, v) in &speeds {
                 let t = match lost_thrust_n(e, v) {
                     Some(t) => t,
                     None => {

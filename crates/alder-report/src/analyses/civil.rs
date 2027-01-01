@@ -1904,7 +1904,7 @@ pub fn roll_manoeuvres(m: &[RollManoeuvre], mil: bool) -> Analysis {
     };
     a.estimated = true;
     a.verification = if mil {
-        "No printed-page check of 3.3.1 or 3.3.2 is recorded for this module; strip-theory estimate, not validated".into()
+        "Speeds, load factors and roll-rate cap compared with printed pages 15 and 16 of MIL-A-8861B(AS); strip-theory estimate, not validated".into()
     } else {
         "25.349(a) read from printed page 431 of the 1 Jan 2017 edition; the load distribution is ALDER's strip-theory reading (the rule states none) and is not validated".into()
     };
@@ -1988,6 +1988,7 @@ pub fn roll_manoeuvres(m: &[RollManoeuvre], mil: bool) -> Analysis {
     a.limitations = if mil {
         lines(&[
             "The rolling acceleration phase and yawing effects (zero sideslip is assumed).",
+            "The check of 3.3.1 (lateral control applied to stop the roll): aileron and damping loads then add and are not given.",
             "Flap airloads in the 3.3.2 landing approach: the clean wing is used.",
         ])
     } else {

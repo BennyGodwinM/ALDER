@@ -768,11 +768,17 @@ fn landing_cases(lay: &Layout, cg: [f64; 3], w: f64, n: f64, gear: &Gear) -> Vec
     }
     // 25.479(d)(2) lateral drift: vertical 75 %, drag 40 % and side 25 % of that vertical.
     let vd = 0.75 * vmax;
-    cases.push(GroundCase {
-        label: "lateral drift landing".into(),
-        clause: "25.479(d)(2)(i)".into(),
-        legs: mains_with(lay, vd, 0.40 * vd, 0.25 * vd / nm),
-    });
+    // The drift may be to either side, so both senses are listed, as for the side load of 25.485(b).
+    for (label, sense) in [
+        ("lateral drift landing", 1.0),
+        ("lateral drift landing, opposite direction", -1.0),
+    ] {
+        cases.push(GroundCase {
+            label: label.into(),
+            clause: "25.479(d)(2)(i)".into(),
+            legs: mains_with(lay, vd, 0.40 * vd, sense * 0.25 * vd / nm),
+        });
+    }
     if lay.mains.len() >= 2 {
         let one = mains_with(lay, vmax, lvl_drag, 0.0)[0].clone();
         cases.push(GroundCase {
