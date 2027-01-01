@@ -70,7 +70,11 @@ fn basic_of(query: &str) -> Result<Option<f64>, Stop> {
     match input(query, "basic_kg") {
         None => Ok(None),
         Some(v) => match v.parse::<f64>() {
-            Ok(x) if x > 0.0 && x.is_finite() => Ok(Some(x)),
+            Ok(x) if x > 0.0 && x.is_finite() => {
+                crate::api::limits::range("--mil-basic-kg", &v)
+                    .map_err(|why| field("basic_kg", &why))?;
+                Ok(Some(x))
+            }
             _ => Err(field("basic_kg", "Enter a positive number of kilograms.")),
         },
     }
@@ -479,7 +483,7 @@ fn mil_roll_view(c: &Contract, query: &str) -> Result<View, Stop> {
     if c.aircraft.cert_basis != CertBasis::None {
         return Err(Stop::Failed(vec![error(
             "aircraft.cert_basis",
-            "the MIL-A-8861B(AS) rolling cases are computed only for cert_basis = \"none\"; on this project 'alder roll --mil-class' gives the certification-basis cases",
+            "the MIL-A-8861B(AS) rolling cases are computed only for cert_basis = \"none\"; 'alder roll' without --mil-class gives this project's certification-basis cases",
             "Choose the certification basis under Rules, or set cert_basis = \"none\" in the contract.",
         )]));
     }

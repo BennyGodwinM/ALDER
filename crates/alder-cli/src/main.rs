@@ -4,6 +4,10 @@
 use alder_core::contract::{validate, Contract, Severity, SCHEMA_VERSION};
 use alder_core::manifest::RunManifest;
 
+// first, so that every module prints through it
+#[macro_use]
+mod out;
+
 /// Print an error, and keep it for the report or the interface when one is running the command.
 macro_rules! error_line {
     ($($t:tt)*) => {{
@@ -138,10 +142,10 @@ fn cited(s: String) -> String {
 /// `println!` that cites CS paragraphs on a CS basis.
 macro_rules! println {
     () => {
-        std::println!()
+        $crate::out::write(std::io::stdout(), format_args!("\n"))
     };
     ($($arg:tt)*) => {
-        std::println!("{}", cited(format!($($arg)*)))
+        $crate::out::write(std::io::stdout(), format_args!("{}\n", cited(format!($($arg)*))))
     };
 }
 
@@ -2423,8 +2427,22 @@ fn report_cmd(args: &[String]) -> i32 {
             "Note: the results file already holds V-n results; --fea is not used and no FEA files are written. Run 'alder fea' for them."
         );
     }
-    // Without V-n results of its own, the report computes the V-n envelope (alder vn).
-    if loads.vn.is_empty() && loads.cases.is_empty() {
+    // Without V-n results of its own, the report computes the V-n envelope (alder vn). As every
+    // load command does, it computes nothing from a contract with validation errors; the report
+    // lists the errors.
+    let errors: Vec<_> = validate(&contract)
+        .into_iter()
+        .filter(|i| i.severity == Severity::Error)
+        .collect();
+    let computes = loads.vn.is_empty() && loads.cases.is_empty();
+    if computes && !errors.is_empty() {
+        eprintln!("Note: V-n and loads not included in the report:");
+        print_issues_to_stderr(&errors);
+        if fea.is_some() {
+            eprintln!("Note: no FEA files are written. Correct the contract and run again.");
+        }
+    }
+    if computes && errors.is_empty() {
         let vn = if contract.aircraft.cert_basis == alder_core::contract::CertBasis::Plugin {
             alder_plugin::runtime::compute_vn_with_use(&contract, std::path::Path::new(path)).map(
                 |(r, used)| {
@@ -4010,7 +4028,7 @@ fn roll_cmd(args: &[String]) -> i32 {
                 if far25_roll {
                     println!("\n25.349(a) steady rolling manoeuvres, limit (ESTIMATE: strip-theory loads, symmetric part scaled linearly from point A)");
                 } else {
-                    println!("\nMIL-A-8861B(AS) 3.3.1 rolling manoeuvres, limit (ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A; rolling acceleration and yaw not modelled; 3.3.2 landing approach at VF uses the clean-wing strips, flap airloads not modelled)");
+                    println!("\nMIL-A-8861B(AS) 3.3.1 rolling manoeuvres, limit (ESTIMATE: strip-theory steady roll, 270 deg/s cap, symmetric part scaled linearly from point A; rolling acceleration, checking of the roll and yaw not modelled; 3.3.2 landing approach at VF uses the clean-wing strips, flap airloads not modelled)");
                 }
                 println!("  case                                   V m/s   n    aileron deg  p deg/s  shear incr kN   bend incr kNm  down-wing root kN / kNm   other-wing root kN / kNm");
                 for k in &m {

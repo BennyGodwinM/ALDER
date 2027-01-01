@@ -24,7 +24,7 @@ With `cert_basis = "none"` the report and the FEA export use the limits chosen o
 1. Choose one or more targets: Nastran BDF, Abaqus INP, ANSYS APDL, OptiStruct FEM, CalculiX INP, CSV table.
 2. Choose the part (wing root on the elastic axis, horizontal tail, fuselage) and the load level (limit, or ultimate = limit × the ultimate factor). A part the contract cannot support is greyed out and the screen names what is missing.
 3. Optionally add the check model (root fixed) used to verify the decks in a solver.
-4. Optionally open **Numbering and mesh**: beam segments (default 10), first node id (1001) and first load set id (1), the `--segments`, `--first-node-id` and `--first-set-id` of `alder fea`.
+4. Optionally open **Numbering and mesh**: beam segments (default 10), first node id (1001) and first load set id (1), the `--segments`, `--first-node-id` and `--first-set-id` of `alder fea`, with the same ranges (segments 1 to 1000, ids 1 to 90 000 000).
 5. Select **Export**.
 
 The load set is the critical cases of the part (the count is shown). Targets marked `*` (Abaqus, ANSYS, OptiStruct) are checked for static equivalence to the loads only; they were not run in those solvers.

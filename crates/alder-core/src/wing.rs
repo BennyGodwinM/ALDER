@@ -805,7 +805,13 @@ fn compute_rules(
             // Taper and sweep put the mean of that line away from the item's x: move it there, so
             // the distributed mass keeps the centre of gravity the pitch balance takes.
             let fx: Vec<f64> = f.iter().zip(&xs).map(|(f, x)| f * x).collect();
-            let shift = it.position_m[0] - span_integral(&y, &fx) / span_integral(&y, &f);
+            // an item of 0 kg (a placeholder) has no centre to move; 0/0 would make every sum NaN
+            let total = span_integral(&y, &f);
+            let shift = if total == 0.0 {
+                0.0
+            } else {
+                it.position_m[0] - span_integral(&y, &fx) / total
+            };
             xs.iter_mut().for_each(|x| *x += shift);
             inertia.push((i, it.name.clone(), Cum::from_density(&y, &f, &xs, &zeros)));
         } else if it.position_m[1].abs() > 1e-9 && it.position_m[1].abs() <= pf.s {

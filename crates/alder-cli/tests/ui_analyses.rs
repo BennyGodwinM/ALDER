@@ -202,3 +202,13 @@ fn an_easa_project_sees_cs_citations_on_the_analyses_screen() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn the_reason_something_did_not_compute_is_given_once() {
+    let d = post(
+        "transport_far25.toml",
+        &json!({"command": "mil-flight", "values": {"mil-class": "VP"}, "files": {}}),
+    );
+    let why = d["analyses"][0]["not_computed"].as_str().unwrap();
+    assert_eq!(why.matches("need cert_basis").count(), 1, "{why}");
+}

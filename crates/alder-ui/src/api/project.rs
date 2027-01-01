@@ -284,6 +284,10 @@ fn walk<'a>(mut cur: &'a mut Item, segs: &[Seg], create: bool) -> Result<&'a mut
 
 fn set(doc: &mut DocumentMut, segs: &[Seg], v: &Value) -> Result<(), String> {
     let (last, parents) = segs.split_last().ok_or("empty path")?;
+    // The first row of a list the file does not have yet: write the list itself.
+    if *last == Seg::Idx(0) && walk(doc.as_item_mut(), parents, false).is_err() {
+        return set(doc, parents, &Value::Array(vec![v.clone()]));
+    }
     let parent = walk(doc.as_item_mut(), parents, true)?;
     match last {
         Seg::Key(k) => {

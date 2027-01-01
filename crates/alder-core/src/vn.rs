@@ -301,6 +301,12 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     match c.aircraft.cert_basis {
         CertBasis::Far23 | CertBasis::Cs23 => {}
         CertBasis::Far25 | CertBasis::Cs25 => return crate::vn25::compute(c),
+        CertBasis::None => errs.push(err(
+            "aircraft.cert_basis",
+            "cert_basis \"none\" names no regulation, so there are no limits to compute from"
+                .to_string(),
+            "This analysis needs far23, cs23, far25 or cs25.",
+        )),
         other => errs.push(err(
             "aircraft.cert_basis",
             format!("V-n for {other:?} is not implemented yet"),

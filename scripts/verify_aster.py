@@ -23,7 +23,10 @@ for l in text.splitlines():
         i, x, y, z = l.split(","); nodes[int(i)] = (float(x), float(y), float(z))
 ids = sorted(nodes, key=lambda i: nodes[i][1])
 root, tip = ids[0], ids[-1]
-L = nodes[tip][1] - nodes[root][1]
+# the wing stick is swept: distances are measured along the beam, and a couple bends it by its part normal to it
+dx, dy = nodes[tip][0] - nodes[root][0], nodes[tip][1] - nodes[root][1]
+L = (dx * dx + dy * dy) ** 0.5
+tx, ty = dx / L, dy / L
 steps = [{(int(g), int(d)): float(v) for g, d, v in re.findall(r"^(\d+), (\d), (\S+)$", s, re.M)}
          for s in re.split(r"\n\*STEP\n", text)[1:]]
 
@@ -49,6 +52,9 @@ cl=AFFE_CHAR_MECA(MODELE=mo,DDL_IMPO=_F(GROUP_NO=d['root'],DX=0,DY=0,DZ=0,DRX=0,
 out=[]
 names={{3:'FZ',4:'MX',5:'MY'}}
 for L in d['loads']:
+    if not L:  # a case with no load on the wing: nothing to solve, and Aster refuses an empty load
+        out.append(0.0)
+        continue
     fl=[]
     for key,v in L.items():
         g,k=key.split(',')
@@ -73,9 +79,10 @@ bad = 0
 for k, (s, got) in enumerate(zip(steps, uz), 1):
     want = 0.0
     for (g, dof), v in s.items():
-        al = nodes[g][1] - nodes[root][1]
+        al = (nodes[g][0] - nodes[root][0]) * tx + (nodes[g][1] - nodes[root][1]) * ty
         if dof == 3: want += v * al * al * (3 * L - al) / (6 * E_ * I_)
-        elif dof == 4: want += v * al * (2 * L - al) / (2 * E_ * I_)
+        elif dof == 4: want += v * ty * al * (2 * L - al) / (2 * E_ * I_)
+        elif dof == 5: want -= v * tx * al * (2 * L - al) / (2 * E_ * I_)
     err = abs(got - want) / max(abs(want), 1e-30)
     print(f"case {k:2d}: aster tip uz {got:.6e}  closed form {want:.6e}  diff {100*err:.2f} %")
     bad += err > a.tol

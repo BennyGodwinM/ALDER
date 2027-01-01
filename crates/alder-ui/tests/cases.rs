@@ -345,6 +345,11 @@ fn mil_roll_matches_core_and_needs_a_mil_project() {
         .as_str()
         .unwrap()
         .contains("cert_basis"));
+    // the command line refuses --mil-class here, so the message does not send the user to it
+    assert!(d["issues"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("without --mil-class"));
 
     let (p, c) = mil_contract();
     let d = api_q(Some(p.clone()), "?scope=roll&rules=mil");
@@ -509,6 +514,14 @@ fn a_missing_or_wrong_choice_is_reported_by_field() {
         ("?mil_class=", "mil_class", "Choose"),
         ("?mil_class=VU&mil_basic_kg=-4", "mil_basic_kg", "positive"),
         ("?n_pos=&n_neg=", "n_pos", "Enter a number"),
+        // The ranges of the `alder vn` flags.
+        ("?n_pos=1e9&n_neg=-1.5", "n_pos", "from 0 to 100"),
+        ("?n_pos=3.8&n_neg=-101", "n_neg", "from -100 to 100"),
+        (
+            "?mil_class=VU&mil_basic_kg=1e30",
+            "mil_basic_kg",
+            "too large",
+        ),
     ] {
         let d = api_q(Some(p.clone()), query);
         assert_eq!(d["state"], "needs_limits", "{query}: {d}");

@@ -43,3 +43,30 @@ fn high_speed_kick_reaches_the_limit_speed_for_fighters_and_trainers() {
     assert_eq!(speeds(&contract(), true, "3.3.3.3"), [150.0, 175.0]);
     assert_eq!(speeds(&contract(), false, "3.3.3.3"), [150.0]);
 }
+
+#[test]
+fn rudder_kicks_include_the_recovery_to_neutral() {
+    let mut c = contract();
+    let r = c.rudder.as_mut().unwrap();
+    // Sideslip fin force above the rudder force and a damped overswing: the recovery governs.
+    r.cl_alpha_per_rad = Some(3.0);
+    r.cl_delta_per_rad = 2.0;
+    r.sideslip_per_deflection = 0.8;
+    r.yaw_damping_ratio = Some(0.3);
+    r.deflection_va_deg = None;
+    r.deflection_vc_deg = None;
+    let (cases, _, _) = yaw_mil(&c, false).unwrap();
+    let largest = |clause: &str, what: &str| {
+        cases
+            .iter()
+            .filter(|k| k.clause.ends_with(clause) && k.label.contains(what))
+            .map(|k| k.total_n.abs())
+            .fold(0.0, f64::max)
+    };
+    for clause in ["3.3.3.2", "3.3.3.3"] {
+        let (rec, init) = (largest(clause, "recovery"), largest(clause, "initial"));
+        // q S a_fin k d against q S a_d d.
+        assert!((rec / init - 3.0 * 0.8 / 2.0).abs() < 1e-9, "{clause}");
+        assert!(rec > largest(clause, "overswing"), "{clause}");
+    }
+}

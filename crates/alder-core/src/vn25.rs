@@ -134,7 +134,6 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
     crate::speeds::part25_dive_margin(c, &mut issues);
     let vs1_design = crate::speeds::stall_speed_clean(c.aircraft.mtow_kg, s_m2, aero.cl_max_clean);
     crate::speeds::check_va(c, vs1_design, n1, "25", &mut issues);
-    let alt = sp.design_altitude_m;
     let alts = crate::vn::gust_altitudes(sp);
     let mut diagrams = Vec::new();
     let mut vc_checked = false;
@@ -167,8 +166,25 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
         }
         if !vc_checked {
             vc_checked = true;
-            // 25.335(a)(2): VC not less than VB + 1.32 Uref (knots and ft/s as printed).
-            let mut need = ms_to_kt(vb) + 1.32 * uref_fps(m_to_ft(alt));
+            // 25.335(a)(2): VC not less than VB + 1.32 Uref (knots and ft/s as printed), at every
+            // altitude: VB and Uref change with height and VC is one EAS, so the largest sum governs.
+            let (mut need, mut at_m) = (0.0, 0.0);
+            for &h in &alts {
+                let (n_h, _) = gust(
+                    w,
+                    s_m2,
+                    cbar_m,
+                    aero.cl_alpha_per_rad,
+                    sp.vc_eas_ms,
+                    1.0,
+                    &[h],
+                );
+                let vb_h = sp.vb_eas_ms.unwrap_or((vs1 * n_h.sqrt()).min(sp.vc_eas_ms));
+                let sum = ms_to_kt(vb_h) + 1.32 * uref_fps(m_to_ft(h));
+                if sum > need {
+                    (need, at_m) = (sum, h);
+                }
+            }
             // 25.335(a)(2): VC need not exceed VH.
             if let Some(vh) = sp.vh_eas_ms {
                 need = need.min(ms_to_kt(vh));
@@ -177,8 +193,9 @@ fn compute_rules(c: &Contract) -> Result<VnResult, Vec<Issue>> {
                 issues.push(err(
                     "speeds.vc_eas_ms",
                     format!(
-                        "VC {:.1} kt is below VB + 1.32 Uref = {need:.1} kt (25.335(a)(2)) at {}",
+                        "VC {:.1} kt is below VB + 1.32 Uref = {need:.1} kt (25.335(a)(2), at {:.0} ft) at {}",
                         ms_to_kt(sp.vc_eas_ms),
+                        m_to_ft(at_m),
                         cond.name
                     ),
                     "Raise VC or lower VB.",

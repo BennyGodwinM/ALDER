@@ -139,7 +139,9 @@ ALDER.register("spanwise", {
     envBox.addEventListener("change", () => { env = envBox.checked; draw(); });
     draw();
     let last = big.clientWidth;
-    new ResizeObserver(() => { if (Math.abs(big.clientWidth - last) > 8) { last = big.clientWidth; draw(); } }).observe(big);
+    // A chart that has left the page has width 0: stop watching, or its redraw runs after the screen is gone.
+    const watch = new ResizeObserver(() => { if (!big.isConnected) return watch.disconnect(); if (Math.abs(big.clientWidth - last) > 8) { last = big.clientWidth; draw(); } });
+    watch.observe(big);
   },
 });
 })();

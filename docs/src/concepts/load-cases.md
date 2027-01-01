@@ -103,7 +103,7 @@ Set `cert_basis = "far25"` and `category = "transport"` (see `examples/transport
 | --- | --- |
 | Positive limit load factor `2.1 + 24000/(W+10000)`, not below 2.5, not above 3.8 (W = MTOW, lb) | 25.337(b) |
 | Negative limit -1.0 to VC, then linear to 0 at VD | 25.333(b), 25.337(b) |
-| VA at least VS1 sqrt(n); VB from VS1 sqrt(1 + Kg Uref VC a / (498 W/S)); VC at least VB + 1.32 Uref | 25.335(c), (d), (a)(2) |
+| VA at least VS1 sqrt(n); VB from VS1 sqrt(1 + Kg Uref VC a / (498 W/S)); VC at least VB + 1.32 Uref at every altitude | 25.335(c), (d), (a)(2) |
 
 **The gust part is a preliminary estimate, not a compliance method.** 25.341 requires a dynamic
 analysis: discrete 1-cos gusts of tuned gradient length and continuous turbulence on the flexible
@@ -278,7 +278,9 @@ The governing increment is the largest of these over VB, VC and VD (and halfway 
 and over sea level, the design altitude and Zmo; the limit load is the 1 g load (the weight, in `Fz`) plus and
 minus it. The rotor gyroscopic moments of 25.371 (AC 25.341-1 para 7.5) are added to `My` (from the yaw rate
 of the lateral response) and `Mz` (from the pitch rate of the vertical response) when the engine has
-`rotor_polar_inertia_kgm2` and `max_rotor_rpm`, or the propeller equivalents. The moments need
+`rotor_polar_inertia_kgm2` and `max_rotor_rpm`, or the propeller equivalents. Both senses of rotation are run
+and the larger value is listed: mirrored engines that turn the same way are opposite senses, and where a
+gyroscopic moment adds to an inertia moment the two differ. The moments need
 `propulsion.inertia_kgm2` (`[Ixx, Iyy, Izz]` of engine, propeller and nacelle about their own centre of
 gravity); without it `Mx`, `My` and `Mz` are reported as not computed. `examples/transport_far25_nacelle.toml`
 (SYNTHETIC values) shows all of it, the flexible mounts below included.
@@ -326,6 +328,9 @@ rigid results come back.
 - Very high mount frequencies make the run slower and add little: leave those directions rigid.
 - `alder gust`, `alder turbulence` and `--lateral` keep the nacelle rigid, their wing loads and `nacelle_force`
   rows included, and say so.
+
+The nacelle moves with the wing section it hangs on: a centre of gravity below (or above) the elastic axis also
+moves sideways as the section rolls with the bending slope, so the vertical gust gives `Fy`.
 
 Limits: nacelle and pylon rigid without `mount_modes`, and no flexibility within the nacelle or engine; the wing
 modes give bending, its slope and (with `twist_rad_per_m`) torsion, but no in-plane (chordwise or fore-aft) wing
@@ -1260,7 +1265,7 @@ Not computed: sideslip-induced loads on the horizontal tail, and wing downwash l
 
 `alder ground` with `cert_basis = "far25"` applies 25.473-25.499 from the printed pages: the vertical ground reaction is
 `n - 1` times the weight (lift = W, 25.473(b)) with `n` from a flagged energy estimate or `--n-inertia` (the 25.723 drop test);
-level and tail-down landings carry an aft drag of 25 % of the vertical, the drift landing 75 % vertical with 40 % drag and 25 %
+level and tail-down landings carry an aft drag of 25 % of the vertical, the drift landing (to each side) 75 % vertical with 40 % drag and 25 %
 side, braked roll 1.2 W (design landing weight) and 1.0 W (ramp weight) with drag 0.8 of the vertical, and the nose gear gets the 25.493(e) dynamic braking reaction with
 f = 2.0 and mu = 0.8 (the main gear carries the rest of 1 g and its braking drag).
 
@@ -2082,7 +2087,8 @@ Uses the same steady-roll strip model as 25.349(a) and needs `[aileron]` (the st
 model). The cases are VA, VC and VD (the limit speed), roll rate capped at 270 degrees per second by lessening the
 aileron (3.3.1), load factors 0.8 and 1.0 times the positive limit factor (3.3.1.1), 1.0 (3.3.1.2) and, for classes VF,
 VA and VT, -1.0. The result is an estimate. The rolling acceleration phase (control applied in 0.1 s or 0.3 s), the
-yawing effects (zero sideslip is assumed held, 3.3.1b) are not modelled. When `speeds.vf_eas_ms` is set the 3.3.2 landing-approach roll is added at VF with n = 1.0 and the same lateral control (the roll need not pass 90 degrees of bank); it uses the clean wing's strips and the point A loads scaled to VF, so flap airloads are not modelled (estimate). The
+yawing effects (zero sideslip is assumed held, 3.3.1b) are not modelled, and neither is the check of 3.3.1 (the lateral
+control applied again to stop the roll), in which the aileron and damping loads add instead of cancel. When `speeds.vf_eas_ms` is set the 3.3.2 landing-approach roll is added at VF with n = 1.0 and the same lateral control (the roll need not pass 90 degrees of bank); it uses the clean wing's strips and the point A loads scaled to VF, so flap airloads are not modelled (estimate). The
 symmetric part is the wing's point A case scaled linearly, as for 25.349(a).
 
 ### MIL-A-8861B(AS) sideslip and yawing (3.3.3)
@@ -2102,7 +2108,8 @@ no bank. The clause's VH is your VC and its limit speed VL is your VD. Cases:
 The 300 lb deflection is `deflection_va_deg`; in the steady sideslip at VD it is no more than 1.5 times
 `deflection_vc_deg` (hinge moment taken as proportional to deflection). The 180 lb deflection is `deflection_vc_deg` (a
 200 lb value, so slightly high). Without `deflection_vc_deg` the faster cases take the deflection of the slower speed or
-the stop, which is an upper bound and can be much larger than the pedal force allows. The 0.2 s control application is
+the stop, which is an upper bound and can be much larger than the pedal force allows. Each rudder kick includes the
+clause's recovery: the rudder returned to neutral at the steady sideslip. The 0.2 s control application and recovery are
 treated as sudden, which is conservative. The result is an estimate. Flap effects on the fin in the take-off and landing
 configurations, the one-engine-out cases (3.3.3.5, 3.3.3.6) and the inertia reaction are not modelled.
 
@@ -2180,7 +2187,10 @@ For each propulsor off the centreline (with `thrust_n`, or `power_w` for a prope
 times its lateral position is the yawing moment. The table gives the vertical-tail force: with the rudder holding the heading
 at n = max(2.25, 0.5 n_z) (3.3.3.5); with the rudder neutral until the maximum sideslip (3.3.3.6a); and with the 300 lb
 restoring deflection (`deflection_va_deg`) added at that moment (3.3.3.6b). Sideslip per unit yawing moment follows from your
-`[rudder]` data (`sideslip_per_deflection`, rudder slope) and the fin arm. The result is an estimate: windmilling drag and
+`[rudder]` data (`sideslip_per_deflection`, rudder slope) and the fin arm. The cases are run at VA and VC, and at VMC when
+`speeds.vmc_eas_ms` is given below VA: the clauses start at the one-engine-out minimum take-off speed, and a propeller's
+lost thrust is largest at the lowest speed (without VMC, power-only engines give a warning). Take-off power (3.3.3.6, up to
+the take-off stalling speed) is not distinguished from the power you give. The result is an estimate: windmilling drag and
 slipstream, automatic feathering and reverse thrust, the rolling moment and the other restoring start times between the failure and the
 maximum sideslip are not modelled. The wing loads of the pull-out lie inside the Table I envelope and are not repeated.
 

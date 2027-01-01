@@ -1,7 +1,9 @@
 //! `alder report` runs the other load commands to put their results in the report. A command runs
 //! with its own argument parser; where it would print, it hands its result to this collector.
 
-use alder_core::contract::{CertBasis, Contract, Issue, PropulsorKind, Severity, SurfaceKind};
+use alder_core::contract::{
+    validate, CertBasis, Contract, Issue, PropulsorKind, Severity, SurfaceKind,
+};
 use alder_core::manifest::{sha256_hex, ExtraInput};
 use alder_core::massprops;
 use alder_report::{analyses, Analysis, AnalysisGroup, Coverage};
@@ -54,7 +56,10 @@ pub fn issues(issues: &[Issue]) {
 pub fn message(m: &str) {
     SINK.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
-            s.messages.push(m.to_string());
+            // Some commands hand over a message themselves and again through `error_line!`.
+            if !s.messages.iter().any(|x| x == m) {
+                s.messages.push(m.to_string());
+            }
         }
     });
 }
@@ -988,9 +993,18 @@ pub fn collect(
     };
     let mut found: Vec<Analysis> = Vec::new();
     // weight and balance is built from the contract in section 4, not by running `alder wb`
+    let errors: Vec<_> = validate(contract)
+        .into_iter()
+        .filter(|i| i.severity == Severity::Error)
+        .collect();
+    let mass = if errors.is_empty() {
+        massprops::compute(contract)
+    } else {
+        Err(errors)
+    };
     cover(
         "wb".into(),
-        match massprops::compute(contract) {
+        match mass {
             Ok(_) => "included (Section 4)".into(),
             Err(e) => format!(
                 "not run: {}",

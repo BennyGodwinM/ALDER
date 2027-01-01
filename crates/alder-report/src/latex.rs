@@ -100,9 +100,12 @@ pub fn render(r: &Report) -> String {
                 escape(id),
                 escape(caption)
             )),
-            Block::Code { text } => {
-                o.push_str(&format!("{{\\scriptsize\\begin{{verbatim}}\n{text}\\end{{verbatim}}}}\n"))
-            }
+            // `verbatim` ends at the first `\end{verbatim}`, which a name in the contract may hold:
+            // the text after it would be run as LaTeX. With a space it no longer matches.
+            Block::Code { text } => o.push_str(&format!(
+                "{{\\scriptsize\\begin{{verbatim}}\n{}\\end{{verbatim}}}}\n",
+                text.replace("\\end{verbatim}", "\\end {verbatim}")
+            )),
             Block::Pending { text } => o.push_str(&format!(
                 "\\fbox{{\\parbox{{0.95\\linewidth}}{{\\textbf{{Pending.}} {}}}}}\n\n",
                 escape(text)

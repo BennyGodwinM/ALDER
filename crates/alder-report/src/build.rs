@@ -954,7 +954,10 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         }
     }
 
-    b.0.extend(crate::wb::blocks(c));
+    // `alder wb` refuses a contract with validation errors, so the report derives nothing from one
+    if errors == 0 {
+        b.0.extend(crate::wb::blocks(c));
+    }
 
     // ---------------------------------------------------------------- 5 Cert basis and speeds
     b.h2(S_CERT, "Certification basis and design speeds");

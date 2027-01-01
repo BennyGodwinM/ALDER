@@ -123,3 +123,26 @@ fn a_lift_slope_per_degree_is_warned_about() {
     assert!(!warned("cl_alpha_per_rad = 5.0"));
     assert!(!warned("cl_alpha_per_rad = 1.6"));
 }
+
+/// A mass item of 0 kg is accepted (a placeholder). Spread along the wing it made 0/0 in the
+/// torsion, and `alder fuselage` and `alder residual` printed NaN.
+#[test]
+fn a_wing_item_of_zero_mass_leaves_every_load_finite() {
+    let item = "mass_kg = 240.0";
+    assert!(TWIN.contains(item));
+    let c = Contract::from_toml_str(&TWIN.replacen(item, "mass_kg = 0.0", 1)).unwrap();
+    assert!(errors(&c).is_empty());
+    let vn = alder_core::vn::compute(&c).unwrap();
+    let wing = alder_core::wing::compute(&c, &vn).unwrap();
+    for case in &wing.cases {
+        for r in case.stations.iter().chain([&case.root, &case.root_left]) {
+            assert!(
+                [r.shear_n, r.mx_nm, r.my_nm, r.torsion_nm, r.bending_nm]
+                    .iter()
+                    .all(|v| v.is_finite()),
+                "{}",
+                case.label
+            );
+        }
+    }
+}

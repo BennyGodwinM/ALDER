@@ -144,7 +144,11 @@ pub fn direct_side_force(c: &Contract, force_n: f64, x_m: f64) -> Result<Vec<Sid
         .iter()
         .map(|k| {
             let w = k.mass_kg * G0;
-            let izz = crate::tail::inertias(c, k).1;
+            let izz = c
+                .directional
+                .as_ref()
+                .and_then(|d| d.izz_kgm2)
+                .unwrap_or_else(|| crate::tail::inertias(c, k).1);
             let arm = k.cg_m[0] - x_m;
             let fin_arm = x_fin - k.cg_m[0];
             // The fin load that balances the control's yawing moment adds to the side force.
@@ -198,6 +202,18 @@ mod tests {
         );
         let want = 100.0 * 50.0 * 12.0 * 10.0 / 2400.0 * 3.0 * 1.355_817_948_331_4;
         assert!((m[0] - want).abs() < 1e-6 && (m[1] - want).abs() < 1e-6);
+    }
+
+    #[test]
+    fn side_force_yaw_acceleration_takes_a_given_izz() {
+        let mut c: Contract = toml::from_str(include_str!(
+            "../../../examples/transport_far25_lateral.toml"
+        ))
+        .unwrap();
+        c.directional.as_mut().unwrap().izz_kgm2 = Some(500_000.0);
+        let r = direct_side_force(&c, 1000.0, 0.0).unwrap();
+        let cg_x = conditions(&c)[0].cg_m[0];
+        assert!((r[0].yaw_accel_rad_s2 - 1000.0 * cg_x / 500_000.0).abs() < 1e-12);
     }
 
     #[test]
