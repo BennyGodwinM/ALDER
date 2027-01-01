@@ -6472,6 +6472,11 @@ pub fn run_cli() {
             println!("{}", alder_core::contract::Contract::json_schema_string())
         }
         Some("new") => std::process::exit(new_cmd(&args[1..])),
+        // Double-clicked on Windows: usage would flash in a window that closes at once.
+        None if cfg!(feature = "server") && alder_console::own_console() => {
+            eprintln!("Opening ALDER in your browser. Close this window to stop it.");
+            std::process::exit(ui_cmd(&["--open".to_string()]))
+        }
         None | Some("--help") | Some("-h") => println!("alder v{}\n\n{USAGE}", alder_core::VERSION),
         Some("flaps") => std::process::exit(limit_load_cmd(&args[1..], flaps_cmd)),
         Some("highlift") => std::process::exit(limit_load_cmd(&args[1..], highlift_cmd)),

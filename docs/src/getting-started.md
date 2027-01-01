@@ -5,7 +5,8 @@ There are three ways to use ALDER:
 - **In the browser**, with nothing to install: <https://bennygodwinm.github.io/ALDER/app/>. See
   [ALDER in the browser](web.md).
 - **A release binary** for Windows, macOS or Linux from the
-  [releases page](https://github.com/BennyGodwinM/ALDER/releases).
+  [releases page](https://github.com/BennyGodwinM/ALDER/releases). On Windows, double-click
+  `alder.exe` to open [the app](ui.md), or run it in a terminal for the commands.
 - **From source**, which also has any work merged since the last release.
 
 ## Build and run

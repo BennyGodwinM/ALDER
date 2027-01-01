@@ -259,9 +259,10 @@ ALDER.register("analyses", {
     try { await load(ctx); }
     catch (e) { return ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Analyses"), box("error", "Could not load the analyses.", e.message)); }
     if (ALDER.route() !== "analyses") return;
-    const asked = (location.hash.match(/^#\/analyses\/([a-z0-9-]+)/) || [])[1];
-    const tool = tools.find(t => t.command === asked) || tools[0];
-    document.title = "ALDER · " + tool.name;
+    const asked = (location.hash.match(/^#\/analyses\/([^?]+)/) || [])[1];
+    // No name: the first one. A name that is not in the list is said to be unknown.
+    const tool = asked ? tools.find(t => t.command === asked) : tools[0];
+    document.title = "ALDER · " + (tool ? tool.name : "Analyses");
     const side = () => {
       const added = new Set(reportList().map(r => r.command));
       const groups = [...new Set(tools.map(t => t.group))];
@@ -275,7 +276,9 @@ ALDER.register("analyses", {
     side();
     const current = ctx.side.querySelector("[aria-current=page]");
     if (current) current.scrollIntoView({block: "nearest"});
-    screen(ctx, tool, side);
+    if (tool) screen(ctx, tool, side);
+    else ctx.main.replaceChildren(el("h1", {tabindex: "-1", id: "h"}, "Analyses"),
+      box("error", `There is no analysis “${asked}”.`, "Choose one from the list."));
     const h = document.getElementById("h"); if (h) h.focus({preventScroll: true});
   },
 });

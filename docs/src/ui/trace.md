@@ -9,7 +9,7 @@ open the tab. Nothing is stored; reload to recompute.
 ## What you see
 
 - **Result lineage.** Pick a result in the table. The card shows its value, then what it was derived
-  from: the project contract (schema version and SHA-256), each provenance entry (tool, version, file
+  from: the project contract (SHA-256), each provenance entry (tool, version, file
   hash, basis computed, measured, estimated or digitised) and the regulation clause or textbook
   equation the result implements. A warning appears when any input is estimated or digitised.
 - **Verification note.** Each record says how it was checked. Most say that the result is computed by
@@ -18,7 +18,7 @@ open the tab. Nothing is stored; reload to recompute.
   `record sha256` is the hash of the record's id, source, estimated flag, verification note and the
   value shown. It lets you see that a result did not change between two runs. It is not a hash of a
   file on disk.
-- **Manifest.** Tool version, schema version, contract SHA-256, counts, plugins used (with their
+- **Manifest.** Tool version, the contract schema version this ALDER supports, contract SHA-256, counts, plugins used (with their
   declared standard, content hash and trust) and notes when a result group could not be computed.
 - **Overrides.** Plugin parameter overrides set in the contract, beside the plugin's default and
   allowed range. A value outside the range is marked. The contract has no field for a reason, so none

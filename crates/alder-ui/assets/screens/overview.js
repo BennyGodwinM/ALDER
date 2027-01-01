@@ -49,7 +49,7 @@ function view(d) {
   return [
     el("div", {class: "row", style: "align-items:flex-end"}, el("div", {class: "grow"},
       el("h1", {tabindex: "-1", id: "h"}, "Project overview · " + d.aircraft),
-      el("div", {class: "sub"}, d.file + " · contract schema " + d.schema_version + " · " + (BASIS[d.cert_basis] || d.cert_basis) + " " + d.category + " · MTOW " + Math.round(d.mtow_kg) + " kg")),
+      el("div", {class: "sub"}, d.file + " · file’s schema version " + d.schema_version + " · " + (BASIS[d.cert_basis] || d.cert_basis) + " " + d.category + " · MTOW " + Math.round(d.mtow_kg) + " kg")),
       el("button", {class: "primary", onclick: go(nm === "computed" ? "cases" : "vn")}, nm === "computed" ? "Continue to load cases" : "Continue to V-n")),
     el("div", {class: "ov-cards"},
       card("Contract", d.errors ? plural(d.errors, "error") : d.warnings ? plural(d.warnings, "warning") : "valid", d.errors ? "ov-bad" : d.warnings ? "ov-warn" : "ov-good"),

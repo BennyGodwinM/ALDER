@@ -1,0 +1,12 @@
+[package]
+name = "alder-console"
+description = "Whether ALDER was opened by a double-click (the one Windows call it needs)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The only crate with `unsafe`: one Windows call, so the others can keep forbidding it.
+[lints.rust]
+unsafe_code = "deny"

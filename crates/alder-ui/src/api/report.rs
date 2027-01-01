@@ -245,8 +245,10 @@ fn default_out(ctx: &Ctx) -> String {
         .contract
         .as_ref()
         .and_then(|c| c.parent())
+        .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    // Not `canonicalize`: on Windows it returns `\\?\C:\...`, which the page would show.
+    let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
     dir.join("alder_out").to_string_lossy().into_owned()
 }
 

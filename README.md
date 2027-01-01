@@ -167,6 +167,7 @@ crates/alder-plugin company design-spec plugins (envelopes, factors, signing)
 crates/alder-ui     the app behind `alder ui` (screens, plugin manager, in-app update)
 crates/alder-web    the app compiled to WebAssembly for the browser build
 crates/alder-cli    the `alder` command line
+crates/alder-console tells a Windows double-click from a terminal (the one `unsafe` call)
 docs/               user guide (mdBook), roadmap data, brand assets
 examples/           synthetic aircraft and importer fixtures with golden tests
 scripts/            site build, roadmap and status image, release notes

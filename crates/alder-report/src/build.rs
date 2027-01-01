@@ -529,7 +529,10 @@ pub fn build(inp: &Input, o: &Options) -> Report {
             (s("Inputs SHA-256"), m.inputs_sha256.clone()),
             (
                 s("ALDER version"),
-                format!("{} (contract schema {})", m.alder_version, m.schema_version),
+                format!(
+                    "{} (supports contract schema {})",
+                    m.alder_version, m.schema_version
+                ),
             ),
             (s("Provenance"), prov_summary.clone()),
         ],
@@ -1591,7 +1594,10 @@ pub fn build(inp: &Input, o: &Options) -> Report {
         vec![
             vec![s("Inputs SHA-256"), m.inputs_sha256.clone()],
             vec![s("ALDER version"), m.alder_version.clone()],
-            vec![s("Contract schema"), m.schema_version.clone()],
+            vec![
+                s("Contract schema supported by ALDER"),
+                m.schema_version.clone(),
+            ],
             vec![s("Report number"), report_no.clone()],
         ]
         .into_iter()

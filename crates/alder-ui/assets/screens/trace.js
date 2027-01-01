@@ -40,7 +40,7 @@ function lineage(d, r) {
     el("div", {}, el("b", {style: "font-size:16px"}, r.value || "value not available"),
       el("div", {class: "sub mono"}, "alder " + d.alder_version + " · record " + short(r.record_sha256)))));
   card.append(el("div", {class: "sub", style: "margin:12px 0 0 70px"}, "derived from"));
-  const kids = [node("input", "a", "Project contract", "schema " + d.schema_version + " · sha256 " + short(d.contract_sha256))];
+  const kids = [node("input", "a", "Project contract", "sha256 " + short(d.contract_sha256))];
   for (const p of d.inputs) kids.push(node("input", "a", p.covers + " (" + p.basis + ")",
     p.tool + " " + p.tool_version + " · sha256 " + short(p.sha256)));
   for (const c of r.clauses) kids.push(node("clause", "w", c, null));
@@ -100,7 +100,7 @@ function manifestCard(d) {
   const kv = (k, v) => [el("dt", {}, k), el("dd", {class: "mono"}, v)];
   const card = el("div", {class: "card"}, el("h3", {}, "Manifest"),
     el("dl", {class: "tr-kv"}, kv("Project", d.project || "-"), kv("Aircraft", d.aircraft || "-"), kv("Tool", "alder v" + d.alder_version),
-      kv("Schema", d.schema_version), kv("Contract sha256", d.contract_sha256), kv("Inputs", d.inputs.length + (d.inputs.length === 1 ? " provenance entry" : " provenance entries")),
+      kv("ALDER supports schema", d.schema_version), kv("Contract sha256", d.contract_sha256), kv("Inputs", d.inputs.length + (d.inputs.length === 1 ? " provenance entry" : " provenance entries")),
       kv("Results", String(d.results.length)), kv("Plugins", String(d.plugins.length))));
   for (const p of d.plugins) card.append(el("div", {class: "sub", style: "margin-top:8px"},
     "Plugin " + p.id + " " + p.version + " · " + p.standard + " · sha256 " + short(p.sha256) + " · " + p.trust));
