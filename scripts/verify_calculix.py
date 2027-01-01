@@ -14,8 +14,8 @@ reaction. So the fixed root is replaced by three short arms (along +x, -y, +z) w
 and MY then follow by statics from forces alone, root-node loads included.
 ccx 2.21 applies a couple on a beam that is inclined to the global axes with a spurious cross component
 (about the tangent of the inclination). A deck with couples on such a stick (the swept wing) is therefore
-solved for its reactions with the stick straightened (every x set to the root's), and MY is compared with the
-value for that geometry, computed from the deck's own loads.
+solved with the stick straightened (every x set to the root's), and MY is compared with the value for that
+geometry, computed from the deck's own loads. The tip deflection is solved on the straightened stick too, except with --nlgeom (the deck as written).
 --nlgeom runs the deflection with geometric nonlinearity (CalculiX deck only).
 --reactions-only skips the deflection, whose closed form assumes a stick along y (use it for the swept tail and
 the fuselage, which lies along x).
@@ -69,6 +69,13 @@ def per_step(dat, title, node, steps):
     return [out[k] for k in sorted(out)]
 
 
+def straightened(text, nodes, origin):
+    """The deck with every x set to the root's: a stick along y."""
+    return re.sub(r"(?m)^(\d+), [^,\s]+, ([^,\s]+), ([^,\s]+)$",
+                  lambda m: f"{m.group(1)}, {origin[0]:.9e}, {m.group(2)}, {m.group(3)}"
+                  if int(m.group(1)) in nodes else m.group(0), text)
+
+
 def reactions(text, nodes, root, stated, loads):
     """Compare FZ, MX and MY at the root of every step, on three pinned arms. Returns the number of bad steps."""
     origin = nodes[root]
@@ -78,9 +85,7 @@ def reactions(text, nodes, root, stated, loads):
     straight = couples and inclined
     if straight:
         print("couples on an inclined stick: reactions solved with the stick straightened (x = root x)")
-        text = re.sub(r"(?m)^(\d+), [^,\s]+, ([^,\s]+), ([^,\s]+)$",
-                      lambda m: f"{m.group(1)}, {origin[0]:.9e}, {m.group(2)}, {m.group(3)}"
-                      if int(m.group(1)) in nodes else m.group(0), text)
+        text = straightened(text, nodes, origin)
     arms = "".join(f"*ELEMENT, TYPE=B31, ELSET=ARM{i}\n{i}, {root}, {i}\n"
                    f"*BEAM SECTION, ELSET=ARM{i}, MATERIAL=ALDERMAT, SECTION=RECT\n0.1, 0.1\n{axis}\n"
                    for i, (_, axis) in ARMS.items())
@@ -117,6 +122,10 @@ def deflections(text, nodes, root, loads):
     """Compare the tip deflection of every step with the closed form. Returns the number of bad steps."""
     tip = max(nodes, key=lambda i: nodes[i][1])
     span = nodes[tip][1] - nodes[root][1]
+    # the closed form is for a stick along y, and ccx 2.21 mis-applies couples on an inclined one. With NLGEOM
+    # the deck is left as written: ccx diverges on the straightened one.
+    if "NLGEOM" not in text:
+        text = straightened(text, nodes, nodes[root])
     deck = text.replace("*NODE PRINT, NSET=ALDERROOT\nRF\n",
                         "*NODE PRINT, NSET=ALDERROOT\nRF\n*NODE PRINT, NSET=ALDERTIP\nU\n")
     deck = deck.replace("*NSET, NSET=ALDERROOT\n", f"*NSET, NSET=ALDERTIP\n{tip}\n*NSET, NSET=ALDERROOT\n")
