@@ -1501,9 +1501,9 @@ full-load mass; the landing design gross weight is `--landing-kg`, else `aircraf
 - **3.12.1.1 and 3.12.1.2** two- and three-point braked roll: 1.2 at the landing weight and 1.0 at the maximum weight, drag 0.8 of the vertical on every braked wheel.
 - **3.12.1.3** unsymmetrical braking, one main braked at a time (tricycle gear). The braked drag is balanced by the CG inertia force; the pitching moment moves vertical load onto the nose and the yawing moment is reacted by side loads at the nose (not above 0.8 of its vertical) and the mains.
 - **3.12.1.4** reverse braking: forward drag 0.8 of the vertical on the mains.
-- **3.12.2** turning: no drag, the same side to vertical ratio at every gear, side loads summing to 0.5 W, limited to the value at which the inboard main unloads. The load shift from the side force at the CG height is included.
+- **3.12.2** turning: no drag, the same side to vertical ratio at every gear, side loads summing to 0.5 W, limited to the value at which the inboard main unloads, and the total resultant through the CG: the load shift between the mains from the side force at the CG height and from a lateral CG offset is included. The other ground cases still share the load equally between the mains.
 - **3.12.3** pivoting about each main gear unit (friction 0.8; the same reading as 25.503).
-- **3.12.4** taxiing: vertical loads summing to 2 W, and 3 W on the nose or tail gear alone.
+- **3.12.4** taxiing: vertical loads summing to 2 W, and 3 W on the nose gear alone. The clause prints the second case for the nose gear only, so a tail-wheel airplane gets the 2 W case alone.
 - **3.13.1** towing: `T` from Figure 10 (0.3 W to 30 kips, (6W + 450)/70 to 100 kips, 0.15 W above) and the twelve conditions of Table II. Only the applied force is listed; the balancing reactions are not distributed.
 - **3.13.2 and 3.13.3.1** jacking at the landing gear (1.35 F vertical, 0.4 F longitudinal and lateral) and normal hoisting (2.0 W).
 
@@ -1539,7 +1539,7 @@ symmetrical landing, from the drop test), `--hook-n` (upper boundary of the arre
 0.4 on the auxiliary gear either way; 0.8 inward on one main and 0.6 outward on the other, then with the sides exchanged), 3.11.3.9.2 arrested run with brakes
 (vertical 2 W, drag 0.8 of the vertical but not more than W in total), 3.11.3.9.1 side load 1.0 W when the hook force exceeds 2 W,
 3.12.6 steering, 3.14.1.1(e) 20 g on each unsprung mass, the 60/40 dual-wheel inflation and the flat-tire landing (60 %, or 45 % with
-`--carrier`) and taxiing (50 %, for both the 2 W and the 3 W taxi cases) loads on a single wheel (legs with `wheels = 2`; the
+`--carrier`) and taxiing (50 %, for the 2 W taxi case and, on a nose gear, the 3 W case) loads on a single wheel (legs with `wheels = 2`; the
 inflation and flat-tire landing rows also cover the 3.11.3.4 and 3.11.3.9.2 loads; 3.14.3 covers dual wheels only, so a unit
 with more wheels has no rows and a warning), and the catapult formulas
 `H = 1.65 (T + 5500 + 0.2 W)/cos(theta) + 0.06 R` and `R = 1.35 (T + 5500 + 0.2 W)/cos(theta)` (pounds in the specification;
@@ -1568,11 +1568,22 @@ take-off, 3.11.3.8 roll-out, at skew angles from the square crossing, default 0 
 (2 ft up to speed times `--stroke-time-s`), the steps and holes of 3.11.3.7.2 (2 in semi-prepared, 4 in unprepared) and the carrier
 deck obstructions of 3.11.3.7.3 (1-5/8 in cable, 1-1/4 in plate; steps, conservative). It reports the worst peak tire force per leg and
 case, the ratio to the static load, the strut compression and whether the tire lifts off or the stroke is exceeded.
+
+**What is swept.** Wavelengths from 2 to 1000 ft at most 6.5 % apart (single contours, which pass once, about 21 % apart), the
+upper height bound of each class, and 8 speeds up to `--max-speed-ms`. Figure 1 is drawn from 0 ft; 2 ft (the shortest single contour of 3.11.3.7.1) is ALDER's floor, and for a light
+leg the shortest wavelengths can govern. With damping, a denser sweep changed the peaks of the examples by about 2 % at most;
+without `--strut-c-nspm` it can find peaks some 15 % higher. Each continuous run is 4 wavelengths long (at most 30 s). The
+specification gives no number, and a longer traverse at one speed built up peaks up to about a third higher on the unprepared
+field of the example transport.
+
+**Exceeds stroke.** The output gives the strut compression in the static position (from full extension) and the largest
+compression beyond it over all runs of the row, which need not come from the speed and wavelength of the peak force. Their sum is
+compared with `stroke_m`. The static part is the leg's `static_deflection_m` (shock absorber plus tire) less the static load over
+`--tire-k-npm`; without it, the sprung weight over `--strut-k-npm`, a linear spring without preload.
+
 Each run starts at rest where the contour leaves level ground; the legs are independent, so their positions on the airplane
-do not enter. The strut compression is measured from the static position, so compare it with the stroke left there (the
-"exceeds stroke" note compares it with the whole stroke and can miss a bottomed strut).
-Limits: no pitch, heave or roll coupling between the legs, no bottoming stops, soil strength (CBR) not modelled, the printed
-"45 degrees to the lateral axis" is read as skew from the square crossing. The values are not a compliance method.
+do not enter. Limits: no pitch, heave or roll coupling between the legs, no bottoming stops, soil strength (CBR) not modelled, the
+printed "45 degrees to the lateral axis" is read as skew from the square crossing. The values are not a compliance method.
 
 ### MIL-A-8863C(AS) supplemental cases (no airplane geometry)
 

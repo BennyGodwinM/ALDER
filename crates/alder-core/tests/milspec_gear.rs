@@ -235,7 +235,7 @@ fn dual_wheel_rows_cover_the_three_w_taxi_case_and_the_arrested_cases() {
     let flat3 = nose
         .wheels
         .iter()
-        .find(|x| x.case == "flat tire taxiing, auxiliary gear 3 W")
+        .find(|x| x.case == "flat tire taxiing, nose gear 3 W")
         .unwrap();
     assert!((flat3.wheel_vertical_n - 1.5 * w).abs() < 1e-6 * w);
     // 3.14.3.2 and 3.14.3.3 on the 3.11.3.4 and 3.11.3.9.2 loads.
