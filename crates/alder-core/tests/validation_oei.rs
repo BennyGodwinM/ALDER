@@ -403,3 +403,33 @@ fn dc3_flight_test_peak_sideslip() {
     assert!((1.15..1.35).contains(&(mid / MEASURED_DEG)), "{mid}");
     assert!(low > 0.83 * MEASURED_DEG && high < 1.8 * MEASURED_DEG);
 }
+
+#[test]
+fn power_only_engines_are_also_run_at_vmc() {
+    // 3.3.3.5 and 3.3.3.6 start at the minimum take-off speed: 0.8 P / V is largest there.
+    let mut c =
+        Contract::from_toml_str(include_str!("../../../examples/transport_far25.toml")).unwrap();
+    for e in &mut c.propulsion {
+        e.thrust_n = None;
+        e.power_w = Some(2.0e6);
+    }
+    c.speeds.va_eas_ms = Some(100.0);
+    c.speeds.vmc_eas_ms = None;
+    let lim = |_| (3.0, -1.0);
+    let without = compute(&c, &lim).unwrap();
+    assert!(without.issues.iter().any(|i| i.path == "speeds.vmc_eas_ms"));
+    c.speeds.vmc_eas_ms = Some(50.0);
+    let with = compute(&c, &lim).unwrap();
+    assert!(!with.issues.iter().any(|i| i.path == "speeds.vmc_eas_ms"));
+    let largest = |r: &OeiResult, clause: &str| {
+        r.cases
+            .iter()
+            .filter(|k| k.clause.ends_with(clause))
+            .map(|k| k.fin_force_n)
+            .fold(0.0, f64::max)
+    };
+    // Rudder neutral: the fin force follows the yawing moment, so twice the thrust at half the speed.
+    let ratio = largest(&with, "3.3.3.6a") / largest(&without, "3.3.3.6a");
+    assert!((ratio - 2.0).abs() < 1e-9, "{ratio}");
+    assert!(with.cases.iter().any(|k| k.label.contains("VMC")));
+}

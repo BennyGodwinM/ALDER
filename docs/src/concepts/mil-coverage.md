@@ -90,7 +90,7 @@ The MIL V-n preset (`vn` and `loads` with `--mil-class`, `mil-flight` 3.1.13) ne
 | 3.2.2.2 vertical translation | `mil-translate` | estimate |
 | 3.2.3 take-off and approach pull-outs | Partial: the VLF point is listed; no flap airloads | printed |
 | 3.2.4 wing sweep | No: no variable sweep in the contract | |
-| 3.3.1.1, 3.3.1.2, 3.3.2 rolls | Partial: `roll --mil-class` (no rolling acceleration or yaw coupling) | estimate |
+| 3.3.1.1, 3.3.1.2, 3.3.2 rolls | Partial: `roll --mil-class` (no rolling acceleration, checking of the roll or yaw coupling) | estimate |
 | 3.3.1.3, 3.3.1.4 augmented and demonstration manoeuvres | No: needs control laws, MIL-D-8708 | |
 | 3.3.3.1-3.3.3.4 sideslip, rudder kicks | `yaw` | estimate |
 | 3.3.3.5, 3.3.3.6 engine out, engine failure | `oei` | estimate |

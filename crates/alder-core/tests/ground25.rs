@@ -35,6 +35,14 @@ fn drift_landing_is_75_40_25_percent() {
     let s: f64 = k.legs.iter().map(|l| l.side_n).sum();
     assert!((v / lvl - 0.75).abs() < 1e-9);
     assert!((d / v - 0.40).abs() < 1e-9 && (s / v - 0.25).abs() < 1e-9);
+    // The drift may be to either side: each main gear is listed with the side load both ways.
+    let m = case(&g, "lateral drift landing, opposite direction");
+    for (a, b) in k.legs.iter().zip(&m.legs) {
+        assert_eq!(
+            (a.vertical_n, a.drag_n, a.side_n),
+            (b.vertical_n, b.drag_n, -b.side_n)
+        );
+    }
 }
 
 #[test]

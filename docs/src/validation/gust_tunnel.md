@@ -58,8 +58,8 @@ what a fuselage pitching moment does. Smallest tail (0.199 ft2 at 0.91 ft), 1.27
 | Gust rises over | Measured at 17.5 / 25 / 30 % chord, g | ALDER | Change 17.5 to 30 %: measured / ALDER |
 | --- | --- | --- | --- |
 | 0 chords | 1.64 / 1.71 / 1.68 | 1.30 / 1.33 / 1.36 | +2 % / +5 % |
-| 8 chords | 1.37 / 1.39 / 1.59 | 1.13 / 1.20 / 1.26 | +16 % / +12 % |
-| 16 chords | 1.13 / 1.11 / 1.51 | 0.75 / 0.90 / 1.02 | +33 % / +36 % |
+| 8 chords | 1.37 / 1.39 / 1.59 | 1.13 / 1.20 / 1.26 | +16 % / +11 % |
+| 16 chords | 1.13 / 1.11 / 1.51 | 0.75 / 0.90 / 1.02 | +33 % / +37 % |
 
 The **change** with CG position over the whole range agrees; the steps between do not (the measurements are not
 smooth). The **level** is 14 to 34 % low in ALDER. The report's own calculation of this model (table XII, 1.76 g

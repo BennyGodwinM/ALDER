@@ -430,7 +430,8 @@ pub type YawMil = (Vec<TailCase>, Vec<String>, Vec<Issue>);
 /// sudden (conservative). Speeds (VH = the contract's VC, VL = VD): 3.3.3.1 steady sideslip (300 lb) at VA and at VL;
 /// 3.3.3.2 low-speed rudder kick (300 lb) at the largest of VA, 0.6 VH and VLF (`vf_eas_ms`); 3.3.3.3 high-speed
 /// rudder kick (180 lb) at VH and, for classes VF, VA and VT (`fighter_or_trainer`), at VL; 3.3.3.4 reversed rudder
-/// (180 lb, VH, those classes only). The 180 lb deflection is `deflection_vc_deg` (a 200 lb value, so slightly high)
+/// (180 lb, VH, those classes only). Both rudder kicks include the recovery of the clause: the rudder back to neutral at
+/// the steady sideslip. The 180 lb deflection is `deflection_vc_deg` (a 200 lb value, so slightly high)
 /// or the stop. The 300 lb deflection is `deflection_va_deg`; at VL it is no more than 1.5 times `deflection_vc_deg`
 /// (hinge moment taken as proportional to deflection). Engine-out (3.3.3.5, 3.3.3.6) is not modelled.
 pub fn yaw_mil(c: &Contract, fighter_or_trainer: bool) -> Result<YawMil, Vec<Issue>> {
@@ -509,6 +510,13 @@ pub fn yaw_mil(c: &Contract, fighter_or_trainer: bool) -> Result<YawMil, Vec<Iss
         v_low,
         ad * d300 - a_fin * f_os * b,
     ));
+    // Recovery: rudder returned to neutral at the steady sideslip b.
+    list.push((
+        "3.3.3.2",
+        "low-speed rudder kick, 300 lb, recovery",
+        v_low,
+        -a_fin * b,
+    ));
     let b = k * d180;
     list.push((
         "3.3.3.3",
@@ -522,6 +530,12 @@ pub fn yaw_mil(c: &Contract, fighter_or_trainer: bool) -> Result<YawMil, Vec<Iss
         vc,
         ad * d180 - a_fin * f_os * b,
     ));
+    list.push((
+        "3.3.3.3",
+        "high-speed rudder kick, 180 lb, recovery",
+        vc,
+        -a_fin * b,
+    ));
     if fighter_or_trainer {
         list.push((
             "3.3.3.3",
@@ -534,6 +548,12 @@ pub fn yaw_mil(c: &Contract, fighter_or_trainer: bool) -> Result<YawMil, Vec<Iss
             "high-speed rudder kick, 180 lb, VL, overswing",
             vd,
             ad * d180 - a_fin * f_os * b,
+        ));
+        list.push((
+            "3.3.3.3",
+            "high-speed rudder kick, 180 lb, VL, recovery",
+            vd,
+            -a_fin * b,
         ));
     }
     if fighter_or_trainer {

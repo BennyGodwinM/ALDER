@@ -144,6 +144,24 @@ fn far25_manoeuvre_envelope_and_flagged_gust() {
 }
 
 #[test]
+fn vc_margin_over_vb_is_taken_at_every_altitude_25_335_a_2() {
+    // Design cruise altitude 7000 m, where Uref is 39.9 ft/s. At sea level it is 56 ft/s, so VC of
+    // 143 m/s (278 kt) is short of VB + 1.32 Uref there (about 282 kt) although it passes at 7000 m.
+    let flagged = |vc: f64| {
+        let mut c = Contract::from_toml_str(TRANSPORT).unwrap();
+        c.speeds.vc_eas_ms = vc;
+        compute(&c)
+            .unwrap()
+            .issues
+            .into_iter()
+            .find(|i| i.message.contains("25.335(a)(2)"))
+    };
+    let i = flagged(143.0).expect("143 m/s is too low at sea level");
+    assert!(i.message.contains("at 0 ft"), "{}", i.message);
+    assert!(flagged(150.0).is_none());
+}
+
+#[test]
 fn gusts_are_critical_at_20_000_ft_above_it_23_333_c() {
     // Ude is 50 ft/s up to 20,000 ft and the alleviation factor grows with altitude, so with a design
     // altitude above 20,000 ft (9 000 m) the 20,000 ft point governs.
