@@ -138,3 +138,24 @@ fn two_subcases_in_one_f06_are_refused() {
     let e = parse_f06(&format!("{t}\n{t}")).unwrap_err().to_string();
     assert!(e.contains("more than one subcase"), "{e}");
 }
+
+#[test]
+fn msc_op2_rotations_follow_the_right_hand_rule() {
+    // pyNastran's beam_modes model: a cantilever along x, grids 1 to 11 one unit apart, clamped at grid 1.
+    // Bending in z turns the sections by -dw/dx about y, bending in y by +dv/dx about z, so the rotations
+    // summed along the beam give the tip translation (a few per cent short of it: shear deflection).
+    let modes = op2("msc_beam_modes.op2", None).modes;
+    let mut checked = 0;
+    for m in &modes[..2] {
+        let v = |id: i64| m.vectors.iter().find(|v| v.0 == id).unwrap().1;
+        for (translation, rotation, sign) in [(2, 4, -1.0), (1, 5, 1.0)] {
+            let from_rotation: f64 = (1..11)
+                .map(|g| sign * 0.5 * (v(g)[rotation] + v(g + 1)[rotation]))
+                .sum();
+            let tip = v(11)[translation];
+            assert!(close(from_rotation, tip, 0.05), "{from_rotation} {tip}");
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 4);
+}

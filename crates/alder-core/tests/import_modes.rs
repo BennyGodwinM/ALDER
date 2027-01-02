@@ -431,3 +431,21 @@ fn twist_is_imported_in_radians_per_metre_with_its_sign_and_symmetry() {
     assert_eq!(Twist::parse_axis("T3"), None);
     assert_eq!(Twist::parse_length_unit("in"), Some(0.0254));
 }
+
+#[test]
+fn punch_scalar_points_with_continuation_lines_are_skipped() {
+    // MSC Nastran punches up to six consecutive scalar points on a line and its -CONT- line
+    let good = data("mystran_cantilever.pch");
+    let scalar = format!(
+        "{:<8}{:>10}       S{:>18}{:>18}{:>18}\n{:<24}{:>18}{:>18}{:>18}\n",
+        "", 9001, "1.0E+00", "2.0E+00", "3.0E+00", "-CONT-", "4.0E+00", "5.0E+00", "6.0E+00"
+    );
+    let at = good.match_indices("$EIGENVALUE").nth(1).unwrap().0;
+    let mut text = good.clone();
+    text.insert_str(at, &scalar);
+    text.push_str(&scalar);
+    assert_eq!(
+        parse_punch(&text, 1.0).unwrap(),
+        parse_punch(&good, 1.0).unwrap()
+    );
+}
