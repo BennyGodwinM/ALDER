@@ -10,8 +10,8 @@
 //! Three files are read: the F06 print file, the punch file (`.pch`, [`parse_punch`]) and the binary OP2
 //! ([`parse_op2`]). For the F06 both the MSC/NX Nastran layout (`R E A L   E I G E N V E C T O R   N O .`)
 //! and the MYSTRAN layout (`OUTPUT FOR EIGENVECTOR n`) are read. MYSTRAN 18.0 output of all three was checked on
-//! a real run (cantilever beam, `tests/data/mystran_cantilever.*`); MSC/NX Nastran files only on hand-written
-//! F06 tables.
+//! a real run (cantilever beam, `tests/data/mystran_cantilever.*`); MSC and NX Nastran files on real solver
+//! output (`tests/data/pynastran/`, and `tests/import_modes_external.rs` for punch files).
 
 use super::ImportError;
 use std::collections::{BTreeMap, HashSet};
@@ -188,6 +188,8 @@ pub fn parse_punch(text: &str, generalised_mass: f64) -> Result<Vec<F06Mode>, Im
     let mut current: Option<usize> = None;
     // a grid whose -CONT- line is still to come
     let mut open: Option<(i64, [f64; 3])> = None;
+    // the last point line was a scalar or extra point, whose values may run on to a -CONT- line
+    let mut scalar = false;
     for (i, raw) in text.lines().enumerate() {
         let n = i + 1;
         let line: String = raw.chars().take(72).collect();
@@ -196,6 +198,7 @@ pub fn parse_punch(text: &str, generalised_mass: f64) -> Result<Vec<F06Mode>, Im
                 return Err(bad(n, "a grid point has no '-CONT-' line with its rotations. The file is cut short or edited."));
             }
             current = None;
+            scalar = false;
             let head = head.trim_end();
             if head.starts_with("TITLE") {
                 eigenvectors = false;
@@ -258,13 +261,16 @@ pub fn parse_punch(text: &str, generalised_mass: f64) -> Result<Vec<F06Mode>, Im
                     .push((id, [a[0], a[1], a[2], b[0], b[1], b[2]]));
                 open = None;
             }
-            // scalar and extra points carry one value and are not on a structural axis
-            (Some(_), _, None) if t.get(1).is_some_and(|x| *x == "S" || *x == "E") => {}
+            // scalar and extra points are not on a structural axis; MSC Nastran punches up to six
+            // consecutive ones on a line and its continuation
+            (Some(_), _, None) if t.get(1).is_some_and(|x| *x == "S" || *x == "E") => scalar = true,
+            (Some(&"-CONT-"), _, None) if scalar => scalar = false,
             (Some(id), 5, None) if t[1] == "G" => {
                 let id = id.parse().map_err(|_| bad(n, "cannot read the grid id."))?;
                 let a =
                     three(&t[2..]).ok_or_else(|| bad(n, "cannot read the three translations."))?;
                 open = Some((id, a));
+                scalar = false;
             }
             (None, _, _) => {}
             _ => return Err(bad(n, "not a grid point line or its '-CONT-' line.")),

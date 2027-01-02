@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Fixed
+- **Punch files with scalar points were refused** (`alder import modes`): MSC Nastran writes scalar points with a `-CONT-` line, which ALDER took for a broken grid point. No number changes in a file that was read before. The punch reader is now checked on real MSC Nastran files (2013.1, 2018.1 and 2019).
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights
