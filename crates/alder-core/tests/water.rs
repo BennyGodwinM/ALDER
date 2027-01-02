@@ -130,7 +130,9 @@ fn flared_bottom_uses_keel_dead_rise_and_c3_at_the_chine() {
         1e-5,
     );
     near(p.chine_pa, 124_716.5 * 1.0, 1e-5);
-    near(p.flare_start_pa.unwrap(), 0.75 * p.keel_pa, 1e-12);
+    // Figure 3: the flare starts on the unflared line from Pk (keel) to 0.75 Pk (chine). Where it
+    // starts is not in the contract, so the keel pressure bounds it.
+    near(p.flare_start_pa.unwrap(), p.keel_pa, 1e-12);
 }
 
 #[test]
