@@ -13,6 +13,10 @@
 //! * 23.535(d) and 25.535(d) say "0.75 times the load specified in paragraph (a)", which gives no
 //!   load; the step load of (b) is used.
 //! * 25.525(b) (2017) points to 25.533(b); Amendment 25-148 corrected it to 25.533(c).
+//! * 23.533(b)(2) and 25.533(b)(2): the pressure at the beginning of the flare is that of the
+//!   unflared bottom there, Pk (1 - 0.25 y / b) on the straight line of figure 3 (0.75 Pk is its
+//!   value at the chine, not at the flare). The contract does not say where the flare begins, so
+//!   the upper bound Pk is listed.
 //!
 //! Input is `[water]` of the contract. Without it nothing is computed. The alternative routes of
 //! 23.521(b) and 25.521(b) (rational analysis, ANC-3) are not modelled.
@@ -165,7 +169,8 @@ pub struct PressureStation {
     pub flared: bool,
     /// Local pressure at the keel (Pa).
     pub keel_pa: f64,
-    /// Flared bottom only: local pressure at the beginning of the flare (Pa).
+    /// Flared bottom only: local pressure at the beginning of the flare (Pa). The upper bound,
+    /// the keel pressure: the unflared pressure there is between 0.75 and 1 times it.
     pub flare_start_pa: Option<f64>,
     /// Local pressure at the chine (Pa).
     pub chine_pa: f64,
@@ -770,7 +775,7 @@ fn compute_rules(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
                         vs1_kt,
                         c4,
                     );
-                    p.flare_start_pa = f.flared.then_some(0.75 * p.keel_pa);
+                    p.flare_start_pa = f.flared.then_some(p.keel_pa);
                     pressures.push(p);
                     aux_float = Some(FloatLoads {
                         y_m: f.y_m,
@@ -786,6 +791,11 @@ fn compute_rules(c: &Contract) -> Result<WaterLoads, Vec<Issue>> {
                 }
             }
         }
+    }
+    if pressures.iter().any(|p| p.flared) {
+        assumptions.push(
+            "flared bottom: where the flare begins is not given, so the pressure there (23.533(b)(2), 25.533(b)(2)) is listed at its upper bound, the keel pressure; the unflared value is Pk (1 - 0.25 y/b), y/b the fraction of the half breadth from keel to chine".into(),
+        );
     }
     if w.seawing_loads.is_empty() {
         not_computed.push(format!(
@@ -839,7 +849,7 @@ fn pressures_at(
         keel_deadrise_deg: keel_deg,
         flared,
         keel_pa,
-        flare_start_pa: flared.then_some(0.75 * keel_pa),
+        flare_start_pa: flared.then_some(keel_pa),
         chine_pa,
         distributed_pa: c4 * k2 * vs0_kt * vs0_kt / tan(beta_deg) * PA_PER_PSI,
     }

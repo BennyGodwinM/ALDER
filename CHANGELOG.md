@@ -7,6 +7,9 @@ under **Unreleased**.
 
 ## [Unreleased]
 
+### Fixed
+- **Rerun `alder water` for a flared bottom: the pressure at the beginning of the flare was too low.** It was listed as 0.75 Pk, which is the unflared pressure at the chine. 23.533(b)(2) and 25.533(b)(2) ask for the unflared pressure where the flare begins, between 0.75 Pk and Pk; the contract does not say where that is, so Pk is now listed.
+
 ## [0.6.0] - 2027-01-01
 
 ### Highlights

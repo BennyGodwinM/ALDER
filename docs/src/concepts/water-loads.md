@@ -44,6 +44,10 @@ there; nothing is scaled off a curve.
 * 23.535(d) prints a side component of 0.025 tan beta, and the 2017 print of 25.535(d) has
   3.25 tan beta where the current 14 CFR 25.535(d) reads 0.25. ALDER uses 0.25 (as in (e) and the
   current 25.535(d)) and reports what the older value would give. Agree this with your authority.
+* 23.533(b)(2): the pressure at the beginning of a flare is that of the unflared bottom at that
+  point, on the straight line from Pk at the keel to 0.75 Pk at the chine (figure 3). The contract
+  does not say where the flare begins, so ALDER lists the upper bound, Pk. To do better, take
+  Pk (1 - 0.25 y/b), with y/b the fraction of the half breadth from keel to chine.
 * 23.535(d) refers to "the load specified in paragraph (a)", which gives none; the step load of (b)
   is used.
 * 23.535(f) defines VS0 in knots without a unit factor. ALDER evaluates the drag and side forces
